@@ -23,8 +23,8 @@ jobs:
     env:
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
       ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref }}
-      APP_VERSION_NAME: '7.5.1-onlyfap-source.5'
-      APP_VERSION_CODE: '7005114'
+      APP_VERSION_NAME: '7.5.1-onlyfap-source.6'
+      APP_VERSION_CODE: '7005115'
       ZEROCHILL_V7_TRAFFIC: 'true'
       SUPABASE_URL: https://aavjpykssueavbseqdlf.supabase.co
       SUPABASE_PUBLISHABLE_KEY: sb_publishable_oSQALszxzeeHxDwEeclucA_5dGEpOLs
@@ -94,6 +94,8 @@ jobs:
           --tests '*OnlyFapSourceIdentityTest'
           --tests '*OnlyFapResultSnapshotTest'
           --tests '*AlbumMediaPresentationTest'
+          --tests '*BunkrRepositoryTest'
+          --tests '*BunkrIndexSearchTest'
           --tests '*CreatorAvatarFallbackTest'
           --tests '*BundledCreatorIndexTest'
           --tests '*EromePreferenceTest'

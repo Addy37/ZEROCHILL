@@ -13,6 +13,10 @@ The bundled document is the known-good fallback. Schema 1 still requires the
 disabled `wikifeet` compatibility entry for older clients. The app and Admin
 provider controls have retired regular WikiFeet. WikiFeet X uses `wikifeetx`.
 
+## Balbums native discovery policy
+
+Native Balbums browsing and automatic fallback search are disabled because the service consistently returned verification HTTP 403. The schema-1 `bunkr.indexUrl` remains for compatibility and explicit browser links. Bunkr Index search, album hosts, media resolution, and existing remote configuration remain unchanged. The source audit reports the two inactive Balbums contracts separately; `--probe-balbums` explicitly checks them when investigating recovery.
+
 ## Runtime order
 
 1. Parse `app/src/main/assets/source_config_defaults.json`.
