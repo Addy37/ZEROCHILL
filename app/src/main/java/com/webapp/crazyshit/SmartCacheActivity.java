@@ -218,6 +218,10 @@ public final class SmartCacheActivity extends Activity {
                     showSheet(sheet,panel);return;
                 }
                 boolean[] chosen=new boolean[options.size()];
+                panel.addView(action("Prepare all favorites ("+options.size()+")",()->{
+                    java.util.Arrays.fill(chosen,true);sheet.dismiss();prepareChosen(options,chosen);
+                }),new LinearLayout.LayoutParams(-1,dp(48)));
+                panel.addView(text("Or choose individual creators",13,muted,false));
                 ScrollView scroll=new ScrollView(this);
                 LinearLayout list=vertical();scroll.addView(list);
                 panel.addView(scroll,new LinearLayout.LayoutParams(-1,Math.min(dp(options.size()*48),Math.max(dp(96),getResources().getDisplayMetrics().heightPixels/3))));
@@ -232,19 +236,23 @@ public final class SmartCacheActivity extends Activity {
                     boolean selected=false;for(boolean checked:chosen)selected|=checked;
                     if(!selected)return;
                     sheet.dismiss();
-                    if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
-                        requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},9423);
-                    io.execute(()->{
-                        int queued=0,requested=0;
-                        for(int x=0;x<chosen.length;x++)if(chosen[x]){
-                            requested++;if(GalleryIndexWorker.prepareFavorite(getApplicationContext(),options.get(x)))queued++;
-                        }
-                        final String message=queued+" of "+requested+" galleries queued";
-                        runOnUiThread(()->{if(!isDestroyed()){Toast.makeText(this,message,Toast.LENGTH_SHORT).show();refresh();}});
-                    });
+                    prepareChosen(options,chosen);
                 }),new LinearLayout.LayoutParams(-1,dp(48)));
                 showSheet(sheet,panel);
             });
+        });
+    }
+
+    private void prepareChosen(ArrayList<CreatorGallerySpec> options,boolean[] chosen){
+        if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},9423);
+        io.execute(()->{
+            int queued=0,requested=0;
+            for(int x=0;x<chosen.length;x++)if(chosen[x]){
+                requested++;if(GalleryIndexWorker.prepareFavorite(getApplicationContext(),options.get(x)))queued++;
+            }
+            final String message=queued+" of "+requested+" galleries queued";
+            runOnUiThread(()->{if(!isDestroyed()){Toast.makeText(this,message,Toast.LENGTH_SHORT).show();refresh();}});
         });
     }
 

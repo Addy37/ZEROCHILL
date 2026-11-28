@@ -66,7 +66,7 @@ internal object ZeroChillComposeMenu {
 
     @JvmStatic
     @JvmOverloads
-    fun show(context: Context, anchor: View, menu: Menu, onSelected: Consumer<MenuItem>, onDismiss: Runnable? = null, above: Boolean = false): Boolean {
+    fun show(context: Context, anchor: View, menu: Menu, onSelected: Consumer<MenuItem>, onDismiss: Runnable? = null, above: Boolean = false, onPopup: Consumer<PopupWindow>? = null): Boolean {
         val activity = activityFor(context) ?: return false
         if (!AnchoredMenuPopup.canShow(context, anchor)) return false
         val items = visibleItems(menu)
@@ -142,6 +142,7 @@ internal object ZeroChillComposeMenu {
             content.disposeComposition()
             owner.close()
         }
+        if (shown) onPopup?.accept(popup)
         return shown
     }
 

@@ -65,7 +65,7 @@ final class CreatorMergeSheet {
         LinearLayout choices = new LinearLayout(activity);
         choices.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(choices);
-        panel.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
+        panel.addView(scroll, new LinearLayout.LayoutParams(-1, Math.min(dp(activity,members.size()*68),Math.max(dp(activity,136),activity.getResources().getDisplayMetrics().heightPixels/3))));
         Runnable[] redraw = new Runnable[1];
         redraw[0] = () -> {
             choices.removeAllViews();

@@ -54,7 +54,7 @@ public final class CrazyShitApplication extends Application implements androidx.
             NotificationCoordinator.initialize(this);
         }
 
-        SmartCacheAutomation.schedule(this,false);
+        SmartCacheAutomation.initialize(this);
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
             @Override
             public void onActivityPreCreated(Activity activity, Bundle savedInstanceState) {

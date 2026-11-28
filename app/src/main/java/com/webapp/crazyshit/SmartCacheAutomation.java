@@ -23,6 +23,59 @@ public final class SmartCacheAutomation extends Worker {
         return mode.isEmpty() || (enabled(c,mode) && owner(c).equals(owner));
     }
     private static boolean any(Context c) { return enabled(c,FAVORITES)||enabled(c,RECENT)||enabled(c,REFRESH); }
+    private static final java.util.concurrent.ScheduledExecutorService REFILL=java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
+    private static final Object REFILL_LOCK=new Object();
+    private static java.util.concurrent.ScheduledFuture<?> pending;
+    private static SharedPreferences.OnSharedPreferenceChangeListener changes;
+    private static android.net.ConnectivityManager.NetworkCallback network;
+    private static android.content.BroadcastReceiver powerChanges;
+    // Coalesce bursts from sync, workers and power changes. Periodic WorkManager is the process-death fallback.
+    static void kick(Context c){
+        Context app=c.getApplicationContext();
+        if(!any(app))return;
+        synchronized(REFILL_LOCK){
+            if(pending!=null&&!pending.isDone())return;
+            pending=REFILL.schedule(()->{
+                synchronized(REFILL_LOCK){pending=null;}
+                try{runOnce(app);}catch(RuntimeException ignored){}
+            },600,TimeUnit.MILLISECONDS);
+        }
+    }
+    static synchronized void initialize(Context context){
+        Context app=context.getApplicationContext();
+        if(changes!=null)return;
+        changes=(prefs,key)->{
+            if("creators".equals(key)||"account_owner".equals(key)||FAVORITES.equals(key)
+                    ||RECENT.equals(key)||REFRESH.equals(key)||SmartCachePolicy.PAUSED.equals(key)
+                    ||SmartCachePolicy.WIFI_ONLY.equals(key)||SmartCachePolicy.CHARGING_ONLY.equals(key)
+                    ||SmartCachePolicy.PROTECT_BATTERY.equals(key)||"storage_limit".equals(key))kick(app);
+        };
+        app.getSharedPreferences("creator_favorites",0).registerOnSharedPreferenceChangeListener(changes);
+        app.getSharedPreferences("smart_cache_settings",0).registerOnSharedPreferenceChangeListener(changes);
+        powerChanges=new android.content.BroadcastReceiver(){
+            @Override public void onReceive(Context c,android.content.Intent intent){kick(app);}
+        };
+        android.content.IntentFilter filter=new android.content.IntentFilter();
+        filter.addAction(android.content.Intent.ACTION_POWER_CONNECTED);
+        filter.addAction(android.content.Intent.ACTION_POWER_DISCONNECTED);
+        filter.addAction(android.content.Intent.ACTION_BATTERY_OKAY);
+        filter.addAction(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
+        filter.addAction(android.content.Intent.ACTION_SCREEN_ON);
+        filter.addAction(android.content.Intent.ACTION_SCREEN_OFF);
+        try{androidx.core.content.ContextCompat.registerReceiver(app,powerChanges,filter,androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED);}catch(RuntimeException ignored){}
+        android.net.ConnectivityManager connectivity=app.getSystemService(android.net.ConnectivityManager.class);
+        if(connectivity!=null)try{
+            network=new android.net.ConnectivityManager.NetworkCallback(){
+                @Override public void onAvailable(android.net.Network n){kick(app);}
+                @Override public void onCapabilitiesChanged(android.net.Network n,android.net.NetworkCapabilities caps){kick(app);}
+            };
+            connectivity.registerDefaultNetworkCallback(network);
+        }catch(RuntimeException ignored){}
+        android.os.PowerManager power=app.getSystemService(android.os.PowerManager.class);
+        if(power!=null&&android.os.Build.VERSION.SDK_INT>=29)
+            try{power.addThermalStatusListener(status->kick(app));}catch(RuntimeException ignored){}
+        schedule(app,false);kick(app);
+    }
     private static String scoped(Context c,String key) { return owner(c)+":"+key; }
     static void suppress(Context c,String key,boolean manual) {
         c.getSharedPreferences(SUPPRESS,0).edit().putLong(scoped(c,key),manual?Long.MAX_VALUE:System.currentTimeMillis()+SmartCacheAutomationPolicy.WEEK).apply();
@@ -46,6 +99,7 @@ public final class SmartCacheAutomation extends Worker {
                     .setRequiresBatteryNotLow(true).setRequiresCharging(true).setRequiresDeviceIdle(true).build();
             wm.enqueueUniquePeriodicWork(IDLE,ExistingPeriodicWorkPolicy.KEEP,
                     new PeriodicWorkRequest.Builder(SmartCacheAutomation.class,6,TimeUnit.HOURS).setConstraints(idle).build());
+            if(immediate)kick(c);
             if (immediate) wm.enqueueUniqueWork(ONCE,ExistingWorkPolicy.KEEP,
                     new OneTimeWorkRequest.Builder(SmartCacheAutomation.class).setConstraints(constraints).build());
         } catch (RuntimeException ignored) {}
@@ -97,7 +151,7 @@ public final class SmartCacheAutomation extends Worker {
         if(!any(c)||SmartCachePolicy.enabled(c,SmartCachePolicy.PAUSED))return;
         PowerManager power=c.getSystemService(PowerManager.class);
         int thermal=power!=null&&android.os.Build.VERSION.SDK_INT>=29?power.getCurrentThermalStatus():0;
-        if(thermal>=3||!SmartCachePolicy.blocked(c,thermal).isEmpty()||SmartCacheStorage.cleanupNeeded(c))return;
+        if(!SmartCachePolicy.blocked(c,thermal).isEmpty()||SmartCacheStorage.cleanupNeeded(c))return;
         ArrayList<JSONObject> records=GalleryIndexWorker.records(c);
         int remaining=GalleryIndexWorker.creatorLimit(c);
         for(JSONObject t:records)if(GalleryIndexWorker.active(t)){
@@ -131,7 +185,9 @@ public final class SmartCacheAutomation extends Worker {
                         &&GalleryIndexWorker.refreshAutomatically(c,t,owner)&&--remaining<=0)return;}
         }
         if(enabled(c,FAVORITES))for(CreatorGallerySpec spec:favorites){
-            if(!suppressed(c,spec.sessionKey,now)&&GalleryIndexWorker.record(c,spec.sessionKey)==null
+            if(SmartCacheStorage.cleanupNeeded(c))return;
+            JSONObject existing=GalleryIndexWorker.record(c,spec.sessionKey);
+            if(!suppressed(c,spec.sessionKey,now)&&(existing==null||GalleryIndexWorker.automationPaused(existing))
                     &&GalleryIndexWorker.prepareAutomatically(c,spec,owner)&&--remaining<=0)return;
         }
         if(enabled(c,RECENT))for(JSONObject v:recent){String key=v.optString("key");

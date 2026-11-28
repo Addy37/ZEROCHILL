@@ -24,7 +24,7 @@ final class GalleryIndexQueue {
         if(thermal>=3)return 1;
         if(playback)return thermal>=2?1:2;
         if(thermal>=2)return 2;
-        return charging&&!screenOn?MAX_ACTIVE:3;
+        return charging?MAX_ACTIVE:3;
     }
     static int fairPreviewSlots(int desired,int running) {
         return Math.min(desired,Math.max(1,MAX_PREVIEW_REQUESTS/Math.max(1,running)));

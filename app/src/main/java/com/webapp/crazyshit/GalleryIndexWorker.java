@@ -253,6 +253,7 @@ public final class GalleryIndexWorker extends Worker {
                             detail.contains("storage") || detail.contains("limit") || detail.contains("checkpoint"));
                 if (!prefs(context).edit().putString(key, value.toString()).commit()) return false;
                 notifyProgress(context, value);
+                if(!GalleryIndexQueue.active(status))SmartCacheAutomation.kick(context);
                 return !CANCELLED.equals(status);
             } catch (Exception ignored) { return false; }
         }
@@ -276,6 +277,7 @@ public final class GalleryIndexWorker extends Worker {
         SmartCachePolicy.set(context,SmartCachePolicy.PAUSED,paused);
         Context app=context.getApplicationContext();
         NOTIFICATION_IO.execute(()->reconcileNotifications(app));
+        if(!paused)SmartCacheAutomation.kick(app);
     }
 
     private static boolean thumbnails(Context context, String key, String token, int count, int ready, int total, boolean finished, int offset) {
@@ -509,6 +511,7 @@ public final class GalleryIndexWorker extends Worker {
             }
             reconcileAfterWorker(app);
             cleanupIfIdle(app);
+            SmartCacheAutomation.kick(app);
         }
     }
 
@@ -726,7 +729,15 @@ public final class GalleryIndexWorker extends Worker {
                 list(task,"urls"), list(task,"images"), list(task,"aliases"), true, SmartCacheAutomation.REFRESH, owner);
     }
 
+    static boolean automationPaused(JSONObject task){
+        return task!=null&&!active(task)&&"Automatic preparation disabled".equals(task.optString("detail"));
+    }
     static boolean prepareAutomatically(Context c, CreatorGallerySpec spec, String owner) {
+        JSONObject prior=read(c,spec.sessionKey);
+        if(automationPaused(prior)&&owner.equals(prior.optString("automationOwner"))){
+            return enqueueInternal(c,spec.sessionKey,prior.optString("session"),spec.item.title,spec.query,spec.profileHint,
+                    spec.cacheKey,spec.seedNames,spec.seedUrls,spec.seedImages,spec.aliases,false,SmartCacheAutomation.FAVORITES,owner);
+        }
         return prepareNew(c,spec.sessionKey,spec.item.title,spec.query,spec.profileHint,spec.cacheKey,
                 spec.seedNames,spec.seedUrls,spec.seedImages,spec.aliases,SmartCacheAutomation.FAVORITES,owner);
     }
