@@ -206,8 +206,7 @@ public class NativeFeedBrowserActivity extends Activity {
     private boolean creatorAvatarPickerMode;
     private boolean loading;
     private TextView galleryIndexAction;
-    private LinearLayout galleryIndexBanner;
-    private SmartCacheProgressView galleryIndexProgress;
+    private android.widget.PopupWindow cacheTip;
     private boolean indexWasActive;
     private int indexSeenPage = -1;
     private int indexSeenCount = -1;
@@ -632,7 +631,10 @@ public class NativeFeedBrowserActivity extends Activity {
                     creatorAliases
             );
             creatorProfile.bindCompactFavorite(compactCreatorFavorite);
-            if(!creatorAvatarPickerMode)creatorProfile.bindCacheProgress(creatorGallerySessionKey);
+            if(!creatorAvatarPickerMode){
+                creatorProfile.bindCacheProgress(creatorGallerySessionKey);
+                galleryIndexAction=creatorProfile.cacheAction(()->{dismissCacheTip();markCacheTipSeen();requestGalleryIndex();});
+            }
             AppBarLayout.LayoutParams profileParams =
                     new AppBarLayout.LayoutParams(-1, dp(CreatorProfileHeader.HERO_HEIGHT_DP));
             profileParams.setScrollFlags(
@@ -661,31 +663,6 @@ public class NativeFeedBrowserActivity extends Activity {
                 creatorAppBar.addView(notificationContext, notificationParams);
             }
 
-            if (!creatorAvatarPickerMode) {
-                galleryIndexBanner = new LinearLayout(this);
-                galleryIndexBanner.setOrientation(LinearLayout.VERTICAL);
-                galleryIndexBanner.setPadding(dp(16), dp(4), dp(16), dp(5));
-                galleryIndexAction = text("Prepare gallery", 14, AppearanceTheme.accent(this));
-                galleryIndexAction.setGravity(Gravity.CENTER_VERTICAL);
-                galleryIndexAction.setTypeface(null, android.graphics.Typeface.BOLD);
-                galleryIndexBanner.addView(galleryIndexAction, new LinearLayout.LayoutParams(-1, dp(38)));
-                galleryIndexProgress = new SmartCacheProgressView(this);
-                galleryIndexProgress.setVisibility(View.GONE);
-                galleryIndexBanner.addView(galleryIndexProgress, new LinearLayout.LayoutParams(-1, dp(10)));
-                android.graphics.drawable.GradientDrawable indexCard = new android.graphics.drawable.GradientDrawable();
-                indexCard.setColor(AppearanceTheme.surface(this));
-                indexCard.setCornerRadius(dp(16));
-                indexCard.setStroke(dp(1), AppearanceTheme.outline(this));
-                galleryIndexBanner.setBackground(new android.graphics.drawable.RippleDrawable(
-                        android.content.res.ColorStateList.valueOf(androidx.core.graphics.ColorUtils.setAlphaComponent(AppearanceTheme.accent(this), 38)), indexCard, null));
-                galleryIndexBanner.setVisibility(View.GONE);
-                galleryIndexBanner.setOnClickListener(v -> requestGalleryIndex());
-                galleryIndexBanner.setFocusable(true);
-                AppBarLayout.LayoutParams indexParams = new AppBarLayout.LayoutParams(-1, -2);
-                indexParams.setMargins(dp(12), dp(4), dp(12), dp(6));
-                creatorAppBar.addView(galleryIndexBanner, indexParams);
-            }
-
             creatorTabs = new TabLayout(this);
             creatorTabs.setBackgroundColor(Color.BLACK);
             creatorTabs.setSelectedTabIndicatorColor(AppearanceTheme.accent(this));
@@ -706,6 +683,7 @@ public class NativeFeedBrowserActivity extends Activity {
                 );
                 creatorProfile.setAlpha(1f - progress);
                 creatorProfile.setExpanded(progress < .99f);
+                if(progress>.2f)dismissCacheTip();
                 boolean showFavorite = progress >= .99f || creatorProfile.isFavoriteOffscreen(verticalOffset);
                 if (showFavorite && compactCreatorFavorite.getVisibility() != View.VISIBLE) {
                     compactCreatorFavorite.setVisibility(View.VISIBLE);
@@ -1702,16 +1680,52 @@ public class NativeFeedBrowserActivity extends Activity {
         }
         indexWasActive = active;
         boolean hasIndex = GalleryIndexWorker.hasRecord(this, creatorGallerySessionKey, bunkrGallerySessionId);
-        String indexLabel = GalleryIndexWorker.label(this, creatorGallerySessionKey, bunkrGallerySessionId);
-        if (!indexLabel.contentEquals(galleryIndexAction.getText())) galleryIndexAction.setText(indexLabel);
-        galleryIndexAction.setTextColor(AppearanceTheme.accent(this));
-        galleryIndexBanner.setVisibility(hasIndex || (!loading && !restoringBrowser && itemCount() > 0)
-                ? View.VISIBLE : View.GONE);
         org.json.JSONObject task = hasIndex ? GalleryIndexWorker.record(this, creatorGallerySessionKey) : null;
-        String status = task == null ? "" : task.optString("status");
-        galleryIndexProgress.setVisibility(View.GONE);
-        galleryIndexProgress.setProgress(task == null ? -1 : SmartCachePresentation.fraction(status, task.optInt("ready"), task.optInt("total")),
-                active && SmartCachePresentation.moving(status, SmartCachePolicy.enabled(this, SmartCachePolicy.PAUSED)));
+        boolean visible=hasIndex||(!loading&&!restoringBrowser&&itemCount()>0);
+        String indexLabel=task==null?"⚡ Prepare gallery ›":GalleryIndexWorker.displayStatus(this,task);
+        if(active&&task!=null){
+            float fraction=SmartCachePresentation.fraction(task.optString("status"),task.optInt("ready"),task.optInt("total"));
+            if(fraction>=0&&!SmartCachePolicy.enabled(this,SmartCachePolicy.PAUSED))
+                indexLabel += " · "+Math.round(fraction*100)+"%";
+        }
+        creatorProfile.renderCacheChip(indexLabel,!hasIndex,visible);
+        if(!visible||hasIndex)dismissCacheTip();
+        else maybeShowCacheTip();
+    }
+
+    private void markCacheTipSeen(){
+        getSharedPreferences("smart_cache_settings",0).edit().putBoolean("creator_prepare_tip_seen_v1",true).apply();
+    }
+
+    private void dismissCacheTip(){
+        if(cacheTip!=null){cacheTip.dismiss();cacheTip=null;}
+    }
+
+    private void maybeShowCacheTip(){
+        if(cacheTip!=null||galleryIndexAction==null||!galleryIndexAction.isShown()||!hasWindowFocus()
+                ||isFinishing()||isDestroyed()||getSharedPreferences("smart_cache_settings",0).getBoolean("creator_prepare_tip_seen_v1",false))return;
+        android.graphics.Rect visible=new android.graphics.Rect();
+        if(!galleryIndexAction.getGlobalVisibleRect(visible)||visible.height()<galleryIndexAction.getHeight())return;
+        LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(16),dp(12),dp(16),dp(8));
+        android.graphics.drawable.GradientDrawable background=new android.graphics.drawable.GradientDrawable();
+        background.setColor(AppearanceTheme.surface(this));background.setCornerRadius(dp(18));
+        background.setStroke(dp(1),AppearanceTheme.accent(this));panel.setBackground(background);
+        int ink=AppearanceTheme.isLight(this)?Color.BLACK:Color.WHITE;
+        TextView heading=text("Less waiting. More watching.",15,ink);
+        heading.setTypeface(null,android.graphics.Typeface.BOLD);panel.addView(heading);
+        TextView hint=text("Prepare this gallery in the background for faster browsing.",13,ink);
+        hint.setPadding(0,dp(6),0,0);panel.addView(hint);
+        TextView done=text("Got it",14,AppearanceTheme.accent(this));done.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        done.setOnClickListener(v->dismissCacheTip());panel.addView(done,new LinearLayout.LayoutParams(-1,dp(44)));
+        android.widget.PopupWindow popup=new android.widget.PopupWindow(panel,
+                Math.min(dp(290),getResources().getDisplayMetrics().widthPixels-dp(24)),-2,false);
+        popup.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        popup.setOutsideTouchable(true);popup.setElevation(dp(8));popup.setClippingEnabled(true);
+        popup.setOnDismissListener(()->{if(cacheTip==popup)cacheTip=null;});
+        cacheTip=popup;
+        try {popup.showAsDropDown(galleryIndexAction,0,dp(4));markCacheTipSeen();}
+        catch(android.view.WindowManager.BadTokenException ignored){cacheTip=null;}
     }
 
     private void load(boolean append) {
@@ -3659,6 +3673,7 @@ public class NativeFeedBrowserActivity extends Activity {
     }
 
     @Override protected void onPause() {
+        dismissCacheTip();
         galleryThumbnailUi.removeCallbacks(indexTick);
         if (creatorProfile != null) creatorProfile.setActive(false);
         if (creatorGalleryReveal != null) creatorGalleryReveal.cancelAndShow();

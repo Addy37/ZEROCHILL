@@ -77,6 +77,22 @@ public final class GalleryIndexQueueChecks {
         check(SmartCachePresentation.browsable("Ready",107));
         check(!SmartCachePresentation.browsable("Fetching",107));
         check(!SmartCachePresentation.browsable("Failed",0));
+        SmartCacheNotificationState progress=new SmartCacheNotificationState();
+        progress.add("Preparing thumbnails","",false,1277,842,1277);
+        check(progress.determinate()&&progress.percent()==65);
+        progress.add("Fetching","",false,150,0,0);
+        check(!progress.determinate()&&progress.percent()==-1&&progress.ready==842);
+        SmartCacheNotificationState two=new SmartCacheNotificationState();
+        two.add("Preparing thumbnails","",false,100,50,100);
+        two.add("Preparing thumbnails","",false,300,250,300);
+        check(two.determinate()&&two.percent()==75);
+        two.add("Ready","",false,999,999,999);
+        check(two.active==2&&two.total==400);
+        SmartCacheNotificationState waiting=new SmartCacheNotificationState();
+        waiting.add("Waiting","Waiting for Wi-Fi",false,5,0,0);
+        check(waiting.allBlocked()&&waiting.waitReason().equals("Waiting for Wi-Fi"));
+        check(SmartCachePresentation.percent(10,0)==-1);
+        check(SmartCachePresentation.percent(20,10)==100);
         System.out.println("GalleryIndexQueue checks passed");
     }
 }

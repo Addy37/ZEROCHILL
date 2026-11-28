@@ -40,6 +40,8 @@
             </intent-filter>
         </service>
 
+        <receiver android:name=".SmartCacheNotificationReceiver" android:exported="false" />
+
         <receiver
             android:name=".UpdateInstallReceiver"
             android:exported="false" />

@@ -92,7 +92,7 @@ public final class SmartCacheActivity extends Activity {
         summary.setPadding(0, dp(5), 0, 0);
         overview.addView(summary);
         pauseAll = action("", () -> {
-            SmartCachePolicy.set(this, SmartCachePolicy.PAUSED, !SmartCachePolicy.enabled(this, SmartCachePolicy.PAUSED));
+            GalleryIndexWorker.setPaused(this, !SmartCachePolicy.enabled(this, SmartCachePolicy.PAUSED));
             refresh();
         });
         top.addView(pauseAll,new LinearLayout.LayoutParams(dp(76),dp(44)));

@@ -227,14 +227,12 @@ public final class GalleryIndexWorker extends Worker {
     }
 
     private static void notifyProgress(Context context, JSONObject value) {
-        int active = 0, waiting = 0;
-        for (JSONObject record : records(context)) if (active(record)) {
-            active++;
-            if (WAITING.equals(record.optString("status"))) waiting++;
-        }
-        GalleryIndexNotifications.update(context, value.optInt("lane"), value.optString("title"),
-                value.optString("status"), value.optInt("items"), value.optInt("ready"),
-                value.optInt("total"), active, waiting);
+        GalleryIndexNotifications.update(context,value,records(context));
+    }
+
+    static void setPaused(Context context,boolean paused){
+        SmartCachePolicy.set(context,SmartCachePolicy.PAUSED,paused);
+        synchronized(LOCK){GalleryIndexNotifications.update(context,null,records(context));}
     }
 
     private static boolean thumbnails(Context context, String key, String token, int count, int ready, int total, boolean finished, int offset) {
