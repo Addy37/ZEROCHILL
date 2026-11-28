@@ -262,9 +262,20 @@ public final class GalleryIndexWorker extends Worker {
         GalleryIndexNotifications.update(context,value,records(context));
     }
 
+    private static final ScheduledExecutorService NOTIFICATION_IO=Executors.newSingleThreadScheduledExecutor();
+    static void reconcileNotifications(Context context){
+        synchronized(LOCK){GalleryIndexNotifications.update(context,null,records(context));}
+    }
+    private static void reconcileAfterWorker(Context context){
+        Context app=context.getApplicationContext();
+        // WorkManager can still own a foreground child notification while doWork is returning.
+        NOTIFICATION_IO.schedule(()->reconcileNotifications(app),400,TimeUnit.MILLISECONDS);
+        NOTIFICATION_IO.schedule(()->reconcileNotifications(app),1800,TimeUnit.MILLISECONDS);
+    }
     static void setPaused(Context context,boolean paused){
         SmartCachePolicy.set(context,SmartCachePolicy.PAUSED,paused);
-        GalleryIndexNotifications.update(context,null,records(context));
+        Context app=context.getApplicationContext();
+        NOTIFICATION_IO.execute(()->reconcileNotifications(app));
     }
 
     private static boolean thumbnails(Context context, String key, String token, int count, int ready, int total, boolean finished, int offset) {
@@ -306,6 +317,7 @@ public final class GalleryIndexWorker extends Worker {
                     update(context,task.optString("key"),token,CANCELLED,task.optInt("items"),"Stopped");
             }
         }
+        reconcileNotifications(context);
     }
 
     private static boolean automaticAllowed(Context context, JSONObject value) {
@@ -495,6 +507,7 @@ public final class GalleryIndexWorker extends Worker {
                     update(app,key,token,CANCELLED,current.optInt("items"),"Stopped");
                 // Admission is released only after the pinned session and preview window are closed.
             }
+            reconcileAfterWorker(app);
             cleanupIfIdle(app);
         }
     }

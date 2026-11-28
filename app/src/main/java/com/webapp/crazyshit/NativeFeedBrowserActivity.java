@@ -1674,11 +1674,10 @@ public class NativeFeedBrowserActivity extends Activity {
                 updateCreatorEmptyState();
             }
         }
-        if (indexWasActive && !active && !loading && GalleryIndexWorker.ready(this, creatorGallerySessionKey, bunkrGallerySessionId)) {
-            BunkrGallerySessionStore.Snapshot prepared = BunkrGallerySessionStore.snapshot(bunkrGallerySessionId);
-            if (prepared != null) replaceBunkrItems(prepared.items);
-        }
-        indexWasActive = active;
+        // Prepared-file events update pending and attached tiles independently of pagination.
+        // Never reset the entire gallery merely because the worker completed.
+        if(!loading)indexWasActive=active;
+        else if(active)indexWasActive=true;
         boolean hasIndex = GalleryIndexWorker.hasRecord(this, creatorGallerySessionKey, bunkrGallerySessionId);
         org.json.JSONObject task = hasIndex ? GalleryIndexWorker.record(this, creatorGallerySessionKey) : null;
         boolean visible=hasIndex||(!loading&&!restoringBrowser&&itemCount()>0);

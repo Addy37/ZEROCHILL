@@ -70,22 +70,19 @@ final class GalleryIndexNotifications {
     static void update(Context c,JSONObject changed,List<JSONObject> records){
         try{
             NotificationManager manager=manager(c);if(manager==null)return;
-            if(changed!=null){
-                String status=changed.optString("status");int id=SUMMARY_ID+1+changed.optInt("lane");
-                if("Fetching".equals(status)||"Preparing thumbnails".equals(status))
-                    manager.notify(id,progress(c,changed.optString("title"),status,changed.optInt("items"),changed.optInt("ready"),changed.optInt("total")));
-                else if(!GalleryIndexQueue.active(status)){
-                    boolean laneRunning=false;
-                    for(JSONObject task:records)if(task.optInt("lane")==changed.optInt("lane")&&
-                        ("Fetching".equals(task.optString("status"))||"Preparing thumbnails".equals(task.optString("status"))))laneRunning=true;
-                    if(!laneRunning)manager.cancel(id);
-                }
-            }
-            if(changed==null) for(JSONObject task:records){
+            JSONObject[] running=new JSONObject[GalleryIndexQueue.MAX_ACTIVE];
+            for(JSONObject task:records){
+                int lane=task.optInt("lane",-1);
+                if(lane<0||lane>=running.length)continue;
                 String status=task.optString("status");
-                if("Fetching".equals(status)||"Preparing thumbnails".equals(status))
-                    manager.notify(SUMMARY_ID+1+task.optInt("lane"),progress(c,task.optString("title"),status,
-                            task.optInt("items"),task.optInt("ready"),task.optInt("total")));
+                if("Fetching".equals(status)||"Preparing thumbnails".equals(status))running[lane]=task;
+            }
+            for(int lane=0;lane<running.length;lane++){
+                JSONObject task=running[lane];
+                int id=SUMMARY_ID+1+lane;
+                if(task==null)manager.cancel(id);
+                else manager.notify(id,progress(c,task.optString("title"),task.optString("status"),
+                        task.optInt("items"),task.optInt("ready"),task.optInt("total")));
             }
             SmartCacheNotificationState state=new SmartCacheNotificationState();
             for(JSONObject task:records)state.add(task.optString("status"),task.optString("detail"),
@@ -105,13 +102,28 @@ final class GalleryIndexNotifications {
                         .setSubText(galleries(state.active)+" · "+number(state.items)+" items found").setOngoing(true);
                 if(!blocked)b.setProgress(state.determinate()?state.total:0,state.determinate()?state.ready:0,!state.determinate());
                 actions(c,b,paused);manager.notify(SUMMARY_ID,b.build());
-            }else if(changed!=null){
-                int items=changed.optInt("items");String status=changed.optString("status");
+            }else{
+                // Reconciliation must never resurrect a completion the user already dismissed.
+                if(changed==null){
+                    boolean stale=false;
+                    for(android.service.notification.StatusBarNotification posted:manager.getActiveNotifications())
+                        if(posted.getId()==SUMMARY_ID&&(posted.getNotification().flags&Notification.FLAG_ONGOING_EVENT)!=0)stale=true;
+                    if(!stale)return;
+                    for(JSONObject task:records)if(!GalleryIndexWorker.active(task)
+                            &&(changed==null||task.optLong("lastUpdated",task.optLong("created"))>=changed.optLong("lastUpdated",changed.optLong("created"))))changed=task;
+                }
+                if(changed==null){manager.cancel(SUMMARY_ID);return;}
+                int items=changed.optInt("items"),ready=changed.optInt("ready"),total=changed.optInt("total");
+                String status=changed.optString("status");
                 boolean loaded=SmartCachePresentation.browsable(status,items);
+                boolean missing=total>0&&ready<total;
+                String heading="Ready".equals(status)?"Gallery ready to browse":loaded?"Gallery available to browse":"Gallery preparation finished";
+                String detail=loaded?SmartCachePresentation.loaded(items)+(missing?" · "+number(total-ready)+" previews missing":""):"Open Smart Cache to view your galleries";
                 NotificationCompat.Builder b=builder(c).setGroupSummary(true)
-                        .setContentTitle(loaded?"Gallery ready to browse":"Gallery preparation finished")
-                        .setContentText(loaded?SmartCachePresentation.loaded(items):"Open Smart Cache to view your galleries")
-                        .setAutoCancel(true).setOngoing(false).addAction(0,loaded?"Start browsing":"View Smart Cache",open(c));
+                        .setContentTitle(heading).setContentText(detail)
+                        .setStyle(new NotificationCompat.BigTextStyle().bigText(detail))
+                        .setProgress(0,0,false).setAutoCancel(true).setOngoing(false)
+                        .addAction(0,loaded?"Start browsing":"View Smart Cache",open(c));
                 manager.notify(SUMMARY_ID,b.build());
             }
         }catch(RuntimeException ignored){/* Notification permission or platform limitations. */}

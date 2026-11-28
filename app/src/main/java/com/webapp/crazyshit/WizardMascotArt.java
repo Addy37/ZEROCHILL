@@ -15,7 +15,7 @@ import android.view.View;
  * Coordinates follow the reference's proportions; only the pose and props move.
  */
 final class WizardMascotArt {
-    static final int SWIPE=0, SEARCH=1, GALLERY=2, STACK=3, SKATE=4, POPCORN=5;
+    static final int SWIPE=0, SEARCH=1, GALLERY=2, STACK=3, SKATE=4, POPCORN=5, LIGHTNING=6;
     private static final int FACE=0xff0b1016, BODY=0xff121920, FEET=0xff161c25;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
@@ -110,6 +110,14 @@ final class WizardMascotArt {
                 hand(c,294,218+action*11,14);
                 line(c,16,221,57,221,accent,4);
                 line(c,5,238,37,238,soft,6);
+                break;
+            case LIGHTNING:
+                // Full character, gripping a bolt beside the face. Keep the original body and facial geometry.
+                path.reset();path.moveTo(353,54);path.lineTo(292,166);path.lineTo(328,166);
+                path.lineTo(302,297);path.lineTo(389,137);path.lineTo(348,137);
+                path.lineTo(377,54);path.close();
+                fillStroke(c,accent,rim,3);
+                hand(c,111,246,-26);hand(c,329,210,24);
                 break;
             default:
                 hand(c,111,246,-26);

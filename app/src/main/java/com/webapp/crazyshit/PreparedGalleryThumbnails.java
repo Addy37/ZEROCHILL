@@ -19,6 +19,31 @@ final class PreparedGalleryThumbnails {
     private static final int SIZE = 384;
     private static final java.util.Map<String, Long> COOLDOWNS = new java.util.HashMap<>();
 
+    interface Listener { void onPrepared(java.util.Map<String,File> files); }
+    private static final Object EVENTS=new Object();
+    private static final java.util.Set<Listener> LISTENERS=new java.util.LinkedHashSet<>();
+    private static final java.util.Map<String,File> PUBLISHED=new java.util.LinkedHashMap<>();
+    private static final android.os.Handler MAIN=new android.os.Handler(android.os.Looper.getMainLooper());
+    private static boolean deliveryPosted;
+    static void addListener(Listener listener){synchronized(EVENTS){LISTENERS.add(listener);}}
+    static void removeListener(Listener listener){synchronized(EVENTS){LISTENERS.remove(listener);if(LISTENERS.isEmpty())PUBLISHED.clear();}}
+    private static void published(NativeContentItem item,File file){
+        synchronized(EVENTS){
+            if(LISTENERS.isEmpty())return;
+            PUBLISHED.put(item.url,file);
+            if(deliveryPosted)return;
+            deliveryPosted=true;
+        }
+        MAIN.postDelayed(()->{
+            java.util.Map<String,File> batch;
+            java.util.List<Listener> listeners;
+            synchronized(EVENTS){
+                batch=new java.util.LinkedHashMap<>(PUBLISHED);PUBLISHED.clear();deliveryPosted=false;
+                listeners=new java.util.ArrayList<>(LISTENERS);
+            }
+            for(Listener listener:listeners)listener.onPrepared(batch);
+        },80);
+    }
     private PreparedGalleryThumbnails() {}
 
     private static File directory(Context context) {
@@ -177,6 +202,7 @@ final class PreparedGalleryThumbnails {
                 if (!temporary.renameTo(destination)) throw new IOException("Preview cache write failed");
                 SmartCacheStorage.record(previous, destination.length());
             }
+            published(item,destination);
         } finally { temporary.delete(); }
     }
 }
