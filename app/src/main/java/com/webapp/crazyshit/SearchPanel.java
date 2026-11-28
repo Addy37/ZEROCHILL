@@ -138,7 +138,7 @@ final class SearchPanel {
     private LinearLayout recentPanel;
     private View recentLayer;
     private View searchFooter;
-    private List<NativeContentItem> creatorResults = new ArrayList<>();
+    private OnlyFapResultSnapshot creatorSnapshot = OnlyFapResultSnapshot.EMPTY;
     private OnlyFapSearchSource onlyFapSource = OnlyFapSearchSource.ALL;
     private boolean creatorSearchFailed;
     private TextView searchState;
@@ -397,7 +397,7 @@ final class SearchPanel {
         String query = value.trim();
         if (!query.equals(activeQuery)) {
             activeQuery = "";
-            creatorResults = new ArrayList<>();
+            creatorSnapshot = OnlyFapResultSnapshot.EMPTY;
             clearResults();
         }
         if (query.isEmpty()) {
@@ -487,7 +487,7 @@ final class SearchPanel {
         bunkrHasNext = false;
         baddieResults = new ArrayList<>();
         library = new ArrayList<>();
-        creatorResults = new ArrayList<>();
+        creatorSnapshot = OnlyFapResultSnapshot.EMPTY;
         restoredScroll = null;
         if (recycler != null) recycler.scrollToPosition(0);
     }
@@ -745,6 +745,7 @@ final class SearchPanel {
             OnlyFapSearchSource creatorSource = OnlyFapSearchSource.fromId(option.id);
             chip.setContentDescription(eromeChoice ? "Erome preference " + choice.label :
                     onlyFapChoice ? "OnlyFap source " + creatorSource.label : option.label);
+            if (onlyFapChoice) chip.setTag(creatorSource);
             chip.setOnClickListener(eromeChoice ? v -> chooseEromePreference(choice, v)
                     : onlyFapChoice ? v -> chooseOnlyFapSource(creatorSource, v) : null);
             ZeroChillUi.styleSourceRailChip(chip, eromeChoice && choice == selected
@@ -759,14 +760,22 @@ final class SearchPanel {
         if (destroyed || scope != Scope.ONLYFAP || selected == onlyFapSource) return;
         haptic(source);
         onlyFapSource = selected;
-        refreshControls();
-        publishCreators(null);
+        // Keep the existing chip views and touch targets in place.
+        if (controls != null) for (int i = 0; i < controls.getChildCount(); i++) {
+            View child = controls.getChildAt(i);
+            boolean active = child.getTag() == selected;
+            if (child instanceof TextView && child.isSelected() != active)
+                ZeroChillUi.styleSourceRailChip((TextView) child, active);
+        }
+        // No search, merge, provider classification or DiffUtil pass on a chip tap.
+        if (onlyFapAdapter != null) onlyFapAdapter.switchSource(visibleCreators());
         showCreatorSearchStatus();
+        restoredScroll = null;
         if (recycler != null) recycler.scrollToPosition(0);
     }
 
     private List<NativeContentItem> visibleCreators() {
-        return onlyFapSource.filter(creatorResults);
+        return creatorSnapshot.results(onlyFapSource);
     }
 
     private void showCreatorSearchStatus() {
@@ -897,10 +906,8 @@ final class SearchPanel {
         activity.startActivity(NativeFeedBrowserActivity.createCreatorGallery(activity, item));
     }
 
-    private void publishCreators(List<NativeContentItem> next) {
-        // Merge before trimming so a large local index cannot crowd out live provider rows.
-        creatorResults = OnlyFapCreatorResults.prioritizeConfirmed(
-                OnlyFapCreatorResults.merge(creatorResults, next, 160), 80);
+    private void publishCreators(OnlyFapResultSnapshot snapshot) {
+        creatorSnapshot = snapshot;
         List<NativeContentItem> visible = visibleCreators();
         if (!visible.isEmpty() && !firstResultsRecorded && searchStarted > 0L) {
             firstResultsRecorded = true;
@@ -918,8 +925,8 @@ final class SearchPanel {
     private void startOnlyFapSearch(String query) {
         cancelSearchWork();
         applyScopeAdapter();
-        creatorResults = new ArrayList<>();
-        if (onlyFapAdapter != null) onlyFapAdapter.replace(creatorResults);
+        creatorSnapshot = OnlyFapResultSnapshot.EMPTY;
+        if (onlyFapAdapter != null) onlyFapAdapter.replace(visibleCreators());
         activeQuery = query.trim();
         beginSearchTrace();
         final String requestedQuery = activeQuery;
@@ -939,11 +946,13 @@ final class SearchPanel {
                     CreatorCatalog.matching(activity.getApplicationContext(), requestedQuery, false, 60), 60);
             local.sort(java.util.Comparator.comparingInt((NativeContentItem item) -> index.rank(item, requestedQuery))
                     .thenComparing(item -> CreatorNameMatcher.normalized(item.title)));
+            final OnlyFapResultSnapshot initial = OnlyFapResultSnapshot.EMPTY.append(local);
+            final OnlyFapResultSnapshot[] accumulated = {initial};
             long localElapsed = android.os.SystemClock.elapsedRealtime() - searchStarted;
             activity.runOnUiThread(() -> {
                 if (!delivers(token, requestedScope, requestedQuery)) return;
                 searchSourceTimings.put("Local creator index", localElapsed);
-                publishCreators(local);
+                publishCreators(initial);
                 showCreatorSearchStatus();
             });
             List<NativeContentItem> result = null;
@@ -951,23 +960,28 @@ final class SearchPanel {
             try {
                 result = creatorSearch.searchAllCreators(activity, requestedQuery, 80, (partial, complete) -> {
                     if (complete || partial == null || partial.isEmpty()) return;
+                    OnlyFapResultSnapshot next = accumulated[0].append(partial);
+                    accumulated[0] = next;
                     activity.runOnUiThread(() -> {
                         if (!delivers(token, requestedScope, requestedQuery)) return;
-                        publishCreators(partial);
+                        publishCreators(next);
                         showCreatorSearchStatus();
                     });
                 });
             } catch (Exception ignored) { }
             List<NativeContentItem> creators = result;
+            OnlyFapResultSnapshot finished = accumulated[0].append(creators);
             boolean sourcesComplete = creatorSearch.wasComplete();
+            // Catalog decoding and serialization can be costly on large saved catalogs.
+            if (creators != null && !Thread.currentThread().isInterrupted())
+                CreatorCatalog.remember(activity.getApplicationContext(), creators);
             long sourceElapsed = android.os.SystemClock.elapsedRealtime() - searchStarted;
             activity.runOnUiThread(() -> {
                 if (!delivers(token, requestedScope, requestedQuery)) return;
                 searchSourceTimings.put("Creator sources", sourceElapsed);
-                if (creators != null) CreatorCatalog.remember(activity.getApplicationContext(), creators);
                 pendingSources = 0;
                 creatorSearchFailed = creators == null || !sourcesComplete;
-                publishCreators(creators);
+                publishCreators(finished);
                 searchCompletedMs = android.os.SystemClock.elapsedRealtime() - searchStarted;
                 AppPerformance.record("Search complete", searchCompletedMs);
                 progress.setVisibility(View.GONE);
@@ -1835,7 +1849,7 @@ final class SearchPanel {
         state.putString("snapshot", snapshotId);
         state.putBoolean("preview", previewMode);
         if (adapter != null) adapter.saveOrder(state);
-        try { state.putString("creators", ContentItemCodec.encodeList(creatorResults, 80).toString()); }
+        try { state.putString("creators", ContentItemCodec.encodeList(creatorSnapshot.results(OnlyFapSearchSource.ALL), 80).toString()); }
         catch (Exception ignored) { }
         state.putParcelable("scroll", recycler.getLayoutManager().onSaveInstanceState());
         if (scope != Scope.ONLYFAP && scope != Scope.LIBRARY) saveSnapshot();

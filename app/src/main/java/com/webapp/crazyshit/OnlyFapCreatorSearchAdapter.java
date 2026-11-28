@@ -94,6 +94,13 @@ final class OnlyFapCreatorSearchAdapter
         diff.dispatchUpdatesTo(this);
     }
 
+    void switchSource(List<NativeContentItem> next) {
+        items = next == null ? new ArrayList<>() : next;
+        // These are already-published results, not a new search entrance.
+        for (NativeContentItem item : items) fades.markRevealed(creatorKey(item));
+        notifyDataSetChanged();
+    }
+
     boolean isEmpty() {
         return items.isEmpty();
     }
@@ -282,13 +289,16 @@ final class OnlyFapCreatorSearchAdapter
         holder.card.setContentDescription(item.title + ", OnlyFap creator");
         holder.card.setOnClickListener(v -> open.accept(item));
         SearchResultFavorites.bind(holder.favorite, holder.card, item);
-        if (!OnlyFapCreatorResults.unresolved(item)) CreatorGalleryPreloader.warm(
-                holder.card.getContext(),
-                item,
-                position < 3
-                        ? CreatorGalleryPreloader.PRIORITY_HIGH
-                        : CreatorGalleryPreloader.PRIORITY_NORMAL
-        );
+        if (holder.warm != null) holder.card.removeCallbacks(holder.warm);
+        holder.warm = () -> {
+            if (holder.bound != item || !holder.card.isAttachedToWindow()
+                    || OnlyFapCreatorResults.unresolved(item)) return;
+            CreatorGalleryPreloader.warm(holder.card.getContext(), item,
+                    position < 3 ? CreatorGalleryPreloader.PRIORITY_HIGH
+                            : CreatorGalleryPreloader.PRIORITY_NORMAL);
+        };
+        // Do not launch speculative gallery setup in the category layout traversal.
+        holder.card.postDelayed(holder.warm, 220L);
 
         if (holder.portrait && holder.avatar instanceof GlobalSearchAdapter.RatioImage) {
             holder.card.setRadius(0f);
@@ -318,6 +328,8 @@ final class OnlyFapCreatorSearchAdapter
 
     @Override
     public void onViewRecycled(@NonNull Holder holder) {
+        if (holder.warm != null) holder.card.removeCallbacks(holder.warm);
+        holder.warm = null;
         CreatorGalleryPreloader.cancelQueued(holder.bound);
         holder.bound = null;
         SearchResultFades.recycle(holder.card);
@@ -465,6 +477,7 @@ final class OnlyFapCreatorSearchAdapter
         final TextView meta;
         final TextView favorite;
         String imageUrl;
+        Runnable warm;
         NativeContentItem bound;
         boolean portrait;
 
