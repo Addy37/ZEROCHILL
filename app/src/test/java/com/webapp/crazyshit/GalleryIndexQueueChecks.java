@@ -79,7 +79,7 @@ public final class GalleryIndexQueueChecks {
         check(!SmartCachePresentation.browsable("Failed",0));
         SmartCacheNotificationState progress=new SmartCacheNotificationState();
         progress.add("Preparing thumbnails","",false,1277,842,1277);
-        check(progress.determinate()&&progress.percent()==65);
+        check(progress.determinate()&&progress.percent()==66);
         progress.add("Fetching","",false,150,0,0);
         check(!progress.determinate()&&progress.percent()==-1&&progress.ready==842);
         SmartCacheNotificationState two=new SmartCacheNotificationState();

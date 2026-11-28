@@ -81,6 +81,12 @@ final class GalleryIndexNotifications {
                     if(!laneRunning)manager.cancel(id);
                 }
             }
+            if(changed==null) for(JSONObject task:records){
+                String status=task.optString("status");
+                if("Fetching".equals(status)||"Preparing thumbnails".equals(status))
+                    manager.notify(SUMMARY_ID+1+task.optInt("lane"),progress(c,task.optString("title"),status,
+                            task.optInt("items"),task.optInt("ready"),task.optInt("total")));
+            }
             SmartCacheNotificationState state=new SmartCacheNotificationState();
             for(JSONObject task:records)state.add(task.optString("status"),task.optString("detail"),
                     task.optBoolean("refreshPending"),task.optInt("items"),task.optInt("ready"),task.optInt("total"));

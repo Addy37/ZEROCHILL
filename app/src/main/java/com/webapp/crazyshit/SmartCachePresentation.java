@@ -34,7 +34,7 @@ final class SmartCachePresentation {
     }
     static int percent(int ready,int total) {
         if(total<=0)return -1;
-        return (int)Math.min(100L,Math.max(0L,100L*ready/total));
+        return (int)Math.min(100L,Math.max(0L,(100L*ready+total/2L)/total));
     }
     static boolean moving(String status, boolean paused) {
         return !paused && ("Fetching".equals(status) || "Preparing thumbnails".equals(status));

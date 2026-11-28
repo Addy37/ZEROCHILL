@@ -232,7 +232,7 @@ public final class GalleryIndexWorker extends Worker {
 
     static void setPaused(Context context,boolean paused){
         SmartCachePolicy.set(context,SmartCachePolicy.PAUSED,paused);
-        synchronized(LOCK){GalleryIndexNotifications.update(context,null,records(context));}
+        GalleryIndexNotifications.update(context,null,records(context));
     }
 
     private static boolean thumbnails(Context context, String key, String token, int count, int ready, int total, boolean finished, int offset) {
