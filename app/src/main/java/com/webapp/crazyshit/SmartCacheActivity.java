@@ -26,7 +26,8 @@ import java.util.Locale;
 public final class SmartCacheActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final java.util.concurrent.ExecutorService io = java.util.concurrent.Executors.newSingleThreadExecutor();
-    private LinearLayout cards;
+    private LinearLayout cards, dashboard;
+    private boolean showingSettings;
     private TextView usage, summary, pauseAll, headline;
     private SmartCacheProgressView storage;
     private String last = "";
@@ -50,6 +51,7 @@ public final class SmartCacheActivity extends Activity {
         muted = light ? 0xff575e68 : 0xffa5aab5;
         surface = AppearanceTheme.surface(this);
         LinearLayout root = vertical();
+        dashboard=root;
         root.setBackgroundColor(ZeroChillUi.background(this));
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> {
             androidx.core.graphics.Insets safe = insets.getInsets(WindowInsetsCompat.Type.systemBars()
@@ -77,22 +79,23 @@ public final class SmartCacheActivity extends Activity {
         scroll.addView(body);
         LinearLayout overview = card();
         headline = text("Smart Cache", 21, accent, true);
-        overview.addView(headline);
-        overview.addView(text("Less waiting. More watching.", 14, muted, false));
+        LinearLayout top=horizontal(); top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(headline,new LinearLayout.LayoutParams(0,-2,1));
+        overview.addView(top);
         storage = new SmartCacheProgressView(this);
         LinearLayout.LayoutParams storageParams = new LinearLayout.LayoutParams(-1, dp(14));
-        storageParams.topMargin = dp(10);
+        storageParams.topMargin = dp(3);
         overview.addView(storage, storageParams);
         usage = text("Checking storage…", 12, muted, false);
         overview.addView(usage);
         summary = text("", 14, ink, true);
-        summary.setPadding(0, dp(10), 0, 0);
+        summary.setPadding(0, dp(5), 0, 0);
         overview.addView(summary);
         pauseAll = action("", () -> {
             SmartCachePolicy.set(this, SmartCachePolicy.PAUSED, !SmartCachePolicy.enabled(this, SmartCachePolicy.PAUSED));
             refresh();
         });
-        overview.addView(pauseAll, new LinearLayout.LayoutParams(-1, dp(42)));
+        top.addView(pauseAll,new LinearLayout.LayoutParams(dp(76),dp(44)));
         body.addView(overview);
         cards = vertical();
         body.addView(cards);
@@ -110,41 +113,76 @@ public final class SmartCacheActivity extends Activity {
     @Override protected void onDestroy() { io.shutdownNow(); super.onDestroy(); }
 
     private void showSettings() {
-        new android.app.AlertDialog.Builder(this).setTitle("Smart Cache settings")
-                .setItems(new String[]{"Prepare automatically", "Storage limit", "Connection and battery", "Automatic cleanup"}, (dialog, which) -> {
-                    if (which == 0) chooseAutomation();
-                    else if (which == 1) chooseLimit();
-                    else if (which == 2) choosePreparationPreferences();
-                    else chooseCleanup();
-                }).setNegativeButton("Close", null).show();
+        showingSettings=true;
+        LinearLayout root=vertical();
+        root.setBackgroundColor(ZeroChillUi.background(this));
+        ViewCompat.setOnApplyWindowInsetsListener(root,(view,insets)->{
+            androidx.core.graphics.Insets safe=insets.getInsets(WindowInsetsCompat.Type.systemBars()|WindowInsetsCompat.Type.displayCutout());
+            view.setPadding(safe.left,safe.top,safe.right,safe.bottom); return insets;
+        });
+        LinearLayout header=horizontal(); header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView back=action("‹",this::closeSettings); back.setContentDescription("Back");
+        header.addView(back,new LinearLayout.LayoutParams(dp(48),dp(56)));
+        header.addView(text("Smart Cache settings",22,ink,true),new LinearLayout.LayoutParams(0,-2,1));
+        root.addView(header);
+        ScrollView scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout body=vertical();body.setPadding(dp(16),dp(8),dp(16),dp(24));scroll.addView(body);
+        android.content.SharedPreferences prefs=getSharedPreferences("smart_cache_settings",0);
+        LinearLayout auto=settingsGroup(body,"Automatic preparation");
+        settingSwitch(auto,"Favorite creators",SmartCacheAutomation.enabled(this,SmartCacheAutomation.FAVORITES),v->{
+            prefs.edit().putBoolean(SmartCacheAutomation.FAVORITES,v).apply();SmartCacheAutomation.schedule(this,true);
+        });
+        settingSwitch(auto,"Creators I visit often",SmartCacheAutomation.enabled(this,SmartCacheAutomation.RECENT),v->{
+            prefs.edit().putBoolean(SmartCacheAutomation.RECENT,v).apply();if(!v)SmartCacheAutomation.clearRecent(this);SmartCacheAutomation.schedule(this,true);
+        });
+        settingSwitch(auto,"Check for new content",SmartCacheAutomation.enabled(this,SmartCacheAutomation.REFRESH),v->{
+            prefs.edit().putBoolean(SmartCacheAutomation.REFRESH,v).apply();SmartCacheAutomation.schedule(this,true);
+        });
+        LinearLayout connection=settingsGroup(body,"Connection & battery");
+        settingSwitch(connection,"Wi-Fi only",SmartCachePolicy.enabled(this,SmartCachePolicy.WIFI_ONLY),v->SmartCachePolicy.set(this,SmartCachePolicy.WIFI_ONLY,v));
+        settingSwitch(connection,"Only while charging",SmartCachePolicy.enabled(this,SmartCachePolicy.CHARGING_ONLY),v->SmartCachePolicy.set(this,SmartCachePolicy.CHARGING_ONLY,v));
+        settingSwitch(connection,"Protect battery",SmartCachePolicy.enabled(this,SmartCachePolicy.PROTECT_BATTERY),v->SmartCachePolicy.set(this,SmartCachePolicy.PROTECT_BATTERY,v));
+        LinearLayout storageGroup=settingsGroup(body,"Storage");
+        storageGroup.addView(text("Maximum storage",14,ink,true));
+        android.widget.RadioGroup limits=new android.widget.RadioGroup(this);
+        limits.setOrientation(LinearLayout.VERTICAL);
+        int selected=SmartCacheStorage.selected(this);
+        for(int x=0;x<SmartCacheStorage.LABELS.length;x++){
+            android.widget.RadioButton option=new android.widget.RadioButton(this);
+            option.setId(View.generateViewId());option.setText(SmartCacheStorage.LABELS[x]);option.setTextColor(ink);
+            option.setButtonTintList(ColorStateList.valueOf(accent));
+            limits.addView(option,new LinearLayout.LayoutParams(-1,dp(40)));
+            if(x==selected)limits.check(option.getId());
+        }
+        limits.setOnCheckedChangeListener((group,id)->{
+            for(int x=0;x<group.getChildCount();x++)if(group.getChildAt(x).getId()==id){
+                SmartCacheStorage.setLimit(this,x);io.execute(()->GalleryIndexWorker.cleanupIfIdle(getApplicationContext()));break;
+            }
+        });
+        storageGroup.addView(limits);
+        settingSwitch(storageGroup,"Automatic cleanup",prefs.getBoolean("automatic_cleanup",true),v->{
+            prefs.edit().putBoolean("automatic_cleanup",v).apply();if(v)io.execute(()->GalleryIndexWorker.cleanupIfIdle(getApplicationContext()));
+        });
+        setContentView(root);ViewCompat.requestApplyInsets(root);
     }
 
-    private void chooseAutomation() {
-        String[] keys={SmartCacheAutomation.FAVORITES,SmartCacheAutomation.RECENT,SmartCacheAutomation.REFRESH};
-        boolean[] selected=new boolean[keys.length];
-        for(int i=0;i<keys.length;i++) selected[i]=SmartCacheAutomation.enabled(this,keys[i]);
-        new android.app.AlertDialog.Builder(this).setTitle("Prepare automatically")
-                .setMultiChoiceItems(new String[]{"Favorite creators","Creators I visit often","Check for new content"},selected,
-                        (dialog,which,checked)->selected[which]=checked)
-                .setPositiveButton("Save",(dialog,which)->{
-                    android.content.SharedPreferences.Editor edit=getSharedPreferences("smart_cache_settings",0).edit();
-                    for(int i=0;i<keys.length;i++)edit.putBoolean(keys[i],selected[i]);
-                    edit.apply();
-                    if(!selected[1])SmartCacheAutomation.clearRecent(this);
-                    SmartCacheAutomation.schedule(this,true);
-                    refresh();
-                }).setNegativeButton("Cancel",null).show();
+    private LinearLayout settingsGroup(LinearLayout body,String name){
+        TextView heading=text(name,14,accent,true);heading.setPadding(0,dp(14),0,dp(6));body.addView(heading);
+        LinearLayout group=card();body.addView(group);return group;
     }
-
-    private void chooseCleanup() {
-        android.content.SharedPreferences settings = getSharedPreferences("smart_cache_settings", 0);
-        new android.app.AlertDialog.Builder(this).setTitle("Automatic cleanup")
-                .setSingleChoiceItems(new String[]{"On", "Off"}, settings.getBoolean("automatic_cleanup", true) ? 0 : 1, (dialog, which) -> {
-                    settings.edit().putBoolean("automatic_cleanup", which == 0).apply();
-                    dialog.dismiss();
-                    if (which == 0) io.execute(() -> GalleryIndexWorker.cleanupIfIdle(getApplicationContext()));
-                }).setNegativeButton("Cancel", null).show();
+    private void settingSwitch(LinearLayout group,String name,boolean checked,java.util.function.Consumer<Boolean> callback){
+        androidx.appcompat.widget.SwitchCompat toggle=new androidx.appcompat.widget.SwitchCompat(this);
+        toggle.setText(name);toggle.setTextColor(ink);toggle.setTextSize(15);
+        toggle.setThumbTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{accent,muted}));
+        toggle.setTrackTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},
+                new int[]{androidx.core.graphics.ColorUtils.setAlphaComponent(accent,110),AppearanceTheme.outline(this)}));
+        toggle.setChecked(checked);toggle.setOnCheckedChangeListener((button,value)->callback.accept(value));
+        group.addView(toggle,new LinearLayout.LayoutParams(-1,dp(48)));
     }
+    private void closeSettings(){
+        showingSettings=false;setContentView(dashboard);ViewCompat.requestApplyInsets(dashboard);last="";refresh();
+    }
+    @Override public void onBackPressed(){if(showingSettings)closeSettings();else super.onBackPressed();}
 
     private void chooseGalleries() {
         if (selecting || io.isShutdown()) return;
@@ -194,30 +232,8 @@ public final class SmartCacheActivity extends Activity {
         });
     }
 
-    private void chooseLimit() {
-        new android.app.AlertDialog.Builder(this).setTitle("Maximum cache storage")
-                .setSingleChoiceItems(SmartCacheStorage.LABELS, SmartCacheStorage.selected(this), (dialog, which) -> {
-                    SmartCacheStorage.setLimit(this, which);
-                    io.execute(() -> GalleryIndexWorker.cleanupIfIdle(getApplicationContext()));
-                    dialog.dismiss();
-                    refresh();
-                }).setNegativeButton("Cancel", null).show();
-    }
-
-    private void choosePreparationPreferences() {
-        String[] keys = {SmartCachePolicy.WIFI_ONLY, SmartCachePolicy.CHARGING_ONLY, SmartCachePolicy.PROTECT_BATTERY};
-        boolean[] selected = new boolean[keys.length];
-        for (int i = 0; i < keys.length; i++) selected[i] = SmartCachePolicy.enabled(this, keys[i]);
-        new android.app.AlertDialog.Builder(this).setTitle("Preparation preferences")
-                .setMultiChoiceItems(new String[]{"Wi-Fi only (disable to allow mobile data)", "Charging only", "Pause on low battery or Battery Saver"}, selected,
-                        (dialog, which, checked) -> selected[which] = checked)
-                .setPositiveButton("Save", (dialog, which) -> {
-                    for (int i = 0; i < keys.length; i++) SmartCachePolicy.set(this, keys[i], selected[i]);
-                    refresh();
-                }).setNegativeButton("Cancel", null).show();
-    }
-
     private void refresh() {
+        if(showingSettings)return;
         boolean paused = SmartCachePolicy.enabled(this, SmartCachePolicy.PAUSED);
         headline.setText(paused ? "Smart Cache paused" : "Smart Cache is on");
         pauseAll.setText(paused ? "Resume" : "Pause");
@@ -229,6 +245,7 @@ public final class SmartCacheActivity extends Activity {
                     reading = false;
                     if (isDestroyed()) return;
                     usage.setText(formatBytes(used) + " used" + (cap == 0 ? " · No limit" : " · " + formatBytes(cap) + " limit"));
+                    storage.setVisibility(cap==0?View.GONE:View.VISIBLE);
                     storage.setProgress(cap == 0 ? 0f : Math.min(1f, used / (float) cap), false);
                 });
             });
@@ -243,12 +260,13 @@ public final class SmartCacheActivity extends Activity {
         for (JSONObject task : tasks) {
             String status = task.optString("status");
             if (GalleryIndexWorker.active(task)) active.add(task);
-            else if ("Ready".equals(status)) ready.add(task);
+            else if (SmartCachePresentation.browsable(status,task.optInt("items"))) ready.add(task);
             else other.add(task);
             // Do not recreate artwork and animations on every progress event.
             version.append('|').append(task.optString("key")).append(':')
                     .append(GalleryIndexWorker.active(task) ? "active" : status)
-                    .append(':').append(task.optBoolean("pinned")).append(':').append(task.optInt("newItems"));
+                    .append(':').append(task.optBoolean("pinned")).append(':').append(task.optInt("newItems"))
+                    .append(':').append(GalleryIndexWorker.active(task)?0:task.optInt("items"));
         }
         summary.setText(ready.size() + " ready  ·  " + active.size() + " getting ready");
         if (last.equals(version.toString())) return;
@@ -280,14 +298,14 @@ public final class SmartCacheActivity extends Activity {
             if (shown < ready.size()) cards.addView(action("Show more", () -> { showReady += 12; refresh(); }), new LinearLayout.LayoutParams(-1, dp(44)));
         }
         if (!other.isEmpty()) {
-            section("Needs attention");
+            section("Try again");
             for (JSONObject task : other) addActive(task);
         }
     }
 
     private void section(String title) {
         TextView heading = text(title, 19, ink, true);
-        heading.setPadding(0, dp(24), 0, dp(10));
+        heading.setPadding(0, dp(14), 0, dp(6));
         cards.addView(heading);
     }
 
@@ -322,19 +340,19 @@ public final class SmartCacheActivity extends Activity {
     private LinearLayout readyTile(JSONObject task) {
         LinearLayout tile = vertical();
         android.widget.ImageView image = avatar(task, false);
-        tile.addView(image, new LinearLayout.LayoutParams(-1, dp(108)));
+        tile.addView(image, new LinearLayout.LayoutParams(-1, dp(92)));
         TextView name = text(task.optString("title", "Gallery"), 13, ink, true);
         name.setMaxLines(2); name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         tile.addView(name, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout footer = horizontal();
         footer.setGravity(Gravity.CENTER_VERTICAL);
-        String label = task.optInt("newItems") > 0 ? "+" + task.optInt("newItems") + " new" : task.optBoolean("pinned") ? "Kept ready" : "Ready";
+        String label = task.optInt("newItems") > 0 ? "+" + task.optInt("newItems") + " new" : SmartCachePresentation.loaded(task.optInt("items"));
         TextView state = text(label, 11, accent, true);
         state.setSingleLine(true);
         footer.addView(state, new LinearLayout.LayoutParams(0, -2, 1));
         TextView more = action("⋮", () -> taskMenu(task.optString("key")));
         more.setContentDescription("Gallery options");
-        footer.addView(more, new LinearLayout.LayoutParams(dp(36), dp(44)));
+        footer.addView(more, new LinearLayout.LayoutParams(dp(32), dp(40)));
         tile.addView(footer);
         tile.setOnClickListener(v -> open(task.optString("key")));
         return tile;
@@ -399,7 +417,7 @@ public final class SmartCacheActivity extends Activity {
             labels.add("Stop preparing"); actions.add(() -> { GalleryIndexWorker.cancel(this, task); refresh(); });
         } else {
             boolean ready = "Ready".equals(task.optString("status"));
-            labels.add(ready ? "Check for new content" : "Try again");
+            labels.add(SmartCachePresentation.browsable(task.optString("status"),task.optInt("items")) ? "Check for new content" : "Try again");
             actions.add(() -> {
                 boolean queued = ready ? GalleryIndexWorker.refresh(this, task) : GalleryIndexWorker.retry(this, task);
                 if (!queued) Toast.makeText(this, "Could not prepare gallery", Toast.LENGTH_SHORT).show();
@@ -409,21 +427,52 @@ public final class SmartCacheActivity extends Activity {
                 labels.add("Remove cache"); actions.add(() -> confirmRemove(key));
             }
         }
-        new android.app.AlertDialog.Builder(this).setTitle(task.optString("title", "Gallery"))
-                .setItems(labels.toArray(new String[0]), (dialog, which) -> actions.get(which).run())
-                .setNegativeButton("Close", null).show();
+        com.google.android.material.bottomsheet.BottomSheetDialog sheet=new com.google.android.material.bottomsheet.BottomSheetDialog(this);
+        LinearLayout panel=sheetPanel(sheet,task.optString("title","Gallery"));
+        panel.addView(text(GalleryIndexWorker.displayStatus(this,task),13,muted,false));
+        for(int x=0;x<labels.size();x++){
+            final int index=x;
+            TextView row=action(labels.get(x),()->{sheet.dismiss();actions.get(index).run();});
+            row.setGravity(Gravity.CENTER_VERTICAL);row.setTextColor(labels.get(x).equals("Remove cache")?0xfff87171:ink);
+            panel.addView(row,new LinearLayout.LayoutParams(-1,dp(48)));
+        }
+        showSheet(sheet,panel);
     }
 
     private void confirmRemove(String key) {
-        new android.app.AlertDialog.Builder(this).setTitle("Remove prepared gallery?")
-                .setMessage("Only prepared previews and gallery data are removed. Favorites, history and downloads stay.")
-                .setPositiveButton("Remove", (dialog, which) -> io.execute(() -> {
+        com.google.android.material.bottomsheet.BottomSheetDialog sheet=new com.google.android.material.bottomsheet.BottomSheetDialog(this);
+        LinearLayout panel=sheetPanel(sheet,"Remove prepared gallery?");
+        panel.addView(text("Favorites, history and downloads stay.",14,muted,false));
+        TextView remove=action("Remove",()->{sheet.dismiss();io.execute(() -> {
                     boolean removed = GalleryIndexWorker.remove(getApplicationContext(), key);
                     runOnUiThread(() -> { if (!isDestroyed()) {
                         if (!removed) Toast.makeText(this, "Finish active preparations or stop keeping this gallery ready first", Toast.LENGTH_SHORT).show();
                         refresh();
                     }});
-                })).setNegativeButton("Cancel", null).show();
+                });});
+        remove.setTextColor(0xfff87171);panel.addView(remove,new LinearLayout.LayoutParams(-1,dp(48)));
+        panel.addView(action("Cancel",sheet::dismiss),new LinearLayout.LayoutParams(-1,dp(48)));
+        showSheet(sheet,panel);
+    }
+
+    private LinearLayout sheetPanel(com.google.android.material.bottomsheet.BottomSheetDialog sheet,String title){
+        LinearLayout panel=vertical();panel.setPadding(dp(20),dp(12),dp(20),dp(20));
+        GradientDrawable bg=new GradientDrawable();bg.setColor(surface);bg.setCornerRadius(dp(26));bg.setStroke(dp(1),AppearanceTheme.outline(this));panel.setBackground(bg);
+        View handle=new View(this);GradientDrawable grip=new GradientDrawable();grip.setColor(muted);grip.setCornerRadius(dp(3));handle.setBackground(grip);
+        LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(dp(34),dp(4));hp.gravity=Gravity.CENTER_HORIZONTAL;hp.bottomMargin=dp(12);panel.addView(handle,hp);
+        panel.addView(text(title,20,ink,true));
+        ViewCompat.setOnApplyWindowInsetsListener(panel,(v,insets)->{
+            androidx.core.graphics.Insets safe=insets.getInsets(WindowInsetsCompat.Type.systemBars()|WindowInsetsCompat.Type.displayCutout());
+            panel.setPadding(dp(20)+safe.left,dp(12),dp(20)+safe.right,dp(20)+safe.bottom);return insets;
+        });
+        return panel;
+    }
+    private void showSheet(com.google.android.material.bottomsheet.BottomSheetDialog sheet,LinearLayout panel){
+        sheet.setDismissWithAnimation(ZeroChillMotion.animationsEnabled(this));sheet.setContentView(panel);sheet.show();
+        View bottom=sheet.findViewById(com.google.android.material.R.id.design_bottom_sheet);
+        if(bottom!=null)bottom.setBackgroundColor(Color.TRANSPARENT);
+        sheet.getBehavior().setSkipCollapsed(true);
+        sheet.getBehavior().setState(com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED);
     }
 
     private LinearLayout vertical() { LinearLayout view = new LinearLayout(this); view.setOrientation(LinearLayout.VERTICAL); return view; }
@@ -432,7 +481,7 @@ public final class SmartCacheActivity extends Activity {
         LinearLayout card = vertical();
         GradientDrawable background = new GradientDrawable();
         background.setColor(surface); background.setCornerRadius(dp(18)); background.setStroke(dp(1), AppearanceTheme.outline(this));
-        card.setBackground(background); card.setPadding(dp(16), dp(16), dp(16), dp(12));
+        card.setBackground(background); card.setPadding(dp(12), dp(10), dp(12), dp(10));
         return card;
     }
     private TextView text(String value, int size, int color, boolean bold) {

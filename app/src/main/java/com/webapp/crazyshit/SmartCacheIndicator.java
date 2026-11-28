@@ -17,7 +17,8 @@ final class SmartCacheIndicator extends LinearLayout {
     private final SharedPreferences.OnSharedPreferenceChangeListener policy = (p, changed) -> {
         if (changed == null || SmartCachePolicy.PAUSED.equals(changed)) render();
     };
-    SmartCacheIndicator(Context context) {
+    SmartCacheIndicator(Context context) { this(context,false); }
+    SmartCacheIndicator(Context context, boolean ring) {
         super(context);
         setOrientation(VERTICAL);
         label = new TextView(context);
@@ -25,9 +26,21 @@ final class SmartCacheIndicator extends LinearLayout {
         label.setTextColor(AppearanceTheme.accent(context));
         label.setSingleLine(true);
         label.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        addView(label, new LayoutParams(-1, -2));
         progress = new SmartCacheProgressView(context);
-        addView(progress, new LayoutParams(-1, Math.round(9 * getResources().getDisplayMetrics().density)));
+        progress.setRing(ring);
+        if (ring) {
+            addView(progress,new LayoutParams(-1,-1));
+        } else {
+            android.widget.FrameLayout capsule=new android.widget.FrameLayout(context);
+            capsule.addView(progress,new android.widget.FrameLayout.LayoutParams(-1,-1));
+            label.setTextColor(AppearanceTheme.isLight(context)?android.graphics.Color.BLACK:android.graphics.Color.WHITE);
+            label.setGravity(android.view.Gravity.CENTER);
+            label.setPadding(8,0,8,0);
+            capsule.addView(label,new android.widget.FrameLayout.LayoutParams(-1,-1));
+            addView(capsule,new LayoutParams(-1,Math.round(28*getResources().getDisplayMetrics().density)));
+        }
+        setClickable(false);
+        setFocusable(false);
         setVisibility(GONE);
     }
     void bind(String sessionKey) {
@@ -54,7 +67,10 @@ final class SmartCacheIndicator extends LinearLayout {
         }
         String status = task.optString("status");
         boolean paused = SmartCachePolicy.enabled(getContext(), SmartCachePolicy.PAUSED);
-        label.setText(GalleryIndexWorker.displayStatus(getContext(), task));
+        String message=GalleryIndexWorker.displayStatus(getContext(),task);
+        float fraction=SmartCachePresentation.fraction(status,task.optInt("ready"),task.optInt("total"));
+        label.setText(message + (fraction>=0 ? "  ·  "+Math.round(fraction*100)+"%" : ""));
+        setContentDescription(message);
         progress.setProgress(SmartCachePresentation.fraction(status, task.optInt("ready"), task.optInt("total")),
                 SmartCachePresentation.moving(status, paused));
         setVisibility(VISIBLE);

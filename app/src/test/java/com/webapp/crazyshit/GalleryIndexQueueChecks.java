@@ -58,7 +58,7 @@ public final class GalleryIndexQueueChecks {
         check(SmartCachePresentation.label("Waiting", "Waiting for Wi-Fi", false, false, 0, 0).equals("Waiting for Wi-Fi"));
         check(SmartCachePresentation.label("Fetching", "", true, false, 1, 2).equals("Paused"));
         check(SmartCachePresentation.label("Fetching", "", false, true, 0, 0).equals("Checking for new content"));
-        check(SmartCachePresentation.label("Partial", "", false, false, 5, 10).equals("Some items unavailable"));
+        check(SmartCachePresentation.label("Partial", "", false, false, 5, 10).equals("Couldn’t load · Retry"));
         check(SmartCachePresentation.fraction("Fetching", 5, 10) == -1f);
         check(SmartCachePresentation.fraction("Preparing thumbnails", 5, 10) == .5f);
         check(SmartCachePresentation.fraction("Preparing thumbnails", 20, 10) == 1f);
@@ -73,6 +73,10 @@ public final class GalleryIndexQueueChecks {
         check(!SmartCacheAutomationPolicy.frequent(2,now-SmartCacheAutomationPolicy.WEEK-1,now));
         check(SmartCacheAutomationPolicy.due(now-SmartCacheAutomationPolicy.DAY,now));
         check(!SmartCacheAutomationPolicy.due(now-1000,now));
+        check(SmartCachePresentation.browsable("Partial",107));
+        check(SmartCachePresentation.browsable("Ready",107));
+        check(!SmartCachePresentation.browsable("Fetching",107));
+        check(!SmartCachePresentation.browsable("Failed",0));
         System.out.println("GalleryIndexQueue checks passed");
     }
 }

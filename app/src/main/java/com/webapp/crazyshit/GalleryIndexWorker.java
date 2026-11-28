@@ -86,6 +86,8 @@ public final class GalleryIndexWorker extends Worker {
 
     static String displayStatus(Context context, JSONObject task) {
         if (task == null) return "Prepare gallery";
+        if (SmartCachePresentation.browsable(task.optString("status"), task.optInt("items")))
+            return SmartCachePresentation.loaded(task.optInt("items"));
         return SmartCachePresentation.label(task.optString("status"), task.optString("detail"),
                 SmartCachePolicy.enabled(context, SmartCachePolicy.PAUSED), task.optBoolean("refreshPending"),
                 task.optInt("ready"), task.optInt("total"));
@@ -213,6 +215,7 @@ public final class GalleryIndexWorker extends Worker {
             try {
                 value.put("status", status).put("items", Math.max(0, items)).put("detail", detail);
                 if (COMPLETE.equals(status) || PARTIAL.equals(status)) value.put("lastUpdated", System.currentTimeMillis());
+                if (PARTIAL.equals(status) || FAILED.equals(status)) android.util.Log.i("SmartCache", "Preparation " + status + ": " + detail);
                 if (!prefs(context).edit().putString(key, value.toString()).commit()) return false;
                 notifyProgress(context, value);
                 return !CANCELLED.equals(status);

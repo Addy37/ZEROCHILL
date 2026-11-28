@@ -140,7 +140,9 @@ final class OnlyFapCreatorSearchAdapter
         GlobalSearchAdapter.RatioImage portrait = new GlobalSearchAdapter.RatioImage(context);
         portrait.setRatio(1f);
         SearchCardStyle.clipThumbnail(portrait, 16);
-        column.addView(portrait, new LinearLayout.LayoutParams(-1, -2));
+        FrameLayout portraitFrame=new FrameLayout(context);
+        portraitFrame.addView(portrait,new FrameLayout.LayoutParams(-1,-2));
+        column.addView(portraitFrame,new LinearLayout.LayoutParams(-1,-2));
 
         LinearLayout copy = new LinearLayout(context);
         copy.setOrientation(LinearLayout.VERTICAL);
@@ -170,8 +172,10 @@ final class OnlyFapCreatorSearchAdapter
         ImageView preview = new ImageView(context);
         preview.setVisibility(android.view.View.GONE);
         SearchTextContrast.apply(card);
-        SmartCacheIndicator indicator = new SmartCacheIndicator(context);
-        copy.addView(indicator, new LinearLayout.LayoutParams(-1, -2));
+        SmartCacheIndicator indicator = new SmartCacheIndicator(context,true);
+        FrameLayout.LayoutParams ringParams=new FrameLayout.LayoutParams(dp(context,40),dp(context,40),Gravity.TOP|Gravity.END);
+        ringParams.setMargins(0,dp(context,5),dp(context,5),0);
+        portraitFrame.addView(indicator,ringParams);
         Holder holder = new Holder(card, portrait, preview, name, handle, meta, favorite);
         holder.cacheIndicator = indicator;
         holder.portrait = true;
@@ -217,7 +221,9 @@ final class OnlyFapCreatorSearchAdapter
         avatar.setBackground(BrowseUi.rounded(context, ZeroChillUi.color(context, R.color.zc_surface_pressed), 36));
         avatar.setClipToOutline(true);
         avatar.setContentDescription(null);
-        row.addView(avatar, new LinearLayout.LayoutParams(dp(context, 72), dp(context, 72)));
+        FrameLayout avatarFrame=new FrameLayout(context);
+        avatarFrame.addView(avatar,new FrameLayout.LayoutParams(-1,-1));
+        row.addView(avatarFrame,new LinearLayout.LayoutParams(dp(context,72),dp(context,72)));
 
         LinearLayout copy = new LinearLayout(context);
         copy.setOrientation(LinearLayout.VERTICAL);
@@ -278,8 +284,8 @@ final class OnlyFapCreatorSearchAdapter
         TextView favorite = SearchResultFavorites.create(context);
         row.addView(favorite, new LinearLayout.LayoutParams(dp(context, 48), dp(context, 48)));
         SearchTextContrast.apply(card);
-        SmartCacheIndicator indicator = new SmartCacheIndicator(context);
-        copy.addView(indicator, new LinearLayout.LayoutParams(-1, -2));
+        SmartCacheIndicator indicator = new SmartCacheIndicator(context,true);
+        avatarFrame.addView(indicator,new FrameLayout.LayoutParams(-1,-1));
         Holder holder = new Holder(card, avatar, preview, name, handle, meta, favorite);
         holder.cacheIndicator = indicator;
         return holder;

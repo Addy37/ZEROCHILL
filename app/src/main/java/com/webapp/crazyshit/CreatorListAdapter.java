@@ -109,7 +109,9 @@ final class CreatorListAdapter extends RecyclerView.Adapter<CreatorListAdapter.H
         avatar.setBackground(BrowseUi.rounded(context, BrowseUi.SURFACE, 24));
         avatar.setClipToOutline(true);
         avatar.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        row.addView(avatar, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        android.widget.FrameLayout avatarFrame=new android.widget.FrameLayout(context);
+        avatarFrame.addView(avatar,new android.widget.FrameLayout.LayoutParams(-1,-1));
+        row.addView(avatarFrame,new LinearLayout.LayoutParams(dp(48),dp(48)));
         LinearLayout labels = new LinearLayout(context);
         labels.setPadding(dp(12), 0, dp(4), 0);
         labels.setOrientation(LinearLayout.VERTICAL);
@@ -120,8 +122,8 @@ final class CreatorListAdapter extends RecyclerView.Adapter<CreatorListAdapter.H
         TextView subtitle = BrowseUi.text(context, "Open gallery", 12, BrowseUi.MUTED);
         if (floating) { subtitle.setMaxLines(1); subtitle.setEllipsize(TextUtils.TruncateAt.END); }
         labels.addView(subtitle);
-        SmartCacheIndicator indicator = new SmartCacheIndicator(context);
-        labels.addView(indicator, new LinearLayout.LayoutParams(-1, -2));
+        SmartCacheIndicator indicator = new SmartCacheIndicator(context,true);
+        avatarFrame.addView(indicator,new android.widget.FrameLayout.LayoutParams(-1,-1));
         row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
         TextView star = BrowseUi.action(context, "☆", "Favorite creator", v -> { });
         star.setTextSize(25);

@@ -28,6 +28,8 @@ final class CreatorProfileHeader extends LinearLayout {
     static final int HERO_HEIGHT_DP = 336;
     static final int OVERLAY_HEIGHT_DP = 56;
     private final ImageView banner;
+    private SmartCacheIndicator cacheRing;
+    void bindCacheProgress(String key) { if(cacheRing!=null)cacheRing.bind(key); }
     private final CreatorGalleryHero rotation;
     private final ExecutorService heroIo = Executors.newSingleThreadExecutor();
     private boolean detached;
@@ -134,7 +136,11 @@ final class CreatorProfileHeader extends LinearLayout {
         avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
         avatar.setImageResource(R.drawable.ic_more_account);
         avatar.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        identity.addView(avatar, new LayoutParams(dp(60), dp(60)));
+        FrameLayout cacheAvatarFrame=new FrameLayout(context);
+        cacheAvatarFrame.addView(avatar,new FrameLayout.LayoutParams(-1,-1));
+        cacheRing=new SmartCacheIndicator(context,true);
+        cacheAvatarFrame.addView(cacheRing,new FrameLayout.LayoutParams(-1,-1));
+        identity.addView(cacheAvatarFrame,new LayoutParams(dp(60),dp(60)));
 
         LinearLayout labels = new LinearLayout(context);
         labels.setOrientation(VERTICAL);

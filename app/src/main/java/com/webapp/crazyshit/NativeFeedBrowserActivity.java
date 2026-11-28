@@ -632,6 +632,7 @@ public class NativeFeedBrowserActivity extends Activity {
                     creatorAliases
             );
             creatorProfile.bindCompactFavorite(compactCreatorFavorite);
+            if(!creatorAvatarPickerMode)creatorProfile.bindCacheProgress(creatorGallerySessionKey);
             AppBarLayout.LayoutParams profileParams =
                     new AppBarLayout.LayoutParams(-1, dp(CreatorProfileHeader.HERO_HEIGHT_DP));
             profileParams.setScrollFlags(
@@ -1708,7 +1709,7 @@ public class NativeFeedBrowserActivity extends Activity {
                 ? View.VISIBLE : View.GONE);
         org.json.JSONObject task = hasIndex ? GalleryIndexWorker.record(this, creatorGallerySessionKey) : null;
         String status = task == null ? "" : task.optString("status");
-        galleryIndexProgress.setVisibility(active ? View.VISIBLE : View.GONE);
+        galleryIndexProgress.setVisibility(View.GONE);
         galleryIndexProgress.setProgress(task == null ? -1 : SmartCachePresentation.fraction(status, task.optInt("ready"), task.optInt("total")),
                 active && SmartCachePresentation.moving(status, SmartCachePolicy.enabled(this, SmartCachePolicy.PAUSED)));
     }

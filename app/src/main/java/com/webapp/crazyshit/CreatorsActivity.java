@@ -1022,8 +1022,8 @@ public final class CreatorsActivity extends Activity {
             captionRow.addView(more, new LinearLayout.LayoutParams(dp(32), dp(48)));
             wrapper.addView(captionRow, nameParams);
 
-            SmartCacheIndicator indicator = new SmartCacheIndicator(CreatorsActivity.this);
-            wrapper.addView(indicator, new LinearLayout.LayoutParams(-1, -2));
+            SmartCacheIndicator indicator = new SmartCacheIndicator(CreatorsActivity.this,true);
+            avatarFrame.addView(indicator,1,new FrameLayout.LayoutParams(-1,-1));
             Holder holder = new Holder(wrapper, avatar, name, updateBadge, mergeBadge, more);
             holder.cacheIndicator = indicator;
             return holder;

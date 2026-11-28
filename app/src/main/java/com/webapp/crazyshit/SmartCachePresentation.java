@@ -15,10 +15,16 @@ final class SmartCachePresentation {
             return "Getting ready";
         }
         if ("Ready".equals(status)) return "Ready";
-        if ("Partial".equals(status)) return "Some items unavailable";
+        if ("Partial".equals(status)) return "Couldn’t load · Retry";
         if ("Cancelled".equals(status)) return "Stopped";
         if ("Failed".equals(status)) return "Couldn't get ready";
         return "Prepare gallery";
+    }
+    static boolean browsable(String status, int items) {
+        return !GalleryIndexQueue.active(status) && items > 0;
+    }
+    static String loaded(int items) {
+        return java.text.NumberFormat.getIntegerInstance().format(Math.max(0,items)) + (items == 1 ? " item loaded" : " items loaded");
     }
     /** -1 means unknown; don't display a made-up percentage during discovery. */
     static float fraction(String status, int ready, int total) {
