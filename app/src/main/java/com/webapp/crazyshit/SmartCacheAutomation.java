@@ -177,18 +177,18 @@ public final class SmartCacheAutomation extends Worker {
         }
         recent.sort((a,b)->Long.compare(b.optLong("last"),a.optLong("last")));
         // Fill only available adaptive slots, never alongside queued manual work.
+        if(enabled(c,FAVORITES))for(CreatorGallerySpec spec:favorites){
+            if(SmartCacheStorage.cleanupNeeded(c))return;
+            JSONObject existing=GalleryIndexWorker.record(c,spec.sessionKey);
+            if(!suppressed(c,spec.sessionKey,now)&&(existing==null||GalleryIndexWorker.automationPaused(existing))
+                    &&GalleryIndexWorker.prepareAutomatically(c,spec,owner)&&--remaining<=0)return;
+        }
         if(enabled(c,REFRESH)){
             records.sort((a,b)->Long.compare(a.optLong("lastUpdated"),b.optLong("lastUpdated")));
             for(JSONObject t:records){String key=t.optString("key");
                 if("Ready".equals(t.optString("status"))&&keys.contains(key)&&!suppressed(c,key,now)
                         &&SmartCacheAutomationPolicy.due(t.optLong("lastUpdated"),now)
                         &&GalleryIndexWorker.refreshAutomatically(c,t,owner)&&--remaining<=0)return;}
-        }
-        if(enabled(c,FAVORITES))for(CreatorGallerySpec spec:favorites){
-            if(SmartCacheStorage.cleanupNeeded(c))return;
-            JSONObject existing=GalleryIndexWorker.record(c,spec.sessionKey);
-            if(!suppressed(c,spec.sessionKey,now)&&(existing==null||GalleryIndexWorker.automationPaused(existing))
-                    &&GalleryIndexWorker.prepareAutomatically(c,spec,owner)&&--remaining<=0)return;
         }
         if(enabled(c,RECENT))for(JSONObject v:recent){String key=v.optString("key");
             if(!suppressed(c,key,now)&&GalleryIndexWorker.record(c,key)==null&&GalleryIndexWorker.prepareAutomatically(c,v,owner)&&--remaining<=0)return;}

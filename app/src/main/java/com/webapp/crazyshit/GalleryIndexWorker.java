@@ -362,8 +362,7 @@ public final class GalleryIndexWorker extends Worker {
         try {
             if (!automaticAllowed(app, task)) return waitForPolicy(app, key, token, count, "Automatic preparation disabled");
             if (shouldStop(app, key, token)) {
-                update(app, key, token, isStopped() ? WAITING : CANCELLED, count, "");
-                return isStopped() ? Result.retry() : Result.success();
+                return waitForPolicy(app,key,token,count,"Preparation interrupted");
             }
             String blocked = blocked(app, token);
             if (!blocked.isEmpty()) return waitForPolicy(app, key, token, count, blocked);
@@ -469,8 +468,7 @@ public final class GalleryIndexWorker extends Worker {
                     // Preserve the known gallery and prepare its missing previews even if
                     // the next source page cannot be reached. Manual retry can resume it.
                     if (shouldStop(app, key, token)) {
-                        update(app, key, token, isStopped() ? WAITING : CANCELLED, count, "");
-                        return isStopped() ? Result.retry() : Result.success();
+                        return waitForPolicy(app,key,token,count,"Preparation interrupted");
                     }
                     return prepareThumbnails(app, key, token, snapshot, deadline, turbo, true);
                 }
@@ -576,6 +574,9 @@ public final class GalleryIndexWorker extends Worker {
     private Result waitForPolicy(Context app, String key, String token, int count, String reason) {
         JSONObject current = read(app, key);
         if (current == null || !token.equals(current.optString("token"))) return Result.success();
+        if(STOPPING.equals(current.optString("status"))||CANCELLED.equals(current.optString("status"))){
+            update(app,key,token,CANCELLED,count,"Stopped");return Result.success();
+        }
         if (!automaticAllowed(app, current)) {
             update(app, key, token, count > 0 ? PARTIAL : CANCELLED, count, "Automatic preparation disabled");
             return Result.success();
@@ -750,6 +751,9 @@ public final class GalleryIndexWorker extends Worker {
     /** Explicit batch preparation of a confirmed favorite, with a durable empty starting session. */
     static boolean prepareFavorite(Context context, CreatorGallerySpec spec) {
         if (spec == null || spec.query.isEmpty() || OnlyFapCreatorResults.unresolved(spec.item)) return false;
+        JSONObject prior=read(context,spec.sessionKey);
+        if(automationPaused(prior)&&SmartCacheAutomation.owner(context).equals(prior.optString("automationOwner")))
+            return retry(context,prior);
         return prepareNew(context,spec.sessionKey,spec.item.title,spec.query,spec.profileHint,spec.cacheKey,
                 spec.seedNames,spec.seedUrls,spec.seedImages,spec.aliases,"","");
     }

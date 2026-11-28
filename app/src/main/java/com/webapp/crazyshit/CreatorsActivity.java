@@ -57,7 +57,11 @@ public final class CreatorsActivity extends Activity {
     private ZeroChillMenu activeMenu;
     private final java.util.LinkedHashSet<String> selectedGroups=new java.util.LinkedHashSet<>();
     private int artworkRestored;
-    private final Runnable artworkRefresh=()->{if(!stopped&&adapter!=null)adapter.refreshArtwork();};
+    private boolean artworkRefreshPosted;
+    private final Runnable artworkRefresh=()->{
+        artworkRefreshPosted=false;
+        if(!this.stopped&&this.adapter!=null)this.adapter.refreshArtwork();
+    };
     private java.util.concurrent.atomic.AtomicBoolean artworkCancelled = new java.util.concurrent.atomic.AtomicBoolean();
     private int artworkRun;
     private EditText input;
@@ -327,12 +331,12 @@ public final class CreatorsActivity extends Activity {
                 artworkPercent.setText(Math.round(fraction*100)+"%");artworkProgress.setProgress(fraction,true);
                 if(progress.restored>artworkRestored){
                     artworkRestored=progress.restored;
-                    artworkPanel.removeCallbacks(artworkRefresh);artworkPanel.postDelayed(artworkRefresh,400);
+                    if(!artworkRefreshPosted){artworkRefreshPosted=true;artworkPanel.postDelayed(artworkRefresh,400);}
                 }
             }));
             runOnUiThread(()->{
                 if(stopped||cancelled.get()||run!=artworkRun)return;
-                artworkPanel.removeCallbacks(artworkRefresh);adapter.refreshArtwork();
+                artworkPanel.removeCallbacks(artworkRefresh);artworkRefreshPosted=false;adapter.refreshArtwork();
                 artworkPanel.setVisibility(View.GONE);
                 String summary=result.total==0?"All favorite creators already have artwork."
                         :"Artwork restored for "+result.restored+" creators. "+result.unresolved+" could not be matched."
@@ -345,7 +349,7 @@ public final class CreatorsActivity extends Activity {
         artworkRun++;artworkCancelled.set(true);
         if(artworkTask!=null)artworkTask.cancel(true);
         if(artworkPanel!=null){
-            artworkPanel.removeCallbacks(artworkRefresh);
+            artworkPanel.removeCallbacks(artworkRefresh);artworkRefreshPosted=false;
             if(artworkPanel.getVisibility()==View.VISIBLE&&!stopped&&adapter!=null)adapter.refreshArtwork();
             artworkPanel.setVisibility(View.GONE);
         }
@@ -378,6 +382,7 @@ public final class CreatorsActivity extends Activity {
     }
     private void setMergeMode(boolean enabled){
         dismissMenu();mergeMode=enabled;selectedGroups.clear();
+        if(recycler!=null&&recycler.getLayoutManager()!=null)pendingScroll=recycler.getLayoutManager().onSaveInstanceState();
         if(enabled)updatesOnly=false;
         render();
     }
@@ -473,6 +478,7 @@ public final class CreatorsActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        if(activeMenu!=null){dismissMenu();return;}
         if (inlineSearch != null && inlineSearch.close()) return;
         if (mergeMode) { setMergeMode(false); return; }
         super.onBackPressed();

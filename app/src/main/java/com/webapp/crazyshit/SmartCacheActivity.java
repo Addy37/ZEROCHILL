@@ -204,7 +204,8 @@ public final class SmartCacheActivity extends Activity {
                 for (CreatorCatalog.FavoriteGroup group : CreatorCatalog.favoriteGroups(this)) {
                     CreatorGallerySpec spec = CreatorGallerySpec.from(group);
                     if (!OnlyFapCreatorResults.unresolved(spec.item) && seen.add(spec.sessionKey)
-                            && GalleryIndexWorker.record(this, spec.sessionKey) == null) options.add(spec);
+                            && (GalleryIndexWorker.record(this,spec.sessionKey)==null
+                            || GalleryIndexWorker.automationPaused(GalleryIndexWorker.record(this,spec.sessionKey)))) options.add(spec);
                 }
             } catch (RuntimeException ignored) {}
             runOnUiThread(() -> {

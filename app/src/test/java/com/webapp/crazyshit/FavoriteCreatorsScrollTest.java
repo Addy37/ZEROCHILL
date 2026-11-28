@@ -399,6 +399,31 @@ public class FavoriteCreatorsScrollTest {
         }
     }
 
+    @Test public void mergeSelectionSurvivesSearchAndDoesNotOpenGallery() {
+        seedFavorites(3);
+        try(ActivityController<CreatorsActivity> controller=Robolectric.buildActivity(CreatorsActivity.class).setup()){
+            CreatorsActivity activity=controller.get();
+            RecyclerView list=grid(activity);layout(list);
+            ReflectionHelpers.callInstanceMethod(activity,"setMergeMode",
+                    ReflectionHelpers.ClassParameter.from(boolean.class,true));
+            layout(list);
+            RecyclerView.ViewHolder first=list.getChildViewHolder(list.getChildAt(0));
+            assertTrue(first.itemView.performClick());
+            java.util.Set<?> selected=ReflectionHelpers.getField(activity,"selectedGroups");
+            assertEquals(1,selected.size());
+            android.widget.EditText input=ReflectionHelpers.getField(activity,"input");
+            input.setText("Testcreator002");layout(list);
+            assertEquals(1,selected.size());
+            assertEquals(1,list.getAdapter().getItemCount());
+            assertTrue(list.getChildAt(0).performClick());
+            assertEquals(2,selected.size());
+            TextView action=ReflectionHelpers.getField(activity,"mergeAction");
+            assertTrue(action.isEnabled());
+            assertNull(shadowOf(activity).getNextStartedActivity());
+            assertEquals(3,CreatorFavoriteStore.names(context).size());
+        }
+    }
+
     private void writeUnread(String name, int count) throws Exception {
         UpdateInboxStore.Entry entry = new UpdateInboxStore.Entry();
         entry.id = "test-unread";
