@@ -1022,7 +1022,11 @@ public final class CreatorsActivity extends Activity {
             captionRow.addView(more, new LinearLayout.LayoutParams(dp(32), dp(48)));
             wrapper.addView(captionRow, nameParams);
 
-            return new Holder(wrapper, avatar, name, updateBadge, mergeBadge, more);
+            SmartCacheIndicator indicator = new SmartCacheIndicator(CreatorsActivity.this);
+            wrapper.addView(indicator, new LinearLayout.LayoutParams(-1, -2));
+            Holder holder = new Holder(wrapper, avatar, name, updateBadge, mergeBadge, more);
+            holder.cacheIndicator = indicator;
+            return holder;
         }
 
         @Override
@@ -1031,6 +1035,7 @@ public final class CreatorsActivity extends Activity {
             CreatorCatalog.FavoriteGroup group = card.group;
             NativeContentItem item = group.item;
             holder.bound = group;
+            holder.cacheIndicator.bind(CreatorGallerySpec.from(group).sessionKey);
             holder.name.setText(item.title);
             CreatorMergeUi.bind(
                     holder.mergeBadge,
@@ -1107,6 +1112,7 @@ public final class CreatorsActivity extends Activity {
         @Override
         public void onViewRecycled(Holder holder) {
             holder.bound = null;
+            holder.cacheIndicator.bind("");
             Glide.with(holder.avatar).clear(holder.avatar);
             super.onViewRecycled(holder);
         }
@@ -1119,6 +1125,7 @@ public final class CreatorsActivity extends Activity {
             final TextView more;
             final ColorDrawable placeholder = new ColorDrawable(Color.rgb(19, 23, 27));
             CreatorCatalog.FavoriteGroup bound;
+            SmartCacheIndicator cacheIndicator;
 
             Holder(
                     View itemView,

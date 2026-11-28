@@ -132,7 +132,7 @@ final class LibraryHubView extends ScrollView {
                 () -> openSavedVideos(FavoritesActivity.START_HISTORY), this::openMediaFavorites);
         content.addView(collection, new LinearLayout.LayoutParams(-1, -2));
         TextView galleryQueue = new TextView(activity);
-        galleryQueue.setText("Gallery Queue  ›");
+        galleryQueue.setText("Smart Cache  ›");
         galleryQueue.setTextSize(15);
         galleryQueue.setTextColor(AppearanceTheme.accent(activity));
         galleryQueue.setGravity(android.view.Gravity.CENTER_VERTICAL);

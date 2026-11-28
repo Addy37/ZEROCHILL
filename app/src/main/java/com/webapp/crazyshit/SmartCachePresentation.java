@@ -1,0 +1,32 @@
+package com.webapp.crazyshit;
+
+/** One plain-language presentation policy for every Smart Cache surface. */
+final class SmartCachePresentation {
+    private SmartCachePresentation() {}
+    static String label(String status, String detail, boolean paused, boolean refreshing, int ready, int total) {
+        if (GalleryIndexQueue.active(status)) {
+            if ("Cancelling".equals(status)) return "Stopping";
+            if (paused || "Preparation paused".equals(detail)) return "Paused";
+            if (detail.startsWith("Waiting for")) return detail;
+            if ("Waiting".equals(status)) return "Getting ready";
+            if (refreshing) return "Checking for new content";
+            if ("Preparing thumbnails".equals(status))
+                return total > 0 && ready >= total * .9 ? "Almost ready" : "Loading previews";
+            return "Getting ready";
+        }
+        if ("Ready".equals(status)) return "Ready";
+        if ("Partial".equals(status)) return "Some items unavailable";
+        if ("Cancelled".equals(status)) return "Stopped";
+        if ("Failed".equals(status)) return "Couldn't get ready";
+        return "Prepare gallery";
+    }
+    /** -1 means unknown; don't display a made-up percentage during discovery. */
+    static float fraction(String status, int ready, int total) {
+        if ("Ready".equals(status)) return 1f;
+        if (!"Preparing thumbnails".equals(status) || total <= 0) return -1f;
+        return Math.max(0f, Math.min(1f, ready / (float) total));
+    }
+    static boolean moving(String status, boolean paused) {
+        return !paused && ("Fetching".equals(status) || "Preparing thumbnails".equals(status));
+    }
+}

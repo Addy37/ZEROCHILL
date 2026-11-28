@@ -170,7 +170,10 @@ final class OnlyFapCreatorSearchAdapter
         ImageView preview = new ImageView(context);
         preview.setVisibility(android.view.View.GONE);
         SearchTextContrast.apply(card);
+        SmartCacheIndicator indicator = new SmartCacheIndicator(context);
+        copy.addView(indicator, new LinearLayout.LayoutParams(-1, -2));
         Holder holder = new Holder(card, portrait, preview, name, handle, meta, favorite);
+        holder.cacheIndicator = indicator;
         holder.portrait = true;
         return holder;
     }
@@ -275,13 +278,18 @@ final class OnlyFapCreatorSearchAdapter
         TextView favorite = SearchResultFavorites.create(context);
         row.addView(favorite, new LinearLayout.LayoutParams(dp(context, 48), dp(context, 48)));
         SearchTextContrast.apply(card);
-        return new Holder(card, avatar, preview, name, handle, meta, favorite);
+        SmartCacheIndicator indicator = new SmartCacheIndicator(context);
+        copy.addView(indicator, new LinearLayout.LayoutParams(-1, -2));
+        Holder holder = new Holder(card, avatar, preview, name, handle, meta, favorite);
+        holder.cacheIndicator = indicator;
+        return holder;
     }
 
     @Override
     public void onBindViewHolder(@NonNull Holder holder, int position) {
         NativeContentItem item = items.get(position);
         holder.bound = item;
+        holder.cacheIndicator.bind(OnlyFapCreatorResults.unresolved(item) ? "" : CreatorGallerySpec.from(item).sessionKey);
         fades.bind(holder.card, creatorKey(item));
         holder.name.setText(item.title);
         holder.handle.setText(creatorHandle(item));
@@ -332,6 +340,7 @@ final class OnlyFapCreatorSearchAdapter
         holder.warm = null;
         CreatorGalleryPreloader.cancelQueued(holder.bound);
         holder.bound = null;
+        holder.cacheIndicator.bind("");
         SearchResultFades.recycle(holder.card);
         Glide.with(holder.avatar).clear(holder.avatar);
         Glide.with(holder.preview).clear(holder.preview);
@@ -480,6 +489,7 @@ final class OnlyFapCreatorSearchAdapter
         Runnable warm;
         NativeContentItem bound;
         boolean portrait;
+        SmartCacheIndicator cacheIndicator;
 
         Holder(
                 MaterialCardView card,

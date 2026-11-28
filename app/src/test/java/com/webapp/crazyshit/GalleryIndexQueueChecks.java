@@ -53,6 +53,17 @@ public final class GalleryIndexQueueChecks {
         check(GalleryIndexQueue.stagnantBatches(5, 544, 544, "page1", "page2") == 0);
         check(GalleryIndexQueue.stagnantBatches(5, 544, 544, "page2", "page2") == 6);
         check(GalleryIndexQueue.stagnantBatches(5, 544, 600, "page2", "page2") == 0);
+        check(SmartCachePresentation.label("Fetching", "", false, false, 5, 10).equals("Getting ready"));
+        check(SmartCachePresentation.label("Preparing thumbnails", "", false, false, 9, 10).equals("Almost ready"));
+        check(SmartCachePresentation.label("Waiting", "Waiting for Wi-Fi", false, false, 0, 0).equals("Waiting for Wi-Fi"));
+        check(SmartCachePresentation.label("Fetching", "", true, false, 1, 2).equals("Paused"));
+        check(SmartCachePresentation.label("Fetching", "", false, true, 0, 0).equals("Checking for new content"));
+        check(SmartCachePresentation.label("Partial", "", false, false, 5, 10).equals("Some items unavailable"));
+        check(SmartCachePresentation.fraction("Fetching", 5, 10) == -1f);
+        check(SmartCachePresentation.fraction("Preparing thumbnails", 5, 10) == .5f);
+        check(SmartCachePresentation.fraction("Preparing thumbnails", 20, 10) == 1f);
+        check(!SmartCachePresentation.moving("Waiting", false));
+        check(!SmartCachePresentation.moving("Fetching", true));
         System.out.println("GalleryIndexQueue checks passed");
     }
 }

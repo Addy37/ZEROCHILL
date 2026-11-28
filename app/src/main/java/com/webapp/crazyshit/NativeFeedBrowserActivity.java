@@ -206,6 +206,8 @@ public class NativeFeedBrowserActivity extends Activity {
     private boolean creatorAvatarPickerMode;
     private boolean loading;
     private TextView galleryIndexAction;
+    private LinearLayout galleryIndexBanner;
+    private SmartCacheProgressView galleryIndexProgress;
     private boolean indexWasActive;
     private int indexSeenPage = -1;
     private int indexSeenCount = -1;
@@ -659,21 +661,28 @@ public class NativeFeedBrowserActivity extends Activity {
             }
 
             if (!creatorAvatarPickerMode) {
-                galleryIndexAction = text("Load entire gallery", 14, AppearanceTheme.accent(this));
+                galleryIndexBanner = new LinearLayout(this);
+                galleryIndexBanner.setOrientation(LinearLayout.VERTICAL);
+                galleryIndexBanner.setPadding(dp(16), dp(4), dp(16), dp(5));
+                galleryIndexAction = text("Prepare gallery", 14, AppearanceTheme.accent(this));
                 galleryIndexAction.setGravity(Gravity.CENTER_VERTICAL);
                 galleryIndexAction.setTypeface(null, android.graphics.Typeface.BOLD);
-                galleryIndexAction.setPadding(dp(16), dp(8), dp(16), dp(8));
+                galleryIndexBanner.addView(galleryIndexAction, new LinearLayout.LayoutParams(-1, dp(38)));
+                galleryIndexProgress = new SmartCacheProgressView(this);
+                galleryIndexProgress.setVisibility(View.GONE);
+                galleryIndexBanner.addView(galleryIndexProgress, new LinearLayout.LayoutParams(-1, dp(10)));
                 android.graphics.drawable.GradientDrawable indexCard = new android.graphics.drawable.GradientDrawable();
-                indexCard.setColor(Color.rgb(20, 20, 20));
-                indexCard.setCornerRadius(dp(12));
-                indexCard.setStroke(dp(1), Color.rgb(55, 55, 55));
-                galleryIndexAction.setBackground(new android.graphics.drawable.RippleDrawable(
-                        android.content.res.ColorStateList.valueOf(0x33FFFFFF), indexCard, null));
-                galleryIndexAction.setVisibility(View.GONE);
-                galleryIndexAction.setOnClickListener(v -> requestGalleryIndex());
-                AppBarLayout.LayoutParams indexParams = new AppBarLayout.LayoutParams(-1, dp(48));
+                indexCard.setColor(AppearanceTheme.surface(this));
+                indexCard.setCornerRadius(dp(16));
+                indexCard.setStroke(dp(1), AppearanceTheme.outline(this));
+                galleryIndexBanner.setBackground(new android.graphics.drawable.RippleDrawable(
+                        android.content.res.ColorStateList.valueOf(androidx.core.graphics.ColorUtils.setAlphaComponent(AppearanceTheme.accent(this), 38)), indexCard, null));
+                galleryIndexBanner.setVisibility(View.GONE);
+                galleryIndexBanner.setOnClickListener(v -> requestGalleryIndex());
+                galleryIndexBanner.setFocusable(true);
+                AppBarLayout.LayoutParams indexParams = new AppBarLayout.LayoutParams(-1, -2);
                 indexParams.setMargins(dp(12), dp(4), dp(12), dp(6));
-                creatorAppBar.addView(galleryIndexAction, indexParams);
+                creatorAppBar.addView(galleryIndexBanner, indexParams);
             }
 
             creatorTabs = new TabLayout(this);
@@ -1695,8 +1704,13 @@ public class NativeFeedBrowserActivity extends Activity {
         String indexLabel = GalleryIndexWorker.label(this, creatorGallerySessionKey, bunkrGallerySessionId);
         if (!indexLabel.contentEquals(galleryIndexAction.getText())) galleryIndexAction.setText(indexLabel);
         galleryIndexAction.setTextColor(AppearanceTheme.accent(this));
-        galleryIndexAction.setVisibility(hasIndex || (!loading && !restoringBrowser && itemCount() > 0)
+        galleryIndexBanner.setVisibility(hasIndex || (!loading && !restoringBrowser && itemCount() > 0)
                 ? View.VISIBLE : View.GONE);
+        org.json.JSONObject task = hasIndex ? GalleryIndexWorker.record(this, creatorGallerySessionKey) : null;
+        String status = task == null ? "" : task.optString("status");
+        galleryIndexProgress.setVisibility(active ? View.VISIBLE : View.GONE);
+        galleryIndexProgress.setProgress(task == null ? -1 : SmartCachePresentation.fraction(status, task.optInt("ready"), task.optInt("total")),
+                active && SmartCachePresentation.moving(status, SmartCachePolicy.enabled(this, SmartCachePolicy.PAUSED)));
     }
 
     private void load(boolean append) {

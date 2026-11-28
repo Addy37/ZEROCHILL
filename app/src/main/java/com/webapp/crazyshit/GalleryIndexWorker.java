@@ -80,6 +80,17 @@ public final class GalleryIndexWorker extends Worker {
         return context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
+    static SharedPreferences preferences(Context context) { return prefs(context); }
+
+    static JSONObject record(Context context, String key) { return read(context, key); }
+
+    static String displayStatus(Context context, JSONObject task) {
+        if (task == null) return "Prepare gallery";
+        return SmartCachePresentation.label(task.optString("status"), task.optString("detail"),
+                SmartCachePolicy.enabled(context, SmartCachePolicy.PAUSED), task.optBoolean("refreshPending"),
+                task.optInt("ready"), task.optInt("total"));
+    }
+
     private static JSONObject read(Context context, String key) {
         try { return new JSONObject(prefs(context).getString(key, "")); }
         catch (Exception ignored) { return null; }
@@ -517,14 +528,8 @@ public final class GalleryIndexWorker extends Worker {
     static String label(Context context, String key, String session) {
         JSONObject value = read(context, key);
         if (value == null || session == null || !session.equals(value.optString("session")))
-            return "Load entire gallery";
-        String status = value.optString("status");
-        String label = RUNNING.equals(status) ? "Indexing gallery" : COMPLETE.equals(status)
-                ? "Gallery ready" : PARTIAL.equals(status) ? "Gallery partially prepared" : status;
-        if (PREPARING.equals(status) || COMPLETE.equals(status) || PARTIAL.equals(status))
-            return label + " · " + value.optInt("ready") + "/" + value.optInt("total") + " previews  ›";
-        if (RUNNING.equals(status)) return label + " · " + value.optInt("items") + " items · " + value.optInt("ready") + " previews  ›";
-        return label + " · " + value.optInt("items") + " items  ›";
+            return "Prepare gallery";
+        return displayStatus(context, value) + "  ›";
     }
 
     static void showQueue(Activity activity) {
@@ -593,6 +598,20 @@ public final class GalleryIndexWorker extends Worker {
                 list(task, "urls"), list(task, "images"));
         intent.putStringArrayListExtra(NativeFeedBrowserActivity.EXTRA_CREATOR_ALIASES, list(task, "aliases"));
         activity.startActivity(intent);
+    }
+
+    /** Explicit batch preparation of a confirmed favorite, with a durable empty starting session. */
+    static boolean prepareFavorite(Context context, CreatorGallerySpec spec) {
+        if (spec == null || spec.query.isEmpty() || OnlyFapCreatorResults.unresolved(spec.item)) return false;
+        Context app = context.getApplicationContext();
+        if (read(app, spec.sessionKey) != null) return false;
+        String session = BunkrGallerySessionStore.createCreator(spec.item.title,
+                BunkrRepository.searchUrl(spec.query), spec.sessionKey);
+        try {
+            if (!BunkrGallerySessionStore.persistForIndex(app, session)) return false;
+            return enqueue(app, spec.sessionKey, session, spec.item.title, spec.query, spec.profileHint,
+                    spec.cacheKey, spec.seedNames, spec.seedUrls, spec.seedImages, spec.aliases);
+        } catch (Exception ignored) { return false; }
     }
 
     static boolean retry(Context context, JSONObject task) {

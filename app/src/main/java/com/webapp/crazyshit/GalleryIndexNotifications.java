@@ -48,8 +48,8 @@ final class GalleryIndexNotifications {
     static Notification progress(Context context, String title, String status, int items,
             int ready, int total) {
         boolean preparing = "Preparing thumbnails".equals(status);
-        String detail = preparing ? ready + " / " + total + " thumbnails" : items + " items · " + ready + " previews";
-        return builder(context).setContentTitle(title).setContentText(status + " · " + detail)
+        String label = SmartCachePresentation.label(status, "", SmartCachePolicy.enabled(context, SmartCachePolicy.PAUSED), false, ready, total);
+        return builder(context).setContentTitle(title).setContentText(label)
                 .setOngoing(true).setProgress(preparing ? Math.max(1, total) : 0,
                         preparing ? ready : 0, !preparing).build();
     }
@@ -72,12 +72,12 @@ final class GalleryIndexNotifications {
             if (active > 0) {
                 manager.notify(SUMMARY_ID, builder(context).setGroupSummary(true)
                         .setContentTitle("Preparing galleries")
-                        .setContentText(Math.max(0, active - waiting) + " active · " + waiting + " waiting")
+                        .setContentText(active + (active == 1 ? " gallery getting ready" : " galleries getting ready"))
                         .setOngoing(true).setProgress(0, 0, true).build());
             } else {
                 manager.notify(SUMMARY_ID, builder(context).setGroupSummary(true)
                         .setContentTitle("Gallery preparation finished")
-                        .setContentText("Open Gallery Queue for ready or missing previews")
+                        .setContentText("Open Smart Cache to see your galleries")
                         .setAutoCancel(true).setOngoing(false).build());
             }
         } catch (RuntimeException ignored) { /* Notification permission may be denied. */ }
