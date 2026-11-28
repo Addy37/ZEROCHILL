@@ -1,6 +1,6 @@
 # ZEROCHILL repository instructions
 
-ZEROCHILL is the native Android app in this repository. The public product name is ZeroChill. Some legacy CrazyShit or ZeroFilter identifiers remain for compatibility and must not be renamed only for branding.
+ZEROCHILL is the native Android app in `Addy37/ZEROCHILL` (formerly `Addy37/CrazyShitAndroid`). The public product name is ZeroChill. Some legacy CrazyShit or ZeroFilter identifiers remain for compatibility and must not be renamed only for branding.
 
 ## Operating priorities
 
@@ -15,12 +15,14 @@ When instructions conflict, follow the higher-priority instruction and report th
 
 ## Source of truth and lineage
 
-- Use `main` as the active ZEROCHILL branch. Start new feature and test APK branches from the current remote `main`.
-- Read `ZEROCHILL_BUILD_LINEAGE.md` before substantial feature work, release work, or producing an APK.
-- Start new work from the current complete approved lineage. Do not build new features on an older feature branch because it happens to contain one desired change.
+- Use `main` as the active ZEROCHILL branch unless the owner names an active workstream. `rebrand/zerochill` is historical. Verify remote refs before starting.
+- Read `ZEROCHILL_BUILD_LINEAGE.md` before substantial feature work, release work, or producing an APK. Treat dated entries as historical evidence, not proof of today's latest release or branch state. Verify the actual latest GitHub release, current main SHA, active PR and workflow version inputs as applicable.
+- Start independent work from current remote `main`. Continue an active, explicitly approved beta workstream from its latest complete candidate, retaining previous accepted changes and checking that it contains current main. If main has advanced, integrate it safely before issuing the next candidate; do not silently discard pending work or pull unrelated unapproved changes into main.
+- Track the exact candidate SHA, version name/code, package, signer, workflow run and artifact ID. Do not infer the effective APK version from Gradle fallback defaults.
 - Before sharing a test APK, verify that its source contains current remote `main` and that its pull request targets `main`.
-- APK filenames must identify the source branch and short commit SHA.
-- Never claim a build contains work that is not in its actual source commit.
+- Test APK filenames must identify the source branch and short commit SHA. The public install asset remains `ZeroChill.apk` with `SHA256SUMS.txt`.
+- Increment the beta's version name and version code for every new installable iteration. Do not reuse an earlier beta label or version code.
+- Share the direct verified GitHub Actions APK artifact URL (run ID and artifact ID), not a generic Actions listing. If the candidate is still running or failed, link the exact run and report its real status instead. Never claim a build contains work that is not in its actual source commit.
 
 ## Product ownership
 
@@ -28,11 +30,13 @@ The user makes product decisions. Translate requests into technical requirements
 
 Use reasonable judgment for low-risk implementation details. Ask only when a missing choice would materially change product behavior, UX, architecture, data, cost, compatibility, security, or an irreversible outcome.
 
-Do not broaden a request into unrelated cleanup or redesign.
+Do not broaden a request into unrelated cleanup or redesign. Treat owner-approved screenshots, mockups and recordings as acceptance criteria; confirm the relevant existing UI and assets before implementation. Preserve approved changes when refining a later beta.
 
 ## Agent and model routing
 
 Optimize for useful completed work per unit of model usage. Do not use stronger models, higher reasoning, or extra agents without a concrete benefit.
+
+Use `.codex/config.toml` and `.codex/agents/` as the executable routing configuration when the coding environment supports it. The role guidance below is not proof that a worker was spawned. Report only agents and checks actually used; if the configured model or delegation is unavailable, use the least costly capable available approach and disclose material limitations.
 
 Default routing:
 
@@ -64,6 +68,7 @@ Protect existing installs and upgrade behavior.
 - Treat persisted settings, databases, favorites, history, downloads, backups, notification preferences, and migration behavior as compatibility-sensitive.
 - Preserve working playback, navigation, creator search, galleries, source pagination, downloads, favorites, history, backups, and settings unless the request requires changing them.
 - Preserve state across rotation, fullscreen transitions, navigation, and process recreation where the affected flow already supports it.
+- Respect the chosen test lane. A side-by-side `.dev` beta must remain isolated from production installs; an in-place upgrade candidate must retain the production package, signing identity and a compatible increasing version code. Passing a side-by-side build does not prove production upgrade compatibility.
 
 ## ZEROCHILL branding
 
@@ -74,17 +79,28 @@ Public branding is ZEROCHILL / ZeroChill.
 - Supporting text: white and cool gray.
 - Wordmark: `ZERO` in white and `CHILL` in cyan.
 - Tagline: `NO LIMITS. ALL CONTENT.`
-- Mascot: black devil face with cyan glowing horns and outline, one X eye, one angry eye, sharp teeth, and cyan tongue.
+- **Insignia:** the minimal devil-face mark used for the launcher, splash and compact branding. Existing resources include `ic_zerochill_devil.xml`, `ic_zerochill_devil_mono.xml` and `zc_devil_*.xml`. The README hero (`docs/brand/zerochill-hero.svg`) also uses this mark. It is not the full mascot.
+- **Actual mascot:** the round-bodied devil character with head, horns, X eye, angry eye, sharp teeth, tongue, hands, feet and tail. `app/src/main/java/com/webapp/crazyshit/WizardMascotArt.java` is the existing full-character rig and the canonical implementation reference. Use it for character poses, illustrations and feature-specific props. Extend its pose system or reuse its character geometry rather than redrawing the insignia and calling it a mascot. A request for the mascot holding something (for example, a lightning bolt for Smart Cache) means the full character unless the owner explicitly requests the insignia.
+- Preserve the distinction even when both assets share facial features. Use a simplified monochrome mark for tiny Android notification icons when legibility requires it; do not substitute that mark for the full character on larger feature surfaces.
+- Cyan is the default accent, not a fixed color for interactive controls or themed mascot accents. Use `AppearanceTheme.accent(context)` and the existing appearance helpers (`MascotAccent` for layered insignia resources). Recolor horns, outline, eyes, tongue, props, progress and feedback where appropriate while preserving dark body/face and white teeth. Do not introduce emoji as a substitute for approved branded icons.
 
 Do not restore public CrazyShit or ZeroFilter branding, the ZF logo, the pink/red concept, or old yellow/orange styling on newly branded surfaces.
 
 Legacy internal identifiers may remain when changing them adds migration or compatibility risk.
 
+## UI, navigation and performance
+
+- Follow existing ZEROCHILL components and visual conventions. Match approved screenshots, spacing, typography, icon treatment and interaction behavior; avoid redundant cards, labels, menus and taps. Use the owner's current product terminology.
+- Respect the active Appearance accent, motion preference, system animator settings, insets, orientation and accessibility. Test small screens, long labels and larger font sizes where relevant. Prefer existing theme and motion helpers over hard-coded colors or timing.
+- Trace entry points and Back behavior together. A shortcut, deep link or notification should open the intended current destination directly without creating obsolete intermediate screens, duplicate activities or unexpected navigation history. Preserve existing player and tab state.
+- Keep slow disk/network work off the UI thread; avoid repeated full list rebuilds, blocking preference writes on interaction paths and unnecessary background requests. Measure or trace actual bottlenecks before changing timeouts, retries or concurrency. Report observed performance separately from estimated improvements.
+- For background preparation/cache work, preserve durable progress and ownership, respect user opt-in, pause/cancel, connection, battery, charging, thermal and storage policies, and protect foreground playback. Bound concurrency and provider requests independently; do not bypass rate limits. Test process recreation, network loss and changing device conditions. Distinguish actual acquired items from prepared previews and unknown totals; never show invented percentages or promise that cached metadata is downloaded media.
+
 ## Content sources and remote configuration
 
 Diagnose source failures instead of hiding or removing the source.
 
-- Preserve other working sources when repairing one source.
+- Preserve other working sources when repairing one source. Respect documented owner-approved source retirements; do not silently reactivate them. `REMOTE_SOURCE_CONFIG.md` documents disabled native Balbums discovery and the retired regular WikiFeet compatibility entry; WikiFeet X remains distinct.
 - Read `REMOTE_SOURCE_CONFIG.md` before changing source domains, routes, selectors, headers, User-Agent, Referer, retries, timeouts, CDN hosts, or availability behavior.
 - Prefer the existing remote configuration system for ordinary source drift when it can safely solve the problem.
 - Keep known-good bundled fallbacks.
@@ -96,7 +112,8 @@ Diagnose source failures instead of hiding or removing the source.
 Inspect the current Supabase implementation and repository documentation before backend changes.
 
 - Preserve existing authentication and authorization boundaries.
-- Keep service-role and private admin credentials on the backend.
+- Keep service-role and private admin credentials on the backend. Verify the active Supabase project and environment from current repository routing before reading, migrating or deploying; never assume a historical project is still active.
+- Consider egress, storage, invocation counts and existing traffic-reduction mechanisms. Avoid repeated broad backend reads or polling when a bounded query or existing cache suffices. Do not deploy a backend or remote-config change as an incidental part of an Android task.
 - Reuse the current private admin authentication design instead of placing admin secrets in the public app.
 - Use migrations under `supabase/` when the repository structure calls for them.
 - Consider rollback behavior and compatibility with installed app versions.
@@ -145,8 +162,9 @@ gradle --no-daemon :app:lintDebug
 
 Also:
 
-- Run focused tests first when they exist.
+- Run focused tests first when they exist. Match validation to risk rather than repeatedly building or running broad suites for small UI iterations. Make one candidate build per coherent change after reviewing the diff; do not rebuild an identical verified artifact simply to publish it.
 - Run broader tests after changes to shared models, networking, parsing, navigation, playback, persistence, or shared branding resources.
+- Distinguish automated unit checks, compilation, signing verification, emulator upgrade checks and physical phone acceptance. A green build is not evidence of physical UI, speed, battery or background behavior. Include a concise phone checklist for user-visible changes; never mark owner acceptance before they confirm it.
 - Use GitHub Actions when the local environment cannot provide a trustworthy Android build.
 - Build and test `feedbackadmin` when that module changes.
 - Validate Supabase migrations and Edge Functions with the available Supabase tooling when they change.
@@ -161,7 +179,8 @@ Also:
 - Do not mix unrelated cleanup into a feature or bug-fix PR.
 - Review the complete diff against the intended target branch before opening a PR.
 - A PR description should state what changed, what was tested, failures, compatibility or migration impact, backend or remote-config impact, and remaining limitations.
-- Do not merge release-affecting work with known failing required checks unless the user explicitly directs it after seeing the failure.
+- Keep feature candidates unmerged until the owner approves them. Approval to build or phone-test does not authorize merge, stable publication, tag creation, updater publication, or backend deployment. Treat release approval as a separate explicit decision; do not merge release-affecting work with known failing required checks unless the owner explicitly directs it after seeing the failure.
+- For releases, verify the latest public release, final approved SHA, version metadata, signing and upgrade checks, condensed matching in-app update/What's New copy and release notes. Reuse the exact approved signed artifact when its checksums and lineage match. If publication fails only on permissions, diagnose the permission failure without unnecessarily rebuilding or changing signing. Verify the final public APK and checksum links before declaring publication complete.
 
 ## Completion report
 
@@ -173,7 +192,9 @@ A development task should report:
 - Failures.
 - Compatibility or migration impact.
 - Backend or remote-config impact when applicable.
-- PR or commit reference when created.
-- Remaining limitations.
+- PR or commit reference when created; exact build run and verified artifact link when available.
+- Remaining limitations, pending phone checks and decisions made without explicit owner guidance.
+
+Use concise, plain-language status reports. The owner needs the actual result and next action, not long logs or speculative claims.
 
 Carry authorized work through implementation, validation, diff review, and PR preparation when connected tools support those actions. Do not stop at a plan unless the user asked only for planning.
