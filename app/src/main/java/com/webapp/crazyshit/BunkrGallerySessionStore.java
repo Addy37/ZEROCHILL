@@ -250,7 +250,12 @@ final class BunkrGallerySessionStore {
                     .put("query", snapshot.creatorQuery).put("page", snapshot.currentPage)
                     .put("end", snapshot.endReached)
                     .put("items", ContentItemCodec.encodeList(snapshot.items, 10000));
-            if (!snapshot.cursor.isEmpty()) value.put("cursor", new org.json.JSONObject(snapshot.cursor));
+            if (!snapshot.cursor.isEmpty()) {
+                org.json.JSONObject cursor = new org.json.JSONObject(snapshot.cursor);
+                // The prepared snapshot already contains these URLs; avoid duplicating them on disk.
+                cursor.remove("media");
+                value.put("cursor", cursor);
+            }
             if (!ScreenSnapshotStore.saveChecked(app, id, value)) return false;
             if (!snapshot.creatorQuery.isEmpty() && !snapshot.items.isEmpty()
                     && !snapshot.cursor.isEmpty()) {

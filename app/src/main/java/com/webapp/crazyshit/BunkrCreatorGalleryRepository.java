@@ -185,7 +185,8 @@ final class BunkrCreatorGalleryRepository {
 
     /** A bounded recent-content check with its own ephemeral cursor; never resets the saved gallery. */
     Batch fetchRefreshBatch(Context context, String query, String profile, String title,
-            List<String> names, List<String> urls, List<String> images, List<String> aliases) throws IOException {
+            List<String> names, List<String> urls, List<String> images, List<String> aliases,
+            java.util.function.BooleanSupplier allowed, java.util.function.LongSupplier delay) throws IOException, InterruptedException {
         State fresh = new State(query);
         PawchiveRepository.Creator paw = PawchiveRepository.profile(profile, title);
         boolean hasOther = false;
@@ -194,13 +195,26 @@ final class BunkrCreatorGalleryRepository {
             if (FapelloRepository.isModelUrl(url) || OnlyHavenRepository.isOnlyHavenUrl(url)
                     || WikiFeetRepository.isXProfileUrl(url)) hasOther = true;
         }
-        Batch result;
-        if (PawchiveRepository.isProfile(profile) && !hasOther) {
-            result = fetchPawchiveWithBunkr(context, fresh, paw, null);
-        } else {
-            seedKnownProfiles(fresh, profile, title, names, urls, images, aliases);
-            result = paw == null ? fetchNextLocked(context, fresh, null) : fetchGroupedPawchive(context, fresh, paw, null);
+        ArrayList<NativeContentItem> items = new ArrayList<>();
+        boolean end = false;
+        boolean standalone = PawchiveRepository.isProfile(profile) && !hasOther;
+        if (!standalone) seedKnownProfiles(fresh, profile, title, names, urls, images, aliases);
+        for (int i = 0; i < 4 && !end && allowed.getAsBoolean(); i++) {
+            long pause = delay.getAsLong();
+            if (pause > 0) Thread.sleep(pause);
+            if (!allowed.getAsBoolean()) break;
+            try {
+                Batch part = standalone ? fetchPawchiveWithBunkr(context, fresh, paw, null)
+                        : paw == null ? fetchNextLocked(context, fresh, null) : fetchGroupedPawchive(context, fresh, paw, null);
+                items.addAll(part.items);
+                end = part.endReached;
+            } catch (IOException failure) {
+                if (items.isEmpty()) throw failure;
+                fresh.indexIncomplete = true;
+                break;
+            }
         }
+        Batch result = new Batch(items, end);
         result.indexIncomplete = fresh.indexIncomplete;
         return result;
     }
@@ -1195,6 +1209,8 @@ final class BunkrCreatorGalleryRepository {
         restoreSet(json.optJSONArray("wikiFeetProfiles"), state.wikiFeetProfileUrls);
         restoreSet(json.optJSONArray("onlyHavenProfiles"), state.onlyHavenProfileUrls);
         restoreSet(json.optJSONArray("media"), state.loadedMediaUrls);
+        if (json.optJSONArray("media") == null && snapshot != null)
+            for (NativeContentItem item : snapshot.items) if (item != null && !item.url.isEmpty()) state.loadedMediaUrls.add(item.url);
         org.json.JSONArray pending = json.optJSONArray("pending");
         if (pending != null) for (int i = 0; i < pending.length(); i++) {
             org.json.JSONObject item = pending.optJSONObject(i);

@@ -24,8 +24,8 @@ jobs:
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
       ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref }}
       APP_VERSION_NAME: '7.5.1-smart-cache.6'
-      BUILD_PHONE_CANDIDATE: ${{ contains(github.event.pull_request.labels.*.name, 'smart-cache-phone-test') }}
-      APP_VERSION_CODE: '7005106'
+      BUILD_PHONE_CANDIDATE: 'true'
+      APP_VERSION_CODE: '7005116'
       ZEROCHILL_V7_TRAFFIC: 'true'
       SUPABASE_URL: https://aavjpykssueavbseqdlf.supabase.co
       SUPABASE_PUBLISHABLE_KEY: sb_publishable_oSQALszxzeeHxDwEeclucA_5dGEpOLs

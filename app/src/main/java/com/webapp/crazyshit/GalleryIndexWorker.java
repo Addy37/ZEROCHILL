@@ -312,8 +312,12 @@ public final class GalleryIndexWorker extends Worker {
                 try {
                     BunkrCreatorGalleryRepository.Batch recent = repository.fetchRefreshBatch(app,
                             task.optString("query"), task.optString("profile"), task.optString("title"),
-                            list(task, "names"), list(task, "urls"), list(task, "images"), list(task, "aliases"));
+                            list(task, "names"), list(task, "urls"), list(task, "images"), list(task, "aliases"),
+                            () -> !shouldStop(app,key,token) && SmartCachePolicy.blocked(app,thermal(app)).isEmpty(),
+                            () -> GalleryIndexQueue.pagePause(interactive(app),playback(app),thermal(app)));
                     if (shouldStop(app, key, token)) return waitForPolicy(app, key, token, count, "Refresh interrupted");
+                    blocked = SmartCachePolicy.blocked(app,thermal(app));
+                    if (!blocked.isEmpty()) return waitForPolicy(app,key,token,count,blocked);
                     java.util.HashSet<String> seen = new java.util.HashSet<>();
                     for (NativeContentItem item : snapshot.items) seen.add(item.url);
                     ArrayList<NativeContentItem> added = new ArrayList<>();
@@ -647,11 +651,11 @@ public final class GalleryIndexWorker extends Worker {
         BunkrGallerySessionStore.pinIndex(session);
         try {
             if (!BunkrGallerySessionStore.persistForIndex(app,session)) return false;
-            boolean queued=enqueueInternal(app,key,session,title,query,profile,favorite,names,urls,images,aliases,false,automation,owner);
-            if(!queued) SmartCacheStorage.removeGallery(app,session);
-            return queued;
         } catch(Exception ignored){return false;}
         finally { BunkrGallerySessionStore.unpinIndex(session); }
+        boolean queued=enqueueInternal(app,key,session,title,query,profile,favorite,names,urls,images,aliases,false,automation,owner);
+        if(!queued) SmartCacheStorage.removeGallery(app,session);
+        return queued;
     }
 
     static boolean retry(Context context, JSONObject task) {

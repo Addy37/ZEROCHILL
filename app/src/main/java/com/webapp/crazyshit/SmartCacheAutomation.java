@@ -35,6 +35,7 @@ public final class SmartCacheAutomation extends Worker {
     }
     static void schedule(Context c,boolean immediate) {
         try {
+            if (!immediate && !any(c)) return;
             WorkManager wm=WorkManager.getInstance(c.getApplicationContext());
             if (!any(c)) { wm.cancelUniqueWork(WORK); wm.cancelUniqueWork(ONCE); return; }
             Constraints constraints=new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED)
@@ -56,7 +57,7 @@ public final class SmartCacheAutomation extends Worker {
         for (String url:urls) { if (PawchiveRepository.isProfile(url)) return false; known|=known(url); }
         return known;
     }
-    static synchronized void visit(Context c,String key,String title,String query,String profile,String favorite,
+    static void visit(Context c,String key,String title,String query,String profile,String favorite,
             List<String> names,List<String> urls,List<String> images,List<String> aliases) {
         if (!enabled(c,RECENT)||key.isEmpty()||query.isEmpty()||!eligible(profile,urls)) return;
         SharedPreferences p=c.getSharedPreferences(VISITS,0);
