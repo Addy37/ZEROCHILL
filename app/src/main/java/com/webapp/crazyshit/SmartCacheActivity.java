@@ -85,6 +85,15 @@ public final class SmartCacheActivity extends Activity {
             refresh();
         });
         controls.addView(pauseAll, new LinearLayout.LayoutParams(-1, dp(48)));
+        controls.addView(action("Automatic cleanup settings", () -> {
+            android.content.SharedPreferences settings = getSharedPreferences("smart_cache_settings", 0);
+            new android.app.AlertDialog.Builder(this).setTitle("Automatic cleanup")
+                    .setSingleChoiceItems(new String[]{"On", "Off"}, settings.getBoolean("automatic_cleanup", true) ? 0 : 1, (dialog, which) -> {
+                        settings.edit().putBoolean("automatic_cleanup", which == 0).apply();
+                        dialog.dismiss();
+                        if (which == 0) io.execute(() -> GalleryIndexWorker.cleanupIfIdle(getApplicationContext()));
+                    }).setNegativeButton("Cancel", null).show();
+        }), new LinearLayout.LayoutParams(-1, dp(48)));
         controls.addView(text("Paused work keeps its progress and resumes when Android schedules it.", 12, muted, false));
         body.addView(controls);
         TextView heading = text("Gallery queue", 19, ink, true);
@@ -104,6 +113,7 @@ public final class SmartCacheActivity extends Activity {
         new android.app.AlertDialog.Builder(this).setTitle("Maximum cache storage")
                 .setSingleChoiceItems(SmartCacheStorage.LABELS, SmartCacheStorage.selected(this), (dialog, which) -> {
                     SmartCacheStorage.setLimit(this, which);
+                    io.execute(() -> GalleryIndexWorker.cleanupIfIdle(getApplicationContext()));
                     dialog.dismiss();
                     refresh();
                 }).setNegativeButton("Cancel", null).show();
@@ -166,7 +176,9 @@ public final class SmartCacheActivity extends Activity {
         boolean active = GalleryIndexWorker.active(task);
         boolean ready = "Ready".equals(status);
         int total = task.optInt("total"), done = task.optInt("ready");
-        tile.addView(text(task.optString("title", "Gallery"), 18, ink, true));
+        tile.addView(text(task.optString("title", "Gallery") + (task.optBoolean("pinned") ? "  ·  Pinned" : ""), 18, ink, true));
+        if (task.optLong("lastUpdated") > 0) tile.addView(text("Updated " + android.text.format.DateUtils.getRelativeTimeSpanString(task.optLong("lastUpdated")), 12, muted, false));
+        if (task.optInt("newItems") > 0) tile.addView(text("+" + task.optInt("newItems") + " recent items", 13, accent, true));
         TextView state = text(ready ? "READY" : active ? status.toUpperCase(Locale.ROOT)
                 : "Partial".equals(status) ? "NEEDS ATTENTION" : status.toUpperCase(Locale.ROOT),
                 12, ready || active ? accent : muted, true);
@@ -189,7 +201,28 @@ public final class SmartCacheActivity extends Activity {
             if (!GalleryIndexWorker.retry(this, task)) Toast.makeText(this, "Could not queue gallery", Toast.LENGTH_SHORT).show();
             refresh();
         }), new LinearLayout.LayoutParams(0, dp(44), 1));
+        if (ready) actions.addView(action("Refresh recent", () -> {
+            if (!GalleryIndexWorker.refresh(this, task)) Toast.makeText(this, "Could not queue refresh", Toast.LENGTH_SHORT).show();
+            refresh();
+        }), new LinearLayout.LayoutParams(0, dp(44), 1));
         tile.addView(actions);
+        LinearLayout management = horizontal();
+        management.addView(action(task.optBoolean("pinned") ? "Unpin" : "Pin", () -> {
+            GalleryIndexWorker.setPinned(this, task.optString("key"), !task.optBoolean("pinned"));
+            refresh();
+        }), new LinearLayout.LayoutParams(0, dp(44), 1));
+        if (!active && !task.optBoolean("pinned")) management.addView(action("Remove cache", () -> {
+            new android.app.AlertDialog.Builder(this).setTitle("Remove prepared gallery?")
+                    .setMessage("Only Smart Cache files are removed. Favorites, history and downloads stay.")
+                    .setPositiveButton("Remove", (dialog, which) -> io.execute(() -> {
+                        boolean removed = GalleryIndexWorker.remove(getApplicationContext(), task.optString("key"));
+                        runOnUiThread(() -> { if (!isDestroyed()) {
+                            if (!removed) Toast.makeText(this, "Finish active preparations or unpin first", Toast.LENGTH_SHORT).show();
+                            refresh();
+                        }});
+                    })).setNegativeButton("Cancel", null).show();
+        }), new LinearLayout.LayoutParams(0, dp(44), 1));
+        tile.addView(management);
     }
 
     private LinearLayout vertical() { LinearLayout view = new LinearLayout(this); view.setOrientation(LinearLayout.VERTICAL); return view; }

@@ -28,7 +28,7 @@ import java.util.concurrent.*;
 public final class GalleryIndexWorker extends Worker {
     private static final String PREFS = "gallery_index_queue_v1";
     private static final Object LOCK = new Object();
-    private static final int MAX_RECORDS = 32;
+    private static final int MAX_RECORDS = 256;
     private static final long SLICE_MS = 7 * 60 * 1000L;
     private static final String WAITING = "Waiting";
     private static final String RUNNING = "Fetching";
@@ -98,7 +98,9 @@ public final class GalleryIndexWorker extends Worker {
 
     static String activeSession(Context context, String key) {
         JSONObject value = read(context, key);
-        return value != null && (active(value) || COMPLETE.equals(value.optString("status")) || PARTIAL.equals(value.optString("status"))) ? value.optString("session") : "";
+        if (value == null || !(active(value) || COMPLETE.equals(value.optString("status")) || PARTIAL.equals(value.optString("status")))) return "";
+        touch(context, key);
+        return value.optString("session");
     }
 
     static ArrayList<JSONObject> records(Context context) {
@@ -114,24 +116,24 @@ public final class GalleryIndexWorker extends Worker {
     static boolean enqueue(Context context, String key, String session, String title,
             String query, String profile, String favoriteKey, List<String> names,
             List<String> urls, List<String> images, List<String> aliases) {
+        return enqueueInternal(context, key, session, title, query, profile, favoriteKey, names, urls, images, aliases, false);
+    }
+
+    private static boolean enqueueInternal(Context context, String key, String session, String title,
+            String query, String profile, String favoriteKey, List<String> names,
+            List<String> urls, List<String> images, List<String> aliases, boolean refresh) {
         if (key == null || key.isEmpty() || session == null || session.isEmpty()
                 || query == null || query.isEmpty()) return false;
         Context app = context.getApplicationContext();
         synchronized (LOCK) {
-            if (active(read(app, key))) return false;
+            JSONObject previous = read(app, key);
+            if (active(previous)) return false;
+            if (refresh && (previous == null || !COMPLETE.equals(previous.optString("status")))) return false;
             try {
                 ArrayList<JSONObject> records = records(app);
                 int[] lanes = new int[2];
                 for (JSONObject value : records) {
                     if (active(value)) lanes[Math.max(0, Math.min(1, value.optInt("lane")))]++;
-                }
-                for (JSONObject value : records) {
-                    if (records.size() < MAX_RECORDS) break;
-                    if (!active(value)) {
-                        prefs(app).edit().remove(value.optString("key")).commit();
-                        records = records(app);
-                        break;
-                    }
                 }
                 if (records.size() >= MAX_RECORDS && read(app, key) == null) return false;
                 int lane = GalleryIndexQueue.chooseLane(lanes[0], lanes[1]);
@@ -143,6 +145,10 @@ public final class GalleryIndexWorker extends Worker {
                         .put("urls", array(urls)).put("images", array(images))
                         .put("aliases", array(aliases)).put("token", token)
                         .put("created", System.currentTimeMillis()).put("lane", lane)
+                        .put("lastAccess", System.currentTimeMillis())
+                        .put("pinned", previous != null && previous.optBoolean("pinned"))
+                        .put("lastUpdated", previous == null ? 0 : previous.optLong("lastUpdated"))
+                        .put("refreshPending", refresh)
                         .put("status", WAITING).put("items", current == null ? 0 : current.items.size());
                 if (!prefs(app).edit().putString(key, value.toString()).commit()) return false;
                 notifyProgress(app, value);
@@ -192,6 +198,7 @@ public final class GalleryIndexWorker extends Worker {
             status = GalleryIndexQueue.transition(old, status);
             try {
                 value.put("status", status).put("items", Math.max(0, items)).put("detail", detail);
+                if (COMPLETE.equals(status) || PARTIAL.equals(status)) value.put("lastUpdated", System.currentTimeMillis());
                 if (!prefs(context).edit().putString(key, value.toString()).commit()) return false;
                 notifyProgress(context, value);
                 return !CANCELLED.equals(status);
@@ -281,6 +288,42 @@ public final class GalleryIndexWorker extends Worker {
             BunkrCreatorGalleryRepository repository = new BunkrCreatorGalleryRepository();
             long deadline = SystemClock.elapsedRealtime() + SLICE_MS;
             int stagnant = 0;
+            if (task.optBoolean("refreshPending")) {
+                try {
+                    BunkrCreatorGalleryRepository.Batch recent = repository.fetchRefreshBatch(app,
+                            task.optString("query"), task.optString("profile"), task.optString("title"),
+                            list(task, "names"), list(task, "urls"), list(task, "images"), list(task, "aliases"));
+                    if (shouldStop(app, key, token)) return waitForPolicy(app, key, token, count, "Refresh interrupted");
+                    java.util.HashSet<String> seen = new java.util.HashSet<>();
+                    for (NativeContentItem item : snapshot.items) seen.add(item.url);
+                    ArrayList<NativeContentItem> added = new ArrayList<>();
+                    boolean capped = false;
+                    for (NativeContentItem item : recent.items) {
+                        if (item == null || !seen.add(item.url)) continue;
+                        if (count + added.size() >= GalleryIndexQueue.MAX_ITEMS) { capped = true; break; }
+                        added.add(item);
+                    }
+                    BunkrGallerySessionStore.appendPreview(session, added);
+                    snapshot = BunkrGallerySessionStore.snapshot(session);
+                    if (!BunkrGallerySessionStore.persistForIndex(app, session)) {
+                        update(app, key, token, PARTIAL, count, "Refresh checkpoint could not be saved");
+                        return Result.success();
+                    }
+                    count = snapshot.items.size();
+                    synchronized (LOCK) {
+                        JSONObject current = read(app, key);
+                        if (current == null || !token.equals(current.optString("token"))) return Result.success();
+                        current.put("refreshPending", false).put("paginationFinished", true)
+                                .put("paginationIncomplete", capped || recent.indexIncomplete)
+                                .put("newItems", added.size());
+                        if (!prefs(app).edit().putString(key, current.toString()).commit()) return Result.success();
+                        task = current;
+                    }
+                } catch (java.io.IOException failure) {
+                    update(app, key, token, PARTIAL, count, "Recent content check failed; existing cache retained");
+                    return Result.success();
+                }
+            }
             boolean sourceIncomplete = cursorIncomplete(snapshot);
             turbo = new TurboBatch(app, key, token, snapshot, task.optInt("thumbnailOffset"));
             if (task.optBoolean("paginationFinished")) {
@@ -351,6 +394,7 @@ public final class GalleryIndexWorker extends Worker {
             if (turbo != null) turbo.close();
             BunkrGallerySessionStore.unpinIndex(session);
             SLOTS.release();
+            cleanupIfIdle(app);
         }
     }
 
@@ -488,7 +532,61 @@ public final class GalleryIndexWorker extends Worker {
             activity.startActivity(new Intent(activity, SmartCacheActivity.class));
     }
 
+    static void touch(Context context, String key) {
+        synchronized (LOCK) {
+            JSONObject current = read(context, key);
+            if (current == null || SmartCacheStorage.recentlyUsed(current.optLong("lastAccess"), System.currentTimeMillis())) return;
+            try { current.put("lastAccess", System.currentTimeMillis()); prefs(context).edit().putString(key, current.toString()).apply(); }
+            catch (Exception ignored) { }
+        }
+    }
+
+    static boolean setPinned(Context context, String key, boolean pinned) {
+        synchronized (LOCK) {
+            JSONObject current = read(context, key);
+            if (current == null) return false;
+            try { current.put("pinned", pinned); return prefs(context).edit().putString(key, current.toString()).commit(); }
+            catch (Exception ignored) { return false; }
+        }
+    }
+
+    private static boolean idle(Context context) {
+        for (JSONObject record : records(context)) if (active(record) || BunkrGallerySessionStore.isIndexPinned(record.optString("session"))) return false;
+        return true;
+    }
+
+    static boolean remove(Context context, String key) {
+        synchronized (LOCK) {
+            JSONObject current = read(context, key);
+            if (current == null || current.optBoolean("pinned") || !idle(context)) return false;
+            if (!SmartCacheStorage.removeGallery(context, current.optString("session"))) return false;
+            return prefs(context).edit().remove(key).commit();
+        }
+    }
+
+    static void cleanupIfIdle(Context context) {
+        if (!context.getSharedPreferences("smart_cache_settings", 0).getBoolean("automatic_cleanup", true)) return;
+        synchronized (LOCK) {
+            if (!idle(context) || !SmartCacheStorage.cleanupNeeded(context)) return;
+            ArrayList<JSONObject> candidates = records(context);
+            candidates.sort(Comparator.comparingLong(v -> v.optLong("lastAccess", v.optLong("created"))));
+            for (JSONObject value : candidates) {
+                if (!SmartCacheStorage.cleanupNeeded(context)) break;
+                if (!value.optBoolean("pinned") && !SmartCacheStorage.recentlyUsed(value.optLong("lastAccess", value.optLong("created")), System.currentTimeMillis()))
+                    remove(context, value.optString("key"));
+            }
+        }
+    }
+
+    static boolean refresh(Context context, JSONObject task) {
+        return enqueueInternal(context, task.optString("key"), task.optString("session"),
+                task.optString("title"), task.optString("query"), task.optString("profile"),
+                task.optString("favorite"), list(task, "names"), list(task, "urls"),
+                list(task, "images"), list(task, "aliases"), true);
+    }
+
     static void openGallery(Activity activity, JSONObject task) {
+        touch(activity, task.optString("key"));
         Intent intent = NativeFeedBrowserActivity.createCreatorGallery(activity,
                 task.optString("title"), task.optString("query"), task.optString("profile"),
                 task.optString("session"), task.optString("favorite"), list(task, "names"),

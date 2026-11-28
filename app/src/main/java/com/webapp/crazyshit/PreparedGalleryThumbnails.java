@@ -25,7 +25,7 @@ final class PreparedGalleryThumbnails {
         return new File(context.getApplicationContext().getNoBackupFilesDir(), "prepared_gallery_thumbnails");
     }
 
-    private static File file(Context context, NativeContentItem item) {
+    static File file(Context context, NativeContentItem item) {
         try {
             byte[] hash = MessageDigest.getInstance("SHA-256")
                     .digest(("v1\n" + item.kind + "\n" + item.url).getBytes(StandardCharsets.UTF_8));

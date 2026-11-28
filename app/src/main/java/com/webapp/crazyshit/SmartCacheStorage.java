@@ -12,6 +12,7 @@ final class SmartCacheStorage {
     static final long[] LIMITS = {GB / 2, GB, 2 * GB, 5 * GB, 10 * GB, 20 * GB, 0};
     static final String[] LABELS = {"512 MB", "1 GB", "2 GB (default)", "5 GB", "10 GB", "20 GB", "Unlimited"};
     private static long used = -1;
+    private static final long RECENT_MS = 10 * 60 * 1000L;
 
     private SmartCacheStorage() {}
 
@@ -59,6 +60,59 @@ final class SmartCacheStorage {
         long cap = limit(context);
         if (cap != 0 && used(context) - target.length() + bytes > cap) return "Smart Cache storage limit reached";
         return "";
+    }
+
+    static boolean cleanupNeeded(Context context) {
+        long cap = limit(context);
+        return context.getNoBackupFilesDir().getUsableSpace() < RESERVE
+                || (cap > 0 && used(context) >= cap - cap / 10);
+    }
+
+    static boolean recentlyUsed(long lastAccess, long now) {
+        return lastAccess > 0 && now - lastAccess < RECENT_MS;
+    }
+
+    /** Caller serializes queue mutations and confirms that no preparation is active.
+     * Retain shared previews and unknown legacy indexes; fail closed on an unreadable index. */
+    static boolean removeGallery(Context context, String session) {
+        if (session == null || !session.matches("[a-zA-Z0-9_-]{1,100}")) return false;
+        synchronized (LOCK) {
+            File directory = new File(context.getNoBackupFilesDir(), "prepared_gallery_indexes");
+            File target = new File(directory, session + ".json");
+            if (!target.isFile()) return true;
+            File[] indexes = directory.listFiles((dir, name) -> name.endsWith(".json"));
+            if (indexes == null) return false;
+            java.util.HashSet<String> candidates = new java.util.HashSet<>();
+            java.util.HashSet<String> retained = new java.util.HashSet<>();
+            try {
+                for (File index : indexes) {
+                    if (index.length() > 16L * 1024 * 1024) return false;
+                    org.json.JSONObject data = new org.json.JSONObject(new String(
+                            new android.util.AtomicFile(index).readFully(), java.nio.charset.StandardCharsets.UTF_8));
+                    org.json.JSONArray items = data.optJSONArray("items");
+                    if (items == null || items.length() > GalleryIndexQueue.MAX_ITEMS) return false;
+                    java.util.Set<String> destination = index.equals(target) ? candidates : retained;
+                    for (int i = 0; i < items.length(); i++) {
+                        org.json.JSONObject encoded = items.optJSONObject(i);
+                        if (encoded == null) return false;
+                        NativeContentItem item = ContentItemCodec.decode(encoded);
+                        if (PreparedGalleryThumbnails.eligible(item))
+                            destination.add(PreparedGalleryThumbnails.file(context, item).getName());
+                    }
+                }
+            } catch (Exception unreadable) { return false; }
+            long previous = target.length();
+            if (!target.delete()) return false;
+            record(previous, 0);
+            candidates.removeAll(retained);
+            File previews = new File(context.getNoBackupFilesDir(), "prepared_gallery_thumbnails");
+            for (String name : candidates) {
+                File file = new File(previews, name);
+                long size = file.length();
+                if (file.isFile() && file.delete()) record(size, 0);
+            }
+            return true;
+        }
     }
 
     static void record(long previous, long current) {

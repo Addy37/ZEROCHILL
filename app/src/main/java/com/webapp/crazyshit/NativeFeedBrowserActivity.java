@@ -552,7 +552,7 @@ public class NativeFeedBrowserActivity extends Activity {
         if (gallerySkeleton != null) gallerySkeleton.setVisibility(View.GONE);
         empty.setVisibility(View.GONE);
         refresh.setRefreshing(false);
-        if (!endReached) {
+        if (!endReached && !preparedOffline()) {
             // Render first. The follow-up request happens after this frame so cached content is
             // never held behind a network refresh.
             recyclerOrCreatorPager().post(() -> load(true));
@@ -1578,7 +1578,20 @@ public class NativeFeedBrowserActivity extends Activity {
         return result;
     }
 
+    private boolean preparedOffline() {
+        if (!isCreatorGallery() || !GalleryIndexWorker.hasRecord(this, creatorGallerySessionKey, bunkrGallerySessionId)) return false;
+        android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
+        android.net.Network network = cm == null ? null : cm.getActiveNetwork();
+        android.net.NetworkCapabilities caps = network == null ? null : cm.getNetworkCapabilities(network);
+        return caps == null || !caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
+    }
+
     private void reload() {
+        if (preparedOffline() && itemCount() > 0) {
+            refresh.setRefreshing(false);
+            ZeroChillToast.makeText(this, "Offline: showing prepared gallery", ZeroChillToast.LENGTH_SHORT).show();
+            return;
+        }
         if (isCreatorGallery() && GalleryIndexWorker.owns(this, creatorGallerySessionKey, bunkrGallerySessionId)) {
             refresh.setRefreshing(false);
             syncGalleryIndex();
@@ -1687,6 +1700,7 @@ public class NativeFeedBrowserActivity extends Activity {
     }
 
     private void load(boolean append) {
+        if (preparedOffline() && itemCount() > 0) return;
         if (isCreatorGallery() && GalleryIndexWorker.owns(this, creatorGallerySessionKey, bunkrGallerySessionId)) {
             syncGalleryIndex();
             return;

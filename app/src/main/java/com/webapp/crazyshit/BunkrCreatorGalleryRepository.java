@@ -183,6 +183,28 @@ final class BunkrCreatorGalleryRepository {
         }
     }
 
+    /** A bounded recent-content check with its own ephemeral cursor; never resets the saved gallery. */
+    Batch fetchRefreshBatch(Context context, String query, String profile, String title,
+            List<String> names, List<String> urls, List<String> images, List<String> aliases) throws IOException {
+        State fresh = new State(query);
+        PawchiveRepository.Creator paw = PawchiveRepository.profile(profile, title);
+        boolean hasOther = false;
+        if (urls != null) for (String url : urls) {
+            if (paw == null) paw = PawchiveRepository.profile(url, title);
+            if (FapelloRepository.isModelUrl(url) || OnlyHavenRepository.isOnlyHavenUrl(url)
+                    || WikiFeetRepository.isXProfileUrl(url)) hasOther = true;
+        }
+        Batch result;
+        if (PawchiveRepository.isProfile(profile) && !hasOther) {
+            result = fetchPawchiveWithBunkr(context, fresh, paw, null);
+        } else {
+            seedKnownProfiles(fresh, profile, title, names, urls, images, aliases);
+            result = paw == null ? fetchNextLocked(context, fresh, null) : fetchGroupedPawchive(context, fresh, paw, null);
+        }
+        result.indexIncomplete = fresh.indexIncomplete;
+        return result;
+    }
+
     /** The existing native gallery path plus an explicitly linked Pawchive profile.
      * Standalone Pawchive browsing retains its original Pawchive/Bunkr lane. */
     private Batch fetchGroupedPawchive(Context context, State state, PawchiveRepository.Creator paw,
