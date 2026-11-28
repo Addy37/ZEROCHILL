@@ -21,6 +21,11 @@ final class SmartCacheNotificationState {
             known++;total+=expected;ready+=Math.max(0,Math.min(previews,expected));
         }
     }
+    static boolean running(String status){return "Fetching".equals(status)||"Preparing thumbnails".equals(status);}
+    static String completionHeading(String status,int items){
+        if("Ready".equals(status))return "Gallery ready to browse";
+        return SmartCachePresentation.browsable(status,items)?"Gallery available to browse":"Gallery preparation finished";
+    }
     boolean determinate(){return active>0&&known==active&&total>0;}
     boolean allBlocked(){return active>0&&blocked==active;}
     int percent(){return determinate()?SmartCachePresentation.percent(ready,total):-1;}

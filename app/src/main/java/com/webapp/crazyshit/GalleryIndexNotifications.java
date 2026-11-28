@@ -20,6 +20,12 @@ final class GalleryIndexNotifications {
     static final String RESUME="com.webapp.crazyshit.smart_cache.RESUME";
     private static final String CHANNEL="gallery_index_progress", GROUP="gallery_index_tasks";
     private static final int SUMMARY_ID=93400;
+    // Avoid Android's per-app notification update throttling during multi-creator batches.
+    private static final long MIN_UPDATE_MS=750;
+    private static long lastSummary;
+    private static String lastSummaryState="";
+    private static final long[] lastChild=new long[GalleryIndexQueue.MAX_ACTIVE];
+    private static final String[] lastChildState=new String[GalleryIndexQueue.MAX_ACTIVE];
     private GalleryIndexNotifications(){}
 
     private static NotificationManager manager(Context c){
@@ -75,14 +81,19 @@ final class GalleryIndexNotifications {
                 int lane=task.optInt("lane",-1);
                 if(lane<0||lane>=running.length)continue;
                 String status=task.optString("status");
-                if("Fetching".equals(status)||"Preparing thumbnails".equals(status))running[lane]=task;
+                if(SmartCacheNotificationState.running(status))running[lane]=task;
             }
+            long now=android.os.SystemClock.elapsedRealtime();
             for(int lane=0;lane<running.length;lane++){
+                if(changed!=null&&changed.optInt("lane",-1)!=lane)continue;
                 JSONObject task=running[lane];
                 int id=SUMMARY_ID+1+lane;
-                if(task==null)manager.cancel(id);
-                else manager.notify(id,progress(c,task.optString("title"),task.optString("status"),
+                if(task==null){manager.cancel(id);lastChildState[lane]=null;continue;}
+                String childState=task.optString("token")+":"+task.optString("status")+":"+SmartCachePolicy.enabled(c,SmartCachePolicy.PAUSED);
+                if(changed!=null&&childState.equals(lastChildState[lane])&&now-lastChild[lane]<MIN_UPDATE_MS)continue;
+                manager.notify(id,progress(c,task.optString("title"),task.optString("status"),
                         task.optInt("items"),task.optInt("ready"),task.optInt("total")));
+                lastChild[lane]=now;lastChildState[lane]=childState;
             }
             SmartCacheNotificationState state=new SmartCacheNotificationState();
             for(JSONObject task:records)state.add(task.optString("status"),task.optString("detail"),
@@ -101,7 +112,11 @@ final class GalleryIndexNotifications {
                         .setContentText(label)
                         .setSubText(galleries(state.active)+" · "+number(state.items)+" items found").setOngoing(true);
                 if(!blocked)b.setProgress(state.determinate()?state.total:0,state.determinate()?state.ready:0,!state.determinate());
-                actions(c,b,paused);manager.notify(SUMMARY_ID,b.build());
+                String summaryState=state.active+":"+state.known+":"+blocked+":"+heading+":"+paused;
+                if(changed==null||!summaryState.equals(lastSummaryState)||now-lastSummary>=MIN_UPDATE_MS){
+                    actions(c,b,paused);manager.notify(SUMMARY_ID,b.build());
+                    lastSummary=now;lastSummaryState=summaryState;
+                }
             }else{
                 // Reconciliation must never resurrect a completion the user already dismissed.
                 if(changed==null){
@@ -117,7 +132,7 @@ final class GalleryIndexNotifications {
                 String status=changed.optString("status");
                 boolean loaded=SmartCachePresentation.browsable(status,items);
                 boolean missing=total>0&&ready<total;
-                String heading="Ready".equals(status)?"Gallery ready to browse":loaded?"Gallery available to browse":"Gallery preparation finished";
+                String heading=SmartCacheNotificationState.completionHeading(status,items);
                 String detail=loaded?SmartCachePresentation.loaded(items)+(missing?" · "+number(total-ready)+" previews missing":""):"Open Smart Cache to view your galleries";
                 NotificationCompat.Builder b=builder(c).setGroupSummary(true)
                         .setContentTitle(heading).setContentText(detail)
@@ -125,6 +140,7 @@ final class GalleryIndexNotifications {
                         .setProgress(0,0,false).setAutoCancel(true).setOngoing(false)
                         .addAction(0,loaded?"Start browsing":"View Smart Cache",open(c));
                 manager.notify(SUMMARY_ID,b.build());
+                lastSummaryState="";lastSummary=now;
             }
         }catch(RuntimeException ignored){/* Notification permission or platform limitations. */}
     }

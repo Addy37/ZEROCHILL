@@ -21,7 +21,7 @@ final class PreparedGalleryThumbnails {
 
     interface Listener { void onPrepared(java.util.Map<String,File> files); }
     private static final Object EVENTS=new Object();
-    private static final java.util.Set<Listener> LISTENERS=new java.util.LinkedHashSet<>();
+    private static final java.util.Set<Listener> LISTENERS=java.util.Collections.newSetFromMap(new java.util.WeakHashMap<Listener,Boolean>());
     private static final java.util.Map<String,File> PUBLISHED=new java.util.LinkedHashMap<>();
     private static final android.os.Handler MAIN=new android.os.Handler(android.os.Looper.getMainLooper());
     private static boolean deliveryPosted;

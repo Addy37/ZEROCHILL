@@ -110,6 +110,13 @@ public final class GalleryIndexQueueChecks {
         check(GalleryIndexQueue.cancelStatus(true).equals("Cancelling"));
         check(GalleryIndexQueue.cancelStatus(false).equals("Cancelled"));
         check(progress.observedReady==842);
+        check(SmartCacheNotificationState.running("Fetching"));
+        check(SmartCacheNotificationState.running("Preparing thumbnails"));
+        check(!SmartCacheNotificationState.running("Waiting"));
+        check(!SmartCacheNotificationState.running("Partial"));
+        check(!SmartCacheNotificationState.running("Ready"));
+        check(SmartCacheNotificationState.completionHeading("Ready",100).equals("Gallery ready to browse"));
+        check(SmartCacheNotificationState.completionHeading("Partial",100).equals("Gallery available to browse"));
         System.out.println("GalleryIndexQueue checks passed");
     }
 }

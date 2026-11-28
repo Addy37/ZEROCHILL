@@ -82,7 +82,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
     private final Runnable flushBatch = this::publishPreparedBatch;
     private final PreparedGalleryThumbnails.Listener preparedListener=this::onPreparedFiles;
     private void onPreparedFiles(Map<String,File> files){
-        if(previewViewport==null||files.isEmpty())return;
+        if(previewViewport==null||files.isEmpty()||!previewsActive)return;
         for(Map.Entry<String,File> entry:files.entrySet()){
             String url=entry.getKey();File file=entry.getValue();
             if(!file.isFile())continue;
@@ -318,6 +318,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
             updatePreparationBudget();
             scheduleBatch();
             scheduleRevealTick(0L);
+            if(previewsActive)for(Holder holder:new ArrayList<>(previewHolders))refreshPreparedHolder(holder);
         } else {
             stopRevealTick();
             for (Holder holder : previewHolders) cancelReveal(holder, true);
@@ -1062,8 +1063,10 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         holder.preparing.setVisibility(View.GONE);
         requestPreparedThumbnail(item, true, holder, result -> {
             if (binding != holder.bindGeneration || generation != galleryGeneration) return;
-            if(result.local!=null&&result.local.isFile()){
-                holder.preparedFile=result.local;loadMediaPreview(holder,item,result.local);return;
+            if(result.local!=null){
+                if(result.local.isFile()){holder.preparedFile=result.local;loadMediaPreview(holder,item,result.local);}
+                else {thumbnailPipeline.invalidateReady(item.url);holder.unavailable.setVisibility(View.VISIBLE);}
+                return;
             }
             if (result.state == GalleryThumbnailPipeline.State.OMIT) {
                 listener.onOmittedImage(item);

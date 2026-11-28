@@ -95,6 +95,7 @@ jobs:
           gradle --no-daemon -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64
           :app:testDebugUnitTest
           --tests '*GalleryIndexQueueTest'
+          --tests '*GalleryThumbnailPipelineTest'
           --tests '*GallerySnapshotTest'
           --tests '*PawchiveRepositoryTest'
           --tests '*OnlyFapSourceIdentityTest'
