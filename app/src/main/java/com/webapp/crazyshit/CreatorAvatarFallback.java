@@ -30,8 +30,8 @@ import java.util.function.BooleanSupplier;
 final class CreatorAvatarFallback {
     private static final int SIDE = 192, MAX_FILES = 512, MAX_ART = 3, MAX_PROFILES = 3;
     private static final long MAX_BYTES = 24L * 1024 * 1024;
-    private static final ThreadPoolExecutor IO = new ThreadPoolExecutor(1, 1, 20, TimeUnit.SECONDS,
-            new ArrayBlockingQueue<>(8));
+    private static final ThreadPoolExecutor IO = new ThreadPoolExecutor(2, 2, 20, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(16));
     private static final Map<String, List<Runnable>> PENDING = new HashMap<>();
     private static final Map<String, Long> MISSES = new LinkedHashMap<String, Long>(64, .75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<String, Long> e) { return size() > 128; }
@@ -74,7 +74,14 @@ final class CreatorAvatarFallback {
     }
 
     static boolean eligibleThumbnail(NativeContentItem item) {
-        return item != null && item.isImage() && !item.isGif() && remoteImage(item.imageUrl);
+        if (item == null || !remoteImage(item.imageUrl) || item.isGif()) return false;
+        // Provider-supplied still posters are allowed; never submit a video URL to Glide.
+        String path;
+        try { path = new URI(item.imageUrl).getPath().toLowerCase(Locale.ROOT); }
+        catch (Exception ignored) { return false; }
+        if (path.matches(".*\\.(mp4|m4v|webm|mov|mkv|wmv|avi|m3u8|mpd|gif)$")) return false;
+        return item.isImage() || item.isVideo() && !item.imageUrl.equals(item.url)
+                && !item.imageUrl.equals(item.sourceMediaUrl);
     }
 
     private static boolean remoteImage(String value) {
@@ -115,6 +122,11 @@ final class CreatorAvatarFallback {
 
     static void start(ImageView image, NativeContentItem item, Collection<NativeContentItem> linked,
                       BooleanSupplier current, int size, boolean circle) {
+        start(image, item, linked, current, size, circle, 0);
+    }
+
+    private static void start(ImageView image, NativeContentItem item, Collection<NativeContentItem> linked,
+                              BooleanSupplier current, int size, boolean circle, int retries) {
         if (!current.getAsBoolean()) return;
         List<NativeContentItem> members = linked == null ? Collections.emptyList() : new ArrayList<>(linked);
         List<String> urls = profiles(item, members);
@@ -157,6 +169,10 @@ final class CreatorAvatarFallback {
             });
         } catch (RejectedExecutionException ignored) {
             synchronized (PENDING) { PENDING.remove(key); }
+            if (retries < 4) image.postDelayed(() -> {
+                if (image.isAttachedToWindow() && current.getAsBoolean())
+                    start(image, item, members, current, size, circle, retries + 1);
+            }, 1500L * (retries + 1));
         }
     }
 
@@ -167,7 +183,7 @@ final class CreatorAvatarFallback {
         attempted.add(item.imageUrl); // The original request has already failed.
         // Known alternate official pictures only, from explicit group membership or the same profile URL.
         List<NativeContentItem> known = new ArrayList<>(linked);
-        if (urls.size() > 1) {
+        if (!urls.isEmpty()) {
             Set<String> keys = new HashSet<>();
             for (String url : urls) keys.add(OnlyFapCreatorResults.profileKey(url));
             for (NativeContentItem candidate : CreatorCatalog.all(app)) {
@@ -201,7 +217,9 @@ final class CreatorAvatarFallback {
     private static boolean tryMedia(Context app, List<NativeContentItem> items, Set<String> attempted,
                                     File file, long deadline) throws InterruptedException {
         int tried = 0;
-        for (NativeContentItem media : items) {
+        ArrayList<NativeContentItem> ranked = new ArrayList<>(items);
+        ranked.sort(Comparator.comparing(media -> !media.isImage()));
+        for (NativeContentItem media : ranked) {
             if (tried >= MAX_ART || SystemClock.elapsedRealtime() >= deadline) break;
             if (!eligibleThumbnail(media) || !attempted.add(media.imageUrl)) continue;
             String referer = WikiFeetRepository.imageReferer(media);
@@ -219,9 +237,9 @@ final class CreatorAvatarFallback {
             return new FapelloRepository().fetchCreatorPreview(app, new FapelloRepository.Model(name, url, ""), true);
         String[] haven = havenParts(url);
         if (haven != null) return new OnlyHavenRepository().fetchCreatorMedia(app,
-                new OnlyHavenRepository.Creator(haven[2], haven[3], name, url, ""), 1, 8);
+                new OnlyHavenRepository.Creator(haven[2], haven[3], name, url, ""), 1, 24);
         if (WikiFeetRepository.isXProfileUrl(url)) return new WikiFeetRepository().fetchCreatorMedia(app,
-                new WikiFeetRepository.Creator(WikiFeetRepository.Site.WIKIFEET_X, name, url, "", 0), 1, 8);
+                new WikiFeetRepository.Creator(WikiFeetRepository.Site.WIKIFEET_X, name, url, "", 0), 1, 24);
         return Collections.emptyList();
     }
 

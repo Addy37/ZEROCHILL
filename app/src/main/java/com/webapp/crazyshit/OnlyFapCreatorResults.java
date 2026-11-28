@@ -63,8 +63,8 @@ final class OnlyFapCreatorResults {
                         && canEnrichPlaceholder(result.get(i), existingProfiles, item, itemProfiles);
                 boolean isolatedPawchive = PawchiveRepository.isProfile(item.url)
                         || PawchiveRepository.isProfile(result.get(i).url);
-                boolean mirroredAccount = sameName && compatibleSources(existingProfiles, itemProfiles)
-                        && sameUpstreamAccount(result.get(i), item);
+                boolean mirroredAccount = compatibleSources(existingProfiles, itemProfiles)
+                        && sameUpstreamAccount(result.get(i), item, sameName);
                 if (overlaps(existingProfiles, itemProfiles) || mirroredAccount
                         || (!isolatedPawchive && (reviewed || placeholder))) {
                     match = i;
@@ -87,12 +87,13 @@ final class OnlyFapCreatorResults {
 
     // The two mirrors expose an upstream service and account ID in their profile routes.
     // Require a matching name as corroboration. Never infer identity from the name alone.
-    private static boolean sameUpstreamAccount(NativeContentItem first, NativeContentItem second) {
+    private static boolean sameUpstreamAccount(NativeContentItem first, NativeContentItem second, boolean sameName) {
         ArrayList<String> a = new ArrayList<>(first.creatorProfileUrls);
         ArrayList<String> b = new ArrayList<>(second.creatorProfileUrls);
         a.add(first.url); b.add(second.url);
         for (String left : a) for (String right : b) {
-            if (mirroredProfiles(left, right)) return true;
+            if (ReviewedCreatorProfiles.linked(left, right)
+                    || sameName && mirroredProfiles(left, right)) return true;
         }
         return false;
     }
@@ -111,6 +112,17 @@ final class OnlyFapCreatorResults {
             return parts.length == 4 && "creators".equals(parts[1])
                     && paw.service.equalsIgnoreCase(parts[2]) && paw.id.equals(parts[3]);
         } catch (Exception ignored) { return false; }
+    }
+
+    /** In the full-result list, prioritize actual source profiles over name-only suggestions. */
+    static List<NativeContentItem> prioritizeConfirmed(List<NativeContentItem> items, int limit) {
+        ArrayList<NativeContentItem> sorted = new ArrayList<>(items);
+        sorted.sort(java.util.Comparator.comparing(OnlyFapCreatorResults::unresolved));
+        return sorted.size() > limit ? new ArrayList<>(sorted.subList(0, limit)) : sorted;
+    }
+
+    static boolean unresolved(NativeContentItem item) {
+        return OnlyFapSearchSource.labels(item).isEmpty();
     }
 
     private static boolean canEnrichPlaceholder(NativeContentItem previous, Set<String> existingProfiles,
@@ -147,6 +159,12 @@ final class OnlyFapCreatorResults {
                 || PawchiveRepository.isProfile(first.url) && OnlyHavenRepository.isOnlyHavenUrl(second.url)
                 ? second : first;
         NativeContentItem artwork = second.imageUrl.isEmpty() ? first : second;
+        // A linked mirror may advertise a non-working icon. Prefer the existing native
+        // creator picture instead of replacing it with the Pawchive icon on arrival.
+        if (PawchiveRepository.isProfile(first.url) && OnlyHavenRepository.isOnlyHavenUrl(second.url)
+                && !second.imageUrl.isEmpty()) artwork = second;
+        else if (OnlyHavenRepository.isOnlyHavenUrl(first.url) && PawchiveRepository.isProfile(second.url)
+                && !first.imageUrl.isEmpty()) artwork = first;
         String name = PawchiveRepository.isProfile(route.url) ? updated.title : CreatorIdentity.display(first.title);
         return new NativeContentItem(updated.kind, name, route.url,
                 artwork.imageUrl, updated.views, artwork.uploader, updated.comments, updated.description,

@@ -83,7 +83,7 @@ final class OnlyFapCreatorSearchAdapter
                 NativeContentItem a = old.get(oldPosition);
                 NativeContentItem b = replacement.get(newPosition);
                 return a.title.equals(b.title) && a.url.equals(b.url) &&
-                        a.imageUrl.equals(b.imageUrl) &&
+                        a.imageUrl.equals(b.imageUrl) && a.uploader.equals(b.uploader) &&
                         a.description.equals(b.description) &&
                         a.views.equals(b.views) && a.searchQuery.equals(b.searchQuery)
                         && a.creatorAliases.equals(b.creatorAliases)
@@ -282,7 +282,7 @@ final class OnlyFapCreatorSearchAdapter
         holder.card.setContentDescription(item.title + ", OnlyFap creator");
         holder.card.setOnClickListener(v -> open.accept(item));
         SearchResultFavorites.bind(holder.favorite, holder.card, item);
-        CreatorGalleryPreloader.warm(
+        if (!OnlyFapCreatorResults.unresolved(item)) CreatorGalleryPreloader.warm(
                 holder.card.getContext(),
                 item,
                 position < 3
@@ -444,7 +444,7 @@ final class OnlyFapCreatorSearchAdapter
         if (!description.isEmpty()) return description;
         String views = item.views == null ? "" : item.views.trim();
         if (!views.isEmpty()) return views + " posts";
-        return "Open unified gallery";
+        return OnlyFapCreatorResults.unresolved(item) ? "Name match · Profile not confirmed" : "Open unified gallery";
     }
 
     private String creatorKey(NativeContentItem item) {

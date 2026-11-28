@@ -133,7 +133,7 @@ final class CreatorFavoriteStore {
             PawchiveRepository.Creator paw = PawchiveRepository.profile(url, "");
             if (paw == null) continue;
             for (String other : profiles) {
-                if (OnlyFapCreatorResults.mirroredProfiles(url, other)) {
+                if (OnlyFapCreatorResults.mirroredProfiles(url, other) || ReviewedCreatorProfiles.linked(url, other)) {
                     keys.add("pawchive:" + paw.key().toLowerCase(Locale.US));
                     break;
                 }

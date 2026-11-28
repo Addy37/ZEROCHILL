@@ -23,9 +23,12 @@ public class CreatorAvatarFallbackTest {
         assertTrue(CreatorAvatarFallback.eligibleThumbnail(new NativeContentItem(
                 NativeContentItem.KIND_IMAGE, "Photo", "https://example.org/photo.jpg",
                 "https://example.org/thumb.jpg", "", "", "")));
-        assertFalse(CreatorAvatarFallback.eligibleThumbnail(new NativeContentItem(
+        assertTrue(CreatorAvatarFallback.eligibleThumbnail(new NativeContentItem(
                 NativeContentItem.KIND_MEDIA, "Video", "https://example.org/clip.mp4",
                 "https://example.org/thumb.jpg", "", "", "")));
+        assertFalse(CreatorAvatarFallback.eligibleThumbnail(new NativeContentItem(
+                NativeContentItem.KIND_MEDIA, "Video", "https://example.org/clip.mp4",
+                "https://example.org/clip.mp4", "", "", "")));
         assertFalse(CreatorAvatarFallback.eligibleThumbnail(new NativeContentItem(
                 NativeContentItem.KIND_IMAGE, "Photo", "https://example.org/photo.jpg",
                 "", "", "", "")));

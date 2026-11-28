@@ -38,6 +38,25 @@ public class OnlyFapSourceIdentityTest {
         }
     }
 
+    @Test public void ownerReviewedAccountPairLinksButNearbyNamesDoNot() {
+        NativeContentItem haven = creator("Eipril", "https://cum.st/creators/patreon/199152", "Eipril");
+        NativeContentItem paw = creator("Eipril", "https://pawchive.pw/patreon/user/970980", "pawchive:patreon/970980");
+        NativeContentItem fox = creator("Eipril_Fox", "https://pawchive.pw/patreon/user/126065355", "pawchive:patreon/126065355");
+        List<NativeContentItem> result = OnlyFapCreatorResults.merge(Arrays.asList(haven, paw, fox), null, 20);
+        assertEquals(2, result.size());
+        NativeContentItem group = result.get(0);
+        assertEquals(haven.url, group.url);
+        assertTrue(group.creatorProfileUrls.contains(paw.url));
+        assertEquals(2, OnlyFapSearchSource.PAWCHIVE.filter(result).size());
+        assertTrue(CreatorFavoriteStore.linkedKeys(group).contains("pawchive:patreon/970980"));
+    }
+
+    @Test public void verifiedRowsCannotBeCrowdedOutByNameOnlyEntries() {
+        NativeContentItem unresolved = creator("Name", "", "name");
+        NativeContentItem verified = creator("Verified", "https://cum.st/creators/patreon/123", "verified");
+        assertSame(verified, OnlyFapCreatorResults.prioritizeConfirmed(Arrays.asList(unresolved, verified), 1).get(0));
+    }
+
     @Test public void sharedTitleDoesNotMergeDifferentAccountsOrServices() {
         NativeContentItem haven = creator("Sample Creator", "https://cum.st/creators/patreon/123", "sample");
         NativeContentItem different = creator("Sample Creator", "https://pawchive.pw/patreon/user/456", "pawchive:patreon/456");

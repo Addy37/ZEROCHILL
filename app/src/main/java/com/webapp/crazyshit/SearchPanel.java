@@ -898,7 +898,9 @@ final class SearchPanel {
     }
 
     private void publishCreators(List<NativeContentItem> next) {
-        creatorResults = OnlyFapCreatorResults.merge(creatorResults, next, 80);
+        // Merge before trimming so a large local index cannot crowd out live provider rows.
+        creatorResults = OnlyFapCreatorResults.prioritizeConfirmed(
+                OnlyFapCreatorResults.merge(creatorResults, next, 160), 80);
         List<NativeContentItem> visible = visibleCreators();
         if (!visible.isEmpty() && !firstResultsRecorded && searchStarted > 0L) {
             firstResultsRecorded = true;
