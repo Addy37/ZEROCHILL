@@ -182,6 +182,7 @@ public class NativeFeedBrowserActivity extends Activity {
     private TextView albumMediaHeading;
     private ImageView albumCover;
     private TextView albumCounts;
+    private TextView albumMore;
     private String albumUploader = "";
     private LinearLayout albumMediaFilters;
     private final TextView[] albumMediaButtons = new TextView[3];
@@ -481,13 +482,13 @@ public class NativeFeedBrowserActivity extends Activity {
         else if (BaddieHubRepository.isBaddieHubUrl(baseUrl)) source = SOURCE_BADDIEHUB;
         else if (XMegaDriveRepository.isCategoryUrl(baseUrl)) source = SOURCE_XMEGADRIVE;
         else if (EfuktRepository.isEfuktUrl(baseUrl)) source = SOURCE_EFUKT;
-        // Albums share Shows chrome; creator galleries retain their existing mixed grid.
+        // Native albums share the compact mixed-media grid; actual Shows keep episode chrome.
         if (isMixedMediaAlbum()) showDetailsMode = true;
         restoredBrowserState = state;
         if (state != null) {
             albumMediaFilter = AlbumMediaPresentation.normalize(
                     state.getInt("album_media_filter", AlbumMediaPresentation.ALL));
-            if (isEromeAlbum()) creatorGalleryColumns = state.getInt("album_columns", 0);
+            if (isMixedMediaAlbum()) creatorGalleryColumns = state.getInt("album_columns", 0);
         }
         episodeRangeStart = state == null
                 ? 0
@@ -584,7 +585,7 @@ public class NativeFeedBrowserActivity extends Activity {
         back.setOnClickListener(v -> finishToShitTok());
         top.addView(back, new LinearLayout.LayoutParams(dp(48), actionHeight));
 
-        TextView heading = text(isCreatorGallery() ? "OnlyFap" : isEromeAlbum() ? "Album" : showDetailsMode ? "Shows" : title, 20, Color.WHITE);
+        TextView heading = text(isCreatorGallery() ? "OnlyFap" : isMixedMediaAlbum() ? "Album" : showDetailsMode ? "Shows" : title, 20, Color.WHITE);
         heading.setTypeface(null, android.graphics.Typeface.BOLD);
         heading.setSingleLine(true);
         heading.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -603,7 +604,7 @@ public class NativeFeedBrowserActivity extends Activity {
         options.setContentDescription("Feed options");
         options.setOnClickListener(this::showOptions);
         if (!showDetailsMode && !isCreatorGallery()) top.addView(options, new LinearLayout.LayoutParams(dp(48), actionHeight));
-        if ((!showDetailsMode || isEromeAlbum()) && !isCreatorGallery()) shell.addView(top, new LinearLayout.LayoutParams(-1, dp(isCreatorGallery() ? 56 : 64)));
+        if ((!showDetailsMode || isMixedMediaAlbum()) && !isCreatorGallery()) shell.addView(top, new LinearLayout.LayoutParams(-1, dp(isCreatorGallery() ? 56 : 64)));
 
         FrameLayout body = new FrameLayout(this);
         if (isCreatorGallery()) {
@@ -711,7 +712,7 @@ public class NativeFeedBrowserActivity extends Activity {
                     new CoordinatorLayout.LayoutParams(-1, -1);
             bodyParams.setBehavior(new AppBarLayout.ScrollingViewBehavior());
             coordinator.addView(body, bodyParams);
-        } else if (isEromeAlbum()) {
+        } else if (isMixedMediaAlbum()) {
             shell.addView(buildCompactAlbumHeader(), new LinearLayout.LayoutParams(-1, -2));
             shell.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
         } else if (showDetailsMode) {
@@ -767,7 +768,7 @@ public class NativeFeedBrowserActivity extends Activity {
         refresh = new ZeroChillRefreshLayout(this);
         refresh.setColorSchemeColors(AppearanceTheme.accent(this));
         refresh.setOnRefreshListener(this::reload);
-        if (showDetailsMode && !isEromeAlbum()) {
+        if (showDetailsMode && !isMixedMediaAlbum()) {
             LinearLayout episodeBar = new LinearLayout(this);
             episodeBar.setOrientation(LinearLayout.HORIZONTAL);
             episodeBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -869,7 +870,7 @@ public class NativeFeedBrowserActivity extends Activity {
                 );
             }
             if (isCreatorGallery()) buildCreatorTabs();
-            else if (isEromeAlbum()) {
+            else if (isMixedMediaAlbum()) {
                 recycler = createRecycler();
                 albumGridAdapter = createBunkrGalleryAdapter(true);
                 recycler.setAdapter(albumGridAdapter);
@@ -885,7 +886,7 @@ public class NativeFeedBrowserActivity extends Activity {
                 attachGalleryScrollListener(recycler, bunkrGalleryAdapter);
             }
         }
-        if (!isEromeAlbum() && (!isBunkr() || showDetailsMode)) {
+        if (!isMixedMediaAlbum() && (!isBunkr() || showDetailsMode)) {
             recycler = createRecycler();
             adapter = new NativeFeedAdapter(this, new NativeFeedAdapter.Listener() {
                 @Override
@@ -966,7 +967,7 @@ public class NativeFeedBrowserActivity extends Activity {
         body.addView(empty, new FrameLayout.LayoutParams(-1, -1));
 
         View root = isCreatorGallery() ? wrapCreatorGalleryChrome(shell, top)
-                : showDetailsMode && !isEromeAlbum() ? wrapShowDetailsOled(shell, top) : shell;
+                : showDetailsMode && !isMixedMediaAlbum() ? wrapShowDetailsOled(shell, top) : shell;
         if (isCreatorGallery() && CreatorGalleryTransition.ownsRevealWindow(this)) {
             creatorGalleryReveal = new CreatorGalleryReveal(this, root,
                     !GalleryIndexWorker.ready(this, creatorGallerySessionKey, bunkrGallerySessionId)
@@ -995,7 +996,7 @@ public class NativeFeedBrowserActivity extends Activity {
         return root;
     }
 
-    boolean ownsShowsDetailChrome() { return showDetailsMode && !isEromeAlbum(); }
+    boolean ownsShowsDetailChrome() { return showDetailsMode && !isMixedMediaAlbum(); }
 
     private View wrapShowDetailsOled(LinearLayout shell, View toolbar) {
         View content = shell.getChildAt(0);
@@ -1169,7 +1170,7 @@ public class NativeFeedBrowserActivity extends Activity {
     }
 
     private boolean creatorGalleryFirstFrameReady() {
-        if (isEromeAlbum()) {
+        if (isMixedMediaAlbum()) {
             if (recycler == null || albumGridAdapter == null || recycler.getWidth() == 0) return false;
             if (albumGridAdapter.size() == 0) return progress == null || progress.getVisibility() != View.VISIBLE;
             return recycler.getChildCount() > 0;
@@ -1692,6 +1693,7 @@ public class NativeFeedBrowserActivity extends Activity {
         }
         if (restoringBrowser || loading || endReached) return;
         loading = true;
+        updateAlbumMore();
         updateEpisodeRangeUi();
         int requestPage = append ? currentPage + 1 : 1;
         int requestGeneration = generation;
@@ -1705,7 +1707,7 @@ public class NativeFeedBrowserActivity extends Activity {
             try {
                 List<NativeContentItem> result;
                 BunkrCreatorGalleryRepository.Batch creatorBatch = null;
-                List<NativeContentItem> warmedShow = !append && showDetailsMode
+                List<NativeContentItem> warmedShow = !append && showDetailsMode && !isBunkrAlbum()
                         ? ShowsCollectionWarmCache.get(baseUrl)
                         : null;
                 if (warmedShow != null && !warmedShow.isEmpty()) {
@@ -1798,6 +1800,7 @@ public class NativeFeedBrowserActivity extends Activity {
                     } else if (result.isEmpty() || (append && added == 0) || isEfukt()) {
                         endReached = true;
                     }
+                    updateAlbumMore();
                     updateEpisodeRangeUi();
                     updateShowDetailsHeader();
                     if (usesAlbumSession() && !isCreatorGallery()) {
@@ -1831,7 +1834,7 @@ public class NativeFeedBrowserActivity extends Activity {
                                 : isEromeAlbum()
                                 ? "No supported pictures or videos were found.\nTap to try again."
                                 : isBunkr()
-                                ? "No supported pictures or videos were found.\nTap to open the album."
+                                ? "No supported pictures or videos were found.\nTap to try again."
                                 : showDetailsMode ? "Couldn't load episodes.\nTap to try again."
                                 : "Couldn't render this feed natively.\nTap to open the website.");
                         empty.setVisibility(View.VISIBLE);
@@ -1844,6 +1847,7 @@ public class NativeFeedBrowserActivity extends Activity {
                     if (requestGeneration != generation || isFinishing() || isDestroyed()) return;
                     loading = false;
                     if (showDetailsMode && append) episodePrefetchFailedPage = requestPage;
+                    updateAlbumMore();
                     updateEpisodeRangeUi();
                     progress.setVisibility(View.GONE);
                     if (gallerySkeleton != null) gallerySkeleton.setVisibility(View.GONE);
@@ -1871,6 +1875,7 @@ public class NativeFeedBrowserActivity extends Activity {
                             eromeNeedsVerification = false;
                             empty.setText(isCreatorGallery()
                                 ? "Couldn't build this creator gallery.\nTap to try again."
+                                : isMixedMediaAlbum() ? "Couldn't load this album.\nTap to try again."
                                 : showDetailsMode ? "Couldn't load episodes.\nTap to try again."
                                 : "Couldn't load this feed.\nTap to open the website.");
                         }
@@ -2327,8 +2332,7 @@ public class NativeFeedBrowserActivity extends Activity {
         intent.putStringArrayListExtra(EXTRA_CREATOR_ALIASES, creatorAliases);
         intent.putExtra(
                 BunkrGalleryActivity.EXTRA_MEDIA_FILTER,
-                isEromeAlbum() ? AlbumMediaPresentation.viewerFilter(albumMediaFilter)
-                        : isMixedMediaAlbum() ? BunkrGalleryActivity.FILTER_PICTURES
+                isMixedMediaAlbum() ? AlbumMediaPresentation.viewerFilter(albumMediaFilter)
                         : !isCreatorGallery() || activeCreatorTab() == CREATOR_TAB_ALL
                         ? BunkrGalleryActivity.FILTER_ALL
                         : activeCreatorTab() == CREATOR_TAB_PICTURES
@@ -2617,7 +2621,7 @@ public class NativeFeedBrowserActivity extends Activity {
             if (active != null) recycler = active;
             return;
         }
-        if (isEromeAlbum() && albumGridAdapter != null) {
+        if (isMixedMediaAlbum() && albumGridAdapter != null) {
             applyCreatorGalleryLayout(recycler);
             return;
         }
@@ -2719,7 +2723,7 @@ public class NativeFeedBrowserActivity extends Activity {
                     creatorGalleryMaximumColumns()
             );
         }
-        creatorGalleryColumns = isEromeAlbum()
+        creatorGalleryColumns = isMixedMediaAlbum()
                 ? defaultCreatorGalleryColumnCount() : savedCreatorGalleryColumnCount();
         return creatorGalleryColumns;
     }
@@ -2766,7 +2770,7 @@ public class NativeFeedBrowserActivity extends Activity {
         );
         if (next == creatorGalleryColumns) return;
         creatorGalleryColumns = next;
-        if (isEromeAlbum()) {
+        if (isMixedMediaAlbum()) {
             if (recycler != null) {
                 updateCreatorGalleryOverlayDensity(recycler, next);
                 RecyclerView.LayoutManager manager = recycler.getLayoutManager();
@@ -3192,7 +3196,7 @@ public class NativeFeedBrowserActivity extends Activity {
     }
 
     private void maybePrefetchShowEpisodes() {
-        if (isEromeAlbum() || !showDetailsMode || !showsBrowserResumed || restoringBrowser || loading || endReached
+        if (isMixedMediaAlbum() || !showDetailsMode || !showsBrowserResumed || restoringBrowser || loading || endReached
                 || isFinishing() || isDestroyed() || currentPage <= 0
                 || episodePrefetchFailedPage == currentPage + 1
                 || !ShowsEpisodeRanges.nearLoadedEnd(episodeRangeStart, showEpisodes.size())) return;
@@ -3273,6 +3277,16 @@ public class NativeFeedBrowserActivity extends Activity {
         }
         albumMediaFilters.setVisibility(View.GONE);
         header.addView(albumMediaFilters, new LinearLayout.LayoutParams(-1, -2));
+        // Bunkr uses server-side pages. Keep an explicit continuation for short or
+        // filtered pages which cannot trigger the grid scroll listener.
+        if (isBunkrAlbum()) {
+            albumMore = text("Load more", 12, AppearanceTheme.accent(this));
+            albumMore.setGravity(Gravity.CENTER);
+            styleEpisodeControl(albumMore, false);
+            albumMore.setOnClickListener(v -> load(true));
+            albumMore.setVisibility(View.GONE);
+            header.addView(albumMore, new LinearLayout.LayoutParams(-1, dp(44)));
+        }
         return header;
     }
 
@@ -3297,8 +3311,16 @@ public class NativeFeedBrowserActivity extends Activity {
         if (recycler != null) recycler.scrollToPosition(0);
     }
 
+    private void updateAlbumMore() {
+        if (albumMore == null) return;
+        albumMore.setVisibility(!endReached && !bunkrAlbumItems.isEmpty() ? View.VISIBLE : View.GONE);
+        albumMore.setEnabled(!loading);
+        albumMore.setText(loading ? "Loading more…" : episodePrefetchFailedPage >= 0 ? "Retry loading more" : "Load more");
+    }
+
     private void updateAlbumMediaPresentation() {
         if (albumGridAdapter == null) return;
+        updateAlbumMore();
         List<NativeContentItem> pictures = AlbumMediaPresentation.pictures(bunkrAlbumItems);
         int videos = showEpisodes.size();
         if (!bunkrAlbumItems.isEmpty()) {
@@ -3462,7 +3484,7 @@ public class NativeFeedBrowserActivity extends Activity {
     }
 
     private int itemCount() {
-        if (isEromeAlbum()) return bunkrAlbumItems.size();
+        if (isMixedMediaAlbum()) return bunkrAlbumItems.size();
         if (showDetailsMode) return showEpisodes.size();
         return isBunkr()
                 ? (bunkrGalleryAdapter == null ? 0 : bunkrGalleryAdapter.size())
@@ -3504,6 +3526,7 @@ public class NativeFeedBrowserActivity extends Activity {
                         applyEpisodeRange(false, -1);
                     }
                     currentPage = gallery.currentPage; endReached = gallery.endReached;
+                    updateAlbumMore();
                     updateEpisodeRangeUi();
                     updateShowDetailsHeader();
                     if (isEromeAlbum() && EromeRepository.missingPoster(bunkrAlbumItems)) {
@@ -3583,7 +3606,7 @@ public class NativeFeedBrowserActivity extends Activity {
         state.putString("browser_snapshot", browserSnapshot);
         state.putString("gallery_session", bunkrGallerySessionId);
         state.putInt("episode_range_start", episodeRangeStart);
-        if (isEromeAlbum()) {
+        if (isMixedMediaAlbum()) {
             state.putInt("album_media_filter", albumMediaFilter);
             state.putInt("album_columns", creatorGalleryColumnCount());
         }
@@ -3639,6 +3662,7 @@ public class NativeFeedBrowserActivity extends Activity {
                 currentPage = snapshot.currentPage;
                 endReached = snapshot.endReached;
             }
+            updateAlbumMore();
             if (adapter != null) adapter.refreshPlaybackState();
             updateEpisodeRangeUi();
             updateShowDetailsHeader();

@@ -57,6 +57,8 @@ final class FapzoneCreatorSearchRepository {
     private final CategorySourceSearch categorySource;
     private final Map<String, CachedSearch> cache;
     private final ConfirmedSourceSearch pawchiveSource;
+    private boolean lastSearchComplete;
+    boolean wasComplete() { return lastSearchComplete; }
 
     FapzoneCreatorSearchRepository() {
         searchIo = SEARCH_IO;
@@ -113,11 +115,12 @@ final class FapzoneCreatorSearchRepository {
 
     private List<NativeContentItem> search(Context context, String query, int limit,
             ResultListener listener, ContentPreference preference, boolean includePawchive) throws IOException {
+        lastSearchComplete = false;
         String cleanQuery = query == null ? "" : query.trim();
         if (cleanQuery.length() < 2 || CreatorNameMatcher.normalized(cleanQuery).isEmpty()) {
             return new ArrayList<>();
         }
-        int safeLimit = Math.max(1, Math.min(20, limit));
+        int safeLimit = Math.max(1, Math.min(includePawchive ? 80 : 20, limit));
         ArrayList<NativeContentItem> learned = new ArrayList<>();
         if (context != null) {
             for (NativeContentItem item : CreatorCatalog.matching(context, cleanQuery, false, safeLimit)) {
@@ -130,8 +133,11 @@ final class FapzoneCreatorSearchRepository {
         CachedSearch cached;
         synchronized (cache) { cached = cache.get(cacheKey); }
         if (cached != null && SystemClock.elapsedRealtime() - cached.storedAt < CACHE_TTL_MS) {
-            ArrayList<NativeContentItem> output = new ArrayList<>(OnlyFapCreatorResults.merge(
-                    learned, cached.networkItems, safeLimit));
+            List<NativeContentItem> merged = OnlyFapCreatorResults.merge(learned, cached.networkItems,
+                    includePawchive ? 160 : safeLimit);
+            ArrayList<NativeContentItem> output = new ArrayList<>(includePawchive
+                    ? OnlyFapCreatorResults.prioritizeConfirmed(merged, safeLimit) : merged);
+            lastSearchComplete = true;
             if (listener != null) publish(listener, output, true);
             return output;
         }
@@ -181,7 +187,10 @@ final class FapzoneCreatorSearchRepository {
                 successes++;
                 network.addAll(items);
                 if (listener != null && replies < requests.size() && !network.isEmpty()) {
-                    publish(listener, OnlyFapCreatorResults.merge(learned, network, safeLimit), false);
+                    List<NativeContentItem> merged = OnlyFapCreatorResults.merge(learned, network,
+                            includePawchive ? 160 : safeLimit);
+                    publish(listener, includePawchive ? OnlyFapCreatorResults.prioritizeConfirmed(merged, safeLimit)
+                            : merged, false);
                 }
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
@@ -200,14 +209,17 @@ final class FapzoneCreatorSearchRepository {
         }
 
         network.sort(java.util.Comparator.comparingInt(item -> relevance(item, cleanQuery)));
-        List<NativeContentItem> networkItems = OnlyFapCreatorResults.merge(null, network, 20);
-        ArrayList<NativeContentItem> output = new ArrayList<>(
-                OnlyFapCreatorResults.merge(learned, networkItems, safeLimit));
+        List<NativeContentItem> networkItems = OnlyFapCreatorResults.merge(null, network, includePawchive ? 80 : 20);
+        List<NativeContentItem> merged = OnlyFapCreatorResults.merge(learned, networkItems,
+                includePawchive ? 160 : safeLimit);
+        ArrayList<NativeContentItem> output = new ArrayList<>(includePawchive
+                ? OnlyFapCreatorResults.prioritizeConfirmed(merged, safeLimit) : merged);
         if (output.isEmpty() && successes < requests.size()) {
             throw new IOException("Creator search was incomplete; some sources were unavailable");
         }
         // Partial and timed-out replies must never turn into a definitive cached miss.
-        if (successes == requests.size() && replies == requests.size()) {
+        lastSearchComplete = successes == requests.size() && replies == requests.size();
+        if (lastSearchComplete) {
             synchronized (cache) { cache.put(cacheKey, new CachedSearch(networkItems)); }
         }
         if (listener != null) publish(listener, output, true);

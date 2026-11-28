@@ -21,7 +21,7 @@ final class CreatorFavoriteStore {
         Set<String> stored = context.getApplicationContext()
                 .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getStringSet(KEY_CREATORS, java.util.Collections.emptySet());
-        return stored.contains(key) || CreatorIdentity.hasStoredAlias(stored, key);
+        return linkedKeys(creator).stream().anyMatch(stored::contains) || CreatorIdentity.hasStoredAlias(stored, key);
     }
 
     static synchronized boolean toggle(Context context, NativeContentItem creator) {
@@ -34,9 +34,12 @@ final class CreatorFavoriteStore {
                 preferences.getStringSet(KEY_CREATORS, new HashSet<>())
         );
         boolean favorite;
-        if (favorites.contains(key) || CreatorIdentity.hasStoredAlias(favorites, key)) {
-            favorites.removeIf(saved -> saved.equals(key)
-                    || CreatorIdentity.sameReviewedIdentity(saved, key));
+        Set<String> linked = linkedKeys(creator);
+        Set<String> removed = new HashSet<>();
+        if (linked.stream().anyMatch(favorites::contains) || CreatorIdentity.hasStoredAlias(favorites, key)) {
+            for (String saved : favorites)
+                if (linked.contains(saved) || CreatorIdentity.sameReviewedIdentity(saved, key)) removed.add(saved);
+            favorites.removeAll(removed);
             favorite = false;
         } else {
             favorites.add(key);
@@ -44,12 +47,14 @@ final class CreatorFavoriteStore {
         }
         preferences.edit().putStringSet(KEY_CREATORS, favorites).apply();
         CreatorCatalog.remember(context, java.util.Collections.singletonList(creator));
-        ZeroChillAccountRepository.setCreatorFavorite(
-                context,
-                key,
-                creator.title,
-                favorite
-        );
+        if (favorite) ZeroChillAccountRepository.setCreatorFavorite(context, key, creator.title, true);
+        else {
+            // Existing reviewed aliases retain their original sync behavior, and explicitly
+            // linked mirror keys are removed only after a user presses Unfavorite.
+            if (!removed.contains(key)) ZeroChillAccountRepository.setCreatorFavorite(context, key, creator.title, false);
+            for (String saved : removed)
+                ZeroChillAccountRepository.setCreatorFavorite(context, saved, creator.title, false);
+        }
         return favorite;
     }
 
@@ -116,6 +121,25 @@ final class CreatorFavoriteStore {
         SharedPreferences.Editor edit = prefs.edit().remove("account_creators_" + userId);
         if (userId.equals(prefs.getString("legacy_import_owner", ""))) edit.remove("legacy_import_pending");
         edit.apply();
+    }
+
+    static Set<String> linkedKeys(NativeContentItem creator) {
+        Set<String> keys = new HashSet<>();
+        keys.add(key(creator));
+        if (creator == null) return keys;
+        java.util.ArrayList<String> profiles = new java.util.ArrayList<>(creator.creatorProfileUrls);
+        profiles.add(creator.url);
+        for (String url : profiles) {
+            PawchiveRepository.Creator paw = PawchiveRepository.profile(url, "");
+            if (paw == null) continue;
+            for (String other : profiles) {
+                if (OnlyFapCreatorResults.mirroredProfiles(url, other) || ReviewedCreatorProfiles.linked(url, other)) {
+                    keys.add("pawchive:" + paw.key().toLowerCase(Locale.US));
+                    break;
+                }
+            }
+        }
+        return keys;
     }
 
     static String key(NativeContentItem creator) {

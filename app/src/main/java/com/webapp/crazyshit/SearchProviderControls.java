@@ -23,6 +23,12 @@ final class SearchProviderControls {
     private SearchProviderControls() {}
 
     static List<Option> supported(SearchPanel.Scope scope) {
+        if (scope == SearchPanel.Scope.ONLYFAP) {
+            ArrayList<Option> sources = new ArrayList<>();
+            for (OnlyFapSearchSource source : OnlyFapSearchSource.values())
+                sources.add(new Option(source.name(), source.label));
+            return sources;
+        }
         if (scope != SearchPanel.Scope.EROME) return Collections.emptyList();
         ArrayList<Option> options = new ArrayList<>();
         for (EromePreference.Choice choice : EromePreference.Choice.values()) {

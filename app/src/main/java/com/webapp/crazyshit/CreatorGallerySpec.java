@@ -153,7 +153,9 @@ final class CreatorGallerySpec {
         addEvidence(evidence, "alias:", aliases);
         Collections.sort(evidence);
         // Older Pawchive gallery snapshots can have already paged past mixed-post videos.
-        String prefix = PawchiveRepository.isProfile(profile) ? "creator-gallery:paw-bunkr-v3:" : "creator-gallery:v3:";
+        boolean linkedPawchive = urls != null && urls.stream().anyMatch(PawchiveRepository::isProfile);
+        String prefix = linkedPawchive ? "creator-gallery:linked-paw-v1:"
+                : PawchiveRepository.isProfile(profile) ? "creator-gallery:paw-bunkr-v3:" : "creator-gallery:v3:";
         return prefix + digest(clean(query).toLowerCase(Locale.ROOT) + "\n"
                 + clean(profile) + "\n" + clean(favoriteKey).toLowerCase(Locale.ROOT)
                 + "\n" + String.join("\n", evidence));

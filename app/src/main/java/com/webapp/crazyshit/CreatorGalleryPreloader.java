@@ -79,7 +79,8 @@ final class CreatorGalleryPreloader {
                 || WikiFeetRepository.isRetiredItem(spec.item) && spec.seedUrls.isEmpty()) return;
 
         // Pawchive is user-selected only; do not prefetch whole public post pages from cards.
-        if (PawchiveRepository.isProfile(spec.profileHint)) return;
+        if (PawchiveRepository.isProfile(spec.profileHint)
+                || spec.seedUrls.stream().anyMatch(PawchiveRepository::isProfile)) return;
         String cleanName = clean(spec.item.title);
         String cleanQuery = clean(spec.query);
         String cleanCacheKey = spec.sessionKey;

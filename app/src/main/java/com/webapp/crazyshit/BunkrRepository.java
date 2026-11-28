@@ -23,7 +23,7 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Balbums album discovery plus native Bunkr album and playable-file support. */
+/** Bunkr Index search plus native album and playable-file support. Balbums is browser-only. */
 public final class BunkrRepository {
     public static final String INDEX = "https://balbums.st/";
     public static final String DEFAULT_PAGE_ORIGIN = "https://bunkr.fi";
@@ -97,17 +97,13 @@ public final class BunkrRepository {
 
     public List<NativeContentItem> fetchAlbums(Context context, int page) throws IOException {
         requireEnabled();
-        int safePage = Math.max(1, page);
-        String url = safePage == 1 ? indexUrl() : indexUrl() + "?page=" + safePage;
-        return parseAlbumIndex(fetchDocument(context, url));
+        throw balbumsBrowserOnly();
     }
 
     public List<NativeContentItem> fetchAlbumsByFileCount(Context context, int page)
             throws IOException {
         requireEnabled();
-        int safePage = Math.max(1, page);
-        String url = indexUrl() + "?search=&mode=broad&per=20&sort=files&page=" + safePage;
-        return parseAlbumIndex(fetchDocument(context, url));
+        throw balbumsBrowserOnly();
     }
 
     public static final class AlbumSearch {
@@ -122,20 +118,11 @@ public final class BunkrRepository {
 
     public AlbumSearch searchAlbumPage(Context context, String query, int page) throws IOException {
         requireEnabled();
-        if (query != null && !query.trim().isEmpty()) {
-            try {
-                BunkrIndexSearch.Page parsed = BunkrIndexSearch.searchPage(query, page);
-                return new AlbumSearch(parsed.albums, parsed.hasNext());
-            } catch (IOException indexError) {
-                try {
-                    return new AlbumSearch(parseAlbumIndex(fetchDocument(context, searchUrl(query, page))), false);
-                } catch (IOException balbumsError) {
-                    balbumsError.addSuppressed(indexError);
-                    throw balbumsError;
-                }
-            }
-        }
-        return new AlbumSearch(parseAlbumIndex(fetchDocument(context, searchUrl(query, page))), false);
+        if (query == null || query.trim().isEmpty()) throw balbumsBrowserOnly();
+        // Balbums has repeatedly denied native requests. Do not issue a second
+        // network request when Index fails; preserve the manual browser action.
+        BunkrIndexSearch.Page parsed = BunkrIndexSearch.searchPage(query, page);
+        return new AlbumSearch(parsed.albums, parsed.hasNext());
     }
 
     public List<NativeContentItem> searchAlbums(Context context, String query, int page)
@@ -718,7 +705,13 @@ public final class BunkrRepository {
         throw last == null ? new IOException("No Bunkr page host was available") : last;
     }
 
+    private static IOException balbumsBrowserOnly() {
+        return new IOException("Balbums is browser-only; native discovery is disabled");
+    }
+
     private Document fetchDocument(Context context, String url) throws IOException {
+        // Also protect callers entering the old index URL through legacy routes.
+        if (isBalbumsUrl(url)) throw balbumsBrowserOnly();
         IOException last = null;
         for (int attempt = 0; attempt < retryCount() + 1; attempt++) {
             Connection connection = Jsoup.connect(url)

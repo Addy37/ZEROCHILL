@@ -157,7 +157,13 @@ final class BunkrCreatorGalleryRepository {
                     List<String> seedImages, List<String> aliases, ProgressListener listener)
             throws IOException {
         PawchiveRepository.Creator paw = PawchiveRepository.profile(sourceProfileUrl, creatorName);
-        if (paw != null) {
+        boolean hasOtherProfile = false;
+        if (seedUrls != null) for (String url : seedUrls) {
+            if (paw == null) paw = PawchiveRepository.profile(url, creatorName);
+            if (FapelloRepository.isModelUrl(url) || OnlyHavenRepository.isOnlyHavenUrl(url)
+                    || WikiFeetRepository.isXProfileUrl(url)) hasOtherProfile = true;
+        }
+        if (PawchiveRepository.isProfile(sourceProfileUrl) && !hasOtherProfile) {
             State guard = state(context, sessionId, query);
             synchronized (guard) {
                 Batch batch = fetchPawchiveWithBunkr(context, guard, paw, listener);
@@ -169,11 +175,45 @@ final class BunkrCreatorGalleryRepository {
         State state = state(context, sessionId, query);
         synchronized (state) {
             seedKnownProfiles(state, sourceProfileUrl, creatorName, seedNames, seedUrls, seedImages, aliases);
-            Batch batch = fetchNextLocked(context, state, listener);
+            Batch batch = paw == null ? fetchNextLocked(context, state, listener)
+                    : fetchGroupedPawchive(context, state, paw, listener);
             batch.indexIncomplete = state.indexIncomplete;
             saveCursor(context, sessionId, state, batch);
             return batch;
         }
+    }
+
+    /** The existing native gallery path plus an explicitly linked Pawchive profile.
+     * Standalone Pawchive browsing retains its original Pawchive/Bunkr lane. */
+    private Batch fetchGroupedPawchive(Context context, State state, PawchiveRepository.Creator paw,
+            ProgressListener listener) throws IOException {
+        if (!paw.profileUrl().equals(state.pawProfile)) {
+            state.pawProfile = paw.profileUrl();
+            state.pawOffset = 0;
+            state.pawFinished = false;
+        }
+        ArrayList<NativeContentItem> items = new ArrayList<>();
+        IOException pawFailure = null;
+        if (!state.pawFinished) {
+            try {
+                PawchiveRepository.GalleryPage page = new PawchiveRepository().galleryPage(paw, state.pawOffset);
+                for (NativeContentItem item : page.items)
+                    if (item != null && !item.url.isEmpty() && state.loadedMediaUrls.add(item.url)) items.add(item);
+                state.pawOffset += PawchiveRepository.PAGE_SIZE;
+                state.pawFinished = !page.hasMore;
+                state.indexIncomplete |= page.unresolvedDetails;
+                if (listener != null && !items.isEmpty()) listener.onItems(new ArrayList<>(items));
+            } catch (IOException failure) { pawFailure = failure; }
+        }
+        Batch other;
+        try { other = fetchNextLocked(context, state, listener); }
+        catch (IOException failure) {
+            if (items.isEmpty()) throw failure;
+            return new Batch(items, false);
+        }
+        items.addAll(other.items);
+        if (pawFailure != null && items.isEmpty() && other.endReached) throw pawFailure;
+        return new Batch(items, state.pawFinished && other.endReached, other.fapelloFailure);
     }
 
     // Pawchive's service/id is a storage identity, never a Bunkr search term.

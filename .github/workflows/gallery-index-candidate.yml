@@ -3,7 +3,7 @@ name: Gallery indexing side-by-side beta APK
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, labeled]
 
 permissions:
   contents: read
@@ -23,8 +23,9 @@ jobs:
     env:
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
       ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref }}
-      APP_VERSION_NAME: '7.5.1-smart-cache.5'
-      APP_VERSION_CODE: '7005105'
+      APP_VERSION_NAME: '7.5.1-smart-cache.6'
+      BUILD_PHONE_CANDIDATE: ${{ contains(github.event.pull_request.labels.*.name, 'smart-cache-phone-test') }}
+      APP_VERSION_CODE: '7005106'
       ZEROCHILL_V7_TRAFFIC: 'true'
       SUPABASE_URL: https://aavjpykssueavbseqdlf.supabase.co
       SUPABASE_PUBLISHABLE_KEY: sb_publishable_oSQALszxzeeHxDwEeclucA_5dGEpOLs
@@ -57,10 +58,12 @@ jobs:
           gradle-version: '8.11.1'
           cache-provider: basic
       - name: Download current stable APK for identity comparison
+        if: env.BUILD_PHONE_CANDIDATE == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release download v7.5.1 --repo "$GITHUB_REPOSITORY" --pattern ZeroChill.apk --dir "$RUNNER_TEMP/stable"
       - name: Restore existing production signing credentials
+        if: env.BUILD_PHONE_CANDIDATE == 'true'
         env:
           SIGNING_BUNDLE: ${{ secrets.ANDROID_SIGNING_BUNDLE }}
         run: |
@@ -87,18 +90,24 @@ jobs:
               }.items():
                   out.write(key+'='+value+'\n')
           PY
-      - name: Focused gallery regressions and signed release build
+      - name: Focused gallery regressions
         run: >-
           gradle --no-daemon -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64
           :app:testDebugUnitTest
           --tests '*GalleryIndexQueueTest'
           --tests '*GallerySnapshotTest'
           --tests '*PawchiveRepositoryTest'
-          :app:assembleDebug
+          --tests '*OnlyFapSourceIdentityTest'
+          --tests '*OnlyFapResultSnapshotTest'
+          --tests '*BunkrRepositoryTest'
+      - name: Assemble final phone candidate
+        if: env.BUILD_PHONE_CANDIDATE == 'true'
+        run: gradle --no-daemon -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64 :app:assembleDebug
       - name: Remove signing material
         if: always()
         run: rm -f "$RUNNER_TEMP/gallery-index-candidate.jks"
       - name: Verify separate beta package and signer
+        if: env.BUILD_PHONE_CANDIDATE == 'true'
         run: |
           set -euo pipefail
           mkdir -p candidate
@@ -128,6 +137,7 @@ jobs:
           cp "$RUNNER_TEMP/BUILD_LINEAGE.txt" candidate/
           (cd candidate && sha256sum *.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
+        if: env.BUILD_PHONE_CANDIDATE == 'true'
         with:
           name: ZeroChill-gallery-index-${{ env.ZEROCHILL_SOURCE_SHA }}
           path: candidate/

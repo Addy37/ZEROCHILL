@@ -37,11 +37,23 @@ public final class BunkrRepositoryTest {
     }
 
     @Test
-    public void usesBalbumsAsTheOnlyAlbumIndex() {
+    public void retainsBalbumsBrowserLinks() {
         assertEquals("https://balbums.st/", BunkrRepository.INDEX);
         assertTrue(BunkrRepository.isBalbumsUrl("https://balbums.st/?search=test"));
         assertTrue(BunkrRepository.isBalbumsUrl("https://www.balbums.st/"));
         assertFalse(BunkrRepository.isBalbumsUrl("https://bunkr-albums.io/"));
+    }
+
+    @Test
+    public void legacyBalbumsDiscoveryFailsBeforeNetworking() {
+        BunkrRepository repository = new BunkrRepository();
+        assertTrue(org.junit.Assert.assertThrows(java.io.IOException.class,
+                () -> repository.fetchAlbums(null, 1)).getMessage().contains("browser-only"));
+        assertTrue(org.junit.Assert.assertThrows(java.io.IOException.class,
+                () -> repository.fetchAlbumsByFileCount(null, 2)).getMessage().contains("browser-only"));
+        assertTrue(org.junit.Assert.assertThrows(java.io.IOException.class,
+                () -> repository.searchAlbumPage(null, "", 1)).getMessage().contains("browser-only"));
+        assertTrue(BunkrRepository.isBalbumsUrl(BunkrRepository.searchUrl("sample", 2)));
     }
 
     @Test
