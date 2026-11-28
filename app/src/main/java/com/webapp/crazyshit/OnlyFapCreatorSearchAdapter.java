@@ -425,6 +425,8 @@ final class OnlyFapCreatorSearchAdapter
     }
 
     private String metaText(NativeContentItem item) {
+        List<String> sources = OnlyFapSearchSource.labels(item);
+        if (sources.size() > 1) return String.join(" · ", sources);
         String description = item.description == null ? "" : item.description.trim();
         if (!description.isEmpty()) return description;
         String views = item.views == null ? "" : item.views.trim();
