@@ -16,10 +16,7 @@ import java.util.concurrent.TimeUnit;
 
 /** Explicitly requested, preview-sized artwork; no original media is retained. */
 final class PreparedGalleryThumbnails {
-    static final long MAX_BYTES = 512L * 1024 * 1024;
     private static final int SIZE = 384;
-    private static final Object LOCK = new Object();
-    private static long usedBytes = -1;
     private static final java.util.Map<String, Long> COOLDOWNS = new java.util.HashMap<>();
 
     private PreparedGalleryThumbnails() {}
@@ -153,7 +150,7 @@ final class PreparedGalleryThumbnails {
     }
 
     static final class CacheFull extends IOException {
-        CacheFull() { super("Prepared thumbnail storage limit reached"); }
+        CacheFull(String reason) { super(reason); }
     }
 
     private static void write(Context context, NativeContentItem item, Bitmap bitmap) throws IOException {
@@ -161,24 +158,21 @@ final class PreparedGalleryThumbnails {
         File dir = destination.getParentFile();
         if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory())
             throw new IOException("Prepared cache unavailable");
+        if (context.getNoBackupFilesDir().getUsableSpace() < SmartCacheStorage.RESERVE)
+            throw new CacheFull("Device storage reserve reached");
         File temporary = File.createTempFile("prepare-", ".tmp", dir);
         try {
             try (FileOutputStream stream = new FileOutputStream(temporary)) {
                 if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 82, stream))
                     throw new IOException("Preview encode failed");
             }
-            synchronized (LOCK) {
+            synchronized (SmartCacheStorage.LOCK) {
                 if (destination.isFile() && destination.length() > 0) return;
-                if (usedBytes < 0) {
-                    usedBytes = 0;
-                    File[] files = dir.listFiles((folder, name) -> name.endsWith(".jpg"));
-                    if (files != null) for (File existing : files) {
-                        usedBytes += existing.length();
-                    }
-                }
-                if (usedBytes + temporary.length() > MAX_BYTES) throw new CacheFull();
+                String blocked = SmartCacheStorage.blocked(context, destination, temporary.length(), true);
+                if (!blocked.isEmpty()) throw new CacheFull(blocked);
+                long previous = destination.length();
                 if (!temporary.renameTo(destination)) throw new IOException("Preview cache write failed");
-                usedBytes += destination.length();
+                SmartCacheStorage.record(previous, destination.length());
             }
         } finally { temporary.delete(); }
     }

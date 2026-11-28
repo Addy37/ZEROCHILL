@@ -43,14 +43,18 @@ final class ScreenSnapshotStore {
             if (target == null) return false;
             File dir = target.getParentFile();
             if (!dir.exists() && !dir.mkdirs()) return false;
-            long total = 0;
-            File[] files = dir.listFiles((folder, name) -> name.endsWith(".json"));
-            if (files != null) for (File file : files) if (!file.equals(target)) total += file.length();
-            if (total + bytes.length > 64L * 1024 * 1024) return false;
-            AtomicFile atomic = new AtomicFile(target);
-            FileOutputStream stream = null;
-            try { stream = atomic.startWrite(); stream.write(bytes); atomic.finishWrite(stream); return true; }
-            catch (Exception error) { if (stream != null) atomic.failWrite(stream); return false; }
+            synchronized (SmartCacheStorage.LOCK) {
+                String blocked = SmartCacheStorage.blocked(app, target, bytes.length, false);
+                if (!blocked.isEmpty()) return false;
+                long previous = target.length();
+                AtomicFile atomic = new AtomicFile(target);
+                FileOutputStream stream = null;
+                try {
+                    stream = atomic.startWrite(); stream.write(bytes); atomic.finishWrite(stream);
+                    SmartCacheStorage.record(previous, target.length());
+                    return true;
+                } catch (Exception error) { if (stream != null) atomic.failWrite(stream); return false; }
+            }
         }
     }
 

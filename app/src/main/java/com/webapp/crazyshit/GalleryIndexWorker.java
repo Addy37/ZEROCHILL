@@ -78,7 +78,7 @@ public final class GalleryIndexWorker extends Worker {
         catch (Exception ignored) { return null; }
     }
 
-    private static boolean active(JSONObject value) {
+    static boolean active(JSONObject value) {
         if (value == null) return false;
         String status = value.optString("status");
         return GalleryIndexQueue.active(status);
@@ -94,7 +94,7 @@ public final class GalleryIndexWorker extends Worker {
         return value != null && (active(value) || COMPLETE.equals(value.optString("status")) || PARTIAL.equals(value.optString("status"))) ? value.optString("session") : "";
     }
 
-    private static ArrayList<JSONObject> records(Context context) {
+    static ArrayList<JSONObject> records(Context context) {
         ArrayList<JSONObject> records = new ArrayList<>();
         for (String key : prefs(context).getAll().keySet()) {
             JSONObject value = read(context, key);
@@ -220,7 +220,7 @@ public final class GalleryIndexWorker extends Worker {
         }
     }
 
-    private static void cancel(Context context, JSONObject task) {
+    static void cancel(Context context, JSONObject task) {
         synchronized (LOCK) {
             String key = task.optString("key");
             JSONObject value = read(context, key);
@@ -278,7 +278,7 @@ public final class GalleryIndexWorker extends Worker {
                         task.optBoolean("paginationIncomplete") || sourceIncomplete);
             }
             if (!BunkrGallerySessionStore.persistForIndex(app, session)) {
-                update(app, key, token, PARTIAL, count, "Local cache limit reached");
+                update(app, key, token, PARTIAL, count, "Index checkpoint could not be saved (size or storage limit)");
                 return Result.success();
             }
             while (!shouldStop(app, key, token) && SystemClock.elapsedRealtime() < deadline) {
@@ -298,7 +298,7 @@ public final class GalleryIndexWorker extends Worker {
                         list(task, "aliases"), null);
                 snapshot = BunkrGallerySessionStore.snapshot(session);
                 if (snapshot == null || !BunkrGallerySessionStore.persistForIndex(app, session)) {
-                    update(app, key, token, PARTIAL, count, "Local cache limit reached");
+                    update(app, key, token, PARTIAL, count, "Index checkpoint could not be saved (size or storage limit)");
                     return Result.success();
                 }
                 int nextCount = snapshot.items.size();
@@ -341,6 +341,7 @@ public final class GalleryIndexWorker extends Worker {
         final ArrayDeque<Future<Boolean>> pending = new ArrayDeque<>();
         int offset, next, ready, total, measured;
         boolean cacheFull;
+        String storageReason = "";
 
         TurboBatch(Context app, String key, String token, BunkrGallerySessionStore.Snapshot snapshot, int saved) {
             this.app = app; this.key = key; this.token = token;
@@ -356,7 +357,10 @@ public final class GalleryIndexWorker extends Worker {
                 Future<Boolean> future = pending.remove();
                 try { if (future.get()) ready++; }
                 catch (ExecutionException error) {
-                    if (error.getCause() instanceof PreparedGalleryThumbnails.CacheFull) cacheFull = true;
+                    if (error.getCause() instanceof PreparedGalleryThumbnails.CacheFull) {
+                        cacheFull = true;
+                        storageReason = error.getCause().getMessage();
+                    }
                 } catch (CancellationException ignored) {}
                 offset++;
             }
@@ -405,7 +409,9 @@ public final class GalleryIndexWorker extends Worker {
         boolean complete = !incomplete && ready == total && total > 0 && !turbo.cacheFull;
         update(app, key, token, complete ? COMPLETE : PARTIAL, count,
                 ready + " / " + total + " thumbnails"
-                        + (turbo.cacheFull ? " · Storage limit reached" : incomplete ? " · Source incomplete" : ""));
+                        + (ready < total ? " · " + (total - ready) + " previews missing" : "")
+                        + (turbo.cacheFull ? " · " + turbo.storageReason : "")
+                        + (incomplete ? " · Source pagination incomplete" : ""));
         return Result.success();
     }
 
@@ -439,38 +445,23 @@ public final class GalleryIndexWorker extends Worker {
     }
 
     static void showQueue(Activity activity) {
-        ArrayList<JSONObject> tasks = records(activity);
-        ArrayList<String> lines = new ArrayList<>();
-        for (JSONObject task : tasks) lines.add(task.optString("title") + "\n"
-                + task.optString("status") + " · " + task.optInt("items") + " items"
-                + (task.optString("detail").isEmpty() ? "" : "\n" + task.optString("detail")));
-        AlertDialog.Builder builder = new AlertDialog.Builder(activity).setTitle("Gallery Queue")
-                .setNegativeButton("Close", null);
-        if (lines.isEmpty()) builder.setMessage("No gallery requests yet.");
-        else builder.setItems(lines.toArray(new String[0]), (dialog, position) -> {
-            JSONObject task = tasks.get(position);
-            ArrayList<String> actions = new ArrayList<>();
-            actions.add("Open gallery");
-            if (active(task)) actions.add("Cancel");
-            else if (FAILED.equals(task.optString("status")) || CANCELLED.equals(task.optString("status")) || PARTIAL.equals(task.optString("status"))) actions.add("Retry");
-            new AlertDialog.Builder(activity).setTitle(task.optString("title"))
-                    .setItems(actions.toArray(new String[0]), (d, action) -> {
-                        if (action == 0) {
-                            Intent intent = NativeFeedBrowserActivity.createCreatorGallery(activity,
-                                    task.optString("title"), task.optString("query"),
-                                    task.optString("profile"), task.optString("session"),
-                                    task.optString("favorite"), list(task, "names"), list(task, "urls"),
-                                    list(task, "images"));
-                            intent.putStringArrayListExtra(NativeFeedBrowserActivity.EXTRA_CREATOR_ALIASES,
-                                    list(task, "aliases"));
-                            activity.startActivity(intent);
-                        } else if (active(task)) cancel(activity, task);
-                        else enqueue(activity, task.optString("key"), task.optString("session"),
-                                task.optString("title"), task.optString("query"), task.optString("profile"),
-                                task.optString("favorite"), list(task, "names"), list(task, "urls"),
-                                list(task, "images"), list(task, "aliases"));
-                    }).setNegativeButton("Close", null).show();
-        });
-        builder.setNeutralButton("Refresh", (d, w) -> showQueue(activity)).show();
+        if (!(activity instanceof SmartCacheActivity))
+            activity.startActivity(new Intent(activity, SmartCacheActivity.class));
+    }
+
+    static void openGallery(Activity activity, JSONObject task) {
+        Intent intent = NativeFeedBrowserActivity.createCreatorGallery(activity,
+                task.optString("title"), task.optString("query"), task.optString("profile"),
+                task.optString("session"), task.optString("favorite"), list(task, "names"),
+                list(task, "urls"), list(task, "images"));
+        intent.putStringArrayListExtra(NativeFeedBrowserActivity.EXTRA_CREATOR_ALIASES, list(task, "aliases"));
+        activity.startActivity(intent);
+    }
+
+    static boolean retry(Context context, JSONObject task) {
+        return enqueue(context, task.optString("key"), task.optString("session"),
+                task.optString("title"), task.optString("query"), task.optString("profile"),
+                task.optString("favorite"), list(task, "names"), list(task, "urls"),
+                list(task, "images"), list(task, "aliases"));
     }
 }

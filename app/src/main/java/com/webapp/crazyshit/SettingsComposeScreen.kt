@@ -129,6 +129,7 @@ object SettingsComposeScreen {
         Destination("Content & playback", "Preferences, preloading and blocked creators", R.drawable.ic_player_play),
         Destination("Account & privacy", "Profile, security and privacy", R.drawable.ic_more_account),
         Destination("Library & storage", "History, saved items and backups", R.drawable.ic_more_library),
+        Destination("Smart Cache", "Gallery preparation and storage limits", R.drawable.ic_more_library),
         Destination("App updates", "Check for updates and What's New", R.drawable.ic_action_replay),
         Destination("Advanced", "Source configuration and diagnostics", R.drawable.ic_more_settings),
         Destination("About ZEROCHILL", "Version and startup tour", R.drawable.ic_more_help),

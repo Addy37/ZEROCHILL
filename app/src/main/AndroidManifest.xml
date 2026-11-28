@@ -135,6 +135,8 @@
             android:enableOnBackInvokedCallback="true"
             android:exported="false" />
 
+        <activity android:name=".SmartCacheActivity" android:exported="false" />
+
         <activity
             android:name=".LibraryHubActivity"
             android:screenOrientation="portrait"
