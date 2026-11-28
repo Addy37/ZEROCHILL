@@ -1,0 +1,140 @@
+package com.webapp.crazyshit;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.PowerManager;
+import androidx.work.*;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+
+/** Opt-in scheduler. All network preparation stays in the existing queue. */
+public final class SmartCacheAutomation extends Worker {
+    static final String FAVORITES = "auto_favorites", RECENT = "auto_recent", REFRESH = "auto_refresh";
+    private static final String WORK = "smart-cache-automation", ONCE = WORK + "-once", IDLE = WORK + "-charging-idle";
+    private static final String VISITS = "smart_cache_visits_v1", SUPPRESS = "smart_cache_suppressed_v1";
+    public SmartCacheAutomation(Context c, WorkerParameters p) { super(c,p); }
+    static boolean enabled(Context c, String mode) {
+        return c.getSharedPreferences("smart_cache_settings",0).getBoolean(mode,false);
+    }
+    static String owner(Context c) { return c.getSharedPreferences("creator_favorites",0).getString("account_owner",""); }
+    static boolean allowed(Context c,String mode,String owner) {
+        return mode.isEmpty() || (enabled(c,mode) && owner(c).equals(owner));
+    }
+    private static boolean any(Context c) { return enabled(c,FAVORITES)||enabled(c,RECENT)||enabled(c,REFRESH); }
+    private static String scoped(Context c,String key) { return owner(c)+":"+key; }
+    static void suppress(Context c,String key,boolean manual) {
+        c.getSharedPreferences(SUPPRESS,0).edit().putLong(scoped(c,key),manual?Long.MAX_VALUE:System.currentTimeMillis()+SmartCacheAutomationPolicy.WEEK).apply();
+    }
+    static void allowAgain(Context c,String key) {
+        c.getSharedPreferences(SUPPRESS,0).edit().remove(scoped(c,key)).apply();
+    }
+    private static boolean suppressed(Context c,String key,long now) {
+        return c.getSharedPreferences(SUPPRESS,0).getLong(scoped(c,key),0)>now;
+    }
+    static void schedule(Context c,boolean immediate) {
+        try {
+            if (!immediate && !any(c)) return;
+            WorkManager wm=WorkManager.getInstance(c.getApplicationContext());
+            if (!any(c)) { wm.cancelUniqueWork(WORK); wm.cancelUniqueWork(ONCE); wm.cancelUniqueWork(IDLE); return; }
+            Constraints constraints=new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED)
+                    .setRequiresBatteryNotLow(true).build();
+            wm.enqueueUniquePeriodicWork(WORK,ExistingPeriodicWorkPolicy.KEEP,
+                    new PeriodicWorkRequest.Builder(SmartCacheAutomation.class,6,TimeUnit.HOURS).setConstraints(constraints).build());
+            Constraints idle=new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED)
+                    .setRequiresBatteryNotLow(true).setRequiresCharging(true).setRequiresDeviceIdle(true).build();
+            wm.enqueueUniquePeriodicWork(IDLE,ExistingPeriodicWorkPolicy.KEEP,
+                    new PeriodicWorkRequest.Builder(SmartCacheAutomation.class,6,TimeUnit.HOURS).setConstraints(idle).build());
+            if (immediate) wm.enqueueUniqueWork(ONCE,ExistingWorkPolicy.KEEP,
+                    new OneTimeWorkRequest.Builder(SmartCacheAutomation.class).setConstraints(constraints).build());
+        } catch (RuntimeException ignored) {}
+    }
+    static void clearRecent(Context c) { c.getSharedPreferences(VISITS,0).edit().clear().apply(); }
+    private static boolean known(String p) {
+        return p!=null && (FapelloRepository.isModelUrl(p)||OnlyHavenRepository.isOnlyHavenUrl(p)
+                ||WikiFeetRepository.isXProfileUrl(p)||BunkrRepository.isAlbumUrl(p));
+    }
+    private static boolean eligible(String profile,List<String> urls) {
+        if (PawchiveRepository.isProfile(profile)) return false;
+        boolean known=known(profile);
+        for (String url:urls) { if (PawchiveRepository.isProfile(url)) return false; known|=known(url); }
+        return known;
+    }
+    static void visit(Context c,String key,String title,String query,String profile,String favorite,
+            List<String> names,List<String> urls,List<String> images,List<String> aliases) {
+        if (!enabled(c,RECENT)||key.isEmpty()||query.isEmpty()||!eligible(profile,urls)) return;
+        SharedPreferences p=c.getSharedPreferences(VISITS,0);
+        String id=scoped(c,key);
+        long now=System.currentTimeMillis();
+        try {
+            JSONObject old=new JSONObject(p.getString(id,"{}"));
+            long last=old.optLong("last");
+            if (last>0 && now>=last && now-last<SmartCacheAutomationPolicy.VISIT_GAP) return;
+            JSONObject v=new JSONObject().put("key",key).put("title",title).put("query",query).put("profile",profile)
+                    .put("favorite",favorite).put("names",new JSONArray(names)).put("urls",new JSONArray(urls))
+                    .put("images",new JSONArray(images)).put("aliases",new JSONArray(aliases)).put("owner",owner(c))
+                    .put("last",now).put("visits",SmartCacheAutomationPolicy.visits(old.optInt("visits"),last,now));
+            SharedPreferences.Editor edit=p.edit().putString(id,v.toString());
+            ArrayList<String> keys=new ArrayList<>(p.getAll().keySet()); keys.remove(id);
+            keys.sort((a,b)->Long.compare(last(p,b),last(p,a)));
+            for (int i=0;i<keys.size();i++) if (i>=23 || now-last(p,keys.get(i))>SmartCacheAutomationPolicy.WEEK) edit.remove(keys.get(i));
+            edit.apply();
+        } catch (Exception ignored) {}
+    }
+    private static long last(SharedPreferences p,String key) {
+        try { return new JSONObject(p.getString(key,"{}")).optLong("last"); } catch(Exception ignored){return 0;}
+    }
+    private static ArrayList<String> list(JSONObject v,String key) {
+        ArrayList<String> out=new ArrayList<>(); JSONArray a=v.optJSONArray(key);
+        if(a!=null) for(int i=0;i<a.length();i++) out.add(a.optString(i)); return out;
+    }
+    @Override public Result doWork() {
+        if(!isStopped()) runOnce(getApplicationContext());
+        return Result.success();
+    }
+    private static synchronized void runOnce(Context c) {
+        if(!any(c)||SmartCachePolicy.enabled(c,SmartCachePolicy.PAUSED))return;
+        PowerManager power=c.getSystemService(PowerManager.class);
+        int thermal=power!=null&&android.os.Build.VERSION.SDK_INT>=29?power.getCurrentThermalStatus():0;
+        if(thermal>=3||!SmartCachePolicy.blocked(c,thermal).isEmpty()||SmartCacheStorage.cleanupNeeded(c))return;
+        ArrayList<JSONObject> records=GalleryIndexWorker.records(c);
+        int remaining=GalleryIndexWorker.creatorLimit(c);
+        for(JSONObject t:records)if(GalleryIndexWorker.active(t)){
+            if(t.optString("automation").isEmpty())return;
+            remaining--;
+        }
+        if(remaining<=0)return;
+        String owner=owner(c);long now=System.currentTimeMillis();
+        HashSet<String> keys=new HashSet<>();
+        ArrayList<CreatorGallerySpec> favorites=new ArrayList<>();
+        if(enabled(c,FAVORITES)||enabled(c,REFRESH)) for(CreatorCatalog.FavoriteGroup group:CreatorCatalog.favoriteGroups(c)){
+            CreatorGallerySpec spec=CreatorGallerySpec.from(group);
+            if(!OnlyFapCreatorResults.unresolved(spec.item)&&eligible(spec.profileHint,spec.seedUrls)&&keys.add(spec.sessionKey)) favorites.add(spec);
+        }
+        ArrayList<JSONObject> recent=new ArrayList<>();
+        if(enabled(c,RECENT))for(Object raw:c.getSharedPreferences(VISITS,0).getAll().values()){
+            if(!(raw instanceof String))continue;
+            try{
+                JSONObject v=new JSONObject((String)raw);
+                if(owner.equals(v.optString("owner"))&&SmartCacheAutomationPolicy.frequent(v.optInt("visits"),v.optLong("last"),now)
+                        &&eligible(v.optString("profile"),list(v,"urls"))){recent.add(v);keys.add(v.optString("key"));}
+            }catch(Exception ignored){}
+        }
+        recent.sort((a,b)->Long.compare(b.optLong("last"),a.optLong("last")));
+        // Fill only available adaptive slots, never alongside queued manual work.
+        if(enabled(c,REFRESH)){
+            records.sort((a,b)->Long.compare(a.optLong("lastUpdated"),b.optLong("lastUpdated")));
+            for(JSONObject t:records){String key=t.optString("key");
+                if("Ready".equals(t.optString("status"))&&keys.contains(key)&&!suppressed(c,key,now)
+                        &&SmartCacheAutomationPolicy.due(t.optLong("lastUpdated"),now)
+                        &&GalleryIndexWorker.refreshAutomatically(c,t,owner)&&--remaining<=0)return;}
+        }
+        if(enabled(c,FAVORITES))for(CreatorGallerySpec spec:favorites){
+            if(!suppressed(c,spec.sessionKey,now)&&GalleryIndexWorker.record(c,spec.sessionKey)==null
+                    &&GalleryIndexWorker.prepareAutomatically(c,spec,owner)&&--remaining<=0)return;
+        }
+        if(enabled(c,RECENT))for(JSONObject v:recent){String key=v.optString("key");
+            if(!suppressed(c,key,now)&&GalleryIndexWorker.record(c,key)==null&&GalleryIndexWorker.prepareAutomatically(c,v,owner)&&--remaining<=0)return;}
+    }
+}

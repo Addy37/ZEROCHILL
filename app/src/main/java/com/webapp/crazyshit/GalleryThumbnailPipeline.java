@@ -36,6 +36,7 @@ final class GalleryThumbnailPipeline {
         pump();
     }
     private final Handler main = new Handler(Looper.getMainLooper());
+    private final Context context;
     private final RequestManager glide;
     private final LinkedHashMap<String, Job> jobs = new LinkedHashMap<>();
     private final LinkedHashMap<String, Result> results = new LinkedHashMap<>(16, .75f, true);
@@ -59,9 +60,11 @@ final class GalleryThumbnailPipeline {
         final State state;
         final GlideUrl model;
         final String signature;
+        final java.io.File local;
         Result(State state, GlideUrl model, String signature) {
-            this.state = state; this.model = model; this.signature = signature;
+            this.state = state; this.model = model; this.signature = signature;this.local=null;
         }
+        Result(java.io.File local){this.state=State.READY;this.model=null;this.signature="";this.local=local;}
     }
     static final class Cooldown {
         private int consecutive;
@@ -84,7 +87,13 @@ final class GalleryThumbnailPipeline {
         }
     }
 
-    GalleryThumbnailPipeline(Context context) { glide = Glide.with(context.getApplicationContext()); }
+    GalleryThumbnailPipeline(Context context) { this.context=context.getApplicationContext();glide=Glide.with(this.context); }
+    void acceptPrepared(String url,java.io.File file){
+        if(closed||file==null||!file.isFile())return;
+        Job job=jobs.get(url);
+        if(job!=null)complete(job,new Result(file));
+        else if(results.containsKey(url))results.remove(url);
+    }
 
     static boolean supports(NativeContentItem item) {
         return GalleryBlackImage.eligible(item)
@@ -108,10 +117,18 @@ final class GalleryThumbnailPipeline {
     void prepare(NativeContentItem item, GlideUrl preview, GlideUrl original, boolean visible,
             boolean reservedBatchSlot, Object subscriber, Consumer<Result> callback) {
         if (closed) return;
+        java.io.File local=PreparedGalleryThumbnails.cached(context,item);
+        if(local!=null){
+            acceptPrepared(item.url,local);
+            if(callback!=null)main.post(()->{if(!closed)callback.accept(new Result(local));});
+            return;
+        }
         Result cached = results.get(item.url);
+        if(cached!=null&&cached.local!=null&&!cached.local.isFile()){results.remove(item.url);cached=null;}
         if (cached != null) {
+            Result available=cached;
             if (callback != null) main.post(() -> {
-                if (!closed) callback.accept(cached);
+                if (!closed) callback.accept(available);
             });
             return;
         }
@@ -148,7 +165,11 @@ final class GalleryThumbnailPipeline {
             if (next == null) return;
             next.running = true;
             active++;
-            if (next.preview != null && !cooldown.skip(SystemClock.elapsedRealtime())) {
+            java.io.File local=PreparedGalleryThumbnails.cached(context,next.item);
+            if(local!=null){
+                Job terminal=next;
+                main.post(()->complete(terminal,new Result(local)));
+            }else if (next.preview != null && !cooldown.skip(SystemClock.elapsedRealtime())) {
                 start(next, next.preview, false, false);
             } else if (next.original != null) {
                 start(next, next.original, true, false);
@@ -235,7 +256,9 @@ final class GalleryThumbnailPipeline {
     private void complete(Job job, Result result) {
         if (jobs.get(job.item.url) != job) return;
         jobs.remove(job.item.url);
-        active--;
+        if(job.running)active--;
+        java.io.File local=PreparedGalleryThumbnails.cached(context,job.item);
+        if(local!=null)result=new Result(local);
         results.put(job.item.url, result);
         while (results.size() > MAX_RESULTS) results.remove(results.keySet().iterator().next());
         // Subscribers start a matching Glide display request while the prepared resource is held.

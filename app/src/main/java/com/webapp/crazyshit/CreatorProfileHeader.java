@@ -28,6 +28,13 @@ final class CreatorProfileHeader extends LinearLayout {
     static final int HERO_HEIGHT_DP = 336;
     static final int OVERLAY_HEIGHT_DP = 56;
     private final ImageView banner;
+    private SmartCacheIndicator cacheRing, compactCacheRing;
+    private TextView cacheChip;
+    private LinearLayout creatorMeta;
+    private boolean plainCreator, cacheChipStart;
+    private boolean cacheChipStyled;
+    private String cacheProgressKey="";
+    void bindCacheProgress(String key) { cacheProgressKey=key; if(cacheRing!=null)cacheRing.bind(key); if(compactCacheRing!=null)compactCacheRing.bind(key); }
     private final CreatorGalleryHero rotation;
     private final ExecutorService heroIo = Executors.newSingleThreadExecutor();
     private boolean detached;
@@ -134,7 +141,11 @@ final class CreatorProfileHeader extends LinearLayout {
         avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
         avatar.setImageResource(R.drawable.ic_more_account);
         avatar.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        identity.addView(avatar, new LayoutParams(dp(60), dp(60)));
+        FrameLayout cacheAvatarFrame=new FrameLayout(context);
+        cacheAvatarFrame.addView(avatar,new FrameLayout.LayoutParams(-1,-1));
+        cacheRing=new SmartCacheIndicator(context,true);
+        cacheAvatarFrame.addView(cacheRing,new FrameLayout.LayoutParams(-1,-1));
+        identity.addView(cacheAvatarFrame,new LayoutParams(dp(60),dp(60)));
 
         LinearLayout labels = new LinearLayout(context);
         labels.setOrientation(VERTICAL);
@@ -174,6 +185,21 @@ final class CreatorProfileHeader extends LinearLayout {
             meta.addView(mergeBadge, mergeParams);
         }
         labels.addView(meta, new LayoutParams(-1, -2));
+        creatorMeta=meta;
+        plainCreator=mergedGroup==null;
+        cacheChip=BrowseUi.text(context,"",12,AppearanceTheme.accent(context));
+        cacheChip.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
+        cacheChip.setGravity(Gravity.CENTER);
+        cacheChip.setSingleLine(true);
+        cacheChip.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        cacheChip.setPadding(dp(9),dp(5),dp(9),dp(5));
+        cacheChip.setMinHeight(dp(36));
+        cacheChip.setFocusable(true);
+        cacheChip.setVisibility(GONE);
+        LayoutParams chipParams=new LayoutParams(-2,-2);
+        chipParams.topMargin=dp(3);
+        labels.addView(cacheChip,chipParams);
+        ZeroChillMotion.installPressFeedback(cacheChip);
 
         identity.addView(labels, new LayoutParams(0, -2, 1f));
 
@@ -196,6 +222,30 @@ final class CreatorProfileHeader extends LinearLayout {
 
         if (pawchive == null) loadOnlyHavenHero(query, url, aliases);
         refresh();
+    }
+
+    TextView cacheAction(Runnable click) {
+        cacheChip.setOnClickListener(v->click.run());
+        return cacheChip;
+    }
+
+    void renderCacheChip(String label, boolean start, boolean visible) {
+        if(cacheChip==null)return;
+        cacheChip.setVisibility(visible?VISIBLE:GONE);
+        if(plainCreator)creatorMeta.setVisibility(visible?GONE:VISIBLE);
+        if(!visible)return;
+        if(!label.contentEquals(cacheChip.getText()))cacheChip.setText(label);
+        cacheChip.setContentDescription(start?"Prepare gallery in the background":label+", open Smart Cache");
+        if(cacheChipStyled&&cacheChipStart==start)return;
+        cacheChipStyled=true;cacheChipStart=start;
+        int accent=AppearanceTheme.accent(getContext());
+        int fill=start?accent:androidx.core.graphics.ColorUtils.blendARGB(Color.rgb(12,19,26),accent,.16f);
+        // The creator hero always has a dark scrim, even when the app uses a light theme.
+        cacheChip.setTextColor(start?AppearanceTheme.onAccent(getContext()):Color.WHITE);
+        GradientDrawable bg=BrowseUi.rounded(getContext(),fill,18);
+        bg.setStroke(dp(1),start?accent:androidx.core.graphics.ColorUtils.setAlphaComponent(accent,150));
+        cacheChip.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(start?0x33000000:0x33ffffff),bg,null));
     }
 
     private void loadOnlyHavenHero(String query, String selectedUrl, java.util.List<String> aliases) {
@@ -298,6 +348,9 @@ final class CreatorProfileHeader extends LinearLayout {
         compactAvatar.setClipToOutline(true);
         compactAvatar.setImageResource(R.drawable.ic_more_account);
         ring.addView(compactAvatar, new FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER));
+        compactCacheRing=new SmartCacheIndicator(getContext(),true);
+        ring.addView(compactCacheRing,new FrameLayout.LayoutParams(-1,-1));
+        compactCacheRing.bind(cacheProgressKey);
         loadAvatar(compactAvatar);
 
         compactFavoriteBadge = BrowseUi.text(getContext(), "+", 13, AppearanceTheme.onAccent(getContext()));

@@ -28,6 +28,32 @@ public class GalleryThumbnailPipelineTest {
         assertEquals(10, BunkrGalleryAdapter.skeletonCount(50, 5));
     }
 
+    @Test public void preparedFilePromotesPendingTileWithoutScrolling() throws Exception {
+        android.content.Context context=org.robolectric.RuntimeEnvironment.getApplication();
+        BunkrGalleryAdapter adapter=new BunkrGalleryAdapter(context,new BunkrGalleryAdapter.Listener(){
+            @Override public void onOpen(int position,NativeContentItem item,android.view.View anchor){}
+            @Override public void onLongPress(NativeContentItem item,android.view.View anchor){}
+        });
+        GalleryThumbnailPipeline pipeline=new GalleryThumbnailPipeline(context);
+        adapter.setThumbnailPipeline(pipeline);adapter.setBatchEnabled(true);adapter.setBatchActive(false);
+        NativeContentItem item=new NativeContentItem(NativeContentItem.KIND_IMAGE,"photo",
+                "https://media.cum.st/cache-event-test.jpg","","","https://cum.st/creators/test/example","");
+        java.io.File file=PreparedGalleryThumbnails.file(context,item);
+        file.getParentFile().mkdirs();file.delete();
+        adapter.replace(java.util.Collections.singletonList(item),false);
+        assertTrue(adapter.hasPendingThumbnails());
+        androidx.recyclerview.widget.RecyclerView list=new androidx.recyclerview.widget.RecyclerView(context);
+        list.setAdapter(adapter);
+        try {
+            try(java.io.FileOutputStream out=new java.io.FileOutputStream(file)){out.write(1);}
+            java.lang.reflect.Method event=BunkrGalleryAdapter.class.getDeclaredMethod("onPreparedFiles",java.util.Map.class);
+            event.setAccessible(true);event.invoke(adapter,java.util.Collections.singletonMap(item.url,file));
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(100,java.util.concurrent.TimeUnit.MILLISECONDS);
+            assertFalse(adapter.hasPendingThumbnails());
+            assertEquals(1,adapter.getItemCount());
+        }finally{list.setAdapter(null);pipeline.close();file.delete();}
+    }
+
     @Test public void supportsOnlyAffectedProviderStaticPhotosAndVideos() {
         NativeContentItem photo = new NativeContentItem(NativeContentItem.KIND_IMAGE, "photo",
                 "https://media.cum.st/test.jpg", "", "", "https://cum.st/creators/test/example", "");

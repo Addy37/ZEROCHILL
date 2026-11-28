@@ -213,6 +213,10 @@ public class SettingsActivity extends ComponentActivity {
                 this::showManageLibraryData
         );
 
+        SettingsComposeScreen.Section smartCache = addGroup("Smart Cache");
+        addAction(smartCache, "Smart Cache dashboard", "Preparation queue, previews and cache storage.", "",
+                () -> GalleryIndexWorker.showQueue(this));
+
         SettingsComposeScreen.Section privacy = addGroup("Account & privacy");
         addAction(privacy, "Your account", "ZEROCHILL ID, profile and account security.", "",
                 () -> startActivity(new Intent(this, ZeroChillAccountActivity.class)));

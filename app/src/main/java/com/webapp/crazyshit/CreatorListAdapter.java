@@ -109,7 +109,9 @@ final class CreatorListAdapter extends RecyclerView.Adapter<CreatorListAdapter.H
         avatar.setBackground(BrowseUi.rounded(context, BrowseUi.SURFACE, 24));
         avatar.setClipToOutline(true);
         avatar.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        row.addView(avatar, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        android.widget.FrameLayout avatarFrame=new android.widget.FrameLayout(context);
+        avatarFrame.addView(avatar,new android.widget.FrameLayout.LayoutParams(-1,-1));
+        row.addView(avatarFrame,new LinearLayout.LayoutParams(dp(48),dp(48)));
         LinearLayout labels = new LinearLayout(context);
         labels.setPadding(dp(12), 0, dp(4), 0);
         labels.setOrientation(LinearLayout.VERTICAL);
@@ -120,17 +122,22 @@ final class CreatorListAdapter extends RecyclerView.Adapter<CreatorListAdapter.H
         TextView subtitle = BrowseUi.text(context, "Open gallery", 12, BrowseUi.MUTED);
         if (floating) { subtitle.setMaxLines(1); subtitle.setEllipsize(TextUtils.TruncateAt.END); }
         labels.addView(subtitle);
+        SmartCacheIndicator indicator = new SmartCacheIndicator(context,true);
+        avatarFrame.addView(indicator,new android.widget.FrameLayout.LayoutParams(-1,-1));
         row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
         TextView star = BrowseUi.action(context, "☆", "Favorite creator", v -> { });
         star.setTextSize(25);
         row.addView(star, new LinearLayout.LayoutParams(dp(48), dp(48)));
         row.setFocusable(true);
-        return new Holder(row, avatar, name, subtitle, star);
+        Holder holder = new Holder(row, avatar, name, subtitle, star);
+        holder.cacheIndicator = indicator;
+        return holder;
     }
 
     @Override public void onBindViewHolder(Holder holder, int position) {
         NativeContentItem item = items.get(position);
         holder.bound = item;
+        holder.cacheIndicator.bind(OnlyFapCreatorResults.unresolved(item) ? "" : CreatorGallerySpec.from(item).sessionKey);
         boolean favorite = favorites.contains(CreatorFavoriteStore.key(item))
                 || CreatorIdentity.hasStoredAlias(favorites, item.title);
         holder.name.setText(item.title);
@@ -172,6 +179,7 @@ final class CreatorListAdapter extends RecyclerView.Adapter<CreatorListAdapter.H
     @Override public void onViewRecycled(Holder holder) {
         CreatorGalleryPreloader.cancelQueued(holder.bound);
         holder.bound = null;
+        holder.cacheIndicator.bind("");
         Glide.with(holder.avatar).clear(holder.avatar);
         super.onViewRecycled(holder);
     }
@@ -182,6 +190,7 @@ final class CreatorListAdapter extends RecyclerView.Adapter<CreatorListAdapter.H
         final ImageView avatar;
         final TextView name, subtitle, star;
         NativeContentItem bound;
+        SmartCacheIndicator cacheIndicator;
         Holder(LinearLayout row, ImageView avatar, TextView name, TextView subtitle, TextView star) {
             super(row); this.avatar = avatar; this.name = name; this.subtitle = subtitle; this.star = star;
         }

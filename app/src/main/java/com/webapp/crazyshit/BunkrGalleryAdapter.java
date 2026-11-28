@@ -80,6 +80,40 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
     private static final long BATCH_PUBLISH_MS = 45L;
     private static final int SKELETON_TYPE = 1;
     private final Runnable flushBatch = this::publishPreparedBatch;
+    private final PreparedGalleryThumbnails.Listener preparedListener=this::onPreparedFiles;
+    private void onPreparedFiles(Map<String,File> files){
+        if(previewViewport==null||files.isEmpty()||!previewsActive)return;
+        for(Map.Entry<String,File> entry:files.entrySet()){
+            String url=entry.getKey();File file=entry.getValue();
+            if(!file.isFile())continue;
+            if(pendingTiles.containsKey(url)){
+                if(thumbnailPipeline!=null)thumbnailPipeline.acceptPrepared(url,file);
+                batchInFlight.remove(url);
+                batchResults.put(url,new GalleryThumbnailPipeline.Result(file));
+            }
+        }
+        if(!batchResults.isEmpty()&&!batchFlushPosted){
+            batchFlushPosted=true;batchUi.postDelayed(flushBatch,BATCH_PUBLISH_MS);
+        }
+        if(!previewsActive||!batchActive)return;
+        for(Holder holder:new ArrayList<>(previewHolders)){
+            NativeContentItem item=holder.boundItem;
+            if(item!=null&&files.containsKey(item.url))refreshPreparedHolder(holder);
+        }
+    }
+    private boolean refreshPreparedHolder(Holder holder){
+        if(holder.boundItem==null||holder.preparedFile!=null)return false;
+        NativeContentItem item=holder.boundItem;
+        File file=PreparedGalleryThumbnails.cached(context,item);
+        if(file==null)return false;
+        holder.bindGeneration++;holder.artworkRequest++;
+        if(thumbnailPipeline!=null)thumbnailPipeline.unsubscribe(holder);
+        cancelPreview(holder);cancelReveal(holder,false);
+        holder.needsRepair=false;holder.repairPending=false;holder.wantsMediaPreview=false;
+        holder.preparing.setVisibility(View.GONE);holder.unavailable.setVisibility(View.GONE);
+        holder.preparedFile=file;loadMediaPreview(holder,item,file);
+        return true;
+    }
     private final GalleryWorkload.FramePressure framePressure = new GalleryWorkload.FramePressure();
     private boolean frameSamplePosted;
     private final android.view.Choreographer.FrameCallback frameSample = this::sampleRevealFrame;
@@ -260,7 +294,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
     }
 
     private void queueReveal(Holder holder, NativeContentItem item) {
-        if (hasRevealed(item.url) || !ZeroChillMotion.animationsEnabled(context)) {
+        if (PreparedGalleryThumbnails.cached(context, item) != null || hasRevealed(item.url) || !ZeroChillMotion.animationsEnabled(context)) {
             cancelReveal(holder, false);
             finishReveal(holder);
             return;
@@ -284,6 +318,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
             updatePreparationBudget();
             scheduleBatch();
             scheduleRevealTick(0L);
+            if(previewsActive)for(Holder holder:new ArrayList<>(previewHolders))refreshPreparedHolder(holder);
         } else {
             stopRevealTick();
             for (Holder holder : previewHolders) cancelReveal(holder, true);
@@ -913,6 +948,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         if (position >= items.size()) {
             holder.bindGeneration++;
             holder.boundItem = null;
+            holder.preparedFile=null;
             Glide.with(holder.image).clear(holder.image);
             holder.tile.setAspectRatio(1f);
             for (int i = 0; i < holder.tile.getChildCount(); i++)
@@ -965,6 +1001,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         holder.unavailable.setVisibility(View.GONE);
         cancelPreview(holder);
         holder.boundItem = item;
+        holder.preparedFile=null;
         holder.needsRepair = false;
         holder.repairPending = false;
         holder.wantsMediaPreview = false;
@@ -974,7 +1011,11 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         File cachedPreview = BunkrRepository.isBunkrUrl(item.url) || pawchiveVideo
                 ? BunkrMediaPreview.cached(context, item) : null;
         String eromeArtwork = EromeRepository.gridArtwork(item);
-        if (thumbnailPipeline != null && GalleryThumbnailPipeline.supports(item)) {
+        File prepared = PreparedGalleryThumbnails.cached(context, item);
+        if (prepared != null) {
+            holder.preparedFile=prepared;
+            loadMediaPreview(holder, item, prepared);
+        } else if (thumbnailPipeline != null && GalleryThumbnailPipeline.supports(item)) {
             prepareThumbnail(holder, item);
         } else if (!eromeArtwork.isEmpty()) {
             loadArtwork(holder, item, eromeArtwork, true);
@@ -1022,6 +1063,11 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         holder.preparing.setVisibility(View.GONE);
         requestPreparedThumbnail(item, true, holder, result -> {
             if (binding != holder.bindGeneration || generation != galleryGeneration) return;
+            if(result.local!=null){
+                if(result.local.isFile()){holder.preparedFile=result.local;loadMediaPreview(holder,item,result.local);}
+                else {thumbnailPipeline.invalidateReady(item.url);holder.unavailable.setVisibility(View.VISIBLE);}
+                return;
+            }
             if (result.state == GalleryThumbnailPipeline.State.OMIT) {
                 listener.onOmittedImage(item);
                 return;
@@ -1305,6 +1351,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
                             Target<Drawable> target, boolean firstResource) {
                         if (binding == holder.bindGeneration) {
                             cancelReveal(holder, false);
+                            if(file.equals(holder.preparedFile))holder.preparedFile=null;
                             file.delete(); // Regenerate an evicted/corrupt entry on the next attachment.
                             holder.unavailable.setVisibility(View.VISIBLE);
                             if (PawchiveRepository.isDirectMedia(item.url))
@@ -1358,6 +1405,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
                 holder.previewAttempted = false;
             } else if (holder.boundItem != null) {
                 holder.maintenance.refresh();
+                if(refreshPreparedHolder(holder))continue;
                 if (holder.wantsMediaPreview) requestMediaPreview(holder, holder.boundItem);
                 else if (holder.needsRepair) repairArtwork(holder, holder.boundItem, holder.boundItem.imageUrl);
             }
@@ -1369,6 +1417,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         previewViewport = recycler;
         updatePreparationBudget();
         BunkrMediaPreview.addPlaybackPreviewListener(playbackPreviewListener);
+        PreparedGalleryThumbnails.addListener(preparedListener);
         recycler.getViewTreeObserver().addOnPreDrawListener(previewVisibility);
         recycler.addOnScrollListener(revealScroll);
     }
@@ -1376,6 +1425,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
     @Override public void onDetachedFromRecyclerView(@NonNull RecyclerView recycler) {
         stopFavoriteMoves();
         BunkrMediaPreview.removePlaybackPreviewListener(playbackPreviewListener);
+        PreparedGalleryThumbnails.removeListener(preparedListener);
         recycler.getViewTreeObserver().removeOnPreDrawListener(previewVisibility);
         recycler.removeOnScrollListener(revealScroll);
         stopRevealTick();
@@ -1395,6 +1445,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         if (holder.revealPending) scheduleRevealTick(0L);
         NativeContentItem item = holder.boundItem;
         if (item == null) return;
+        if(previewsActive&&refreshPreparedHolder(holder))return;
         if (holder.wantsMediaPreview) requestMediaPreview(holder, item);
         else if (holder.needsRepair) repairArtwork(holder, item, item.imageUrl);
     }
@@ -1450,6 +1501,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         holder.preparing.setVisibility(View.GONE);
         cancelPreview(holder);
         holder.boundItem = null;
+        holder.preparedFile=null;
         holder.maintenance.bind(null);
         holder.needsRepair = false;
         holder.wantsMediaPreview = false;
@@ -1474,7 +1526,9 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
             if (candidate == null || candidate.url == null || candidate.url.isEmpty()) continue;
             if (candidate.isImage() && omittedBlackImages.contains(candidate.url)) continue;
             if (!existing.add(candidate.url)) continue;
-            if (batchEnabled && thumbnailPipeline != null && GalleryThumbnailPipeline.supports(candidate)) {
+            if (PreparedGalleryThumbnails.cached(context, candidate) != null) {
+                items.add(candidate);
+            } else if (batchEnabled && thumbnailPipeline != null && GalleryThumbnailPipeline.supports(candidate)) {
                 GalleryThumbnailPipeline.Result cached = thumbnailPipeline.cached(candidate.url);
                 if (cached == null) {
                     pendingTiles.put(candidate.url, candidate);
@@ -1489,6 +1543,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
     private void preloadRange(int start, int end) {
         for (int i = start; i < end; i++) {
             NativeContentItem item = items.get(i);
+            if (PreparedGalleryThumbnails.cached(context, item) != null) continue;
             if (thumbnailPipeline != null && GalleryThumbnailPipeline.supports(item)) {
                 if (batchEnabled) continue;
                 int generation = galleryGeneration;
@@ -1610,7 +1665,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         if (holder.tile.setAspectRatio(ratio)) stopFavoriteMoves();
     }
 
-    private GlideUrl withHeaders(String imageUrl, String pageUrl) {
+    static GlideUrl withHeaders(String imageUrl, String pageUrl) {
         if (PawchiveRepository.isArtwork(imageUrl) || PawchiveRepository.isDeliveryFor(pageUrl, imageUrl))
             return new GlideUrl(imageUrl, new LazyHeaders.Builder()
                     .setHeader("User-Agent", USER_AGENT).setHeader("Referer", PawchiveRepository.ORIGIN).build());
@@ -1645,7 +1700,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
                 item.url != null && !item.url.equals(item.imageUrl);
     }
 
-    private String imageReferer(NativeContentItem item) {
+    static String imageReferer(NativeContentItem item) {
         String eromeReferer = EromeRepository.imageReferer(item);
         if (!eromeReferer.isEmpty()) return eromeReferer;
         String wikiFeetReferer = WikiFeetRepository.imageReferer(item);
@@ -1720,6 +1775,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         android.animation.ValueAnimator revealAnimator;
         boolean attached, needsRepair, repairPending, wantsMediaPreview, previewAttempted;
         NativeContentItem boundItem;
+        File preparedFile;
         final ArrayList<String> failedArtwork = new ArrayList<>();
         BunkrMediaPreview.Task preview;
         final AspectRatioFrameLayout tile;
