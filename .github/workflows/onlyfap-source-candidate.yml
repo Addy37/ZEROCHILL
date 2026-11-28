@@ -23,8 +23,8 @@ jobs:
     env:
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
       ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref }}
-      APP_VERSION_NAME: '7.5.1-onlyfap-source.1'
-      APP_VERSION_CODE: '7005110'
+      APP_VERSION_NAME: '7.5.1-onlyfap-source.2'
+      APP_VERSION_CODE: '7005111'
       ZEROCHILL_V7_TRAFFIC: 'true'
       SUPABASE_URL: https://aavjpykssueavbseqdlf.supabase.co
       SUPABASE_PUBLISHABLE_KEY: sb_publishable_oSQALszxzeeHxDwEeclucA_5dGEpOLs
@@ -92,6 +92,7 @@ jobs:
           gradle --no-daemon -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64
           :app:testDebugUnitTest
           --tests '*OnlyFapSourceIdentityTest'
+          --tests '*CreatorAvatarFallbackTest'
           --tests '*BundledCreatorIndexTest'
           --tests '*EromePreferenceTest'
           --tests '*SpotlightSearchTest'

@@ -297,10 +297,10 @@ final class OnlyFapCreatorSearchAdapter
             ((GlobalSearchAdapter.RatioImage) holder.avatar).setRatio(hinted);
         }
 
-        if (!item.imageUrl.equals(holder.imageUrl)) {
-            load(holder.avatar, item, !holder.portrait);
-            // The source supplies one avatar URL, not a distinct media preview.
-            holder.imageUrl = item.imageUrl;
+        String binding = CreatorAvatarFallback.bindingKey(item);
+        if (!binding.equals(holder.imageUrl)) {
+            holder.imageUrl = binding;
+            load(holder.avatar, item, !holder.portrait, () -> binding.equals(holder.imageUrl));
         }
     }
 
@@ -335,10 +335,26 @@ final class OnlyFapCreatorSearchAdapter
         return items.size();
     }
 
-    private void load(ImageView target, NativeContentItem item, boolean circle) {
+    private void load(ImageView target, NativeContentItem item, boolean circle,
+                      java.util.function.BooleanSupplier current) {
+        int size = Math.round(96 * target.getResources().getDisplayMetrics().density);
+        CreatorAvatarOverrideStore.Override custom = CreatorAvatarOverrideStore.find(
+                CreatorAvatarOverrideStore.load(target.getContext()),
+                java.util.Collections.singleton(CreatorFavoriteStore.key(item)));
+        if (custom == null) custom = CreatorAvatarOverrideStore.find(
+                CreatorAvatarOverrideStore.load(target.getContext()), CreatorFavoriteStore.linkedKeys(item));
+        if (custom != null) {
+            com.bumptech.glide.RequestBuilder<android.graphics.drawable.Drawable> override = Glide.with(target)
+                    .load(CreatorAvatarFallback.model(custom.imageUrl, custom.referer))
+                    .placeholder(R.drawable.ic_more_account).error(R.drawable.ic_more_account);
+            if (circle) override.circleCrop(); else override.centerCrop();
+            override.into(target);
+            return;
+        }
         if (item.imageUrl == null || item.imageUrl.trim().isEmpty()) {
             Glide.with(target).clear(target);
             target.setImageResource(R.drawable.ic_more_account);
+            target.post(() -> CreatorAvatarFallback.start(target, item, null, current, size, circle));
             return;
         }
 
@@ -346,13 +362,7 @@ final class OnlyFapCreatorSearchAdapter
                 (item.uploader.startsWith("https://") || item.uploader.startsWith("http://"))
                 ? item.uploader
                 : item.url;
-        GlideUrl source = new GlideUrl(
-                item.imageUrl,
-                new LazyHeaders.Builder()
-                        .addHeader("Referer", referer == null ? "" : referer)
-                        .addHeader("User-Agent", USER_AGENT)
-                        .build()
-        );
+        GlideUrl source = CreatorAvatarFallback.model(item.imageUrl, referer);
 
         com.bumptech.glide.RequestBuilder<android.graphics.drawable.Drawable> request =
                 Glide.with(target)
@@ -362,8 +372,11 @@ final class OnlyFapCreatorSearchAdapter
                                 item.url, circle))
                         .placeholder(R.drawable.ic_more_account)
                         .error(R.drawable.ic_more_account);
-        if (circle) request.circleCrop();
+        com.bumptech.glide.request.RequestListener<android.graphics.drawable.Drawable> fallback =
+                CreatorAvatarFallback.listener(target, item, null, current, size, circle);
+        if (circle) request.circleCrop().listener(fallback);
         else {
+            request.listener(fallback);
             request.centerCrop();
             if (target instanceof GlobalSearchAdapter.RatioImage) {
                 request.listener(new com.bumptech.glide.request.RequestListener<android.graphics.drawable.Drawable>() {
@@ -374,7 +387,7 @@ final class OnlyFapCreatorSearchAdapter
                             com.bumptech.glide.request.target.Target<android.graphics.drawable.Drawable> ignored,
                             boolean firstResource
                     ) {
-                        return false;
+                        return fallback.onLoadFailed(error, model, ignored, firstResource);
                     }
 
                     @Override

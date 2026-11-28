@@ -1058,9 +1058,9 @@ public final class CreatorsActivity extends Activity {
             if (card.avatarUrl != null) {
                 // MaterialCardView clips the original drawable to a circle. No bitmap circle/crop copy.
                 RequestBuilder<Drawable> request = avatarRequest(card);
-                if (avatarOverride == null && PawchiveRepository.isProfile(item.url)) {
-                    request.listener(PawchiveAvatarArtwork.fallback(holder.avatar, item,
-                            () -> !stopped && holder.bound == group, card.decodeSide));
+                if (avatarOverride == null) {
+                    request.listener(CreatorAvatarFallback.listener(holder.avatar, item, group.members.values(),
+                            () -> !stopped && holder.bound == group, card.decodeSide, false));
                 }
                 request.priority(Priority.HIGH)
                         .transition(SharedArtworkReveal.artwork("favorite-creators", item.url, true))
@@ -1069,6 +1069,9 @@ public final class CreatorsActivity extends Activity {
                         .into(holder.avatar);
             } else {
                 holder.avatar.setImageResource(R.drawable.ic_more_account);
+                if (avatarOverride == null) holder.avatar.post(() ->
+                        CreatorAvatarFallback.start(holder.avatar, item, group.members.values(),
+                                () -> !stopped && holder.bound == group, card.decodeSide, false));
             }
         }
 
