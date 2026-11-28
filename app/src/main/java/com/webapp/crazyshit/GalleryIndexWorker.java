@@ -292,10 +292,21 @@ public final class GalleryIndexWorker extends Worker {
                     continue;
                 }
                 String priorCursor = snapshot.cursor;
-                BunkrCreatorGalleryRepository.Batch batch = repository.fetchNext(app, session,
-                        task.optString("query"), task.optString("profile"), task.optString("title"),
-                        list(task, "names"), list(task, "urls"), list(task, "images"),
-                        list(task, "aliases"), null);
+                BunkrCreatorGalleryRepository.Batch batch;
+                try {
+                    batch = repository.fetchNext(app, session,
+                            task.optString("query"), task.optString("profile"), task.optString("title"),
+                            list(task, "names"), list(task, "urls"), list(task, "images"),
+                            list(task, "aliases"), null);
+                } catch (java.io.IOException sourceError) {
+                    // Preserve the known gallery and prepare its missing previews even if
+                    // the next source page cannot be reached. Manual retry can resume it.
+                    if (shouldStop(app, key, token)) {
+                        update(app, key, token, isStopped() ? WAITING : CANCELLED, count, "");
+                        return isStopped() ? Result.retry() : Result.success();
+                    }
+                    return prepareThumbnails(app, key, token, snapshot, deadline, turbo, true);
+                }
                 snapshot = BunkrGallerySessionStore.snapshot(session);
                 if (snapshot == null || !BunkrGallerySessionStore.persistForIndex(app, session)) {
                     update(app, key, token, PARTIAL, count, "Index checkpoint could not be saved (size or storage limit)");

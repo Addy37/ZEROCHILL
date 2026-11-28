@@ -213,6 +213,7 @@ final class BunkrCreatorGalleryRepository {
                 }
                 state.pawOffset += PawchiveRepository.PAGE_SIZE;
                 state.pawFinished = !page.hasMore;
+                state.indexIncomplete |= page.unresolvedDetails;
                 if (listener != null && !result.isEmpty()) listener.onItems(new ArrayList<>(result));
             } catch (IOException failure) {
                 pawFailure = failure;

@@ -317,9 +317,14 @@ final class PawchiveRepository {
     static final class GalleryPage {
         final ArrayList<NativeContentItem> items;
         final boolean hasMore;
+        final boolean unresolvedDetails;
         GalleryPage(ArrayList<NativeContentItem> items, boolean hasMore) {
+            this(items, hasMore, false);
+        }
+        GalleryPage(ArrayList<NativeContentItem> items, boolean hasMore, boolean unresolvedDetails) {
             this.items = items;
             this.hasMore = hasMore;
+            this.unresolvedDetails = unresolvedDetails;
         }
     }
 
@@ -356,6 +361,7 @@ final class PawchiveRepository {
         Map<String, NativeContentItem> items = new LinkedHashMap<>();
         int attempted = 0;
         IOException detailFailure = null;
+        boolean unresolvedDetails = false;
         for (Post post : page.posts) {
             if (Thread.currentThread().isInterrupted()) throw new IOException("Pawchive request canceled");
             List<Media> assets = post.listingMedia;
@@ -364,7 +370,10 @@ final class PawchiveRepository {
                     assets = postMedia(post);
                 } catch (IOException error) {
                     detailFailure = error;
+                    unresolvedDetails = true;
                 }
+            } else if (assets.isEmpty() && post.awaitingDetails) {
+                unresolvedDetails = true;
             }
             // Preserve video attachments on mixed posts. Matched Bunkr albums still
             // supply standalone videos for the creator gallery.
@@ -380,7 +389,7 @@ final class PawchiveRepository {
             }
         }
         if (items.isEmpty() && detailFailure != null) throw detailFailure;
-        return new GalleryPage(new ArrayList<>(items.values()), page.hasMore);
+        return new GalleryPage(new ArrayList<>(items.values()), page.hasMore, unresolvedDetails);
     }
 
     String creatorArtwork(Creator creator) throws IOException {

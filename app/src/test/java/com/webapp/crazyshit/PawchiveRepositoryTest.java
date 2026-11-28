@@ -135,7 +135,9 @@ public class PawchiveRepositoryTest {
     }
 
     @Test public void galleryVideoOnlyPostKeepsStandaloneVideoPolicy() throws Exception {
-        assertTrue(galleryWithAttachments(GALLERY_VIDEO).items.isEmpty());
+        PawchiveRepository.GalleryPage page = galleryWithAttachments(GALLERY_VIDEO);
+        assertTrue(page.items.isEmpty());
+        assertFalse(page.unresolvedDetails);
     }
 
     @Test public void galleryMixedPostRetainsVideoAttachmentsAndPlaybackIdentity() throws Exception {
