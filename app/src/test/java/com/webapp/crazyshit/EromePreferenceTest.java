@@ -33,7 +33,7 @@ public class EromePreferenceTest {
         assertNull(EromePreference.Choice.fromSlug("lesbian"));
         assertEquals(5, SearchProviderControls.supported(SearchPanel.Scope.EROME).size());
         assertTrue(SearchProviderControls.supported(SearchPanel.Scope.SHOWS).isEmpty());
-        assertTrue(SearchProviderControls.supported(SearchPanel.Scope.ONLYFAP).isEmpty());
+        assertEquals(5, SearchProviderControls.supported(SearchPanel.Scope.ONLYFAP).size());
         EromePreference.set(host.get(), EromePreference.Choice.GAY);
         assertEquals(EromePreference.Choice.GAY, EromePreference.get(host.get()));
         assertEquals("", EromePreference.applied(host.get()));

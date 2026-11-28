@@ -945,8 +945,9 @@ final class SearchPanel {
                 showCreatorSearchStatus();
             });
             List<NativeContentItem> result = null;
+            FapzoneCreatorSearchRepository creatorSearch = new FapzoneCreatorSearchRepository();
             try {
-                result = new FapzoneCreatorSearchRepository().searchAllCreators(activity, requestedQuery, 40, (partial, complete) -> {
+                result = creatorSearch.searchAllCreators(activity, requestedQuery, 80, (partial, complete) -> {
                     if (complete || partial == null || partial.isEmpty()) return;
                     activity.runOnUiThread(() -> {
                         if (!delivers(token, requestedScope, requestedQuery)) return;
@@ -956,13 +957,14 @@ final class SearchPanel {
                 });
             } catch (Exception ignored) { }
             List<NativeContentItem> creators = result;
+            boolean sourcesComplete = creatorSearch.wasComplete();
             long sourceElapsed = android.os.SystemClock.elapsedRealtime() - searchStarted;
             activity.runOnUiThread(() -> {
                 if (!delivers(token, requestedScope, requestedQuery)) return;
                 searchSourceTimings.put("Creator sources", sourceElapsed);
                 if (creators != null) CreatorCatalog.remember(activity.getApplicationContext(), creators);
                 pendingSources = 0;
-                creatorSearchFailed = creators == null;
+                creatorSearchFailed = creators == null || !sourcesComplete;
                 publishCreators(creators);
                 searchCompletedMs = android.os.SystemClock.elapsedRealtime() - searchStarted;
                 AppPerformance.record("Search complete", searchCompletedMs);
