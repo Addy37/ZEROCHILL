@@ -111,11 +111,29 @@ public final class SmartCacheActivity extends Activity {
 
     private void showSettings() {
         new android.app.AlertDialog.Builder(this).setTitle("Smart Cache settings")
-                .setItems(new String[]{"Storage limit", "Connection and battery", "Automatic cleanup"}, (dialog, which) -> {
-                    if (which == 0) chooseLimit();
-                    else if (which == 1) choosePreparationPreferences();
+                .setItems(new String[]{"Prepare automatically", "Storage limit", "Connection and battery", "Automatic cleanup"}, (dialog, which) -> {
+                    if (which == 0) chooseAutomation();
+                    else if (which == 1) chooseLimit();
+                    else if (which == 2) choosePreparationPreferences();
                     else chooseCleanup();
                 }).setNegativeButton("Close", null).show();
+    }
+
+    private void chooseAutomation() {
+        String[] keys={SmartCacheAutomation.FAVORITES,SmartCacheAutomation.RECENT,SmartCacheAutomation.REFRESH};
+        boolean[] selected=new boolean[keys.length];
+        for(int i=0;i<keys.length;i++) selected[i]=SmartCacheAutomation.enabled(this,keys[i]);
+        new android.app.AlertDialog.Builder(this).setTitle("Prepare automatically")
+                .setMultiChoiceItems(new String[]{"Favorite creators","Creators I visit often","Check for new content"},selected,
+                        (dialog,which,checked)->selected[which]=checked)
+                .setPositiveButton("Save",(dialog,which)->{
+                    android.content.SharedPreferences.Editor edit=getSharedPreferences("smart_cache_settings",0).edit();
+                    for(int i=0;i<keys.length;i++)edit.putBoolean(keys[i],selected[i]);
+                    edit.apply();
+                    if(!selected[1])SmartCacheAutomation.clearRecent(this);
+                    SmartCacheAutomation.schedule(this,true);
+                    refresh();
+                }).setNegativeButton("Cancel",null).show();
     }
 
     private void chooseCleanup() {

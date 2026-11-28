@@ -64,6 +64,15 @@ public final class GalleryIndexQueueChecks {
         check(SmartCachePresentation.fraction("Preparing thumbnails", 20, 10) == 1f);
         check(!SmartCachePresentation.moving("Waiting", false));
         check(!SmartCachePresentation.moving("Fetching", true));
+        long now=10*SmartCacheAutomationPolicy.DAY;
+        check(SmartCacheAutomationPolicy.visits(1,now-1000,now)==1);
+        check(SmartCacheAutomationPolicy.visits(1,now-SmartCacheAutomationPolicy.VISIT_GAP,now)==2);
+        check(SmartCacheAutomationPolicy.visits(5,now-SmartCacheAutomationPolicy.WEEK-1,now)==1);
+        check(SmartCacheAutomationPolicy.frequent(2,now-1000,now));
+        check(!SmartCacheAutomationPolicy.frequent(1,now-1000,now));
+        check(!SmartCacheAutomationPolicy.frequent(2,now-SmartCacheAutomationPolicy.WEEK-1,now));
+        check(SmartCacheAutomationPolicy.due(now-SmartCacheAutomationPolicy.DAY,now));
+        check(!SmartCacheAutomationPolicy.due(now-1000,now));
         System.out.println("GalleryIndexQueue checks passed");
     }
 }

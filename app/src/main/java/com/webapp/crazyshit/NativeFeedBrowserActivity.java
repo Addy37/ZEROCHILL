@@ -3673,6 +3673,8 @@ public class NativeFeedBrowserActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (isCreatorGallery() && !creatorAvatarPickerMode) SmartCacheAutomation.visit(this,creatorGallerySessionKey,title,creatorQuery,
+                fapelloProfileUrl,creatorGalleryCacheKey,creatorSeedNames,creatorSeedUrls,creatorSeedImages,creatorAliases);
         if (galleryIndexAction != null) {
             galleryThumbnailUi.removeCallbacks(indexTick);
             galleryThumbnailUi.post(indexTick);

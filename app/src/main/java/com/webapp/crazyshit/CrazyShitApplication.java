@@ -49,6 +49,7 @@ public final class CrazyShitApplication extends Application {
             NotificationCoordinator.initialize(this);
         }
 
+        SmartCacheAutomation.schedule(this,false);
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
             @Override
             public void onActivityPreCreated(Activity activity, Bundle savedInstanceState) {
