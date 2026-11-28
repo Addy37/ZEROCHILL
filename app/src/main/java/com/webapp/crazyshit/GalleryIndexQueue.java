@@ -12,12 +12,28 @@ final class GalleryIndexQueue {
     static int previewSlots(boolean interactive, boolean playback, int thermal) {
         if (thermal >= 4) return 0;
         if (playback || thermal >= 3) return 1;
-        if (interactive || thermal >= 2) return 2;
+        if (interactive) return 1;
+        if (thermal >= 2) return 2;
         return 4;
     }
 
-    static long pagePause(boolean playback, int thermal) {
-        return thermal >= 3 ? 1500L : playback ? 750L : 0L;
+    static long pagePause(boolean interactive, boolean playback, int thermal) {
+        return thermal >= 3 || playback ? 1500L : interactive ? 750L : 0L;
+    }
+
+    static String blocked(boolean paused, boolean connected, boolean wifiOnly, boolean wifi,
+            boolean chargingOnly, boolean charging, boolean protectBattery, boolean lowBattery, int thermal) {
+        if (paused) return "Preparation paused";
+        if (thermal >= 4) return "Waiting for device to cool";
+        if (!connected) return "Waiting for connection";
+        if (wifiOnly && !wifi) return "Waiting for Wi-Fi";
+        if (chargingOnly && !charging) return "Waiting for charging";
+        if (protectBattery && lowBattery && !charging) return "Waiting for battery";
+        return "";
+    }
+
+    static boolean retryMissing(boolean alreadyRetried, boolean cacheFull, int ready, int total) {
+        return !alreadyRetried && !cacheFull && ready < total;
     }
 
     static int chooseLane(int first, int second) {

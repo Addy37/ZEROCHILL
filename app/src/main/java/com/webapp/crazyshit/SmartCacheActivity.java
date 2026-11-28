@@ -27,7 +27,7 @@ public final class SmartCacheActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final java.util.concurrent.ExecutorService io = java.util.concurrent.Executors.newSingleThreadExecutor();
     private LinearLayout cards;
-    private TextView usage, summary, limit;
+    private TextView usage, summary, limit, pauseAll;
     private String last = "";
     private int accent, ink, muted, surface;
     private boolean reading;
@@ -78,6 +78,15 @@ public final class SmartCacheActivity extends Activity {
         overview.addView(limit, new LinearLayout.LayoutParams(-1, dp(48)));
         overview.addView(text("Keeps 5 GB free on your phone. Prepared previews only.", 12, muted, false));
         body.addView(overview);
+        LinearLayout controls = card();
+        controls.addView(action("Preparation preferences", this::choosePreparationPreferences), new LinearLayout.LayoutParams(-1, dp(48)));
+        pauseAll = action("", () -> {
+            SmartCachePolicy.set(this, SmartCachePolicy.PAUSED, !SmartCachePolicy.enabled(this, SmartCachePolicy.PAUSED));
+            refresh();
+        });
+        controls.addView(pauseAll, new LinearLayout.LayoutParams(-1, dp(48)));
+        controls.addView(text("Paused work keeps its progress and resumes when Android schedules it.", 12, muted, false));
+        body.addView(controls);
         TextView heading = text("Gallery queue", 19, ink, true);
         heading.setPadding(0, dp(24), 0, dp(10));
         body.addView(heading);
@@ -100,7 +109,21 @@ public final class SmartCacheActivity extends Activity {
                 }).setNegativeButton("Cancel", null).show();
     }
 
+    private void choosePreparationPreferences() {
+        String[] keys = {SmartCachePolicy.WIFI_ONLY, SmartCachePolicy.CHARGING_ONLY, SmartCachePolicy.PROTECT_BATTERY};
+        boolean[] selected = new boolean[keys.length];
+        for (int i = 0; i < keys.length; i++) selected[i] = SmartCachePolicy.enabled(this, keys[i]);
+        new android.app.AlertDialog.Builder(this).setTitle("Preparation preferences")
+                .setMultiChoiceItems(new String[]{"Wi-Fi only (disable to allow mobile data)", "Charging only", "Pause on low battery or Battery Saver"}, selected,
+                        (dialog, which, checked) -> selected[which] = checked)
+                .setPositiveButton("Save", (dialog, which) -> {
+                    for (int i = 0; i < keys.length; i++) SmartCachePolicy.set(this, keys[i], selected[i]);
+                    refresh();
+                }).setNegativeButton("Cancel", null).show();
+    }
+
     private void refresh() {
+        pauseAll.setText(SmartCachePolicy.enabled(this, SmartCachePolicy.PAUSED) ? "Resume all" : "Pause all");
         limit.setText("Storage limit  ·  " + SmartCacheStorage.LABELS[SmartCacheStorage.selected(this)] + "  ›");
         if (!reading && !io.isShutdown()) {
             reading = true;

@@ -9,13 +9,25 @@ public final class GalleryIndexQueueChecks {
     public static void main(String[] args) {
         check(GalleryIndexQueue.MAX_ACTIVE == 2);
         check(GalleryIndexQueue.previewSlots(false, false, 0) == 4);
-        check(GalleryIndexQueue.previewSlots(true, false, 0) == 2);
+        check(GalleryIndexQueue.previewSlots(true, false, 0) == 1);
         check(GalleryIndexQueue.previewSlots(false, true, 0) == 1);
         check(GalleryIndexQueue.previewSlots(false, false, 2) == 2);
         check(GalleryIndexQueue.previewSlots(false, false, 3) == 1);
         check(GalleryIndexQueue.previewSlots(false, false, 4) == 0);
-        check(GalleryIndexQueue.pagePause(false, 0) == 0);
-        check(GalleryIndexQueue.pagePause(true, 0) > 0);
+        check(GalleryIndexQueue.pagePause(false, false, 0) == 0);
+        check(GalleryIndexQueue.pagePause(true, false, 0) > 0);
+        check(GalleryIndexQueue.pagePause(false, true, 0) > 0);
+        check(GalleryIndexQueue.blocked(false, true, true, true, false, false, true, false, 0).isEmpty());
+        check(GalleryIndexQueue.blocked(true, true, true, true, false, false, true, false, 0).equals("Preparation paused"));
+        check(GalleryIndexQueue.blocked(false, true, true, false, false, false, true, false, 0).equals("Waiting for Wi-Fi"));
+        check(GalleryIndexQueue.blocked(false, true, false, false, true, false, true, false, 0).equals("Waiting for charging"));
+        check(GalleryIndexQueue.blocked(false, true, false, false, false, false, true, true, 0).equals("Waiting for battery"));
+        check(GalleryIndexQueue.blocked(false, true, false, false, false, true, true, true, 0).isEmpty());
+        check(GalleryIndexQueue.blocked(false, true, false, false, false, true, false, false, 4).equals("Waiting for device to cool"));
+        check(GalleryIndexQueue.retryMissing(false, false, 8, 10));
+        check(!GalleryIndexQueue.retryMissing(true, false, 8, 10));
+        check(!GalleryIndexQueue.retryMissing(false, true, 8, 10));
+        check(!GalleryIndexQueue.retryMissing(false, false, 10, 10));
         check(GalleryIndexQueue.chooseLane(0, 0) == 0);
         check(GalleryIndexQueue.chooseLane(1, 0) == 1);
         check(GalleryIndexQueue.chooseLane(1, 1) == 0);

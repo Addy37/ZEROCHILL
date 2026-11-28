@@ -429,6 +429,7 @@ final class BunkrCreatorGalleryRepository {
                 : batch.progressiveItems;
 
         if (state.loadedMediaUrls.size() >= MAX_MEDIA_ITEMS) {
+            state.indexIncomplete = true;
             state.pending.clear();
             state.fapelloPending.clear();
             state.wikiFeetPending.clear();
@@ -586,6 +587,8 @@ final class BunkrCreatorGalleryRepository {
                 List<NativeContentItem> albums = repository.searchAlbums(context, queries.get(0), page);
                 state.nextSearchPage = page + 1;
                 state.searchFinished = albums == null || albums.isEmpty() || page >= MAX_SEARCH_PAGES;
+                // A bounded discovery window is not proof that the source has no more results.
+                if (page >= MAX_SEARCH_PAGES && albums != null && !albums.isEmpty()) state.indexIncomplete = true;
                 addBunkrAlbums(state, albums);
             } else if (state.nextBunkrAlias < queries.size()) {
                 List<NativeContentItem> albums = repository.searchAlbums(
@@ -796,6 +799,9 @@ final class BunkrCreatorGalleryRepository {
             page.cursor.failures = 0;
             page.cursor.nextPage++;
             state.fapelloPending.addLast(page.cursor);
+        } else if (media.hasNext) {
+            // The provider still reports more content: the cap or duplicate-page guard stopped us.
+            state.indexIncomplete = true;
         }
     }
 

@@ -41,7 +41,11 @@ public final class GalleryIndexWorker extends Worker {
     private static final java.util.concurrent.Semaphore SLOTS =
             new java.util.concurrent.Semaphore(GalleryIndexQueue.MAX_ACTIVE, true);
 
-    private static final ExecutorService PREVIEW_IO = Executors.newFixedThreadPool(8);
+    private static final ExecutorService PREVIEW_IO = Executors.newFixedThreadPool(8, runnable ->
+            new Thread(() -> {
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+                runnable.run();
+            }, "smart-cache-preview"));
 
     private static int thermal(Context context) {
         android.os.PowerManager power = context.getSystemService(android.os.PowerManager.class);
@@ -54,15 +58,18 @@ public final class GalleryIndexWorker extends Worker {
         return audio != null && audio.isMusicActive();
     }
 
-    private static int previewSlots(Context context) {
+    private static boolean interactive(Context context) {
         android.app.ActivityManager.RunningAppProcessInfo state = new android.app.ActivityManager.RunningAppProcessInfo();
         android.app.ActivityManager.getMyMemoryState(state);
         android.os.PowerManager power = context.getSystemService(android.os.PowerManager.class);
         // A foreground service alone must not count as visible UI.
-        boolean interactive = (state.importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+        return (state.importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
                 || state.importance == android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE)
                 && (power == null || power.isInteractive());
-        return GalleryIndexQueue.previewSlots(interactive, playback(context), thermal(context));
+    }
+
+    private static int previewSlots(Context context) {
+        return GalleryIndexQueue.previewSlots(interactive(context), playback(context), thermal(context));
     }
 
     public GalleryIndexWorker(Context context, WorkerParameters parameters) {
@@ -142,6 +149,7 @@ public final class GalleryIndexWorker extends Worker {
                 OneTimeWorkRequest work = new OneTimeWorkRequest.Builder(GalleryIndexWorker.class)
                         .setConstraints(new Constraints.Builder()
                                 .setRequiredNetworkType(NetworkType.CONNECTED).build())
+                        .setBackoffCriteria(androidx.work.BackoffPolicy.LINEAR, 10, TimeUnit.SECONDS)
                         .setInputData(new Data.Builder().putString("key", key)
                                 .putString("token", token).build())
                         .addTag("gallery-index").build();
@@ -256,6 +264,8 @@ public final class GalleryIndexWorker extends Worker {
                 update(app, key, token, isStopped() ? WAITING : CANCELLED, count, "");
                 return isStopped() ? Result.retry() : Result.success();
             }
+            String blocked = SmartCachePolicy.blocked(app, thermal(app));
+            if (!blocked.isEmpty()) return waitForPolicy(app, key, token, count, blocked);
             BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.restore(app, session);
             if (snapshot == null || !key.equals(snapshot.creatorQuery)) {
                 update(app, key, token, FAILED, 0, "Cached gallery expired; reopen to retry");
@@ -282,15 +292,18 @@ public final class GalleryIndexWorker extends Worker {
                 return Result.success();
             }
             while (!shouldStop(app, key, token) && SystemClock.elapsedRealtime() < deadline) {
+                blocked = SmartCachePolicy.blocked(app, thermal(app));
+                if (!blocked.isEmpty()) return waitForPolicy(app, key, token, count, blocked);
                 if (!turbo.pump(snapshot, false)) return Result.success();
                 if (count >= GalleryIndexQueue.MAX_ITEMS || snapshot.endReached) {
                     return prepareThumbnails(app, key, token, snapshot, deadline, turbo,
                             GalleryIndexQueue.partial(count, sourceIncomplete || cursorIncomplete(snapshot)));
                 }
-                if (thermal(app) >= 4) {
-                    Thread.sleep(500);
-                    continue;
-                }
+                long pause = GalleryIndexQueue.pagePause(interactive(app), playback(app), thermal(app));
+                if (pause > 0) Thread.sleep(pause);
+                if (shouldStop(app, key, token)) break;
+                blocked = SmartCachePolicy.blocked(app, thermal(app));
+                if (!blocked.isEmpty()) return waitForPolicy(app, key, token, count, blocked);
                 String priorCursor = snapshot.cursor;
                 BunkrCreatorGalleryRepository.Batch batch;
                 try {
@@ -322,10 +335,7 @@ public final class GalleryIndexWorker extends Worker {
                 if (GalleryIndexQueue.stopIndexing(count, stagnant)) {
                     return prepareThumbnails(app, key, token, snapshot, deadline, turbo, true);
                 }
-                if (!snapshot.endReached) {
-                    long pause = GalleryIndexQueue.pagePause(playback(app), thermal(app));
-                    if (pause > 0) Thread.sleep(pause);
-                }
+
             }
             if (!update(app, key, token, WAITING, count, "Will resume when permitted"))
                 return Result.success();
@@ -375,7 +385,7 @@ public final class GalleryIndexWorker extends Worker {
                 } catch (CancellationException ignored) {}
                 offset++;
             }
-            int slots = cacheFull ? 0 : previewSlots(app);
+            int slots = cacheFull || !SmartCachePolicy.blocked(app, thermal(app)).isEmpty() ? 0 : previewSlots(app);
             while (pending.size() < slots && next < snapshot.items.size()) {
                 NativeContentItem item = snapshot.items.get(next++);
                 boolean eligible = PreparedGalleryThumbnails.eligible(item);
@@ -392,6 +402,10 @@ public final class GalleryIndexWorker extends Worker {
             for (Future<Boolean> future : pending) future.cancel(true);
             pending.clear();
         }
+    }
+
+    private Result waitForPolicy(Context app, String key, String token, int count, String reason) {
+        return update(app, key, token, WAITING, count, reason) ? Result.retry() : Result.success();
     }
 
     private Result prepareThumbnails(Context app, String key, String token,
@@ -411,12 +425,26 @@ public final class GalleryIndexWorker extends Worker {
                 if (!update(app, key, token, WAITING, count, "Thumbnail preparation will resume")) return Result.success();
                 return Result.retry();
             }
+            String blocked = SmartCachePolicy.blocked(app, thermal(app));
+            if (!blocked.isEmpty()) return waitForPolicy(app, key, token, count, blocked);
             if (!turbo.pump(snapshot, true)) return Result.success();
             if (turbo.offset < count && !turbo.cacheFull) Thread.sleep(200);
         }
         int total = PreparedGalleryThumbnails.count(app, snapshot.items);
         int ready = PreparedGalleryThumbnails.ready(app, snapshot.items);
         if (!thumbnails(app, key, token, count, ready, total, true, turbo.offset)) return Result.success();
+        // One persisted recovery pass reuses successful files and retries missing previews only.
+        synchronized (LOCK) {
+            JSONObject current = read(app, key);
+            if (current == null || !token.equals(current.optString("token"))) return Result.success();
+            if (GalleryIndexQueue.retryMissing(current.optBoolean("previewRetryPass"), turbo.cacheFull, ready, total)) {
+                try {
+                    current.put("previewRetryPass", true).put("thumbnailOffset", 0);
+                    if (!prefs(app).edit().putString(key, current.toString()).commit()) return Result.success();
+                } catch (Exception error) { return Result.success(); }
+                return waitForPolicy(app, key, token, count, "Retrying missing previews");
+            }
+        }
         boolean complete = !incomplete && ready == total && total > 0 && !turbo.cacheFull;
         update(app, key, token, complete ? COMPLETE : PARTIAL, count,
                 ready + " / " + total + " thumbnails"
