@@ -278,7 +278,13 @@ def fapello():
     run(source, 'post/original-media-metadata', post)
 
 
-def bunkr():
+def inactive(source, contract, reason):
+    result = {'source': source, 'contract': contract, 'status': 'INACTIVE', 'reason': reason}
+    RESULTS.append(result)
+    print(json.dumps(result), flush=True)
+
+
+def bunkr(probe_balbums=False):
     source, base = 'bunkr', CONFIG['bunkr']['indexUrl']
     albums, media_links = set(), set()
     parse = lambda body, address: {link for link in Metadata(body, address).links if re.search(r'/a/[a-zA-Z0-9_-]+', url.urlsplit(link).path)}
@@ -301,7 +307,11 @@ def bunkr():
     run(source, 'bunkr-index/active-search/pages-1-2', index_search)
     def listing():
         albums.update(pages(source, base, base + '?page=2', parse))
-    run(source, 'balbums/discover/pagination', listing)
+    if probe_balbums:
+        run(source, 'balbums/discover/pagination', listing)
+    else:
+        inactive(source, 'balbums/discover/pagination',
+                 'Native Balbums discovery disabled; manual browser access retained')
     def album():
         require(bool(albums), 'no canonical album to inspect')
         address = sorted(albums)[0]
@@ -313,7 +323,11 @@ def bunkr():
     def search():
         found = parse(fetch(base + '?search=anna&mode=broad&page=1', source), base)
         require(bool(found), 'album search returned no album links')
-    run(source, 'balbums/search', search)
+    if probe_balbums:
+        run(source, 'balbums/search', search)
+    else:
+        inactive(source, 'balbums/search',
+                 'Native Balbums fallback disabled after repeated verification HTTP 403')
     def playable():
         require(bool(media_links), 'album has no media detail to inspect')
         address = sorted(media_links, key=lambda link: ('/v/' not in link, link))[0]
@@ -459,15 +473,24 @@ def main():
     parser.add_argument('--source', choices=list(checks))
     parser.add_argument('--onlyhaven', action='store_true')
     parser.add_argument('--output', type=pathlib.Path)
+    parser.add_argument('--probe-balbums', action='store_true',
+                        help='Explicit diagnostic probe of the inactive native Balbums routes')
     args = parser.parse_args()
     selected = [args.source or 'onlyhaven'] if args.source or args.onlyhaven else list(checks)
-    for source in selected: checks[source]()
+    for source in selected:
+        if source == 'bunkr':
+            bunkr(probe_balbums=args.probe_balbums)
+        else:
+            checks[source]()
     if args.output:
         args.output.write_text(json.dumps({'captured_at': datetime.now(timezone.utc).isoformat(),
             'environment': 'runner region must be recorded alongside this report; one region is not global health',
             'contracts': RESULTS, 'http': HTTP_EVIDENCE}, indent=2) + '\n')
-    failures = [result for result in RESULTS if result['status'] != 'PASS']
-    print(f'{len(RESULTS) - len(failures)}/{len(RESULTS)} contracts passed; no sources modified.')
+    failures = [result for result in RESULTS if result['status'] == 'FAIL']
+    inactive_count = sum(result['status'] == 'INACTIVE' for result in RESULTS)
+    passed = sum(result['status'] == 'PASS' for result in RESULTS)
+    print(f'{passed}/{passed + len(failures)} active contracts passed; '
+          f'{inactive_count} inactive; no sources modified.')
     return bool(failures)
 
 

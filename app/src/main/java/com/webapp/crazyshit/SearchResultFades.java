@@ -12,6 +12,8 @@ final class SearchResultFades {
 
     void reset() { revealed.clear(); waveIndex = 0; }
 
+    void markRevealed(String key) { revealed.add(key); }
+
     void bind(View view, String key) {
         // RecyclerView can bind/prefetch before attachment. Save the reveal for the screen.
         if (view.isAttachedToWindow()) show(view, key);
