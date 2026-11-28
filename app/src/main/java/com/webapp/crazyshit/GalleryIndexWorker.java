@@ -215,7 +215,10 @@ public final class GalleryIndexWorker extends Worker {
             try {
                 value.put("status", status).put("items", Math.max(0, items)).put("detail", detail);
                 if (COMPLETE.equals(status) || PARTIAL.equals(status)) value.put("lastUpdated", System.currentTimeMillis());
-                if (PARTIAL.equals(status) || FAILED.equals(status)) android.util.Log.i("SmartCache", "Preparation " + status + ": " + detail);
+                if (PARTIAL.equals(status) || FAILED.equals(status))
+                    GalleryDiagnostics.preparation(status,items,value.optInt("ready"),value.optInt("total"),
+                            value.optBoolean("paginationIncomplete") || detail.contains("pagination"),
+                            detail.contains("storage") || detail.contains("limit") || detail.contains("checkpoint"));
                 if (!prefs(context).edit().putString(key, value.toString()).commit()) return false;
                 notifyProgress(context, value);
                 return !CANCELLED.equals(status);

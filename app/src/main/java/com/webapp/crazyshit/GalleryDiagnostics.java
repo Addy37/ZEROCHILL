@@ -94,6 +94,12 @@ final class GalleryDiagnostics {
                 + " " + detail);
     }
 
+    static synchronized void preparation(String status,int items,int ready,int total,boolean paginationIncomplete,boolean storageLimited) {
+        if(!ShitTokPoolDiagnostics.isEnabled())return;
+        if(EVENTS.size()>=LIMIT)EVENTS.removeFirst();
+        EVENTS.addLast(android.os.SystemClock.elapsedRealtime()+" smart_cache result="+status+" items="+items+" previews="+ready+"/"+total+" paginationIncomplete="+paginationIncomplete+" storageLimited="+storageLimited);
+    }
+
     static synchronized String report() {
         return EVENTS.isEmpty() ? "No gallery failures or navigation events captured yet."
                 : String.join("\n", EVENTS);

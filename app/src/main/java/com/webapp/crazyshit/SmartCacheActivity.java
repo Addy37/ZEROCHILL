@@ -200,34 +200,40 @@ public final class SmartCacheActivity extends Activity {
             runOnUiThread(() -> {
                 selecting = false;
                 if (isFinishing() || isDestroyed()) return;
-                if (options.isEmpty()) {
-                    new android.app.AlertDialog.Builder(this).setTitle("Add galleries")
-                            .setMessage("Open any creator gallery and tap Prepare gallery, or save creators to your favorites.")
-                            .setPositiveButton("Favorite creators", (dialog, which) -> startActivity(new android.content.Intent(this, CreatorsActivity.class)))
-                            .setNegativeButton("Close", null).show();
-                    return;
+                com.google.android.material.bottomsheet.BottomSheetDialog sheet=new com.google.android.material.bottomsheet.BottomSheetDialog(this);
+                LinearLayout panel=sheetPanel(sheet,"Add galleries");
+                if(options.isEmpty()){
+                    panel.addView(text("Open any creator gallery and tap Prepare gallery, or save creators to your favorites.",14,muted,false));
+                    panel.addView(action("Favorite creators",()->{sheet.dismiss();startActivity(new android.content.Intent(this,CreatorsActivity.class));}),new LinearLayout.LayoutParams(-1,dp(48)));
+                    showSheet(sheet,panel);return;
                 }
-                String[] labels = new String[options.size()];
-                boolean[] chosen = new boolean[options.size()];
-                for (int i = 0; i < labels.length; i++) labels[i] = options.get(i).item.title;
-                new android.app.AlertDialog.Builder(this).setTitle("Choose galleries")
-                        .setMultiChoiceItems(labels, chosen, (dialog, which, checked) -> chosen[which] = checked)
-                        .setPositiveButton("Prepare", (dialog, which) -> {
-                            if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
-                                    != android.content.pm.PackageManager.PERMISSION_GRANTED)
-                                requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 9423);
-                            io.execute(() -> {
-                                int queued = 0, requested = 0;
-                                for (int i = 0; i < chosen.length; i++) if (chosen[i]) {
-                                    requested++;
-                                    if (GalleryIndexWorker.prepareFavorite(getApplicationContext(), options.get(i))) queued++;
-                                }
-                                final String message = queued + " of " + requested + " galleries queued";
-                                runOnUiThread(() -> { if (!isDestroyed()) {
-                                    Toast.makeText(this, message, Toast.LENGTH_SHORT).show(); refresh();
-                                }});
-                            });
-                        }).setNegativeButton("Cancel", null).show();
+                boolean[] chosen=new boolean[options.size()];
+                ScrollView scroll=new ScrollView(this);
+                LinearLayout list=vertical();scroll.addView(list);
+                panel.addView(scroll,new LinearLayout.LayoutParams(-1,Math.min(dp(options.size()*48),Math.max(dp(96),getResources().getDisplayMetrics().heightPixels/3))));
+                for(int x=0;x<options.size();x++){
+                    final int index=x;
+                    android.widget.CheckBox box=new android.widget.CheckBox(this);
+                    box.setText(options.get(x).item.title);box.setTextColor(ink);box.setButtonTintList(ColorStateList.valueOf(accent));
+                    box.setOnCheckedChangeListener((button,checked)->chosen[index]=checked);
+                    list.addView(box,new LinearLayout.LayoutParams(-1,dp(48)));
+                }
+                panel.addView(action("Prepare selected",()->{
+                    boolean selected=false;for(boolean checked:chosen)selected|=checked;
+                    if(!selected)return;
+                    sheet.dismiss();
+                    if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
+                        requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},9423);
+                    io.execute(()->{
+                        int queued=0,requested=0;
+                        for(int x=0;x<chosen.length;x++)if(chosen[x]){
+                            requested++;if(GalleryIndexWorker.prepareFavorite(getApplicationContext(),options.get(x)))queued++;
+                        }
+                        final String message=queued+" of "+requested+" galleries queued";
+                        runOnUiThread(()->{if(!isDestroyed()){Toast.makeText(this,message,Toast.LENGTH_SHORT).show();refresh();}});
+                    });
+                }),new LinearLayout.LayoutParams(-1,dp(48)));
+                showSheet(sheet,panel);
             });
         });
     }
@@ -343,17 +349,17 @@ public final class SmartCacheActivity extends Activity {
         tile.addView(image, new LinearLayout.LayoutParams(-1, dp(92)));
         TextView name = text(task.optString("title", "Gallery"), 13, ink, true);
         name.setMaxLines(2); name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        tile.addView(name, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout footer = horizontal();
         footer.setGravity(Gravity.CENTER_VERTICAL);
         String label = task.optInt("newItems") > 0 ? "+" + task.optInt("newItems") + " new" : SmartCachePresentation.loaded(task.optInt("items"));
         TextView state = text(label, 11, accent, true);
-        state.setSingleLine(true);
-        footer.addView(state, new LinearLayout.LayoutParams(0, -2, 1));
+        state.setMaxLines(2);
+        footer.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
         TextView more = action("⋮", () -> taskMenu(task.optString("key")));
         more.setContentDescription("Gallery options");
         footer.addView(more, new LinearLayout.LayoutParams(dp(32), dp(40)));
         tile.addView(footer);
+        tile.addView(state,new LinearLayout.LayoutParams(-1,-2));
         tile.setOnClickListener(v -> open(task.optString("key")));
         return tile;
     }

@@ -28,8 +28,9 @@ final class CreatorProfileHeader extends LinearLayout {
     static final int HERO_HEIGHT_DP = 336;
     static final int OVERLAY_HEIGHT_DP = 56;
     private final ImageView banner;
-    private SmartCacheIndicator cacheRing;
-    void bindCacheProgress(String key) { if(cacheRing!=null)cacheRing.bind(key); }
+    private SmartCacheIndicator cacheRing, compactCacheRing;
+    private String cacheProgressKey="";
+    void bindCacheProgress(String key) { cacheProgressKey=key; if(cacheRing!=null)cacheRing.bind(key); if(compactCacheRing!=null)compactCacheRing.bind(key); }
     private final CreatorGalleryHero rotation;
     private final ExecutorService heroIo = Executors.newSingleThreadExecutor();
     private boolean detached;
@@ -304,6 +305,9 @@ final class CreatorProfileHeader extends LinearLayout {
         compactAvatar.setClipToOutline(true);
         compactAvatar.setImageResource(R.drawable.ic_more_account);
         ring.addView(compactAvatar, new FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER));
+        compactCacheRing=new SmartCacheIndicator(getContext(),true);
+        ring.addView(compactCacheRing,new FrameLayout.LayoutParams(-1,-1));
+        compactCacheRing.bind(cacheProgressKey);
         loadAvatar(compactAvatar);
 
         compactFavoriteBadge = BrowseUi.text(getContext(), "+", 13, AppearanceTheme.onAccent(getContext()));
