@@ -93,6 +93,9 @@ public final class GalleryIndexQueueChecks {
         check(waiting.allBlocked()&&waiting.waitReason().equals("Waiting for Wi-Fi"));
         check(SmartCachePresentation.percent(10,0)==-1);
         check(SmartCachePresentation.percent(20,10)==100);
+        check(GalleryIndexQueue.cancelStatus(true).equals("Cancelling"));
+        check(GalleryIndexQueue.cancelStatus(false).equals("Cancelled"));
+        check(progress.observedReady==842);
         System.out.println("GalleryIndexQueue checks passed");
     }
 }

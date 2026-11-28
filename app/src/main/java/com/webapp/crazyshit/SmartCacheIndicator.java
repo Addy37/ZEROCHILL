@@ -10,6 +10,8 @@ import org.json.JSONObject;
 final class SmartCacheIndicator extends LinearLayout {
     private final TextView label;
     private final SmartCacheProgressView progress;
+    private final TextView percent;
+    private final boolean ring;
     private String key = "";
     private final SharedPreferences.OnSharedPreferenceChangeListener listener = (p, changed) -> {
         if (changed == null || key.equals(changed)) render();
@@ -20,24 +22,24 @@ final class SmartCacheIndicator extends LinearLayout {
     SmartCacheIndicator(Context context) { this(context,false); }
     SmartCacheIndicator(Context context, boolean ring) {
         super(context);
+        this.ring=ring;
         setOrientation(VERTICAL);
         label = new TextView(context);
         label.setTextSize(11);
         label.setTextColor(AppearanceTheme.accent(context));
         label.setSingleLine(true);
         label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        percent=new TextView(context);percent.setTextSize(11);percent.setTextColor(AppearanceTheme.accent(context));percent.setGravity(android.view.Gravity.END);
         progress = new SmartCacheProgressView(context);
         progress.setRing(ring);
         if (ring) {
             addView(progress,new LayoutParams(-1,-1));
         } else {
-            android.widget.FrameLayout capsule=new android.widget.FrameLayout(context);
-            capsule.addView(progress,new android.widget.FrameLayout.LayoutParams(-1,-1));
-            label.setTextColor(AppearanceTheme.isLight(context)?android.graphics.Color.BLACK:android.graphics.Color.WHITE);
-            label.setGravity(android.view.Gravity.CENTER);
-            label.setPadding(8,0,8,0);
-            capsule.addView(label,new android.widget.FrameLayout.LayoutParams(-1,-1));
-            addView(capsule,new LayoutParams(-1,Math.round(28*getResources().getDisplayMetrics().density)));
+            LinearLayout line=new LinearLayout(context);line.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            label.setTextColor(AppearanceTheme.mutedText(context));
+            line.addView(label,new LayoutParams(0,-2,1));line.addView(percent,new LayoutParams(-2,-2));addView(line);
+            LayoutParams bar=new LayoutParams(-1,Math.round(5*getResources().getDisplayMetrics().density));bar.topMargin=Math.round(4*getResources().getDisplayMetrics().density);
+            addView(progress,bar);
         }
         setClickable(false);
         setFocusable(false);
@@ -69,10 +71,15 @@ final class SmartCacheIndicator extends LinearLayout {
         boolean paused = SmartCachePolicy.enabled(getContext(), SmartCachePolicy.PAUSED);
         String message=GalleryIndexWorker.displayStatus(getContext(),task);
         float fraction=SmartCachePresentation.fraction(status,task.optInt("ready"),task.optInt("total"));
-        label.setText(message + (fraction>=0 ? "  ·  "+Math.round(fraction*100)+"%" : ""));
-        setContentDescription(message);
-        progress.setProgress(SmartCachePresentation.fraction(status, task.optInt("ready"), task.optInt("total")),
-                SmartCachePresentation.moving(status, paused));
+        boolean blocked=paused||"Stopping".equals(message)||message.startsWith("Waiting for")||"Paused".equals(message);
+        if("Fetching".equals(status)&&"Getting ready".equals(message))message="Finding content · "+task.optInt("items")+" found";
+        label.setText(message);
+        percent.setText(fraction>=0?Math.round(fraction*100)+"%":"");
+        percent.setVisibility(fraction>=0?VISIBLE:GONE);
+        setContentDescription(message+(fraction>=0?", "+Math.round(fraction*100)+" percent":""));
+        boolean moving=SmartCachePresentation.moving(status,blocked);
+        progress.setVisibility(ring||fraction>=0||moving?VISIBLE:GONE);
+        progress.setProgress(fraction,moving);
         setVisibility(VISIBLE);
     }
 }

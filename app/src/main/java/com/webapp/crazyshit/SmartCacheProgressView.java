@@ -58,9 +58,7 @@ final class SmartCacheProgressView extends View {
                 paint.setColor(ColorUtils.setAlphaComponent(glow,90));
                 canvas.drawRoundRect(start+d,top+d,Math.max(start+d,end-d),top+2*d,d,d,paint);
             }
-            paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(d);
-            paint.setColor(ColorUtils.setAlphaComponent(accent,80));
-            canvas.drawRoundRect(left,top,right,bottom,radius,radius,paint);
+            // No heavy border on compact tracks.
         }
         if(animate)postInvalidateDelayed(33);
     }

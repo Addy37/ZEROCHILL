@@ -45,6 +45,8 @@ final class GalleryIndexQueue {
                 || "Cancelling".equals(status);
     }
 
+    static String cancelStatus(boolean workerRunning){return workerRunning?"Cancelling":"Cancelled";}
+
     static String transition(String previous, String requested) {
         return "Cancelling".equals(previous) || "Cancelled".equals(previous)
                 ? "Cancelled" : requested;

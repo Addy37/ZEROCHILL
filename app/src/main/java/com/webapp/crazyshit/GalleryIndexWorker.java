@@ -28,6 +28,8 @@ import java.util.concurrent.*;
 public final class GalleryIndexWorker extends Worker {
     private static final String PREFS = "gallery_index_queue_v1";
     private static final Object LOCK = new Object();
+    // Claim before starting work; a persisted Cancelling record without a live claim is safe to finalize.
+    private static final java.util.HashSet<String> LIVE_TOKENS=new java.util.HashSet<>();
     private static final int MAX_RECORDS = 256;
     private static final long SLICE_MS = 7 * 60 * 1000L;
     private static final String WAITING = "Waiting";
@@ -259,10 +261,20 @@ public final class GalleryIndexWorker extends Worker {
             JSONObject value = read(context, key);
             if (!active(value)) return;
             try {
-                value.put("status", WAITING.equals(value.optString("status")) ? CANCELLED : STOPPING);
+                value.put("status", GalleryIndexQueue.cancelStatus(LIVE_TOKENS.contains(value.optString("token"))));
                 prefs(context).edit().putString(key, value.toString()).commit();
                 notifyProgress(context, value);
             } catch (Exception ignored) { }
+        }
+    }
+
+    static void reconcileStopping(Context context){
+        synchronized(LOCK){
+            for(JSONObject task:records(context)){
+                String token=task.optString("token");
+                if(STOPPING.equals(task.optString("status"))&&!LIVE_TOKENS.contains(token))
+                    update(context,task.optString("key"),token,CANCELLED,task.optInt("items"),"Stopped");
+            }
         }
     }
 
@@ -282,9 +294,17 @@ public final class GalleryIndexWorker extends Worker {
         String key = getInputData().getString("key");
         String token = getInputData().getString("token");
         if (key == null || token == null) return Result.success();
-        JSONObject task = read(app, key);
-        if (!active(task) || !token.equals(task.optString("token"))) return Result.success();
-        if (!SLOTS.tryAcquire()) return Result.retry();
+        JSONObject task;
+        synchronized(LOCK){
+            task=read(app,key);
+            if(!active(task)||!token.equals(task.optString("token")))return Result.success();
+            if(STOPPING.equals(task.optString("status"))){
+                update(app,key,token,CANCELLED,task.optInt("items"),"Stopped");
+                return Result.success();
+            }
+            if(!SLOTS.tryAcquire())return Result.retry();
+            LIVE_TOKENS.add(token);
+        }
         String session = task.optString("session");
         int count = task.optInt("items");
         BunkrGallerySessionStore.pinIndex(session);
@@ -419,7 +439,13 @@ public final class GalleryIndexWorker extends Worker {
         } finally {
             if (turbo != null) turbo.close();
             BunkrGallerySessionStore.unpinIndex(session);
-            SLOTS.release();
+            synchronized(LOCK){
+                LIVE_TOKENS.remove(token);
+                JSONObject current=read(app,key);
+                if(current!=null&&token.equals(current.optString("token"))&&STOPPING.equals(current.optString("status")))
+                    update(app,key,token,CANCELLED,current.optInt("items"),"Stopped");
+                SLOTS.release();
+            }
             cleanupIfIdle(app);
         }
     }

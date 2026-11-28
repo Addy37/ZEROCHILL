@@ -43,7 +43,7 @@ final class GalleryIndexNotifications {
                 .setGroup(GROUP).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY);
     }
     private static void actions(Context c,NotificationCompat.Builder b,boolean paused){
-        b.addAction(0,"View progress",open(c));
+        b.addAction(0,"View dashboard",open(c));
         Intent intent=new Intent(c,SmartCacheNotificationReceiver.class).setAction(paused?RESUME:PAUSE);
         PendingIntent action=PendingIntent.getBroadcast(c,paused?SUMMARY_ID+11:SUMMARY_ID+10,intent,
                 PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
@@ -98,11 +98,11 @@ final class GalleryIndexNotifications {
                 if(paused)label=galleries(state.active)+" · Paused";
                 else if(state.allBlocked())label=state.waitReason();
                 else if(state.determinate())label=previews(state.ready,state.total);
-                else if(state.known>0)label=galleries(state.active)+" · "+number(state.ready)+" previews ready";
-                else label=galleries(state.active)+" · "+number(state.items)+" items found";
+                else if(state.observedReady>0)label=number(state.observedReady)+" previews ready";
+                else label=number(state.items)+" items found";
                 NotificationCompat.Builder b=builder(c).setGroupSummary(true).setContentTitle(heading)
-                        .setContentText(label).setStyle(new NotificationCompat.BigTextStyle().bigText(label))
-                        .setSubText(galleries(state.active)).setOngoing(true);
+                        .setContentText(label)
+                        .setSubText(galleries(state.active)+" · "+number(state.items)+" items found").setOngoing(true);
                 if(!blocked)b.setProgress(state.determinate()?state.total:0,state.determinate()?state.ready:0,!state.determinate());
                 actions(c,b,paused);manager.notify(SUMMARY_ID,b.build());
             }else if(changed!=null){

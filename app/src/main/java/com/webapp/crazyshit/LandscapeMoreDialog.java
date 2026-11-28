@@ -444,11 +444,54 @@ final class LandscapeMoreDialog {
             rowParams.topMargin = dp(activity, i == 0 ? 10 : 8);
             content.addView(gridRow, rowParams);
         }
+        if(actions.size()>=4)addSmartCacheShortcut(activity,dialog,content);
         addDivider(activity, content);
         for (int i = 4; i < actions.size(); i++) {
             addActionRow(activity, dialog, content, actions.get(i));
         }
         return downloadBadge;
+    }
+
+    private static void addSmartCacheShortcut(Activity activity,Dialog dialog,LinearLayout content){
+        final int accent=AppearanceTheme.accent(activity);
+        LinearLayout row=new LinearLayout(activity);row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(activity,12),dp(activity,10),dp(activity,10),dp(activity,10));
+        GradientDrawable bg=new GradientDrawable();bg.setColor(androidx.core.graphics.ColorUtils.blendARGB(Color.rgb(10,16,22),accent,.12f));
+        bg.setCornerRadius(dp(activity,17));row.setBackground(bg);
+        TextView bolt=text(activity,"⚡",24,accent,true);bolt.setGravity(Gravity.CENTER);
+        row.addView(bolt,new LinearLayout.LayoutParams(dp(activity,34),dp(activity,38)));
+        LinearLayout copy=new LinearLayout(activity);copy.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,-2,1);cp.setMarginStart(dp(activity,8));
+        copy.addView(text(activity,"Smart Cache",15,Color.WHITE,true));
+        TextView detail=text(activity,"",12,Color.rgb(178,193,204),false);copy.addView(detail);
+        SmartCacheProgressView progress=new SmartCacheProgressView(activity);
+        LinearLayout.LayoutParams bar=new LinearLayout.LayoutParams(-1,dp(activity,5));bar.topMargin=dp(activity,5);copy.addView(progress,bar);
+        row.addView(copy,cp);
+        row.addView(iconView(activity,R.drawable.ic_more_chevron,24,5),new LinearLayout.LayoutParams(dp(activity,24),dp(activity,32)));
+        bindAction(activity,dialog,row,new Action(R.drawable.ic_more_library,"Smart Cache","Open dashboard",()->GalleryIndexWorker.showQueue(activity)));
+        Runnable render=new Runnable(){
+            @Override public void run(){
+                if(!row.isAttachedToWindow())return;
+                SmartCacheNotificationState state=new SmartCacheNotificationState();int ready=0;
+                for(org.json.JSONObject task:GalleryIndexWorker.records(activity)){
+                    String status=task.optString("status");
+                    if(SmartCachePresentation.browsable(status,task.optInt("items")))ready++;
+                    state.add(status,task.optString("detail"),task.optBoolean("refreshPending"),task.optInt("items"),task.optInt("ready"),task.optInt("total"));
+                }
+                boolean paused=SmartCachePolicy.enabled(activity,SmartCachePolicy.PAUSED)||state.allBlocked();
+                String label=ready+" ready · "+state.active+(paused?" paused":" preparing");
+                if(!paused&&state.determinate())label+=" · "+state.percent()+"%";
+                detail.setText(label);row.setContentDescription("Smart Cache, "+label+", open dashboard");
+                progress.setVisibility(state.active>0&&!paused?View.VISIBLE:View.GONE);
+                progress.setProgress(state.determinate()?state.ready/(float)state.total:-1,!paused&&state.active>0&&!state.determinate());
+                row.postDelayed(this,1000);
+            }
+        };
+        row.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
+            @Override public void onViewAttachedToWindow(View v){row.removeCallbacks(render);render.run();}
+            @Override public void onViewDetachedFromWindow(View v){row.removeCallbacks(render);}
+        });
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.topMargin=dp(activity,8);content.addView(row,params);
     }
 
     private static TextView addActionTile(Activity activity, Dialog dialog,

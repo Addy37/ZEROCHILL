@@ -2,12 +2,12 @@ package com.webapp.crazyshit;
 
 /** Pure active-queue summary; unknown totals never masquerade as real percentages. */
 final class SmartCacheNotificationState {
-    int active, known, waiting, blocked, refreshing, items, ready, total;
+    int active, known, waiting, blocked, refreshing, items, ready, total, observedReady;
     String reason="";
     boolean mixedReasons;
     void add(String status,String detail,boolean refresh,int count,int previews,int expected){
         if(!GalleryIndexQueue.active(status))return;
-        active++;items+=Math.max(0,count);
+        active++;items+=Math.max(0,count);observedReady+=Math.max(0,Math.min(previews,Math.max(0,expected)));
         if(refresh)refreshing++;
         if("Waiting".equals(status)){
             waiting++;
