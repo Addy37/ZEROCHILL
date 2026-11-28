@@ -30,7 +30,6 @@ import java.util.function.BooleanSupplier;
 final class CreatorAvatarFallback {
     private static final int SIDE = 192, MAX_FILES = 512, MAX_ART = 3, MAX_PROFILES = 3;
     private static final long MAX_BYTES = 24L * 1024 * 1024;
-    private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final ThreadPoolExecutor IO = new ThreadPoolExecutor(1, 1, 20, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(8));
     private static final Map<String, List<Runnable>> PENDING = new HashMap<>();
@@ -150,7 +149,10 @@ final class CreatorAvatarFallback {
                         callbacks = PENDING.remove(key);
                         if (!found) MISSES.put(key, SystemClock.elapsedRealtime() + 120_000L);
                     }
-                    if (found && callbacks != null) for (Runnable callback : callbacks) MAIN.post(callback);
+                    if (found && callbacks != null) {
+                        Handler main = new Handler(Looper.getMainLooper());
+                        for (Runnable callback : callbacks) main.post(callback);
+                    }
                 }
             });
         } catch (RejectedExecutionException ignored) {
