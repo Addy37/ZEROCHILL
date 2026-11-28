@@ -32,6 +32,12 @@ final class SmartCachePresentation {
         if (!"Preparing thumbnails".equals(status) || total <= 0) return -1f;
         return Math.max(0f, Math.min(1f, ready / (float) total));
     }
+    static String found(int items){return java.text.NumberFormat.getIntegerInstance().format(Math.max(0,items))+(items==1?" item found":" items found");}
+    static String foundPreviews(int ready){return java.text.NumberFormat.getIntegerInstance().format(Math.max(0,ready))+" previews ready";}
+    static String previewCount(int ready,int total){
+        java.text.NumberFormat format=java.text.NumberFormat.getIntegerInstance();
+        return format.format(Math.max(0,Math.min(ready,total)))+" / "+format.format(Math.max(0,total))+" previews";
+    }
     static int percent(int ready,int total) {
         if(total<=0)return -1;
         return (int)Math.min(100L,Math.max(0L,(100L*ready+total/2L)/total));

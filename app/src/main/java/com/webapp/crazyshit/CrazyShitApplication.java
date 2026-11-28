@@ -10,7 +10,12 @@ import android.os.Bundle;
  * App-wide lifecycle hook. Native UI ordering lives in UiFoundationCoordinator so application
  * startup is no longer coupled to every visual/responsive controller.
  */
-public final class CrazyShitApplication extends Application {
+public final class CrazyShitApplication extends Application implements androidx.work.Configuration.Provider {
+    private final java.util.concurrent.ExecutorService workExecutor=java.util.concurrent.Executors.newFixedThreadPool(
+            GalleryIndexQueue.MAX_ACTIVE+2);
+    @Override public androidx.work.Configuration getWorkManagerConfiguration(){
+        return new androidx.work.Configuration.Builder().setExecutor(workExecutor).build();
+    }
     @Override
     public void onCreate() {
         super.onCreate();

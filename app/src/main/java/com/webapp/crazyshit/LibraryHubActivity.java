@@ -21,9 +21,9 @@ public final class LibraryHubActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if(openQueueIfRequested(getIntent()))return;
         ZeroChillUi.applySystemBars(this);
         setContentView(buildContent());
-        openQueueIfRequested(getIntent());
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -32,11 +32,12 @@ public final class LibraryHubActivity extends Activity {
         openQueueIfRequested(intent);
     }
 
-    private void openQueueIfRequested(Intent intent) {
-        if (intent != null && intent.getBooleanExtra(GalleryIndexNotifications.EXTRA_OPEN_QUEUE, false)) {
-            intent.removeExtra(GalleryIndexNotifications.EXTRA_OPEN_QUEUE);
-            getWindow().getDecorView().post(() -> GalleryIndexWorker.showQueue(this));
-        }
+    private boolean openQueueIfRequested(Intent intent) {
+        if(intent==null||!intent.getBooleanExtra(GalleryIndexNotifications.EXTRA_OPEN_QUEUE,false))return false;
+        intent.removeExtra(GalleryIndexNotifications.EXTRA_OPEN_QUEUE);
+        GalleryIndexWorker.showQueue(this);
+        finish();
+        return true;
     }
 
     private View buildContent() {

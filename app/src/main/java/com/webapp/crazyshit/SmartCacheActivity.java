@@ -83,9 +83,8 @@ public final class SmartCacheActivity extends Activity {
         overviewBg.setColor(surface);overviewBg.setCornerRadius(dp(22));overview.setBackground(overviewBg);
         headline = text("Smart Cache active", 16, ink, true);
         LinearLayout top=horizontal(); top.setGravity(Gravity.CENTER_VERTICAL);
-        TextView bolt=text("⚡",20,accent,true);bolt.setGravity(Gravity.CENTER);
-        GradientDrawable boltBg=new GradientDrawable();boltBg.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(accent,34));boltBg.setCornerRadius(dp(12));bolt.setBackground(boltBg);
-        top.addView(bolt,new LinearLayout.LayoutParams(dp(40),dp(40)));
+        SmartCacheMascotView mascot=new SmartCacheMascotView(this);
+        top.addView(mascot,new LinearLayout.LayoutParams(dp(48),dp(48)));
         LinearLayout info=vertical();info.setPadding(dp(10),0,dp(4),0);
         info.addView(headline);
         usage=text("Checking storage…",12,muted,false);info.addView(usage);

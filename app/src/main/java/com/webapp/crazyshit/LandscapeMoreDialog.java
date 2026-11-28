@@ -458,8 +458,8 @@ final class LandscapeMoreDialog {
         row.setPadding(dp(activity,12),dp(activity,10),dp(activity,10),dp(activity,10));
         GradientDrawable bg=new GradientDrawable();bg.setColor(androidx.core.graphics.ColorUtils.blendARGB(Color.rgb(10,16,22),accent,.12f));
         bg.setCornerRadius(dp(activity,17));row.setBackground(bg);
-        TextView bolt=text(activity,"⚡",24,accent,true);bolt.setGravity(Gravity.CENTER);
-        row.addView(bolt,new LinearLayout.LayoutParams(dp(activity,34),dp(activity,38)));
+        SmartCacheMascotView mascot=new SmartCacheMascotView(activity);
+        row.addView(mascot,new LinearLayout.LayoutParams(dp(activity,44),dp(activity,44)));
         LinearLayout copy=new LinearLayout(activity);copy.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,-2,1);cp.setMarginStart(dp(activity,8));
         copy.addView(text(activity,"Smart Cache",15,Color.WHITE,true));

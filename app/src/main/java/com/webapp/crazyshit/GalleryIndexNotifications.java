@@ -32,12 +32,12 @@ final class GalleryIndexNotifications {
         return manager;
     }
     private static PendingIntent open(Context c){
-        Intent intent=new Intent(c,LibraryHubActivity.class).putExtra(EXTRA_OPEN_QUEUE,true)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        Intent intent=new Intent(c,SmartCacheActivity.class).putExtra(EXTRA_OPEN_QUEUE,true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP);
         return PendingIntent.getActivity(c,SUMMARY_ID,intent,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
     }
     private static NotificationCompat.Builder builder(Context c){
-        return new NotificationCompat.Builder(c,CHANNEL).setSmallIcon(R.drawable.ic_zerochill_devil_mono)
+        return new NotificationCompat.Builder(c,CHANNEL).setSmallIcon(R.drawable.ic_smart_cache_mono)
                 .setColor(AppearanceTheme.accent(c)).setContentIntent(open(c)).setOnlyAlertOnce(true).setSilent(true)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setGroup(GROUP).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY);

@@ -10,7 +10,7 @@ import org.json.JSONObject;
 final class SmartCacheIndicator extends LinearLayout {
     private final TextView label;
     private final SmartCacheProgressView progress;
-    private final TextView percent;
+    private final TextView percent, acquired;
     private final boolean ring;
     private String key = "";
     private final SharedPreferences.OnSharedPreferenceChangeListener listener = (p, changed) -> {
@@ -30,11 +30,13 @@ final class SmartCacheIndicator extends LinearLayout {
         label.setSingleLine(true);
         label.setEllipsize(android.text.TextUtils.TruncateAt.END);
         percent=new TextView(context);percent.setTextSize(11);percent.setTextColor(AppearanceTheme.accent(context));percent.setGravity(android.view.Gravity.END);
+        acquired=new TextView(context);acquired.setTextSize(12);acquired.setTextColor(AppearanceTheme.accent(context));
         progress = new SmartCacheProgressView(context);
         progress.setRing(ring);
         if (ring) {
             addView(progress,new LayoutParams(-1,-1));
         } else {
+            addView(acquired,new LayoutParams(-1,-2));
             LinearLayout line=new LinearLayout(context);line.setGravity(android.view.Gravity.CENTER_VERTICAL);
             label.setTextColor(AppearanceTheme.mutedText(context));
             line.addView(label,new LayoutParams(0,-2,1));line.addView(percent,new LayoutParams(-2,-2));addView(line);
@@ -72,11 +74,17 @@ final class SmartCacheIndicator extends LinearLayout {
         String message=GalleryIndexWorker.displayStatus(getContext(),task);
         float fraction=SmartCachePresentation.fraction(status,task.optInt("ready"),task.optInt("total"));
         boolean blocked=paused||"Stopping".equals(message)||message.startsWith("Waiting for")||"Paused".equals(message);
-        if("Fetching".equals(status)&&"Getting ready".equals(message))message="Finding content · "+task.optInt("items")+" found";
+        int items=task.optInt("items"),ready=task.optInt("ready"),total=task.optInt("total");
+        String count=SmartCachePresentation.found(items);
+        acquired.setText(count);
+        if(!blocked&&"Preparing thumbnails".equals(status)&&total>0)
+            message=SmartCachePresentation.previewCount(ready,total);
+        else if(!blocked&&"Fetching".equals(status)&&"Getting ready".equals(message))
+            message=ready>0?SmartCachePresentation.foundPreviews(ready):"Finding content";
         label.setText(message);
         percent.setText(fraction>=0?Math.round(fraction*100)+"%":"");
         percent.setVisibility(fraction>=0?VISIBLE:GONE);
-        setContentDescription(message+(fraction>=0?", "+Math.round(fraction*100)+" percent":""));
+        setContentDescription(count+", "+message+(fraction>=0?", "+Math.round(fraction*100)+" percent":""));
         boolean moving=SmartCachePresentation.moving(status,blocked);
         progress.setVisibility(ring||fraction>=0||moving?VISIBLE:GONE);
         progress.setProgress(fraction,moving);

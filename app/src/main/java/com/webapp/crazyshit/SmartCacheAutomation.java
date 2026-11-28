@@ -95,7 +95,12 @@ public final class SmartCacheAutomation extends Worker {
         int thermal=power!=null&&android.os.Build.VERSION.SDK_INT>=29?power.getCurrentThermalStatus():0;
         if(thermal>=3||!SmartCachePolicy.blocked(c,thermal).isEmpty()||SmartCacheStorage.cleanupNeeded(c))return;
         ArrayList<JSONObject> records=GalleryIndexWorker.records(c);
-        for(JSONObject t:records)if(GalleryIndexWorker.active(t))return;
+        int remaining=GalleryIndexWorker.creatorLimit(c);
+        for(JSONObject t:records)if(GalleryIndexWorker.active(t)){
+            if(t.optString("automation").isEmpty())return;
+            remaining--;
+        }
+        if(remaining<=0)return;
         String owner=owner(c);long now=System.currentTimeMillis();
         HashSet<String> keys=new HashSet<>();
         ArrayList<CreatorGallerySpec> favorites=new ArrayList<>();
@@ -113,19 +118,19 @@ public final class SmartCacheAutomation extends Worker {
             }catch(Exception ignored){}
         }
         recent.sort((a,b)->Long.compare(b.optLong("last"),a.optLong("last")));
-        // Exactly one automatic gallery per run, never alongside queued manual work.
+        // Fill only available adaptive slots, never alongside queued manual work.
         if(enabled(c,REFRESH)){
             records.sort((a,b)->Long.compare(a.optLong("lastUpdated"),b.optLong("lastUpdated")));
             for(JSONObject t:records){String key=t.optString("key");
                 if("Ready".equals(t.optString("status"))&&keys.contains(key)&&!suppressed(c,key,now)
                         &&SmartCacheAutomationPolicy.due(t.optLong("lastUpdated"),now)
-                        &&GalleryIndexWorker.refreshAutomatically(c,t,owner))return;}
+                        &&GalleryIndexWorker.refreshAutomatically(c,t,owner)&&--remaining<=0)return;}
         }
         if(enabled(c,FAVORITES))for(CreatorGallerySpec spec:favorites){
             if(!suppressed(c,spec.sessionKey,now)&&GalleryIndexWorker.record(c,spec.sessionKey)==null
-                    &&GalleryIndexWorker.prepareAutomatically(c,spec,owner))return;
+                    &&GalleryIndexWorker.prepareAutomatically(c,spec,owner)&&--remaining<=0)return;
         }
         if(enabled(c,RECENT))for(JSONObject v:recent){String key=v.optString("key");
-            if(!suppressed(c,key,now)&&GalleryIndexWorker.record(c,key)==null&&GalleryIndexWorker.prepareAutomatically(c,v,owner))return;}
+            if(!suppressed(c,key,now)&&GalleryIndexWorker.record(c,key)==null&&GalleryIndexWorker.prepareAutomatically(c,v,owner)&&--remaining<=0)return;}
     }
 }

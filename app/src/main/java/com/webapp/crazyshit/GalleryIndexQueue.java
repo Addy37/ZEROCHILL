@@ -2,7 +2,9 @@ package com.webapp.crazyshit;
 
 /** Pure scheduling and terminal-state policy used by the persisted WorkManager queue. */
 final class GalleryIndexQueue {
-    static final int MAX_ACTIVE = 2;
+    static final int MAX_ACTIVE = 6;
+    static final int MAX_PREVIEW_REQUESTS = 8;
+    static final int MAX_PAGE_REQUESTS = 3;
     static final int MAX_ITEMS = 10000;
     static final int MAX_EMPTY_BATCHES = 6;
 
@@ -17,6 +19,20 @@ final class GalleryIndexQueue {
         return 4;
     }
 
+    static int creatorLimit(boolean screenOn, boolean playback, boolean charging, int thermal) {
+        if(thermal>=4)return 0;
+        if(thermal>=3)return 1;
+        if(playback)return thermal>=2?1:2;
+        if(thermal>=2)return 2;
+        return charging&&!screenOn?MAX_ACTIVE:3;
+    }
+    static int fairPreviewSlots(int desired,int running) {
+        return Math.min(desired,Math.max(1,MAX_PREVIEW_REQUESTS/Math.max(1,running)));
+    }
+    static int chooseLane(int[] counts) {
+        int best=0;for(int i=1;i<counts.length;i++)if(counts[i]<counts[best])best=i;return best;
+    }
+    static boolean admitted(int rank,int limit){return rank>=0&&rank<limit;}
     static long pagePause(boolean interactive, boolean playback, int thermal) {
         return thermal >= 3 || playback ? 1500L : interactive ? 750L : 0L;
     }

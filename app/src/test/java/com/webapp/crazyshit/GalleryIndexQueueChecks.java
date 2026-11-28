@@ -7,7 +7,21 @@ public final class GalleryIndexQueueChecks {
     }
 
     public static void main(String[] args) {
-        check(GalleryIndexQueue.MAX_ACTIVE == 2);
+        check(GalleryIndexQueue.MAX_ACTIVE == 6);
+        check(GalleryIndexQueue.creatorLimit(true,false,false,0)==3);
+        check(GalleryIndexQueue.creatorLimit(true,false,true,0)==3);
+        check(GalleryIndexQueue.creatorLimit(false,false,true,0)==6);
+        check(GalleryIndexQueue.creatorLimit(false,false,false,0)==3);
+        check(GalleryIndexQueue.creatorLimit(false,true,true,0)==2);
+        check(GalleryIndexQueue.creatorLimit(false,true,true,2)==1);
+        check(GalleryIndexQueue.creatorLimit(false,false,true,3)==1);
+        check(GalleryIndexQueue.creatorLimit(false,false,true,4)==0);
+        check(GalleryIndexQueue.admitted(2,3)&&!GalleryIndexQueue.admitted(3,3));
+        check(GalleryIndexQueue.admitted(5,6)&&!GalleryIndexQueue.admitted(0,0));
+        check(GalleryIndexQueue.chooseLane(new int[]{1,1,1,1,0,0})==4);
+        check(GalleryIndexQueue.fairPreviewSlots(4,6)==1);
+        check(GalleryIndexQueue.fairPreviewSlots(4,2)==4);
+        check(GalleryIndexQueue.fairPreviewSlots(0,6)==0);
         check(GalleryIndexQueue.previewSlots(false, false, 0) == 4);
         check(GalleryIndexQueue.previewSlots(true, false, 0) == 1);
         check(GalleryIndexQueue.previewSlots(false, true, 0) == 1);
