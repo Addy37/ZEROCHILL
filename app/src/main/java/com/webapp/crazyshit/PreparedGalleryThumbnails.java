@@ -29,9 +29,12 @@ final class PreparedGalleryThumbnails {
         try {
             byte[] hash = MessageDigest.getInstance("SHA-256")
                     .digest(("v1\n" + item.kind + "\n" + item.url).getBytes(StandardCharsets.UTF_8));
-            StringBuilder name = new StringBuilder();
-            for (byte b : hash) name.append(String.format(java.util.Locale.ROOT, "%02x", b));
-            return new File(directory(context), name + ".jpg");
+            final String hex="0123456789abcdef";
+            char[] name=new char[hash.length*2];
+            for(int i=0;i<hash.length;i++){
+                int b=hash[i]&255;name[i*2]=hex.charAt(b>>>4);name[i*2+1]=hex.charAt(b&15);
+            }
+            return new File(directory(context), new String(name) + ".jpg");
         } catch (Exception impossible) { throw new IllegalStateException(impossible); }
     }
 

@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit;
 /** Opt-in scheduler. All network preparation stays in the existing queue. */
 public final class SmartCacheAutomation extends Worker {
     static final String FAVORITES = "auto_favorites", RECENT = "auto_recent", REFRESH = "auto_refresh";
-    private static final String WORK = "smart-cache-automation", ONCE = WORK + "-once";
+    private static final String WORK = "smart-cache-automation", ONCE = WORK + "-once", IDLE = WORK + "-charging-idle";
     private static final String VISITS = "smart_cache_visits_v1", SUPPRESS = "smart_cache_suppressed_v1";
     public SmartCacheAutomation(Context c, WorkerParameters p) { super(c,p); }
     static boolean enabled(Context c, String mode) {
@@ -37,11 +37,15 @@ public final class SmartCacheAutomation extends Worker {
         try {
             if (!immediate && !any(c)) return;
             WorkManager wm=WorkManager.getInstance(c.getApplicationContext());
-            if (!any(c)) { wm.cancelUniqueWork(WORK); wm.cancelUniqueWork(ONCE); return; }
+            if (!any(c)) { wm.cancelUniqueWork(WORK); wm.cancelUniqueWork(ONCE); wm.cancelUniqueWork(IDLE); return; }
             Constraints constraints=new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED)
                     .setRequiresBatteryNotLow(true).build();
             wm.enqueueUniquePeriodicWork(WORK,ExistingPeriodicWorkPolicy.KEEP,
                     new PeriodicWorkRequest.Builder(SmartCacheAutomation.class,6,TimeUnit.HOURS).setConstraints(constraints).build());
+            Constraints idle=new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED)
+                    .setRequiresBatteryNotLow(true).setRequiresCharging(true).setRequiresDeviceIdle(true).build();
+            wm.enqueueUniquePeriodicWork(IDLE,ExistingPeriodicWorkPolicy.KEEP,
+                    new PeriodicWorkRequest.Builder(SmartCacheAutomation.class,6,TimeUnit.HOURS).setConstraints(idle).build());
             if (immediate) wm.enqueueUniqueWork(ONCE,ExistingWorkPolicy.KEEP,
                     new OneTimeWorkRequest.Builder(SmartCacheAutomation.class).setConstraints(constraints).build());
         } catch (RuntimeException ignored) {}

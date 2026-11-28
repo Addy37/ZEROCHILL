@@ -504,7 +504,9 @@ public final class GalleryIndexWorker extends Worker {
     private static final class TurboBatch {
         final Context app;
         final String key, token;
-        final ArrayDeque<Future<Boolean>> pending = new ArrayDeque<>();
+        // Completed requests may return out of order; keep the durable cursor contiguous.
+        final java.util.LinkedHashMap<Integer,Future<Boolean>> pending=new java.util.LinkedHashMap<>();
+        final java.util.HashSet<Integer> finishedOffsets=new java.util.HashSet<>();
         int offset, next, ready, total, measured;
         boolean cacheFull;
         String storageReason = "";
@@ -519,33 +521,39 @@ public final class GalleryIndexWorker extends Worker {
         boolean pump(BunkrGallerySessionStore.Snapshot snapshot, boolean finished) throws InterruptedException {
             for (; measured < snapshot.items.size(); measured++)
                 if (PreparedGalleryThumbnails.eligible(snapshot.items.get(measured))) total++;
-            while (!pending.isEmpty() && pending.peek().isDone()) {
-                Future<Boolean> future = pending.remove();
-                try { if (future.get()) ready++; }
-                catch (ExecutionException error) {
-                    if (error.getCause() instanceof PreparedGalleryThumbnails.CacheFull) {
-                        cacheFull = true;
-                        storageReason = error.getCause().getMessage();
+            java.util.Iterator<java.util.Map.Entry<Integer,Future<Boolean>>> iterator=pending.entrySet().iterator();
+            while(iterator.hasNext()){
+                java.util.Map.Entry<Integer,Future<Boolean>> entry=iterator.next();
+                Future<Boolean> future=entry.getValue();
+                if(!future.isDone())continue;
+                try { if(future.get())ready++; }
+                catch(ExecutionException error){
+                    if(error.getCause() instanceof PreparedGalleryThumbnails.CacheFull){
+                        cacheFull=true;storageReason=error.getCause().getMessage();
                     }
-                } catch (CancellationException ignored) {}
-                offset++;
+                } catch(CancellationException ignored){}
+                finishedOffsets.add(entry.getKey());iterator.remove();
             }
+            while(finishedOffsets.remove(offset))offset++;
             int slots = cacheFull || !blocked(app, token).isEmpty() ? 0 : previewSlots(app);
-            while (pending.size() < slots && next < snapshot.items.size()) {
-                NativeContentItem item = snapshot.items.get(next++);
-                boolean eligible = PreparedGalleryThumbnails.eligible(item);
-                boolean cached = eligible && PreparedGalleryThumbnails.cached(app, item) != null;
-                if (!eligible || cached) {
-                    if (pending.isEmpty()) { offset++; if (cached) ready++; }
-                    else pending.add(CompletableFuture.completedFuture(cached));
-                } else pending.add(PREVIEW_IO.submit(() -> PreparedGalleryThumbnails.prepare(app, item)));
+            int window=Math.max(4,slots*2);
+            while(pending.size()<slots&&next<snapshot.items.size()&&next-offset<window){
+                int index=next++;
+                NativeContentItem item=snapshot.items.get(index);
+                boolean eligible=PreparedGalleryThumbnails.eligible(item);
+                boolean cached=eligible&&PreparedGalleryThumbnails.cached(app,item)!=null;
+                if(!eligible||cached){
+                    if(cached)ready++;
+                    finishedOffsets.add(index);
+                    while(finishedOffsets.remove(offset))offset++;
+                }else pending.put(index,PREVIEW_IO.submit(()->PreparedGalleryThumbnails.prepare(app,item)));
             }
             return thumbnails(app, key, token, snapshot.items.size(), ready, total, finished, offset);
         }
 
         void close() {
-            for (Future<Boolean> future : pending) future.cancel(true);
-            pending.clear();
+            for(Future<Boolean> future:pending.values())future.cancel(true);
+            pending.clear();finishedOffsets.clear();
         }
     }
 
