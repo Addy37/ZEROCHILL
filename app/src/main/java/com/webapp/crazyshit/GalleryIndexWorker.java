@@ -71,9 +71,7 @@ public final class GalleryIndexWorker extends Worker {
     }
 
     static int creatorLimit(Context context){
-        android.os.PowerManager power=context.getSystemService(android.os.PowerManager.class);
-        int limit=GalleryIndexQueue.creatorLimit(power==null||power.isInteractive(),playback(context),
-                SmartCachePolicy.onExternalPower(context),thermal(context));
+        int limit=SmartCacheAdaptive.limit(context,SmartCachePolicy.onExternalPower(context),playback(context),thermal(context));
         SmartCacheAutomation.observeCapacity(context,limit);
         return limit;
     }
@@ -460,12 +458,15 @@ public final class GalleryIndexWorker extends Worker {
                         if(shouldStop(app,key,token))break;
                         blocked=blocked(app,token);
                         if(!blocked.isEmpty())return waitForPolicy(app,key,token,count,blocked);
+                        long started=SystemClock.elapsedRealtime();
                         batch = repository.fetchNext(app, session,
                                 task.optString("query"), task.optString("profile"), task.optString("title"),
                                 list(task, "names"), list(task, "urls"), list(task, "images"),
                                 list(task, "aliases"), null);
+                        SmartCacheAdaptive.sample(!batch.indexIncomplete,SystemClock.elapsedRealtime()-started);
                     } finally { PAGE_SLOTS.release(); }
                 } catch (java.io.IOException sourceError) {
+                    SmartCacheAdaptive.sample(false,0);
                     // Preserve the known gallery and prepare its missing previews even if
                     // the next source page cannot be reached. Manual retry can resume it.
                     if (shouldStop(app, key, token)) {
@@ -561,7 +562,12 @@ public final class GalleryIndexWorker extends Worker {
                     if(cached)ready++;
                     finishedOffsets.add(index);
                     while(finishedOffsets.remove(offset))offset++;
-                }else pending.put(index,PREVIEW_IO.submit(()->PreparedGalleryThumbnails.prepare(app,item)));
+                }else pending.put(index,PREVIEW_IO.submit(()->{
+                    long started=SystemClock.elapsedRealtime();
+                    boolean result=PreparedGalleryThumbnails.prepare(app,item);
+                    SmartCacheAdaptive.sample(result,SystemClock.elapsedRealtime()-started);
+                    return result;
+                }));
             }
             return thumbnails(app, key, token, snapshot.items.size(), ready, total, finished, offset);
         }

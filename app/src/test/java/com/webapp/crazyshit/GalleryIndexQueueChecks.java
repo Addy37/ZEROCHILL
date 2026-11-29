@@ -7,7 +7,7 @@ public final class GalleryIndexQueueChecks {
     }
 
     public static void main(String[] args) {
-        check(GalleryIndexQueue.MAX_ACTIVE == 6);
+        check(GalleryIndexQueue.MAX_ACTIVE == 12);
         check(GalleryIndexQueue.externalPower(1,false));
         check(GalleryIndexQueue.externalPower(2,false));
         check(GalleryIndexQueue.externalPower(4,false));
@@ -18,6 +18,27 @@ public final class GalleryIndexQueueChecks {
         check(!GalleryIndexQueue.capacityIncreased(6,3));
         check(!GalleryIndexQueue.capacityIncreased(3,3));
         check(!GalleryIndexQueue.capacityIncreased(-1,6));
+        check(SmartCacheAdaptivePolicy.deviceCeiling(8,12000,false)==12);
+        check(SmartCacheAdaptivePolicy.deviceCeiling(4,3000,true)==3);
+        check(SmartCacheAdaptivePolicy.deviceCeiling(8,6000,false)==8);
+        check(SmartCacheAdaptivePolicy.safetyLimit(12,false,false,0,false,false)==3);
+        check(SmartCacheAdaptivePolicy.safetyLimit(12,true,true,0,false,false)==2);
+        check(SmartCacheAdaptivePolicy.safetyLimit(12,true,false,2,false,false)==3);
+        check(SmartCacheAdaptivePolicy.safetyLimit(12,true,false,3,false,false)==1);
+        check(SmartCacheAdaptivePolicy.safetyLimit(12,true,false,4,false,false)==0);
+        check(SmartCacheAdaptivePolicy.safetyLimit(12,true,false,0,true,false)==2);
+        SmartCacheAdaptivePolicy adaptive=new SmartCacheAdaptivePolicy();
+        check(adaptive.update(0,12,12,true)==6);
+        for(int i=0;i<8;i++)adaptive.sample(true,100);
+        check(adaptive.update(30000,12,12,true)==8);
+        for(int i=0;i<8;i++)adaptive.sample(true,110);
+        check(adaptive.update(60000,12,12,true)==8);
+        for(int i=0;i<8;i++)adaptive.sample(true,100);
+        check(adaptive.update(90000,12,12,true)==10);
+        for(int i=0;i<3;i++)adaptive.sample(false,0);
+        check(adaptive.update(120000,12,12,true)==8);
+        check(adaptive.update(120001,12,3,false)==3);
+        check(adaptive.update(120002,12,12,true)==6);
         check(GalleryIndexQueue.creatorLimit(true,false,false,0)==3);
         check(GalleryIndexQueue.creatorLimit(true,false,true,0)==6);
         check(GalleryIndexQueue.creatorLimit(false,false,true,0)==6);

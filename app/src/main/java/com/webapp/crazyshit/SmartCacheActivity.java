@@ -28,7 +28,7 @@ public final class SmartCacheActivity extends Activity {
     private final java.util.concurrent.ExecutorService io = java.util.concurrent.Executors.newSingleThreadExecutor();
     private LinearLayout cards, dashboard;
     private boolean showingSettings;
-    private TextView usage, readyCount, preparingCount, pauseAll, headline;
+    private TextView usage, readyCount, preparingCount, pauseAll, headline, batteryStatus;
     private SmartCacheProgressView storage;
     private String last = "";
     private int showReady = 6;
@@ -118,7 +118,7 @@ public final class SmartCacheActivity extends Activity {
         ViewCompat.requestApplyInsets(root);
     }
 
-    @Override protected void onResume() { super.onResume(); io.execute(()->GalleryIndexWorker.reconcileStopping(getApplicationContext())); ui.removeCallbacks(tick); ui.post(tick); }
+    @Override protected void onResume() { super.onResume(); updateBatteryStatus(); SmartCacheAutomation.kick(this); io.execute(()->GalleryIndexWorker.reconcileStopping(getApplicationContext())); ui.removeCallbacks(tick); ui.post(tick); }
     @Override protected void onPause() { ui.removeCallbacks(tick); super.onPause(); }
     @Override protected void onDestroy() { io.shutdownNow(); super.onDestroy(); }
 
@@ -152,6 +152,15 @@ public final class SmartCacheActivity extends Activity {
         settingSwitch(connection,"Wi-Fi only",SmartCachePolicy.enabled(this,SmartCachePolicy.WIFI_ONLY),v->SmartCachePolicy.set(this,SmartCachePolicy.WIFI_ONLY,v));
         settingSwitch(connection,"Only while charging",SmartCachePolicy.enabled(this,SmartCachePolicy.CHARGING_ONLY),v->SmartCachePolicy.set(this,SmartCachePolicy.CHARGING_ONLY,v));
         settingSwitch(connection,"Protect battery",SmartCachePolicy.enabled(this,SmartCachePolicy.PROTECT_BATTERY),v->SmartCachePolicy.set(this,SmartCachePolicy.PROTECT_BATTERY,v));
+        View batteryRule=new View(this);batteryRule.setBackgroundColor(AppearanceTheme.outline(this));
+        LinearLayout.LayoutParams batteryRuleParams=new LinearLayout.LayoutParams(-1,dp(1));batteryRuleParams.setMargins(0,dp(8),0,dp(12));connection.addView(batteryRule,batteryRuleParams);
+        connection.addView(text("Background processing",15,ink,true));
+        TextView explanation=text("Allow Android to limit Smart Cache less often during overnight preparation. Optional; other battery protections remain active.",13,muted,false);
+        explanation.setPadding(0,dp(4),0,dp(8));connection.addView(explanation);
+        batteryStatus=text("",13,muted,false);connection.addView(batteryStatus);
+        TextView manage=action("Manage battery restrictions",this::openBatterySettings);
+        manage.setTextColor(accent);connection.addView(manage,new LinearLayout.LayoutParams(-1,dp(48)));
+        updateBatteryStatus();
         LinearLayout storageGroup=settingsGroup(body,"Storage");
         storageGroup.addView(text("Maximum storage",14,ink,true));
         android.widget.RadioGroup limits=new android.widget.RadioGroup(this);
@@ -176,6 +185,25 @@ public final class SmartCacheActivity extends Activity {
         setContentView(root);ViewCompat.requestApplyInsets(root);
     }
 
+    private void updateBatteryStatus(){
+        if(batteryStatus==null||!showingSettings)return;
+        android.os.PowerManager power=getSystemService(android.os.PowerManager.class);
+        boolean exempt=power!=null&&power.isIgnoringBatteryOptimizations(getPackageName());
+        batteryStatus.setText(exempt?"Battery optimization exemption enabled":"Battery optimization enabled");
+        batteryStatus.setTextColor(exempt?accent:muted);
+    }
+    private void openBatterySettings(){
+        try{
+            startActivity(new android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+        }catch(android.content.ActivityNotFoundException|SecurityException unavailable){
+            try{
+                startActivity(new android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.parse("package:"+getPackageName())));
+            }catch(android.content.ActivityNotFoundException|SecurityException ignored){
+                Toast.makeText(this,"Open Android settings, then Apps > ZeroChill > Battery.",Toast.LENGTH_LONG).show();
+            }
+        }
+    }
     private LinearLayout settingsGroup(LinearLayout body,String name){
         TextView heading=text(name,14,accent,true);heading.setPadding(0,dp(14),0,dp(6));body.addView(heading);
         LinearLayout group=card();body.addView(group);return group;
@@ -190,7 +218,7 @@ public final class SmartCacheActivity extends Activity {
         group.addView(toggle,new LinearLayout.LayoutParams(-1,dp(48)));
     }
     private void closeSettings(){
-        showingSettings=false;setContentView(dashboard);ViewCompat.requestApplyInsets(dashboard);last="";refresh();
+        showingSettings=false;batteryStatus=null;setContentView(dashboard);ViewCompat.requestApplyInsets(dashboard);last="";refresh();
     }
     @Override public void onBackPressed(){if(showingSettings)closeSettings();else super.onBackPressed();}
 
