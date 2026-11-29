@@ -144,6 +144,9 @@ final class SearchPanel {
     private TextView searchState;
     private HorizontalScrollView controlsRow;
     private LinearLayout controls;
+    private HorizontalScrollView categoryRow;
+    private LinearLayout categoryControls;
+    private ContentPreference onlyFapCategory = ContentPreference.ALL;
     private final List<Future<?>> requests = new ArrayList<>();
     private final Map<Integer, String> errors = new LinkedHashMap<>();
     private final Map<String, Long> searchSourceTimings = new LinkedHashMap<>();
@@ -159,7 +162,13 @@ final class SearchPanel {
 
     void create(Bundle state) {
         scope = initialScope(state);
-        if (state != null) onlyFapSource = OnlyFapSearchSource.fromId(state.getString("onlyFapSource", "ALL"));
+        onlyFapSource = SearchProviderControls.savedSource(activity);
+        onlyFapCategory = SearchProviderControls.savedCategory(activity);
+        if (state != null) {
+            onlyFapSource = OnlyFapSearchSource.fromId(state.getString("onlyFapSource", onlyFapSource.name()));
+            onlyFapCategory = SearchProviderControls.categoryFor(onlyFapSource,
+                    state.getString("onlyFapCategory", onlyFapCategory.name()));
+        }
         buildUi();
         restoring = true;
         if (state != null) {
@@ -523,6 +532,9 @@ final class SearchPanel {
         boolean submitted = input.getText().toString().trim().length() >= 2;
         if (controlsRow != null) controlsRow.setVisibility(!recent && submitted
                 && !SearchProviderControls.supported(scope).isEmpty() ? View.VISIBLE : View.GONE);
+        if (categoryRow != null) categoryRow.setVisibility(!recent && submitted
+                && scope == Scope.ONLYFAP && SearchProviderControls.supportsCategories(onlyFapSource)
+                ? View.VISIBLE : View.GONE);
         if (recent) {
             shell.setBrowsing(false);
             shell.setRecentContent(recentPanel);
@@ -657,6 +669,7 @@ final class SearchPanel {
         chip.setPadding(dp(12), 0, dp(12), 0);
         chip.setMinHeight(dp(32));
         chip.setContentDescription(label + " search");
+        if (value == Scope.EROME) addFilterIndicator(chip);
         chip.setOnClickListener(v -> selectScope((Scope) v.getTag(), chip));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, dp(32));
         params.setMargins(dp(3), 0, dp(3), 0);
@@ -687,6 +700,18 @@ final class SearchPanel {
         }
         updateContentVisibility();
         if (scopeScroll != null && chip != null) chip.post(() -> scopeScroll.smoothScrollTo(chip.getLeft(), 0));
+    }
+
+    private void addFilterIndicator(TextView chip) {
+        android.graphics.drawable.Drawable icon = androidx.core.content.ContextCompat.getDrawable(
+                activity, R.drawable.ic_spotlight_filter);
+        if (icon == null) return;
+        icon = icon.mutate();
+        icon.setTint(AppearanceTheme.accent(activity));
+        icon.setBounds(0, 0, dp(12), dp(12));
+        chip.setCompoundDrawablePadding(dp(4));
+        chip.setCompoundDrawablesRelative(null, null, icon, null);
+        chip.setTooltipText("Content filters available");
     }
 
     private void refreshScopeStyles() {
@@ -725,7 +750,20 @@ final class SearchPanel {
         controls.setGravity(Gravity.CENTER_VERTICAL);
         controls.setPadding(dp(8), dp(6), dp(8), 0);
         controlsRow.addView(controls, new HorizontalScrollView.LayoutParams(-2, -2));
-        return controlsRow;
+        LinearLayout rows = new LinearLayout(activity);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        rows.addView(controlsRow, new LinearLayout.LayoutParams(-1, -2));
+        categoryRow = new HorizontalScrollView(activity);
+        categoryRow.setHorizontalScrollBarEnabled(false);
+        categoryRow.setContentDescription("OnlyHaven content preferences");
+        categoryRow.setVisibility(View.GONE);
+        categoryControls = new LinearLayout(activity);
+        categoryControls.setOrientation(LinearLayout.HORIZONTAL);
+        categoryControls.setGravity(Gravity.CENTER_VERTICAL);
+        categoryControls.setPadding(dp(8), dp(4), dp(8), 0);
+        categoryRow.addView(categoryControls, new HorizontalScrollView.LayoutParams(-2, -2));
+        rows.addView(categoryRow, new LinearLayout.LayoutParams(-1, -2));
+        return rows;
     }
 
     private void refreshControls() {
@@ -746,6 +784,8 @@ final class SearchPanel {
             chip.setContentDescription(eromeChoice ? "Erome preference " + choice.label :
                     onlyFapChoice ? "OnlyFap source " + creatorSource.label : option.label);
             if (onlyFapChoice) chip.setTag(creatorSource);
+            if (onlyFapChoice && creatorSource == OnlyFapSearchSource.ONLYHAVEN)
+                addFilterIndicator(chip);
             chip.setOnClickListener(eromeChoice ? v -> chooseEromePreference(choice, v)
                     : onlyFapChoice ? v -> chooseOnlyFapSource(creatorSource, v) : null);
             ZeroChillUi.styleSourceRailChip(chip, eromeChoice && choice == selected
@@ -754,24 +794,79 @@ final class SearchPanel {
             params.setMargins(dp(3), 0, dp(3), 0);
             controls.addView(chip, params);
         }
+        refreshCategoryChips();
+    }
+
+    private void refreshCategoryChips() {
+        if (categoryControls == null) return;
+        if (scope != Scope.ONLYFAP || !SearchProviderControls.supportsCategories(onlyFapSource)) {
+            categoryControls.removeAllViews();
+            categoryRow.setVisibility(View.GONE);
+            return;
+        }
+        if (categoryControls.getChildCount() == 0) {
+            for (ContentPreference choice : SearchProviderControls.onlyHavenCategories()) {
+                TextView chip = new TextView(activity);
+                String label = SearchProviderControls.categoryLabel(choice);
+                chip.setText(label);
+                chip.setTextSize(13f);
+                chip.setGravity(Gravity.CENTER);
+                chip.setMinHeight(dp(32));
+                chip.setPadding(dp(12), 0, dp(12), 0);
+                chip.setTag(choice);
+                chip.setContentDescription("OnlyHaven preference " + label);
+                chip.setOnClickListener(v -> chooseOnlyHavenCategory(choice, v));
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, dp(32));
+                params.setMargins(dp(3), 0, dp(3), 0);
+                categoryControls.addView(chip, params);
+            }
+        }
+        for (int i = 0; i < categoryControls.getChildCount(); i++) {
+            TextView chip = (TextView) categoryControls.getChildAt(i);
+            ZeroChillUi.styleSourceRailChip(chip, chip.getTag() == onlyFapCategory);
+        }
+        if (input != null && input.getText().toString().trim().length() >= 2)
+            categoryRow.setVisibility(View.VISIBLE);
+    }
+
+    private void chooseOnlyHavenCategory(ContentPreference choice, View source) {
+        if (destroyed || scope != Scope.ONLYFAP || onlyFapSource != OnlyFapSearchSource.ONLYHAVEN
+                || choice == onlyFapCategory) return;
+        haptic(source);
+        onlyFapCategory = choice;
+        SearchProviderControls.saveOnlyFap(activity, onlyFapSource, choice);
+        refreshCategoryChips();
+        String query = input.getText().toString().trim();
+        if (query.length() >= 2) startOnlyFapSearch(query);
+        else updateContentVisibility();
     }
 
     private void chooseOnlyFapSource(OnlyFapSearchSource selected, View source) {
         if (destroyed || scope != Scope.ONLYFAP || selected == onlyFapSource) return;
         haptic(source);
+        ContentPreference previousCategory = onlyFapCategory;
         onlyFapSource = selected;
-        // Keep the existing chip views and touch targets in place.
+        onlyFapCategory = selected == OnlyFapSearchSource.ONLYHAVEN
+                ? SearchProviderControls.rememberedOnlyHavenCategory(activity) : ContentPreference.ALL;
+        SearchProviderControls.saveOnlyFap(activity, selected, onlyFapCategory);
+        // Preserve the existing provider chip views and snapshot switching fast path.
         if (controls != null) for (int i = 0; i < controls.getChildCount(); i++) {
             View child = controls.getChildAt(i);
             boolean active = child.getTag() == selected;
             if (child instanceof TextView && child.isSelected() != active)
                 ZeroChillUi.styleSourceRailChip((TextView) child, active);
         }
-        // No search, merge, provider classification or DiffUtil pass on a chip tap.
+        refreshCategoryChips();
+        String query = input.getText().toString().trim();
+        if (previousCategory != onlyFapCategory && query.length() >= 2) {
+            startOnlyFapSearch(query);
+            return;
+        }
         if (onlyFapAdapter != null) onlyFapAdapter.switchSource(visibleCreators());
-        showCreatorSearchStatus();
+        if (query.length() >= 2) showCreatorSearchStatus();
         restoredScroll = null;
         if (recycler != null) recycler.scrollToPosition(0);
+        updateContentVisibility();
     }
 
     private List<NativeContentItem> visibleCreators() {
@@ -781,6 +876,8 @@ final class SearchPanel {
     private void showCreatorSearchStatus() {
         int count = visibleCreators().size();
         String prefix = onlyFapSource == OnlyFapSearchSource.ALL ? "" : onlyFapSource.label + " · ";
+        if (onlyFapCategory != ContentPreference.ALL)
+            prefix += SearchProviderControls.categoryLabel(onlyFapCategory) + " · ";
         String countText = count + (count == 1 ? " creator" : " creators");
         searchState.setText(prefix + (pendingSources > 0 ? countText + " · Checking sources…"
                 : creatorSearchFailed ? countText + " · Search incomplete · Tap to retry" : countText));
@@ -932,6 +1029,7 @@ final class SearchPanel {
         final String requestedQuery = activeQuery;
         final int token = generation;
         final Scope requestedScope = Scope.ONLYFAP;
+        final ContentPreference requestedCategory = onlyFapCategory;
         creatorSearchFailed = false;
         pendingSources = 1;
         errors.clear();
@@ -944,6 +1042,8 @@ final class SearchPanel {
             List<NativeContentItem> local = OnlyFapCreatorResults.merge(
                     index.matching(requestedQuery, 60),
                     CreatorCatalog.matching(activity.getApplicationContext(), requestedQuery, false, 60), 60);
+            if (requestedCategory != ContentPreference.ALL)
+                local = CreatorCategoryIndex.filter(activity.getApplicationContext(), requestedCategory, local);
             local.sort(java.util.Comparator.comparingInt((NativeContentItem item) -> index.rank(item, requestedQuery))
                     .thenComparing(item -> CreatorNameMatcher.normalized(item.title)));
             final OnlyFapResultSnapshot initial = OnlyFapResultSnapshot.EMPTY.append(local);
@@ -958,7 +1058,7 @@ final class SearchPanel {
             List<NativeContentItem> result = null;
             FapzoneCreatorSearchRepository creatorSearch = new FapzoneCreatorSearchRepository();
             try {
-                result = creatorSearch.searchAllCreators(activity, requestedQuery, 80, (partial, complete) -> {
+                FapzoneCreatorSearchRepository.ResultListener listener = (partial, complete) -> {
                     if (complete || partial == null || partial.isEmpty()) return;
                     OnlyFapResultSnapshot next = accumulated[0].append(partial);
                     accumulated[0] = next;
@@ -967,7 +1067,10 @@ final class SearchPanel {
                         publishCreators(next);
                         showCreatorSearchStatus();
                     });
-                });
+                };
+                result = requestedCategory == ContentPreference.ALL
+                        ? creatorSearch.searchAllCreators(activity, requestedQuery, 80, listener)
+                        : creatorSearch.searchForCategory(activity, requestedQuery, 80, requestedCategory, listener);
             } catch (Exception ignored) { }
             List<NativeContentItem> creators = result;
             OnlyFapResultSnapshot finished = accumulated[0].append(creators);
@@ -1846,6 +1949,7 @@ final class SearchPanel {
         state.putString("active", activeQuery);
         state.putString("scope", scope.name());
         state.putString("onlyFapSource", onlyFapSource.name());
+        state.putString("onlyFapCategory", onlyFapCategory.name());
         state.putString("snapshot", snapshotId);
         state.putBoolean("preview", previewMode);
         if (adapter != null) adapter.saveOrder(state);

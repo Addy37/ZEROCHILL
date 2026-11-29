@@ -70,6 +70,33 @@ public class EromePreferenceTest {
             assertEquals(EromePreference.Choice.STRAIGHT, EromePreference.get(host.get()));
             find(panel.view, "Shows search").performClick();
             assertNull(find(panel.view, "Erome preference Gay"));
+            assertNull(find(panel.view, "Erome content settings"));
+            assertTrue(((android.widget.TextView) find(panel.view, "Erome search"))
+                    .getCompoundDrawablesRelative()[2] != null);
+            assertNull(((android.widget.TextView) find(panel.view, "Shows search"))
+                    .getCompoundDrawablesRelative()[2]);
+            find(panel.view, "OnlyFap search").performClick();
+            assertTrue(find(panel.view, "OnlyFap source All") != null);
+            assertTrue(find(panel.view, "OnlyFap source Pawchive") != null);
+            assertNull(find(panel.view, "OnlyHaven content settings"));
+            assertTrue(((android.widget.TextView) find(panel.view, "OnlyFap source OnlyHaven"))
+                    .getCompoundDrawablesRelative()[2] != null);
+            assertNull(((android.widget.TextView) find(panel.view, "OnlyFap source Pawchive"))
+                    .getCompoundDrawablesRelative()[2]);
+            find(panel.view, "OnlyFap source All").performClick();
+            assertNull(find(panel.view, "OnlyHaven preference Trans"));
+            find(panel.view, "OnlyFap source OnlyHaven").performClick();
+            View trans = find(panel.view, "OnlyHaven preference Trans");
+            assertTrue(trans != null);
+            trans.performClick();
+            assertEquals(ContentPreference.TRANS, SearchProviderControls.savedCategory(host.get()));
+            find(panel.view, "OnlyFap source Pawchive").performClick();
+            assertNull(find(panel.view, "OnlyHaven preference Trans"));
+            assertEquals(ContentPreference.ALL, SearchProviderControls.savedCategory(host.get()));
+            find(panel.view, "OnlyFap source OnlyHaven").performClick();
+            assertTrue(find(panel.view, "OnlyHaven preference Trans").isSelected());
+            assertEquals(ContentPreference.TRANS, SearchProviderControls.savedCategory(host.get()));
+            assertNull(find(panel.view, "Search filters: All"));
             assertEquals(EromePreference.Choice.STRAIGHT, EromePreference.get(host.get()));
         } finally {
             panel.close();

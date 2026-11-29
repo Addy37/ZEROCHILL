@@ -56,6 +56,32 @@ public class SpotlightSearchTest {
                 SearchLayoutPreference.get(host.get(), SearchPanel.Scope.XMEGADRIVE));
     }
 
+    @Test public void filterCapabilityAndPreferencesStayScoped() {
+        var host = Robolectric.buildActivity(android.app.Activity.class).setup().get();
+        for (SearchPanel.Scope scope : SearchPanel.Scope.values())
+            assertEquals(scope == SearchPanel.Scope.ONLYFAP || scope == SearchPanel.Scope.EROME,
+                    SearchProviderControls.hasFilters(scope));
+        assertFalse(SearchProviderControls.supportsCategories(OnlyFapSearchSource.ALL));
+        assertTrue(SearchProviderControls.supportsCategories(OnlyFapSearchSource.ONLYHAVEN));
+        assertFalse(SearchProviderControls.supportsCategories(OnlyFapSearchSource.PAWCHIVE));
+        ContentPreference before = ContentPreference.get(host);
+        EromePreference.Choice eromeBefore = EromePreference.get(host);
+        SearchProviderControls.saveOnlyFap(host, OnlyFapSearchSource.ONLYHAVEN, ContentPreference.WOMEN);
+        assertEquals(OnlyFapSearchSource.ONLYHAVEN, SearchProviderControls.savedSource(host));
+        assertEquals(ContentPreference.WOMEN, SearchProviderControls.savedCategory(host));
+        SearchProviderControls.saveOnlyFap(host, OnlyFapSearchSource.PAWCHIVE, ContentPreference.WOMEN);
+        assertEquals(OnlyFapSearchSource.PAWCHIVE, SearchProviderControls.savedSource(host));
+        assertEquals(ContentPreference.ALL, SearchProviderControls.savedCategory(host));
+        assertEquals(ContentPreference.WOMEN, SearchProviderControls.rememberedOnlyHavenCategory(host));
+        assertEquals(ContentPreference.TRANS, SearchProviderControls.categoryFor(OnlyFapSearchSource.ONLYHAVEN, "TRANS_MEN"));
+        assertEquals(ContentPreference.TRANS, SearchProviderControls.categoryFor(OnlyFapSearchSource.ONLYHAVEN, "TRANS_WOMEN"));
+        assertEquals(Arrays.asList(ContentPreference.ALL, ContentPreference.WOMEN, ContentPreference.TRANS,
+                ContentPreference.MEN, ContentPreference.GROUPS), Arrays.asList(SearchProviderControls.onlyHavenCategories()));
+        SearchProviderControls.saveOnlyFap(host, OnlyFapSearchSource.ALL, ContentPreference.ALL);
+        assertEquals(before, ContentPreference.get(host));
+        assertEquals(eromeBefore, EromePreference.get(host));
+    }
+
     @Test public void relevanceKeepsCloserTitlesFirstWithoutDroppingResults() {
         NativeContentItem later = item("Storm watch");
         NativeContentItem exact = item("coast");

@@ -9,6 +9,7 @@ import android.text.InputFilter;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -34,6 +35,10 @@ public final class FeedbackActivity extends Activity {
     private int selectedRating;
     private String submissionSection = "More";
     private boolean showingHistory;
+    private ScrollView scroll;
+    private String draft = "";
+    private boolean sending;
+    private int historyRequest;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -45,36 +50,72 @@ public final class FeedbackActivity extends Activity {
             submissionSection = source.trim();
             selectedType = "general_feedback";
         }
+        if (state != null) {
+            selectedRating = state.getInt("rating", selectedRating);
+            selectedType = state.getString("type", selectedType);
+            draft = state.getString("draft", "");
+            if (state.getBoolean("history")) {
+                showHistory();
+                return;
+            }
+        }
         showComposer();
     }
 
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putInt("rating", selectedRating);
+        state.putString("type", selectedType);
+        state.putString("draft", message == null ? draft : message.getText().toString());
+        state.putBoolean("history", showingHistory);
+    }
+
     private void buildShell() {
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.setBackgroundColor(Color.BLACK);
-
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(16), dp(4), dp(16), dp(28));
-        scroll.addView(root, new ScrollView.LayoutParams(-1, -2));
-
+        LinearLayout frame = BrowseUi.screen(this);
+        frame.setFocusableInTouchMode(true);
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
         TextView back = BrowseUi.action(this, "‹", "Back", v -> finish());
         SecondaryScreenChrome.back(back, false);
-        header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(56)));
+        TextView compact = text("Feedback", 21, Color.WHITE, true);
+        header.addView(compact, new LinearLayout.LayoutParams(0, -2, 1f));
+        SecondaryScreenChrome.header(header, compact, false);
+        compact.setVisibility(View.INVISIBLE);
+        frame.addView(header, new LinearLayout.LayoutParams(-1, -2));
 
-        TextView title = text("Feedback", 28, Color.WHITE, true);
-        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(0, -2, 1f);
-        titleParams.setMargins(dp(4), 0, 0, 0);
-        header.addView(title, titleParams);
-        SecondaryScreenChrome.header(header, title, false);
-        header.setPadding(0, 0, 0, 0);
-        root.addView(header, new LinearLayout.LayoutParams(-1, -2));
+        scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
+        scroll.setVerticalScrollBarEnabled(false);
+        frame.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(16), 0, dp(16), dp(24));
+        scroll.addView(root, new ScrollView.LayoutParams(-1, -2));
 
-        TextView intro = text("Tell me what works, what is broken, or what you want added.", 14, MUTED, false);
-        intro.setPadding(dp(4), dp(4), dp(4), dp(12));
-        root.addView(intro);
+        LinearLayout hero = new LinearLayout(this);
+        hero.setOrientation(LinearLayout.VERTICAL);
+        hero.setGravity(Gravity.BOTTOM);
+        hero.setPadding(dp(8), dp(12), dp(8), dp(20));
+        int screenHeight = getResources().getConfiguration().screenHeightDp;
+        hero.setMinimumHeight(dp(screenHeight < 420 ? 100 : Math.min(190, Math.max(130, screenHeight / 4))));
+        ImageView mark = new ImageView(this);
+        mark.setImageResource(R.drawable.ic_action_feedback);
+        mark.setColorFilter(AppearanceTheme.accent(this));
+        mark.setBackground(rounded(AppearanceTheme.selectionSurface(this), 14));
+        mark.setPadding(dp(10), dp(10), dp(10), dp(10));
+        mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        hero.addView(mark, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        TextView title = text("Feedback", 32, Color.WHITE, true);
+        title.setPadding(0, dp(8), 0, dp(4));
+        androidx.core.view.ViewCompat.setAccessibilityHeading(title, true);
+        hero.addView(title);
+        hero.addView(text("Help shape ZEROCHILL. Share an idea or report a problem.", 14, MUTED, false));
+        root.addView(hero);
+        scroll.setOnScrollChangeListener((v, x, y, oldX, oldY) ->
+                compact.setVisibility(y >= Math.max(dp(32), hero.getHeight() - dp(40))
+                        ? View.VISIBLE : View.INVISIBLE));
 
         LinearLayout tabs = new LinearLayout(this);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
@@ -92,7 +133,9 @@ public final class FeedbackActivity extends Activity {
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(0, dp(10), 0, 0);
         root.addView(content);
-        setContentView(scroll);
+        setContentView(frame);
+        androidx.core.view.ViewCompat.requestApplyInsets(frame);
+        frame.requestFocus();
     }
 
     @Override
@@ -102,35 +145,50 @@ public final class FeedbackActivity extends Activity {
     }
 
     private void showComposer() {
+        if (sending || (content != null && !showingHistory)) return;
         showingHistory = false;
+        historyRequest++;
         if (content == null) buildShell();
         content.removeAllViews();
         selectTab(sendTab, historyTab);
 
-        label("WHAT WOULD YOU LIKE TO DO?");
+        label("Feedback type");
         LinearLayout types = new LinearLayout(this);
         types.setOrientation(LinearLayout.VERTICAL);
+        types.setBackground(rounded(SURFACE, 22));
+        types.setPadding(dp(8), dp(6), dp(8), dp(6));
         MaterialButton feature = choice("Suggest a feature", "feature_request");
         MaterialButton bug = choice("Report a problem", "bug_report");
         MaterialButton general = choice("General feedback", "general_feedback");
-        types.addView(feature);
-        types.addView(bug);
-        types.addView(general);
+        types.addView(feature, new LinearLayout.LayoutParams(-1, -2));
+        types.addView(bug, new LinearLayout.LayoutParams(-1, -2));
+        types.addView(general, new LinearLayout.LayoutParams(-1, -2));
         content.addView(types);
         updateTypeButtons(types);
 
-        label("YOUR MESSAGE");
+        label("Your message");
         message = new ZeroChillEditText(this);
-        message.setHint("What should I know?");
+        message.setHint("Tell me a little about it…");
         message.setHintTextColor(Color.rgb(115, 115, 124));
         message.setTextColor(Color.WHITE);
         message.setTextSize(16);
         message.setGravity(Gravity.TOP | Gravity.START);
-        message.setMinHeight(dp(150));
+        message.setMinHeight(dp(112));
+        message.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         message.setPadding(dp(16), dp(14), dp(16), dp(14));
         message.setBackgroundResource(R.drawable.zc_input_field);
         message.setFilters(new InputFilter[]{new InputFilter.LengthFilter(2000)});
-        content.addView(message, marginParams(-1, -2, 0, 0, 0, dp(8)));
+        message.setText(draft);
+        content.addView(message, marginParams(-1, -2, 0, 0, 0, 4));
+        TextView count = text(message.length() + " / 2000", 12, MUTED, false);
+        count.setGravity(Gravity.END);
+        content.addView(count, marginParams(-1, -2, 4, 0, 6, 6));
+        message.addTextChangedListener(BrowseUi.onText(value -> {
+            draft = value;
+            count.setText(value.length() + " / 2000");
+        }));
 
         TextView privacy = text(
                 "No account or name is required. The app includes its version, your phone model, and Android version so bug reports are easier to check.",
@@ -138,19 +196,23 @@ public final class FeedbackActivity extends Activity {
         privacy.setPadding(dp(6), dp(4), dp(6), dp(8));
         content.addView(privacy);
 
-        label("OPTIONAL RATING");
+        label("Rating (optional)");
         LinearLayout stars = new LinearLayout(this);
         stars.setGravity(Gravity.CENTER);
+        stars.setBackground(rounded(SURFACE, 22));
+        stars.setPadding(dp(4), dp(6), dp(4), dp(6));
         for (int i = 1; i <= 5; i++) {
             final int rating = i;
-            MaterialButton star = button("☆");
+            ImageView star = new ImageView(this);
             star.setTag(rating);
-            star.setTextSize(28);
+            star.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            star.setPadding(dp(10), dp(10), dp(10), dp(10));
+            star.setFocusable(true);
             star.setOnClickListener(v -> {
-                selectedRating = rating;
+                selectedRating = selectedRating == rating ? 0 : rating;
                 updateStars(stars);
             });
-            stars.addView(star, weighted());
+            stars.addView(star, new LinearLayout.LayoutParams(0, dp(56), 1f));
         }
         content.addView(stars);
         updateStars(stars);
@@ -173,6 +235,7 @@ public final class FeedbackActivity extends Activity {
         MaterialButton choice = button(title);
         choice.setTag(type);
         choice.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        choice.setMinHeight(dp(54));
         choice.setOnClickListener(v -> {
             selectedType = type;
             updateTypeButtons((LinearLayout) v.getParent());
@@ -185,6 +248,9 @@ public final class FeedbackActivity extends Activity {
             MaterialButton value = (MaterialButton) parent.getChildAt(i);
             boolean selected = selectedType.equals(value.getTag());
             value.setTextColor(selected ? AppearanceTheme.accent(this) : Color.WHITE);
+            value.setSelected(selected);
+            value.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                    selected ? AppearanceTheme.selectionSurface(this) : SURFACE));
             value.setStrokeWidth(selected ? dp(1) : 0);
             value.setStrokeColor(android.content.res.ColorStateList.valueOf(AppearanceTheme.accent(this)));
         }
@@ -192,10 +258,14 @@ public final class FeedbackActivity extends Activity {
 
     private void updateStars(LinearLayout stars) {
         for (int i = 0; i < stars.getChildCount(); i++) {
-            MaterialButton star = (MaterialButton) stars.getChildAt(i);
+            ImageView star = (ImageView) stars.getChildAt(i);
             int value = (int) star.getTag();
-            star.setText(value <= selectedRating ? "★" : "☆");
-            star.setTextColor(value <= selectedRating ? AppearanceTheme.accent(this) : MUTED);
+            boolean filled = value <= selectedRating;
+            star.setImageResource(filled ? R.drawable.ic_feedback_star_filled : R.drawable.ic_feedback_star_outline);
+            star.setColorFilter(filled ? AppearanceTheme.accent(this) : MUTED);
+            star.setSelected(filled);
+            star.setContentDescription(value + (value == 1 ? " star" : " stars")
+                    + (value == selectedRating ? ", current rating" : ""));
         }
     }
 
@@ -205,10 +275,16 @@ public final class FeedbackActivity extends Activity {
             message.setError("Please add a little more detail.");
             return;
         }
+        if (sending) return;
+        sending = true;
         submit.setEnabled(false);
+        historyTab.setEnabled(false);
         submit.setText("Sending...");
         FeedbackRepository.submit(this, selectedType, copy, selectedRating, submissionSection, (id, error) ->
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    sending = false;
+                    historyTab.setEnabled(true);
                     submit.setEnabled(true);
                     submit.setText("Send feedback");
                     if (error != null) {
@@ -216,6 +292,7 @@ public final class FeedbackActivity extends Activity {
                         return;
                     }
                     message.setText("");
+                    draft = "";
                     selectedRating = 0;
                     RatingFeedbackPrompt.markFeedbackSubmitted(this);
                     ZeroChillToast.makeText(this, "Feedback sent. Thank you.", ZeroChillToast.LENGTH_LONG).show();
@@ -224,7 +301,14 @@ public final class FeedbackActivity extends Activity {
     }
 
     private void showHistory() {
+        if (sending) return;
+        if (!showingHistory && message != null) {
+            draft = message.getText().toString();
+            BrowseUi.hideKeyboard(this, message);
+            message.clearFocus();
+        }
         showingHistory = true;
+        final int request = ++historyRequest;
         if (content == null) buildShell();
         content.removeAllViews();
         selectTab(historyTab, sendTab);
@@ -238,6 +322,7 @@ public final class FeedbackActivity extends Activity {
             return;
         }
         FeedbackRepository.list(this, (items, error) -> runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed() || !showingHistory || request != historyRequest) return;
             content.removeAllViews();
             if (error != null) {
                 TextView failed = text("Couldn't load your feedback. Tap to retry.", 14, MUTED, false);
@@ -261,8 +346,9 @@ public final class FeedbackActivity extends Activity {
     private void addFeedbackCard(FeedbackRepository.FeedbackItem item) {
         MaterialCardView card = new MaterialCardView(this);
         card.setCardBackgroundColor(SURFACE);
-        card.setRadius(dp(16));
-        card.setStrokeColor(Color.rgb(45, 45, 51));
+        card.setRadius(dp(22));
+        card.setCardElevation(0);
+        card.setStrokeColor(item.unreadCount > 0 ? AppearanceTheme.accent(this) : Color.rgb(45, 45, 51));
         card.setStrokeWidth(dp(1));
 
         LinearLayout box = new LinearLayout(this);
@@ -331,7 +417,7 @@ public final class FeedbackActivity extends Activity {
     }
 
     private void label(String value) {
-        TextView label = text(value, 12, MUTED, true);
+        TextView label = text(value, 14, AppearanceTheme.accent(this), true);
         label.setPadding(dp(6), dp(16), dp(6), dp(8));
         content.addView(label);
     }
@@ -342,7 +428,7 @@ public final class FeedbackActivity extends Activity {
         button.setAllCaps(false);
         button.setTextColor(Color.WHITE);
         button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(SURFACE));
-        button.setCornerRadius(dp(14));
+        button.setCornerRadius(dp(18));
         return button;
     }
 
