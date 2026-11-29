@@ -6,9 +6,10 @@ final class SmartCachePresentation {
     static String label(String status, String detail, boolean paused, boolean refreshing, int ready, int total) {
         if (GalleryIndexQueue.active(status)) {
             if ("Cancelling".equals(status)) return "Stopping";
-            if (paused || "Preparation paused".equals(detail)) return "Paused";
+            if (paused) return "Paused";
+            if ("Preparation paused".equals(detail)) return "Waiting to resume preparation";
+            if ("Waiting".equals(status)) return detail.isEmpty() ? "Getting ready" : detail;
             if (detail.startsWith("Waiting for")) return detail;
-            if ("Waiting".equals(status)) return "Getting ready";
             if (refreshing) return "Checking for new content";
             if ("Preparing thumbnails".equals(status))
                 return total > 0 && ready >= total * .9 ? "Almost ready" : "Loading previews";

@@ -23,9 +23,9 @@ jobs:
     env:
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
       ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref }}
-      APP_VERSION_NAME: '7.5.1-favorite-cache.20'
+      APP_VERSION_NAME: '7.5.1-favorite-cache.21'
       BUILD_PHONE_CANDIDATE: 'true'
-      APP_VERSION_CODE: '7005130'
+      APP_VERSION_CODE: '7005131'
       ZEROCHILL_V7_TRAFFIC: 'true'
       SUPABASE_URL: https://aavjpykssueavbseqdlf.supabase.co
       SUPABASE_PUBLISHABLE_KEY: sb_publishable_oSQALszxzeeHxDwEeclucA_5dGEpOLs
@@ -95,6 +95,7 @@ jobs:
           gradle --no-daemon -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64
           :app:testDebugUnitTest
           --tests '*GalleryIndexQueueTest'
+          --tests '*GalleryIndexRecoveryTest'
           --tests '*FavoriteCreatorsScrollTest'
           --tests '*CreatorGalleryHeaderLayoutTest'
           --tests '*CreatorPlayerQolTest.compactFavoriteUsesHeaderStateAndPersistsAcrossHeaderCreation'
@@ -120,7 +121,7 @@ jobs:
           set -euo pipefail
           mkdir -p candidate
           branch="${ZEROCHILL_SOURCE_BRANCH//\//-}"
-          apk="candidate/ZeroChill-Beta20-${branch}-${ZEROCHILL_SOURCE_SHA:0:7}.apk"
+          apk="candidate/ZeroChill-Beta21-${branch}-${ZEROCHILL_SOURCE_SHA:0:7}.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "$apk"
           python3 - "$apk" "$RUNNER_TEMP/stable/ZeroChill.apk" "$ANDROID_HOME/build-tools/35.0.0" <<'PY'
           import pathlib, re, subprocess, sys, os

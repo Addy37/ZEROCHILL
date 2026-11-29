@@ -113,6 +113,16 @@ final class BunkrGallerySessionStore {
         return createInternal(title, albumUrl, creatorQuery);
     }
 
+    static synchronized Snapshot createMissingCreator(String id, String title, String albumUrl, String query) {
+        Session session = SESSIONS.get(id);
+        if (session == null) {
+            session = new Session(title, albumUrl, query);
+            SESSIONS.put(id, session);
+            trim(id);
+        }
+        return new Snapshot(session, false);
+    }
+
     /** Shares an open gallery with a Smart Cache task, including a gallery loading its first page. */
     static synchronized String pinLiveCreator(String query) {
         String[] ids = SESSIONS.keySet().toArray(new String[0]);
@@ -255,6 +265,11 @@ final class BunkrGallerySessionStore {
         return session == null ? null : new Snapshot(session, false);
     }
 
+    static synchronized int committedItemCount(String id) {
+        Session session = SESSIONS.get(id);
+        return session == null ? 0 : session.committedCount;
+    }
+
     static synchronized Snapshot committedSnapshot(String id) {
         Session session = SESSIONS.get(id);
         return session == null ? null : new Snapshot(session, true);
@@ -296,6 +311,7 @@ final class BunkrGallerySessionStore {
                 ScreenSnapshotStore.save(app, id, value);
                 if (!snapshot.creatorQuery.isEmpty() && !snapshot.items.isEmpty()
                         && !snapshot.cursor.isEmpty()) {
+                    GalleryIndexWorker.sharedProgress(app, snapshot.creatorQuery, id, snapshot.items.size());
                     app.getSharedPreferences(HOT_PREFS, 0).edit()
                             .putString(creatorKey(snapshot.creatorQuery), id)
                             .apply();
@@ -308,7 +324,7 @@ final class BunkrGallerySessionStore {
         return enqueueIndexCheckpoint(context, id).get();
     }
 
-    private static synchronized Future<Boolean> enqueueIndexCheckpoint(
+    static synchronized Future<Boolean> enqueueIndexCheckpoint(
             android.content.Context context, String id) {
         Snapshot snapshot = committedSnapshot(id);
         if (snapshot == null || snapshot.items.size() > 10000) {

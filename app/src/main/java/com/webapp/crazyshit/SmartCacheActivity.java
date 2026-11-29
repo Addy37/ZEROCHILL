@@ -128,7 +128,7 @@ public final class SmartCacheActivity extends Activity {
         ViewCompat.requestApplyInsets(root);
     }
 
-    @Override protected void onResume() { super.onResume(); updateBatteryStatus(); SmartCacheAutomation.kick(this); io.execute(()->GalleryIndexWorker.reconcileStopping(getApplicationContext())); ui.removeCallbacks(tick); ui.post(tick); }
+    @Override protected void onResume() { super.onResume(); updateBatteryStatus(); SmartCacheAutomation.kick(this); GalleryIndexScheduler.kick(this); ui.removeCallbacks(tick); ui.post(tick); }
     @Override protected void onPause() { ui.removeCallbacks(tick); super.onPause(); }
     @Override protected void onDestroy() { io.shutdownNow(); super.onDestroy(); }
 
@@ -335,10 +335,14 @@ public final class SmartCacheActivity extends Activity {
         }
         readyCount.setText(String.valueOf(ready.size()));preparingCount.setText(String.valueOf(active.size()));
         SmartCacheAdaptive.Status adaptive=SmartCacheAdaptive.status();
-        int running=0;String waiting="";
-        for(JSONObject task:active){
-            if(SmartCacheNotificationState.running(task.optString("status")))running++;
-            if(waiting.isEmpty()&&task.optString("detail").startsWith("Waiting for"))waiting=task.optString("detail");
+        int running = GalleryIndexWorker.runningCount();
+        String waiting = "";
+        for (JSONObject task : active) {
+            if ("Waiting".equals(task.optString("status")) && !task.optString("detail").isEmpty()) {
+                waiting = task.optString("detail").equals("Preparation paused") && !paused
+                        ? "Waiting to resume preparation" : task.optString("detail");
+                if (!"Waiting for preparation slot".equals(waiting)) break;
+            }
         }
         adaptiveTitle.setText(adaptive.title);
         adaptiveCount.setText(adaptive.limit>0?running+" / "+adaptive.limit:running+" active");
@@ -455,6 +459,10 @@ public final class SmartCacheActivity extends Activity {
         // Use saved artwork only; opening the dashboard never triggers extra provider requests.
         io.execute(() -> {
             BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.restore(getApplicationContext(), session);
+            if (snapshot != null && task.optString("key").equals(snapshot.creatorQuery)) {
+                GalleryIndexWorker.restoredProgress(getApplicationContext(), snapshot.creatorQuery, session,
+                        BunkrGallerySessionStore.committedItemCount(session));
+            }
             java.io.File result = null;
             if (snapshot != null) for (int i = 0; i < Math.min(100, snapshot.items.size()); i++) {
                 result = PreparedGalleryThumbnails.cached(getApplicationContext(), snapshot.items.get(i));

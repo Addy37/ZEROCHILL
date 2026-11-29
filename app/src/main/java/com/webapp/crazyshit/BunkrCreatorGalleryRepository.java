@@ -174,8 +174,12 @@ final class BunkrCreatorGalleryRepository {
                 if (shared != null && (shared.endReached || (seenPage >= 0 && shared.currentPage > seenPage))) {
                     return new Batch(new ArrayList<>(), shared.endReached);
                 }
-                return fetchNextPage(context, sessionId, query, sourceProfileUrl, creatorName,
+                Batch batch = fetchNextPage(context, sessionId, query, sourceProfileUrl, creatorName,
                         seedNames, seedUrls, seedImages, aliases, listener);
+                if (shared != null && GalleryIndexWorker.owns(context, shared.creatorQuery, sessionId)) {
+                    BunkrGallerySessionStore.enqueueIndexCheckpoint(context, sessionId);
+                }
+                return batch;
             } finally {
                 access.release();
             }

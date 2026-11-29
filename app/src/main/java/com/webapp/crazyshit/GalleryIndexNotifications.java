@@ -101,7 +101,8 @@ final class GalleryIndexNotifications {
             if(state.active>0){
                 boolean paused=SmartCachePolicy.enabled(c,SmartCachePolicy.PAUSED);
                 boolean blocked=paused||state.allBlocked();
-                String heading=blocked?"Preparation paused":state.refreshing==state.active?"Checking for new content":"Preparing galleries";
+                String heading = paused ? "Preparation paused" : state.allBlocked() ? "Waiting to prepare galleries"
+                        : state.refreshing == state.active ? "Checking for new content" : "Preparing galleries";
                 String label;
                 if(paused)label=galleries(state.active)+" · Paused";
                 else if(state.allBlocked())label=state.waitReason();

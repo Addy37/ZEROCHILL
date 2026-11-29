@@ -526,7 +526,7 @@ public class NativeFeedBrowserActivity extends Activity {
                 String restoreId = bunkrGallerySessionId;
                 io.execute(() -> {
                     BunkrGallerySessionStore.Snapshot restored =
-                            BunkrGallerySessionStore.restore(this, restoreId);
+                            GalleryIndexWorker.restoreQueuedSession(this, creatorGallerySessionKey, restoreId);
                     runOnUiThread(() -> {
                         if (isFinishing() || isDestroyed() || !restoreId.equals(bunkrGallerySessionId)) return;
                         loading = false;

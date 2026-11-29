@@ -62,10 +62,13 @@ final class SmartCacheStorage {
         return "";
     }
 
+    static boolean belowDeviceReserve(Context context) {
+        return context.getNoBackupFilesDir().getUsableSpace() < RESERVE;
+    }
+
     static boolean cleanupNeeded(Context context) {
         long cap = limit(context);
-        return context.getNoBackupFilesDir().getUsableSpace() < RESERVE
-                || (cap > 0 && used(context) >= cap - cap / 10);
+        return belowDeviceReserve(context) || (cap > 0 && used(context) >= cap - cap / 10);
     }
 
     static boolean recentlyUsed(long lastAccess, long now) {

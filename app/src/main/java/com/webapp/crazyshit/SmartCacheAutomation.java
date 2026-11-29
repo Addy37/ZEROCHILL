@@ -58,7 +58,10 @@ public final class SmartCacheAutomation extends Worker {
             if("creators".equals(key)||"account_owner".equals(key)||FAVORITES.equals(key)
                     ||RECENT.equals(key)||REFRESH.equals(key)||SmartCachePolicy.PAUSED.equals(key)
                     ||SmartCachePolicy.WIFI_ONLY.equals(key)||SmartCachePolicy.CHARGING_ONLY.equals(key)
-                    ||SmartCachePolicy.PROTECT_BATTERY.equals(key)||"storage_limit".equals(key))kick(app);
+                    ||SmartCachePolicy.PROTECT_BATTERY.equals(key)||"limit_bytes".equals(key)) {
+                GalleryIndexScheduler.kick(app);
+                kick(app);
+            }
         };
         app.getSharedPreferences("creator_favorites",0).registerOnSharedPreferenceChangeListener(changes);
         app.getSharedPreferences("smart_cache_settings",0).registerOnSharedPreferenceChangeListener(changes);
@@ -66,6 +69,7 @@ public final class SmartCacheAutomation extends Worker {
             @Override public void onReceive(Context c,android.content.Intent intent){
                 String action=intent.getAction();
                 SmartCachePolicy.invalidatePowerState();
+                GalleryIndexScheduler.kick(app);
                 if(android.content.Intent.ACTION_BATTERY_CHANGED.equals(action)){
                     GalleryIndexWorker.creatorLimit(app);
                 }else{
@@ -79,6 +83,7 @@ public final class SmartCacheAutomation extends Worker {
         filter.addAction(android.content.Intent.ACTION_POWER_CONNECTED);
         filter.addAction(android.content.Intent.ACTION_POWER_DISCONNECTED);
         filter.addAction(android.content.Intent.ACTION_BATTERY_OKAY);
+        filter.addAction(android.content.Intent.ACTION_BATTERY_LOW);
         filter.addAction(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
         filter.addAction(android.content.Intent.ACTION_SCREEN_ON);
         filter.addAction(android.content.Intent.ACTION_SCREEN_OFF);
@@ -86,14 +91,16 @@ public final class SmartCacheAutomation extends Worker {
         android.net.ConnectivityManager connectivity=app.getSystemService(android.net.ConnectivityManager.class);
         if(connectivity!=null)try{
             network=new android.net.ConnectivityManager.NetworkCallback(){
-                @Override public void onAvailable(android.net.Network n){kick(app);}
-                @Override public void onCapabilitiesChanged(android.net.Network n,android.net.NetworkCapabilities caps){kick(app);}
+                @Override public void onAvailable(android.net.Network n){GalleryIndexScheduler.kick(app);kick(app);}
+                @Override public void onLost(android.net.Network n){GalleryIndexScheduler.kick(app);}
+                @Override public void onCapabilitiesChanged(android.net.Network n,android.net.NetworkCapabilities caps){GalleryIndexScheduler.kick(app);kick(app);}
             };
             connectivity.registerDefaultNetworkCallback(network);
         }catch(RuntimeException ignored){}
         android.os.PowerManager power=app.getSystemService(android.os.PowerManager.class);
         if(power!=null&&android.os.Build.VERSION.SDK_INT>=29)
-            try{power.addThermalStatusListener(status->kick(app));}catch(RuntimeException ignored){}
+            try{power.addThermalStatusListener(status->{GalleryIndexScheduler.kick(app);kick(app);});}catch(RuntimeException ignored){}
+        GalleryIndexScheduler.kick(app);
         schedule(app,false);kick(app);
     }
     private static String scoped(Context c,String key) { return owner(c)+":"+key; }
