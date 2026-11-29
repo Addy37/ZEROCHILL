@@ -356,7 +356,7 @@ public final class GalleryIndexWorker extends Worker {
         }
         String session = task.optString("session");
         int count = task.optInt("items");
-        BunkrGallerySessionStore.pinIndex(session);
+        BunkrGallerySessionStore.PageAccess pageAccess = BunkrGallerySessionStore.pageAccess(session);
         TurboBatch turbo = null;
         try {
             if (!automaticAllowed(app, task)) return waitForPolicy(app, key, token, count, "Automatic preparation disabled");
@@ -384,30 +384,49 @@ public final class GalleryIndexWorker extends Worker {
             if (task.optBoolean("refreshPending")) {
                 try {
                     BunkrCreatorGalleryRepository.Batch recent;
-                    PAGE_SLOTS.acquire();
-                    try {
-                        blocked=blocked(app,token);
-                        if(!blocked.isEmpty())return waitForPolicy(app,key,token,count,blocked);
-                        recent = repository.fetchRefreshBatch(app,
-                            task.optString("query"), task.optString("profile"), task.optString("title"),
-                            list(task, "names"), list(task, "urls"), list(task, "images"), list(task, "aliases"),
-                            () -> !shouldStop(app,key,token) && blocked(app,token).isEmpty(),
-                            () -> GalleryIndexQueue.pagePause(interactive(app),playback(app),thermal(app)));
-                    } finally { PAGE_SLOTS.release(); }
-                    if (shouldStop(app, key, token)) return waitForPolicy(app, key, token, count, "Refresh interrupted");
-                    blocked = blocked(app,token);
-                    if (!blocked.isEmpty()) return waitForPolicy(app,key,token,count,blocked);
-                    java.util.HashSet<String> seen = new java.util.HashSet<>();
-                    for (NativeContentItem item : snapshot.items) seen.add(item.url);
                     ArrayList<NativeContentItem> added = new ArrayList<>();
                     boolean capped = false;
-                    for (NativeContentItem item : recent.items) {
-                        if (item == null || !seen.add(item.url)) continue;
-                        if (count + added.size() >= GalleryIndexQueue.MAX_ITEMS) { capped = true; break; }
-                        added.add(item);
+                    PAGE_SLOTS.acquire();
+                    try {
+                        if (!pageAccess.tryAcquireBackground()) {
+                            return waitForPolicy(app, key, token, count, "Gallery browsing in progress");
+                        }
+                        try {
+                            blocked = blocked(app, token);
+                            if (!blocked.isEmpty()) return waitForPolicy(app, key, token, count, blocked);
+                            recent = repository.fetchRefreshBatch(app,
+                                    task.optString("query"), task.optString("profile"), task.optString("title"),
+                                    list(task, "names"), list(task, "urls"), list(task, "images"), list(task, "aliases"),
+                                    () -> !pageAccess.foregroundWaiting()
+                                            && !shouldStop(app, key, token) && blocked(app, token).isEmpty(),
+                                    () -> GalleryIndexQueue.pagePause(interactive(app), playback(app), thermal(app)));
+                            if (shouldStop(app, key, token)) {
+                                return waitForPolicy(app, key, token, count, "Refresh interrupted");
+                            }
+                            blocked = blocked(app, token);
+                            if (!blocked.isEmpty()) return waitForPolicy(app, key, token, count, blocked);
+                            if (pageAccess.foregroundWaiting()) {
+                                return waitForPolicy(app, key, token, count, "Gallery browsing in progress");
+                            }
+                            snapshot = BunkrGallerySessionStore.committedSnapshot(session);
+                            java.util.HashSet<String> seen = new java.util.HashSet<>();
+                            for (NativeContentItem item : snapshot.items) seen.add(item.url);
+                            for (NativeContentItem item : recent.items) {
+                                if (item == null || !seen.add(item.url)) continue;
+                                if (snapshot.items.size() + added.size() >= GalleryIndexQueue.MAX_ITEMS) {
+                                    capped = true;
+                                    break;
+                                }
+                                added.add(item);
+                            }
+                            BunkrGallerySessionStore.append(session, added, snapshot.currentPage, snapshot.endReached);
+                            snapshot = BunkrGallerySessionStore.committedSnapshot(session);
+                        } finally {
+                            pageAccess.release();
+                        }
+                    } finally {
+                        PAGE_SLOTS.release();
                     }
-                    BunkrGallerySessionStore.appendPreview(session, added);
-                    snapshot = BunkrGallerySessionStore.snapshot(session);
                     if (!BunkrGallerySessionStore.persistForIndex(app, session)) {
                         update(app, key, token, PARTIAL, count, "Refresh checkpoint could not be saved");
                         return Result.success();
@@ -430,19 +449,24 @@ public final class GalleryIndexWorker extends Worker {
             boolean sourceIncomplete = cursorIncomplete(snapshot);
             turbo = new TurboBatch(app, key, token, snapshot, task.optInt("thumbnailOffset"));
             if (task.optBoolean("paginationFinished")) {
-                return prepareThumbnails(app, key, token, snapshot, deadline, turbo,
+                return prepareThumbnails(app, key, token, session, pageAccess, deadline, turbo,
                         task.optBoolean("paginationIncomplete") || sourceIncomplete);
             }
             if (!BunkrGallerySessionStore.persistForIndex(app, session)) {
                 update(app, key, token, PARTIAL, count, "Index checkpoint could not be saved (size or storage limit)");
                 return Result.success();
             }
+            boolean yieldedPage = false;
             while (!shouldStop(app, key, token) && SystemClock.elapsedRealtime() < deadline) {
+                if (yieldedPage) Thread.sleep(150);
+                yieldedPage = false;
                 blocked = blocked(app, token);
                 if (!blocked.isEmpty()) return waitForPolicy(app, key, token, count, blocked);
+                snapshot = BunkrGallerySessionStore.committedSnapshot(session);
+                count = snapshot.items.size();
                 if (!turbo.pump(snapshot, false)) return Result.success();
                 if (count >= GalleryIndexQueue.MAX_ITEMS || snapshot.endReached) {
-                    return prepareThumbnails(app, key, token, snapshot, deadline, turbo,
+                    return prepareThumbnails(app, key, token, session, pageAccess, deadline, turbo,
                             GalleryIndexQueue.partial(count, sourceIncomplete || cursorIncomplete(snapshot)));
                 }
                 long pause = GalleryIndexQueue.pagePause(interactive(app), playback(app), thermal(app));
@@ -450,21 +474,35 @@ public final class GalleryIndexWorker extends Worker {
                 if (shouldStop(app, key, token)) break;
                 blocked = blocked(app, token);
                 if (!blocked.isEmpty()) return waitForPolicy(app, key, token, count, blocked);
-                String priorCursor = snapshot.cursor;
+                String priorCursor;
                 BunkrCreatorGalleryRepository.Batch batch;
                 try {
                     PAGE_SLOTS.acquire();
                     try {
-                        if(shouldStop(app,key,token))break;
-                        blocked=blocked(app,token);
-                        if(!blocked.isEmpty())return waitForPolicy(app,key,token,count,blocked);
-                        long started=SystemClock.elapsedRealtime();
-                        batch = repository.fetchNext(app, session,
-                                task.optString("query"), task.optString("profile"), task.optString("title"),
-                                list(task, "names"), list(task, "urls"), list(task, "images"),
-                                list(task, "aliases"), null);
-                        SmartCacheAdaptive.sample(!batch.indexIncomplete,SystemClock.elapsedRealtime()-started);
-                    } finally { PAGE_SLOTS.release(); }
+                        if (shouldStop(app, key, token)) break;
+                        blocked = blocked(app, token);
+                        if (!blocked.isEmpty()) return waitForPolicy(app, key, token, count, blocked);
+                        if (!pageAccess.tryAcquireBackground()) {
+                            yieldedPage = true;
+                            continue;
+                        }
+                        try {
+                            snapshot = BunkrGallerySessionStore.committedSnapshot(session);
+                            count = snapshot.items.size();
+                            if (count >= GalleryIndexQueue.MAX_ITEMS || snapshot.endReached) continue;
+                            priorCursor = snapshot.cursor;
+                            long started = SystemClock.elapsedRealtime();
+                            batch = repository.fetchNextPage(app, session,
+                                    task.optString("query"), task.optString("profile"), task.optString("title"),
+                                    list(task, "names"), list(task, "urls"), list(task, "images"),
+                                    list(task, "aliases"), null);
+                            SmartCacheAdaptive.sample(!batch.indexIncomplete, SystemClock.elapsedRealtime() - started);
+                        } finally {
+                            pageAccess.release();
+                        }
+                    } finally {
+                        PAGE_SLOTS.release();
+                    }
                 } catch (java.io.IOException sourceError) {
                     SmartCacheAdaptive.sample(false,0);
                     // Preserve the known gallery and prepare its missing previews even if
@@ -472,9 +510,9 @@ public final class GalleryIndexWorker extends Worker {
                     if (shouldStop(app, key, token)) {
                         return waitForPolicy(app,key,token,count,"Preparation interrupted");
                     }
-                    return prepareThumbnails(app, key, token, snapshot, deadline, turbo, true);
+                    return prepareThumbnails(app, key, token, session, pageAccess, deadline, turbo, true);
                 }
-                snapshot = BunkrGallerySessionStore.snapshot(session);
+                snapshot = BunkrGallerySessionStore.committedSnapshot(session);
                 if (snapshot == null || !BunkrGallerySessionStore.persistForIndex(app, session)) {
                     update(app, key, token, PARTIAL, count, "Index checkpoint could not be saved (size or storage limit)");
                     return Result.success();
@@ -487,7 +525,7 @@ public final class GalleryIndexWorker extends Worker {
                 // A failed supplementary provider must not halt remaining creator pages.
                 // The repository records exhausted source failures separately from its end cursor.
                 if (GalleryIndexQueue.stopIndexing(count, stagnant)) {
-                    return prepareThumbnails(app, key, token, snapshot, deadline, turbo, true);
+                    return prepareThumbnails(app, key, token, session, pageAccess, deadline, turbo, true);
                 }
 
             }
@@ -501,7 +539,7 @@ public final class GalleryIndexWorker extends Worker {
             return Result.success();
         } finally {
             if (turbo != null) turbo.close();
-            BunkrGallerySessionStore.unpinIndex(session);
+            BunkrGallerySessionStore.unpin(session);
             synchronized(LOCK){
                 LIVE_TOKENS.remove(token);
                 JSONObject current=read(app,key);
@@ -592,10 +630,16 @@ public final class GalleryIndexWorker extends Worker {
         return update(app, key, token, WAITING, count, reason) ? Result.retry() : Result.success();
     }
 
-    private Result prepareThumbnails(Context app, String key, String token,
-            BunkrGallerySessionStore.Snapshot snapshot, long deadline, TurboBatch turbo, boolean incomplete)
-            throws InterruptedException {
+    private Result prepareThumbnails(Context app, String key, String token, String session,
+            BunkrGallerySessionStore.PageAccess pageAccess, long deadline, TurboBatch turbo,
+            boolean incomplete) throws Exception {
+        BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.committedSnapshot(session);
         int count = snapshot.items.size();
+        if (!BunkrGallerySessionStore.persistForIndex(app, session)) {
+            update(app, key, token, PARTIAL, count, "Index checkpoint could not be saved (size or storage limit)");
+            return Result.success();
+        }
+        incomplete |= GalleryIndexQueue.partial(count, cursorIncomplete(snapshot));
         synchronized (LOCK) {
             JSONObject current = read(app, key);
             if (current == null || !token.equals(current.optString("token"))) return Result.success();
@@ -628,13 +672,24 @@ public final class GalleryIndexWorker extends Worker {
                 return waitForPolicy(app, key, token, count, "Retrying missing previews");
             }
         }
-        boolean complete = !incomplete && ready == total && total > 0 && !turbo.cacheFull;
-        update(app, key, token, complete ? COMPLETE : PARTIAL, count,
-                ready + " / " + total + " thumbnails"
-                        + (ready < total ? " · " + (total - ready) + " previews missing" : "")
-                        + (turbo.cacheFull ? " · " + turbo.storageReason : "")
-                        + (incomplete ? " · Source pagination incomplete" : ""));
-        return Result.success();
+        if (!pageAccess.tryAcquireBackground()) {
+            return waitForPolicy(app, key, token, count, "Gallery browsing in progress");
+        }
+        try {
+            BunkrGallerySessionStore.Snapshot latest = BunkrGallerySessionStore.committedSnapshot(session);
+            if (latest.currentPage != snapshot.currentPage || latest.items.size() != count) {
+                return waitForPolicy(app, key, token, latest.items.size(), "Preparing added gallery items");
+            }
+            boolean complete = !incomplete && ready == total && total > 0 && !turbo.cacheFull;
+            update(app, key, token, complete ? COMPLETE : PARTIAL, count,
+                    ready + " / " + total + " thumbnails"
+                            + (ready < total ? " · " + (total - ready) + " previews missing" : "")
+                            + (turbo.cacheFull ? " · " + turbo.storageReason : "")
+                            + (incomplete ? " · Source pagination incomplete" : ""));
+            return Result.success();
+        } finally {
+            pageAccess.release();
+        }
     }
 
     private static boolean cursorIncomplete(BunkrGallerySessionStore.Snapshot snapshot) {
@@ -684,7 +739,7 @@ public final class GalleryIndexWorker extends Worker {
     }
 
     private static boolean idle(Context context) {
-        for (JSONObject record : records(context)) if (active(record) || BunkrGallerySessionStore.isIndexPinned(record.optString("session"))) return false;
+        for (JSONObject record : records(context)) if (active(record) || LIVE_TOKENS.contains(record.optString("token"))) return false;
         return true;
     }
 
@@ -756,7 +811,7 @@ public final class GalleryIndexWorker extends Worker {
                 v.optString("favorite"),list(v,"names"),list(v,"urls"),list(v,"images"),list(v,"aliases"),SmartCacheAutomation.RECENT,owner);
     }
 
-    /** Explicit batch preparation of a confirmed favorite, with a durable empty starting session. */
+    /** Explicit batch preparation of a confirmed favorite. */
     static boolean prepareFavorite(Context context, CreatorGallerySpec spec) {
         if (spec == null || spec.query.isEmpty() || OnlyFapCreatorResults.unresolved(spec.item)) return false;
         JSONObject prior=read(context,spec.sessionKey);
@@ -770,15 +825,23 @@ public final class GalleryIndexWorker extends Worker {
             List<String> names,List<String> urls,List<String> images,List<String> aliases,String automation,String owner) {
         Context app=c.getApplicationContext();
         if(key.isEmpty()||query.isEmpty()||read(app,key)!=null||!SmartCacheAutomation.allowed(app,automation,owner))return false;
-        String session=BunkrGallerySessionStore.createCreator(title,BunkrRepository.searchUrl(query),key);
-        BunkrGallerySessionStore.pinIndex(session);
+        String session = BunkrGallerySessionStore.pinLiveCreator(key);
+        boolean created = session == null;
+        if (created) {
+            session = BunkrGallerySessionStore.createCreator(title, BunkrRepository.searchUrl(query), key);
+            BunkrGallerySessionStore.pin(session);
+        }
         try {
-            if (!BunkrGallerySessionStore.persistForIndex(app,session)) return false;
-        } catch(Exception ignored){return false;}
-        finally { BunkrGallerySessionStore.unpinIndex(session); }
-        boolean queued=enqueueInternal(app,key,session,title,query,profile,favorite,names,urls,images,aliases,false,automation,owner);
-        if(!queued) SmartCacheStorage.removeGallery(app,session);
-        return queued;
+            if (!BunkrGallerySessionStore.persistForIndex(app, session)) return false;
+            boolean queued = enqueueInternal(app, key, session, title, query, profile, favorite,
+                    names, urls, images, aliases, false, automation, owner);
+            if (!queued && created) SmartCacheStorage.removeGallery(app, session);
+            return queued;
+        } catch (Exception ignored) {
+            return false;
+        } finally {
+            BunkrGallerySessionStore.unpin(session);
+        }
     }
 
     static boolean retry(Context context, JSONObject task) {

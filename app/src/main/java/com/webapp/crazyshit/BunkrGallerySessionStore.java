@@ -5,15 +5,56 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 
 /** Shared gallery state, with media and paging cursors saved in one atomic snapshot. */
 final class BunkrGallerySessionStore {
     private static final int MAX_SESSIONS = 8;
     private static final String HOT_PREFS = "onlyfap_hot_gallery_sessions";
-    private static final java.util.Set<String> INDEX_PINS = new java.util.HashSet<>();
-    static synchronized void pinIndex(String id) { INDEX_PINS.add(id); }
-    static synchronized boolean isIndexPinned(String id) { return INDEX_PINS.contains(id); }
-    static synchronized void unpinIndex(String id) { INDEX_PINS.remove(id); trim(); }
+    private static final Map<String, Integer> PINS = new LinkedHashMap<>();
+    private static final Map<String, PageAccess> PAGE_ACCESS = new LinkedHashMap<>();
+
+    static synchronized void pin(String id) {
+        if (id != null && !id.isEmpty()) PINS.merge(id, 1, Integer::sum);
+    }
+
+    static synchronized boolean isPinned(String id) {
+        return PINS.containsKey(id);
+    }
+
+    static synchronized void unpin(String id) {
+        Integer count = PINS.get(id);
+        if (count == null) return;
+        if (count > 1) PINS.put(id, count - 1);
+        else {
+            PINS.remove(id);
+            PAGE_ACCESS.remove(id);
+            trim(null);
+        }
+    }
+
+    static synchronized PageAccess pageAccess(String id) {
+        pin(id);
+        return PAGE_ACCESS.computeIfAbsent(id, ignored -> new PageAccess());
+    }
+
+    /** Foreground callers queue in order. Preparation only takes an immediately available turn. */
+    static final class PageAccess {
+        private final Semaphore turn = new Semaphore(1, true);
+
+        void acquireForeground() throws InterruptedException { turn.acquire(); }
+
+        boolean tryAcquireBackground() throws InterruptedException {
+            // The timed form honors callers already queued on the fair semaphore.
+            return turn.tryAcquire(0, TimeUnit.SECONDS);
+        }
+
+        boolean foregroundWaiting() { return turn.hasQueuedThreads(); }
+
+        void release() { turn.release(); }
+    }
 
     private static final LinkedHashMap<String, Session> SESSIONS = new LinkedHashMap<>();
 
@@ -28,11 +69,12 @@ final class BunkrGallerySessionStore {
         final Map<String, String> videoReferers;
         final String cursor;
 
-        Snapshot(Session source) {
+        Snapshot(Session source, boolean committedOnly) {
             title = source.title;
             albumUrl = source.albumUrl;
             creatorQuery = source.creatorQuery;
-            items = new ArrayList<>(source.items);
+            items = new ArrayList<>(committedOnly
+                    ? source.items.subList(0, source.committedCount) : source.items);
             currentPage = source.currentPage;
             endReached = source.endReached;
             resolvedUrls = new LinkedHashMap<>(source.resolvedUrls);
@@ -49,6 +91,7 @@ final class BunkrGallerySessionStore {
         final LinkedHashMap<String, String> resolvedUrls = new LinkedHashMap<>();
         final LinkedHashMap<String, String> videoReferers = new LinkedHashMap<>();
         int currentPage;
+        int committedCount;
         boolean endReached;
         String cursor = "";
 
@@ -68,6 +111,19 @@ final class BunkrGallerySessionStore {
 
     static synchronized String createCreator(String title, String albumUrl, String creatorQuery) {
         return createInternal(title, albumUrl, creatorQuery);
+    }
+
+    /** Shares an open gallery with a Smart Cache task, including a gallery loading its first page. */
+    static synchronized String pinLiveCreator(String query) {
+        String[] ids = SESSIONS.keySet().toArray(new String[0]);
+        for (int i = ids.length - 1; i >= 0; i--) {
+            String id = ids[i];
+            if (isPinned(id) && query.equals(SESSIONS.get(id).creatorQuery)) {
+                pin(id);
+                return id;
+            }
+        }
+        return null;
     }
 
     /** Reuse a warm, completed snapshot for a repeat visit within this process. */
@@ -120,7 +176,7 @@ final class BunkrGallerySessionStore {
     private static String createInternal(String title, String albumUrl, String creatorQuery) {
         String id = UUID.randomUUID().toString();
         SESSIONS.put(id, new Session(title, albumUrl, creatorQuery));
-        trim();
+        trim(id);
         return id;
     }
 
@@ -134,6 +190,7 @@ final class BunkrGallerySessionStore {
         if (session == null) return;
         session.items.clear();
         addUnique(session.items, items);
+        session.committedCount = session.items.size();
         session.currentPage = Math.max(0, currentPage);
         session.endReached = endReached;
     }
@@ -148,6 +205,7 @@ final class BunkrGallerySessionStore {
         if (session == null) return 0;
         int before = session.items.size();
         addUnique(session.items, items);
+        session.committedCount = session.items.size();
         session.currentPage = Math.max(session.currentPage, currentPage);
         session.endReached = endReached;
         return session.items.size() - before;
@@ -194,7 +252,12 @@ final class BunkrGallerySessionStore {
 
     static synchronized Snapshot snapshot(String id) {
         Session session = SESSIONS.get(id);
-        return session == null ? null : new Snapshot(session);
+        return session == null ? null : new Snapshot(session, false);
+    }
+
+    static synchronized Snapshot committedSnapshot(String id) {
+        Session session = SESSIONS.get(id);
+        return session == null ? null : new Snapshot(session, true);
     }
 
     static synchronized void recordCreatorBatch(android.content.Context context, String id,
@@ -208,9 +271,10 @@ final class BunkrGallerySessionStore {
             String query = cursor.optString("query");
             session = new Session(query, BunkrRepository.searchUrl(query), query);
             SESSIONS.put(id, session);
-            trim();
+            trim(id);
         }
         addUnique(session.items, items);
+        session.committedCount = session.items.size();
         session.currentPage++;
         session.endReached = endReached;
         session.cursor = cursor.toString();
@@ -218,7 +282,7 @@ final class BunkrGallerySessionStore {
     }
 
     static synchronized void persist(android.content.Context context, String id) {
-        Snapshot snapshot = snapshot(id);
+        Snapshot snapshot = committedSnapshot(id);
         if (snapshot == null) return;
         android.content.Context app = context.getApplicationContext();
         SNAPSHOT_IO.execute(() -> {
@@ -241,8 +305,15 @@ final class BunkrGallerySessionStore {
     }
 
     static boolean persistForIndex(android.content.Context context, String id) throws Exception {
-        Snapshot snapshot = snapshot(id);
-        if (snapshot == null || snapshot.items.size() > 10000) return false;
+        return enqueueIndexCheckpoint(context, id).get();
+    }
+
+    private static synchronized Future<Boolean> enqueueIndexCheckpoint(
+            android.content.Context context, String id) {
+        Snapshot snapshot = committedSnapshot(id);
+        if (snapshot == null || snapshot.items.size() > 10000) {
+            return java.util.concurrent.CompletableFuture.completedFuture(false);
+        }
         android.content.Context app = context.getApplicationContext();
         return SNAPSHOT_IO.submit(() -> {
             org.json.JSONObject value = new org.json.JSONObject()
@@ -263,7 +334,7 @@ final class BunkrGallerySessionStore {
                         .putString(creatorKey(snapshot.creatorQuery), id).commit();
             }
             return true;
-        }).get();
+        });
     }
 
     static Snapshot restore(android.content.Context context, String id) {
@@ -276,13 +347,14 @@ final class BunkrGallerySessionStore {
             if (newer != null) return newer;
             Session restored = new Session(value.optString("title"), value.optString("album"), value.optString("query"));
             restored.items.addAll(ContentItemCodec.decodeList(value.optJSONArray("items"), 10000));
+            restored.committedCount = restored.items.size();
             restored.currentPage = value.optInt("page");
             restored.endReached = value.optBoolean("end");
             org.json.JSONObject cursor = value.optJSONObject("cursor");
             restored.cursor = cursor == null ? "" : cursor.toString();
             SESSIONS.put(id, restored);
-            trim();
-            return new Snapshot(restored);
+            trim(id);
+            return new Snapshot(restored, false);
         }
     }
 
@@ -307,11 +379,11 @@ final class BunkrGallerySessionStore {
         }
     }
 
-    private static void trim() {
+    private static void trim(String keep) {
         while (SESSIONS.size() > MAX_SESSIONS) {
             String oldest = null;
             for (String id : SESSIONS.keySet()) {
-                if (!INDEX_PINS.contains(id)) { oldest = id; break; }
+                if (!id.equals(keep) && !isPinned(id)) { oldest = id; break; }
             }
             if (oldest == null) break;
             SESSIONS.remove(oldest);

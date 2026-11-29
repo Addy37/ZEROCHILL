@@ -33,6 +33,47 @@ public class GallerySnapshotTest {
         assertEquals(id, BunkrGallerySessionStore.recentCreator("gallerypreview123"));
     }
 
+    @Test public void workerCheckpointKeepsProgressiveMediaWithItsCommittedCursor() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        String id = BunkrGallerySessionStore.createCreator("Anna", "", "Anna");
+        NativeContentItem first = new NativeContentItem(NativeContentItem.KIND_IMAGE, "First",
+                "https://fapello.com/anna/1/", "", "", "", "", "");
+        NativeContentItem second = new NativeContentItem(NativeContentItem.KIND_IMAGE, "Second",
+                "https://fapello.com/anna/2/", "", "", "", "", "");
+        JSONObject cursor = new JSONObject().put("query", "Anna").put("next", 2);
+        BunkrGallerySessionStore.recordCreatorBatch(context, id, Collections.singletonList(first), false, cursor);
+        BunkrGallerySessionStore.appendPreview(id, Collections.singletonList(second));
+
+        assertEquals(2, BunkrGallerySessionStore.snapshot(id).items.size());
+        assertTrue(BunkrGallerySessionStore.persistForIndex(context, id));
+        JSONObject disk = ScreenSnapshotStore.read(context, id);
+        assertEquals(1, disk.getJSONArray("items").length());
+        assertEquals(2, disk.getJSONObject("cursor").getInt("next"));
+
+        cursor.put("next", 3);
+        BunkrGallerySessionStore.recordCreatorBatch(context, id, Collections.singletonList(second), true, cursor);
+        assertTrue(BunkrGallerySessionStore.persistForIndex(context, id));
+        disk = ScreenSnapshotStore.read(context, id);
+        assertEquals(2, disk.getJSONArray("items").length());
+        assertEquals(3, disk.getJSONObject("cursor").getInt("next"));
+        assertTrue(disk.getBoolean("end"));
+    }
+
+    @Test public void foregroundUsesPageAlreadyAdvancedByPreparation() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        String id = BunkrGallerySessionStore.createCreator("Anna", "", "Anna");
+        NativeContentItem item = new NativeContentItem(NativeContentItem.KIND_IMAGE, "Photo",
+                "https://fapello.com/anna/1/", "", "", "", "", "");
+        BunkrGallerySessionStore.recordCreatorBatch(context, id, Collections.singletonList(item), false,
+                new JSONObject().put("query", "Anna").put("next", 2));
+
+        BunkrCreatorGalleryRepository.Batch batch = new BunkrCreatorGalleryRepository().fetchNext(
+                context, id, "", "", "Anna", null, null, null, null, 0, null);
+        assertFalse(batch.endReached);
+        assertEquals(1, BunkrGallerySessionStore.committedSnapshot(id).currentPage);
+        assertEquals(item.url, BunkrGallerySessionStore.committedSnapshot(id).items.get(0).url);
+    }
+
     @Test public void persistedCreatorSessionCanBeRecoveredByQuery() throws Exception {
         Context context = RuntimeEnvironment.getApplication();
         String query = "HotCacheCreator987";

@@ -201,6 +201,7 @@ public final class BunkrGalleryActivity extends Activity {
             initialUrl = state.getString("current_url", initialUrl);
             initialPosition = state.getInt("current_position", initialPosition);
         }
+        if (isCreatorGallery()) BunkrGallerySessionStore.pin(sessionId);
         BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.snapshot(sessionId);
         if (snapshot == null && !sessionId.isEmpty()) {
             pageIo.execute(() -> {
@@ -215,10 +216,12 @@ public final class BunkrGalleryActivity extends Activity {
             snapshot = null;
         }
         if (snapshot == null) {
+            if (isCreatorGallery()) BunkrGallerySessionStore.unpin(sessionId);
             sessionId = isCreatorGallery()
                     ? BunkrGallerySessionStore.createCreator(albumTitle, albumUrl, creatorSessionKey)
                     : BunkrGallerySessionStore.create(albumTitle, albumUrl);
             if (isCreatorGallery()) {
+                BunkrGallerySessionStore.pin(sessionId);
                 creatorGalleryRepository.reset(
                         sessionId, creatorQuery, fapelloProfileUrl, albumTitle,
                         creatorSeedNames, creatorSeedUrls, creatorSeedImages, creatorAliases);
@@ -391,7 +394,10 @@ public final class BunkrGalleryActivity extends Activity {
     }
 
 
+    private int creatorSeenCount = -1;
+
     private void showSnapshot(BunkrGallerySessionStore.Snapshot snapshot) {
+        if (isCreatorGallery()) creatorSeenCount = snapshot.items.size();
         boolean finishInitialLoader = initialLoading.getVisibility() == View.VISIBLE
                 && snapshot != null && !snapshot.items.isEmpty();
         adapter.replace(filterMedia(snapshot.items), snapshot.resolvedUrls);
@@ -461,13 +467,14 @@ public final class BunkrGalleryActivity extends Activity {
             ZeroChillToast.makeText(this, "This album could not be opened.", ZeroChillToast.LENGTH_SHORT).show();
             return;
         }
+        int seenCreatorPage = currentPage;
         int requestGeneration = generation;
         pageIo.execute(() -> {
             try {
                 BunkrCreatorGalleryRepository.Batch creatorBatch = isCreatorGallery()
                         ? creatorGalleryRepository.fetchNext(
                                 this, sessionId, creatorQuery, fapelloProfileUrl, albumTitle,
-                                creatorSeedNames, creatorSeedUrls, creatorSeedImages, creatorAliases, null)
+                                creatorSeedNames, creatorSeedUrls, creatorSeedImages, creatorAliases, seenCreatorPage, null)
                         : null;
                 List<NativeContentItem> result = creatorBatch == null
                         ? repository.fetchAlbum(this, albumUrl, 1)
@@ -521,29 +528,35 @@ public final class BunkrGalleryActivity extends Activity {
     }
 
     private void loadMore() {
-        if (isCreatorGallery() && GalleryIndexWorker.owns(this, creatorSessionKey, sessionId)) {
-            BunkrGallerySessionStore.Snapshot indexed = BunkrGallerySessionStore.snapshot(sessionId);
-            if (indexed != null) {
-                adapter.append(filterMedia(indexed.items));
-                currentPage = indexed.currentPage;
-                endReached = indexed.endReached;
-                updateChrome(pager.getCurrentItem());
+        if (loadingMore || isFinishing() || isDestroyed()) return;
+        if (isCreatorGallery()) {
+            BunkrGallerySessionStore.Snapshot shared = BunkrGallerySessionStore.committedSnapshot(sessionId);
+            if (shared != null) {
+                if (shared.currentPage != currentPage || shared.endReached != endReached
+                        || shared.items.size() != creatorSeenCount) {
+                    adapter.append(filterMedia(shared.items));
+                    currentPage = shared.currentPage;
+                    endReached = shared.endReached;
+                    creatorSeenCount = shared.items.size();
+                    updateChrome(pager.getCurrentItem());
+                }
+                if (pager.getCurrentItem() < adapter.getItemCount() - 5) return;
             }
-            return;
         }
         if (!isCreatorGallery() && EromeRepository.isAlbumUrl(albumUrl)) return;
-        if (loadingMore || endReached ||
+        if (endReached ||
                 (albumUrl.isEmpty() && !isCreatorGallery()) ||
                 (adapter.getItemCount() == 0 && !isCreatorGallery())) return;
         loadingMore = true;
         int requestPage = Math.max(1, currentPage + 1);
+        int seenCreatorPage = currentPage;
         int requestGeneration = generation;
         pageIo.execute(() -> {
             try {
                 BunkrCreatorGalleryRepository.Batch creatorBatch = isCreatorGallery()
                         ? creatorGalleryRepository.fetchNext(
                                 this, sessionId, creatorQuery, fapelloProfileUrl, albumTitle,
-                                creatorSeedNames, creatorSeedUrls, creatorSeedImages, creatorAliases, null)
+                                creatorSeedNames, creatorSeedUrls, creatorSeedImages, creatorAliases, seenCreatorPage, null)
                         : null;
                 List<NativeContentItem> result = creatorBatch == null
                         ? repository.fetchAlbum(this, albumUrl, requestPage)
@@ -560,7 +573,7 @@ public final class BunkrGalleryActivity extends Activity {
                             && adapter.getItemCount() == 0;
                     loadMoreLoading.setVisibility(View.GONE);
                     BunkrGallerySessionStore.Snapshot currentCreator = isCreatorGallery()
-                            ? BunkrGallerySessionStore.snapshot(sessionId) : null;
+                            ? BunkrGallerySessionStore.committedSnapshot(sessionId) : null;
                     int added = adapter.append(currentCreator == null ? visibleResult : filterMedia(currentCreator.items));
                     // A pictures-only viewer can receive a page containing only videos.
                     // Advance the shared album cursor using all files, not the visible filter.
@@ -571,6 +584,7 @@ public final class BunkrGalleryActivity extends Activity {
                     if (currentCreator != null) {
                         currentPage = currentCreator.currentPage;
                         endReached = currentCreator.endReached;
+                        creatorSeenCount = currentCreator.items.size();
                     } else if (isCreatorGallery()) endReached = completed;
                     else if (result.isEmpty() || albumAdded == 0) endReached = true;
                     else currentPage = requestPage;
@@ -1846,6 +1860,7 @@ public final class BunkrGalleryActivity extends Activity {
         pageIo.shutdownNow();
         mediaIo.shutdownNow();
         warmIo.shutdownNow();
+        if (isCreatorGallery()) BunkrGallerySessionStore.unpin(sessionId);
         super.onDestroy();
     }
 

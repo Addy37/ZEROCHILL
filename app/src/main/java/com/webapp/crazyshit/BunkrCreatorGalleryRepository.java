@@ -156,6 +156,42 @@ final class BunkrCreatorGalleryRepository {
                     String creatorName, List<String> seedNames, List<String> seedUrls,
                     List<String> seedImages, List<String> aliases, ProgressListener listener)
             throws IOException {
+        return fetchNext(context, sessionId, query, sourceProfileUrl, creatorName,
+                seedNames, seedUrls, seedImages, aliases, -1, listener);
+    }
+
+    Batch fetchNext(Context context, String sessionId, String query, String sourceProfileUrl,
+                    String creatorName, List<String> seedNames, List<String> seedUrls,
+                    List<String> seedImages, List<String> aliases, int seenPage, ProgressListener listener)
+            throws IOException {
+        if (sessionId == null || sessionId.isEmpty()) throw new IOException("Creator gallery session was missing");
+        BunkrGallerySessionStore.PageAccess access = BunkrGallerySessionStore.pageAccess(sessionId);
+        try {
+            access.acquireForeground();
+            try {
+                BunkrGallerySessionStore.Snapshot shared = BunkrGallerySessionStore.committedSnapshot(sessionId);
+                // An in-flight preparation batch can satisfy the same demand while browsing waits.
+                if (shared != null && (shared.endReached || (seenPage >= 0 && shared.currentPage > seenPage))) {
+                    return new Batch(new ArrayList<>(), shared.endReached);
+                }
+                return fetchNextPage(context, sessionId, query, sourceProfileUrl, creatorName,
+                        seedNames, seedUrls, seedImages, aliases, listener);
+            } finally {
+                access.release();
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new java.io.InterruptedIOException("Creator gallery request interrupted");
+        } finally {
+            BunkrGallerySessionStore.unpin(sessionId);
+        }
+    }
+
+    // The caller holds page access for this session.
+    Batch fetchNextPage(Context context, String sessionId, String query, String sourceProfileUrl,
+                    String creatorName, List<String> seedNames, List<String> seedUrls,
+                    List<String> seedImages, List<String> aliases, ProgressListener listener)
+            throws IOException {
         PawchiveRepository.Creator paw = PawchiveRepository.profile(sourceProfileUrl, creatorName);
         boolean hasOtherProfile = false;
         if (seedUrls != null) for (String url : seedUrls) {
@@ -1265,7 +1301,7 @@ final class BunkrCreatorGalleryRepository {
         while (STATES.size() > MAX_SESSIONS) {
             String oldest = null;
             for (String id : STATES.keySet()) {
-                if (!BunkrGallerySessionStore.isIndexPinned(id)) { oldest = id; break; }
+                if (!BunkrGallerySessionStore.isPinned(id)) { oldest = id; break; }
             }
             if (oldest == null) break;
             STATES.remove(oldest);
