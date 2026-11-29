@@ -51,9 +51,7 @@ public final class FeedbackThreadActivity extends Activity {
     }
 
     private void buildUi() {
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.BLACK);
+        LinearLayout root = BrowseUi.screen(this);
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -117,6 +115,7 @@ public final class FeedbackThreadActivity extends Activity {
 
         root.addView(composeRow);
         setContentView(root);
+        androidx.core.view.ViewCompat.requestApplyInsets(root);
     }
 
     private void loadThread() {
@@ -168,7 +167,7 @@ public final class FeedbackThreadActivity extends Activity {
         bubble.setStrokeColor(
                 developer ? Color.rgb(45, 45, 51) : cyan ? Color.rgb(10, 106, 137) : AppearanceTheme.accent(this)
         );
-        bubble.setRadius(dp(16));
+        bubble.setRadius(dp(22));
         bubble.setCardElevation(0);
 
         LinearLayout body = new LinearLayout(this);

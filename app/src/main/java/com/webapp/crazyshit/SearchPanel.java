@@ -669,6 +669,7 @@ final class SearchPanel {
         chip.setPadding(dp(12), 0, dp(12), 0);
         chip.setMinHeight(dp(32));
         chip.setContentDescription(label + " search");
+        if (value == Scope.EROME) addFilterIndicator(chip);
         chip.setOnClickListener(v -> selectScope((Scope) v.getTag(), chip));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, dp(32));
         params.setMargins(dp(3), 0, dp(3), 0);
@@ -699,6 +700,18 @@ final class SearchPanel {
         }
         updateContentVisibility();
         if (scopeScroll != null && chip != null) chip.post(() -> scopeScroll.smoothScrollTo(chip.getLeft(), 0));
+    }
+
+    private void addFilterIndicator(TextView chip) {
+        android.graphics.drawable.Drawable icon = androidx.core.content.ContextCompat.getDrawable(
+                activity, R.drawable.ic_spotlight_filter);
+        if (icon == null) return;
+        icon = icon.mutate();
+        icon.setTint(AppearanceTheme.accent(activity));
+        icon.setBounds(0, 0, dp(12), dp(12));
+        chip.setCompoundDrawablePadding(dp(4));
+        chip.setCompoundDrawablesRelative(null, null, icon, null);
+        chip.setTooltipText("Content filters available");
     }
 
     private void refreshScopeStyles() {
@@ -771,6 +784,8 @@ final class SearchPanel {
             chip.setContentDescription(eromeChoice ? "Erome preference " + choice.label :
                     onlyFapChoice ? "OnlyFap source " + creatorSource.label : option.label);
             if (onlyFapChoice) chip.setTag(creatorSource);
+            if (onlyFapChoice && creatorSource == OnlyFapSearchSource.ONLYHAVEN)
+                addFilterIndicator(chip);
             chip.setOnClickListener(eromeChoice ? v -> chooseEromePreference(choice, v)
                     : onlyFapChoice ? v -> chooseOnlyFapSource(creatorSource, v) : null);
             ZeroChillUi.styleSourceRailChip(chip, eromeChoice && choice == selected
