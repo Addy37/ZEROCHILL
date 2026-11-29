@@ -2,6 +2,7 @@ package com.webapp.crazyshit;
 
 import android.app.Activity;
 import android.app.Application;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -445,24 +446,28 @@ public class VisualRefreshTest {
         capture(root, "creator-gallery-avatar", 411, 891);
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300));
         View action = root.findViewWithTag("creator_favorite_compact");
+        ViewGroup avatarAction = ReflectionHelpers.getField(screen.get(), "compactCreatorAvatar");
+        View ring = avatarAction.findViewWithTag("creator_favorite_ring");
+        View avatar = avatarAction.findViewWithTag("creator_favorite_avatar");
+        View badge = action.findViewWithTag("creator_favorite_badge");
+        assertNotNull(ring);
+        assertNotNull(avatar);
+        assertNotNull(badge);
+        assertEquals("Return to creator profile", avatarAction.getContentDescription());
+        assertTrue(avatarAction.isClickable());
         for (int width : new int[] {320, 411, 600}) {
             capture(root, "creator-gallery-avatar-" + width, width, 891);
             assertEquals(View.VISIBLE, action.getVisibility());
+            assertEquals(View.VISIBLE, avatarAction.getVisibility());
             assertTrue(action.getWidth() >= BrowseUi.dp(screen.get(), 48));
             assertTrue(action.getHeight() >= BrowseUi.dp(screen.get(), 48));
             android.view.ViewGroup bar = (android.view.ViewGroup) action.getParent();
             assertTrue(action.getTop() >= bar.getPaddingTop());
             assertTrue(action.getBottom() <= bar.getHeight() - bar.getPaddingBottom());
-            for (String tag : new String[] {"creator_favorite_ring", "creator_favorite_avatar", "creator_favorite_badge"}) {
-                View part = action.findViewWithTag(tag);
-                android.graphics.Rect bounds = new android.graphics.Rect();
-                part.getDrawingRect(bounds);
-                ((android.view.ViewGroup) action).offsetDescendantRectToMyCoords(part, bounds);
-                int inset = BrowseUi.dp(screen.get(), 4);
-                assertTrue(tag, bounds.left >= inset && bounds.top >= inset);
-                assertTrue(tag, bounds.right <= action.getWidth() - inset
-                        && bounds.bottom <= action.getHeight() - inset);
-            }
+            assertCenteredArtwork(avatarAction, ring, BrowseUi.dp(screen.get(), 36));
+            assertCenteredArtwork((ViewGroup) ring, avatar, BrowseUi.dp(screen.get(), 30));
+            assertCenteredArtwork((ViewGroup) action, badge, BrowseUi.dp(screen.get(), 24));
+            assertTrue(avatar.getClipToOutline());
         }
         if (!action.isSelected()) action.performClick();
         assertTrue(action.isSelected());
@@ -470,7 +475,16 @@ public class VisualRefreshTest {
         appBar.setExpanded(true, false);
         capture(root, "creator-gallery-avatar-expanded", 411, 891);
         assertEquals(View.GONE, action.getVisibility());
+        assertEquals(View.GONE, avatarAction.getVisibility());
         screen.pause().stop().destroy();
+    }
+
+    private static void assertCenteredArtwork(ViewGroup target, View artwork, int size) {
+        assertSame(target, artwork.getParent());
+        assertEquals(size, artwork.getWidth());
+        assertEquals(size, artwork.getHeight());
+        assertEquals(target.getWidth() / 2f, (artwork.getLeft() + artwork.getRight()) / 2f, 1f);
+        assertEquals(target.getHeight() / 2f, (artwork.getTop() + artwork.getBottom()) / 2f, 1f);
     }
 
     @Test public void spotlightPopulatesInitiallyEmptyListDespiteSavedGridPreference() {
@@ -529,8 +543,9 @@ public class VisualRefreshTest {
         ReflectionHelpers.setField(panel, "scope", SearchPanel.Scope.ONLYFAP);
         ReflectionHelpers.setField(panel, "activeQuery", "Alex");
         ReflectionHelpers.callInstanceMethod(panel, "applyScopeAdapter");
+        OnlyFapResultSnapshot snapshot = OnlyFapResultSnapshot.EMPTY.append(Collections.singletonList(creator()));
         ReflectionHelpers.callInstanceMethod(panel, "publishCreators",
-                ReflectionHelpers.ClassParameter.from(List.class, Collections.singletonList(creator())));
+                ReflectionHelpers.ClassParameter.from(OnlyFapResultSnapshot.class, snapshot));
         OnlyFapCreatorSearchAdapter creators = ReflectionHelpers.getField(panel, "onlyFapAdapter");
         assertEquals(1, creators.getItemCount());
         View root = ((android.view.ViewGroup) screen.get().findViewById(android.R.id.content)).getChildAt(0);
@@ -539,16 +554,17 @@ public class VisualRefreshTest {
         capture(root, "creator-search-keyboard-space", 360, 380);
         RecyclerView suggestionList = ReflectionHelpers.getField(panel, "recycler");
         assertTrue(suggestionList.getHeight() - suggestionList.getPaddingTop() >= BrowseUi.dp(screen.get(), 104));
-        assertNotNull(suggestionList.findViewHolderForAdapterPosition(0));
+        RecyclerView.ViewHolder visibleCreator = suggestionList.findViewHolderForAdapterPosition(0);
+        assertNotNull(visibleCreator);
         GlassHeaderView scopes = ReflectionHelpers.getField(panel, "scopeSurface");
         GlassHeaderView header = ReflectionHelpers.getField(panel, "header");
         assertEquals(View.VISIBLE, scopes.getVisibility());
         assertTrue(scopes.sharesBackdropWith(header));
         assertTrue(scopes.usesHeaderGlass());
-        OnlyFapCreatorSearchAdapter.Holder row = creators.onCreateViewHolder(new RecyclerView(screen.get()), 0);
-        creators.onBindViewHolder(row, 0);
-        row.card.performClick();
-        assertEquals(NativeFeedBrowserActivity.class.getName(), shadowOf(screen.get()).getNextStartedActivity().getComponent().getClassName());
+        assertTrue(visibleCreator.itemView.performClick());
+        Intent opened = shadowOf(screen.get()).getNextStartedActivity();
+        assertEquals(NativeFeedBrowserActivity.class.getName(), opened.getComponent().getClassName());
+        assertEquals(creator().title, opened.getStringExtra(NativeFeedBrowserActivity.EXTRA_BUNKR_CREATOR_QUERY));
         screen.pause().stop().destroy();
     }
 }

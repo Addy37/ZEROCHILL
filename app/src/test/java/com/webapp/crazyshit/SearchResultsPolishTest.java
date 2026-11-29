@@ -148,7 +148,9 @@ public class SearchResultsPolishTest {
             var holder = adapter.onCreateViewHolder(new FrameLayout(host.get()), 0);
             adapter.onBindViewHolder(holder, 0);
             assertTrue(holder.avatar.getClipToOutline());
-            assertEquals(BrowseUi.dp(host.get(), 72), holder.avatar.getLayoutParams().width);
+            FrameLayout avatarFrame = (FrameLayout) holder.avatar.getParent();
+            assertEquals(BrowseUi.dp(host.get(), 72), avatarFrame.getLayoutParams().width);
+            assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, holder.avatar.getLayoutParams().width);
             assertEquals(17f, holder.name.getTextSize() / host.get().getResources().getDisplayMetrics().scaledDensity, .1f);
             assertEquals(BrowseUi.dp(host.get(), 36),
                     ((android.graphics.drawable.GradientDrawable) holder.avatar.getBackground()).getCornerRadius(), 1f);
@@ -190,12 +192,15 @@ public class SearchResultsPolishTest {
             creators.replace(Collections.singletonList(creator("A long creator name that wraps")));
             var creatorHolder = creators.onCreateViewHolder(new FrameLayout(host.get()), 0);
             creators.onBindViewHolder(creatorHolder, 0);
-            assertEquals(BrowseUi.dp(host.get(), 72), creatorHolder.avatar.getLayoutParams().height);
+            FrameLayout avatarFrame = (FrameLayout) creatorHolder.avatar.getParent();
+            assertEquals(BrowseUi.dp(host.get(), 72), avatarFrame.getLayoutParams().height);
+            assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, creatorHolder.avatar.getLayoutParams().height);
             assertEquals(BrowseUi.dp(host.get(), 104), creatorHolder.card.getMinimumHeight());
             assertEquals(BrowseUi.dp(host.get(), 48), creatorHolder.favorite.getLayoutParams().width);
             assertEquals(2, creatorHolder.name.getMaxLines());
             assertEquals(android.text.TextUtils.TruncateAt.END, creatorHolder.name.getEllipsize());
-            assertArtworkFits(host.get(), creatorHolder.card, creatorHolder.avatar);
+            assertArtworkFits(host.get(), creatorHolder.card, avatarFrame);
+            assertEquals(avatarFrame.getHeight(), creatorHolder.avatar.getHeight());
         } finally { adapter.close(); host.pause().stop().destroy(); }
     }
 

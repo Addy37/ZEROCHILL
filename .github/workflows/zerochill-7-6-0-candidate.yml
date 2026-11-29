@@ -102,14 +102,25 @@ jobs:
               }.items():
                   out.write(key+'='+value+'\n')
           PY
-      - name: Run complete debug unit suite and compile debug APK
-        if: matrix.variant == 'debug'
-        run: gradle --no-daemon -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64 :app:testDebugUnitTest :app:assembleDebug
-      - name: Run complete release unit suite and assemble one signed APK
-        if: matrix.variant == 'release'
-        run: >-
-          gradle --no-daemon -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64
-          :app:testReleaseUnitTest :app:assembleRelease
+      - name: Run complete ${{ matrix.variant }} unit suite and assemble APK
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/gradle-$VARIANT.log"
+          for attempt in 1 2 3; do
+            if gradle --no-daemon -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64 \
+              ":app:test${VARIANT^}UnitTest" ":app:assemble${VARIANT^}" 2>&1 | tee "$log"; then
+              exit 0
+            fi
+            if (( attempt == 3 )) || grep -Eq 'tests? completed, [1-9][0-9]* failed' "$log"; then
+              exit 1
+            fi
+            if ! grep -Eq "Could not (GET|HEAD) 'https://repo\\.maven\\.apache\\.org/[^']+'\\. Received status code 429" "$log"; then
+              exit 1
+            fi
+            sleep "$((attempt * 20))"
+          done
       - name: Remove signing material
         if: always() && matrix.variant == 'release'
         run: rm -f "$RUNNER_TEMP/zerochill-7-6-0-candidate.jks"

@@ -37,7 +37,7 @@ public final class MoreMenuLayoutTest {
                     action("Settings", 0, invoked), action("Account", 0, invoked),
                     action("Send feedback", 0, invoked), action("Support ZEROCHILL", 0, invoked));
             TextView downloadBadge = LandscapeMoreDialog.populateActions(activity, dialog, content, actions);
-            assertEquals(5, content.getChildCount());
+            assertEquals(6, content.getChildCount());
             assertEquals(View.GONE, downloadBadge.getVisibility());
             LinearLayout first = (LinearLayout) content.getChildAt(0);
             LinearLayout second = (LinearLayout) content.getChildAt(1);
@@ -54,8 +54,12 @@ public final class MoreMenuLayoutTest {
             TextView messageBadge = (TextView) ((FrameLayout) messages.getChildAt(0)).getChildAt(1);
             assertEquals("99+", messageBadge.getText().toString());
             assertEquals(View.VISIBLE, messageBadge.getVisibility());
-            LinearLayout feedback = (LinearLayout) content.getChildAt(3);
-            LinearLayout support = (LinearLayout) content.getChildAt(4);
+            LinearLayout smartCache = (LinearLayout) content.getChildAt(2);
+            LinearLayout cacheCopy = (LinearLayout) smartCache.getChildAt(1);
+            assertEquals("Smart Cache", ((TextView) cacheCopy.getChildAt(0)).getText().toString());
+            assertTrue(smartCache.isClickable());
+            LinearLayout feedback = (LinearLayout) content.getChildAt(4);
+            LinearLayout support = (LinearLayout) content.getChildAt(5);
             assertEquals("Send feedback", ((TextView) feedback.getChildAt(1)).getText().toString());
             assertEquals("Support ZEROCHILL", ((TextView) support.getChildAt(1)).getText().toString());
             dialog.setContentView(content);
@@ -63,6 +67,12 @@ public final class MoreMenuLayoutTest {
             assertTrue(first.getChildAt(0).performClick());
             assertEquals(1, invoked.get());
             assertTrue(!dialog.isShowing());
+            for (View secondary : new View[]{feedback, support}) {
+                dialog.show();
+                assertTrue(secondary.performClick());
+                assertTrue(!dialog.isShowing());
+            }
+            assertEquals(3, invoked.get());
         }
     }
 

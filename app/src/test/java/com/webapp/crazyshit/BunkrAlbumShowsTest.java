@@ -2,9 +2,7 @@ package com.webapp.crazyshit;
 
 import android.app.Application;
 import android.content.Intent;
-import android.view.View;
 import android.widget.TextView;
-import androidx.recyclerview.widget.ConcatAdapter;
 import androidx.recyclerview.widget.RecyclerView;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -39,13 +37,10 @@ public class BunkrAlbumShowsTest {
         NativeFeedBrowserActivity browser = browser();
         ReflectionHelpers.callInstanceMethod(browser, "replaceBunkrItems",
                 ReflectionHelpers.ClassParameter.from(List.class, java.util.Collections.singletonList(video)));
-        NativeFeedAdapter adapter = ReflectionHelpers.getField(browser, "adapter");
-        RecyclerView recycler = ReflectionHelpers.getField(browser, "recycler");
-        NativeFeedAdapter.Holder holder = adapter.onCreateViewHolder(recycler, NativeFeedAdapter.VIEW_LIST);
-        adapter.onBindViewHolder(holder, 0);
-        assertEquals("My Trip S01E03 7.5 1080p", holder.title.getText().toString());
+        BunkrGalleryAdapter adapter = ReflectionHelpers.getField(browser, "albumGridAdapter");
+        assertEquals(1, adapter.size());
+        assertEquals(video.url, adapter.snapshot().get(0).url);
         assertEquals("My_Trip.S01E03_7.5_1080p.MP4", video.title);
-        adapter.close();
     }
 
     @Test public void originalFilenameRemainsAvailableAndCopyable() {
@@ -61,7 +56,6 @@ public class BunkrAlbumShowsTest {
         android.content.ClipboardManager clipboard = (android.content.ClipboardManager)
                 browser.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
         assertEquals(video.title, clipboard.getPrimaryClip().getItemAt(0).getText().toString());
-        ((NativeFeedAdapter) ReflectionHelpers.getField(browser, "adapter")).close();
     }
 
     @Implements(value = BunkrRepository.class, isInAndroidSdk = false)
@@ -95,7 +89,7 @@ public class BunkrAlbumShowsTest {
         return browser;
     }
 
-    @Test public void albumReusesShowsRangesAndPicturesStayOutOfEpisodes() {
+    @Test public void albumGridFiltersPicturesAndKeepsVideosInPlaybackOrder() {
         NativeFeedBrowserActivity browser = browser();
         NativeContentItem image = file("image", "Picture", "photo");
         List<NativeContentItem> files = new ArrayList<>();
@@ -112,24 +106,25 @@ public class BunkrAlbumShowsTest {
         assertEquals(24, episodes.size());
         assertTrue(episodes.stream().allMatch(NativeContentItem::isVideo));
         assertEquals(files.get(1).url, episodes.get(0).url);
-        NativeFeedAdapter adapter = ReflectionHelpers.getField(browser, "adapter");
-        assertEquals(10, adapter.getItemCount());
+        BunkrGalleryAdapter adapter = ReflectionHelpers.getField(browser, "albumGridAdapter");
+        assertEquals(25, adapter.size());
         RecyclerView recycler = ReflectionHelpers.getField(browser, "recycler");
-        assertTrue(recycler.getAdapter() instanceof ConcatAdapter);
-        ReflectionHelpers.callInstanceMethod(browser, "applyEpisodeRange",
-                ReflectionHelpers.ClassParameter.from(boolean.class, false),
-                ReflectionHelpers.ClassParameter.from(int.class, 22));
-        assertEquals(4, adapter.getItemCount());
-        TextView pictures = ReflectionHelpers.getField(browser, "albumImagesAction");
-        assertEquals(View.VISIBLE, pictures.getVisibility());
-        assertEquals("Pictures · 1", pictures.getText().toString());
-        pictures.performClick();
+        assertSame(adapter, recycler.getAdapter());
+        TextView[] filters = ReflectionHelpers.getField(browser, "albumMediaButtons");
+        assertEquals("Pictures 1", filters[AlbumMediaPresentation.PICTURES].getText().toString());
+        filters[AlbumMediaPresentation.PICTURES].performClick();
+        assertEquals(1, adapter.size());
+        assertEquals(image.url, adapter.snapshot().get(0).url);
+        filters[AlbumMediaPresentation.VIDEOS].performClick();
+        assertEquals(24, adapter.size());
+        assertTrue(adapter.snapshot().stream().allMatch(NativeContentItem::isVideo));
+        filters[AlbumMediaPresentation.PICTURES].performClick();
+        ReflectionHelpers.callInstanceMethod(browser, "openAlbumPictures");
         Intent viewer = shadowOf(browser).getNextStartedActivity();
         assertEquals(BunkrGalleryActivity.class.getName(), viewer.getComponent().getClassName());
         assertEquals(BunkrGalleryActivity.FILTER_PICTURES,
                 viewer.getStringExtra(BunkrGalleryActivity.EXTRA_MEDIA_FILTER));
         assertEquals(image.url, viewer.getStringExtra(BunkrGalleryActivity.EXTRA_INITIAL_URL));
-        adapter.close();
     }
 
     @Test public void orderedAlbumSessionCrossesTheCompactIntentLimitAndNeverPlaysImages() {
@@ -158,7 +153,6 @@ public class BunkrAlbumShowsTest {
         NativeFeedBrowserActivity browser = browser();
         ReflectionHelpers.setField(browser, "creatorQuery", "Creator");
         assertFalse((boolean) ReflectionHelpers.callInstanceMethod(browser, "isBunkrAlbum"));
-        ((NativeFeedAdapter) ReflectionHelpers.getField(browser, "adapter")).close();
     }
 
     @Test @Config(shadows = AlbumPages.class)

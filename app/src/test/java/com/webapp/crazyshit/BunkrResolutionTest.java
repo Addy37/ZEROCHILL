@@ -48,6 +48,9 @@ public class BunkrResolutionTest {
         static int pageRequests;
         static int pageStatus;
         static boolean transportFails;
+        static String indexBody;
+        static int indexStatus;
+        static int indexRequests;
         @Implementation protected static Connection connect(String url) {
             Map<String, String> headers = new LinkedHashMap<>();
             return (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(),
@@ -62,7 +65,13 @@ public class BunkrResolutionTest {
                             headers.put((String) args[0], (String) args[1]);
                         if ("execute".equals(method.getName())) {
                             final String response;
-                            if (url.contains("/sign?")) {
+                            if (url.startsWith("https://bunkrsearch.link/api/search?")) {
+                                indexRequests++;
+                                if (indexStatus != 0 && indexStatus != 200)
+                                    throw new HttpStatusException("index denied", indexStatus, url);
+                                if (transportFails) throw new IOException("connection timed out");
+                                response = indexBody;
+                            } else if (url.contains("/sign?")) {
                                 signRequests++;
                                 signRequest = url;
                                 signHeaders = headers;
@@ -75,10 +84,11 @@ public class BunkrResolutionTest {
                                 if (!legacyWorks && !legacyChallenge) throw new IOException("legacy unavailable");
                                 response = legacyChallenge ? "<title>Checkpoint Sentinel</title>Verify you are human"
                                         : "{\"url\":\"https://legacy.cdn.cr/old.mp4\"}";
-                            } else throw new IOException("legacy unavailable");
+                            } else throw new AssertionError("Unexpected request: " + url);
                             return Proxy.newProxyInstance(Connection.Response.class.getClassLoader(),
                                     new Class<?>[]{Connection.Response.class}, (r, m, a) ->
-                                            "body".equals(m.getName()) ? response : null);
+                                            "body".equals(m.getName()) || "readBody".equals(m.getName())
+                                                    ? response : "statusCode".equals(m.getName()) ? 200 : null);
                         }
                         if (method.getReturnType().isInstance(proxy)) return proxy;
                         return null;
@@ -97,6 +107,9 @@ public class BunkrResolutionTest {
         Wire.pageRequests = 0;
         Wire.pageStatus = 0;
         Wire.transportFails = false;
+        Wire.indexBody = "{\"page\":1,\"pages\":0,\"results\":[]}";
+        Wire.indexStatus = 0;
+        Wire.indexRequests = 0;
         Wire.legacyWorks = false;
         Wire.signHeaders = new LinkedHashMap<>();
         Wire.html = "<h1>Example.mp4</h1><div data-file-id='123'></div><script>"
@@ -135,11 +148,12 @@ public class BunkrResolutionTest {
 
     @Test public void deniedSearchIsNotAutomaticallyRetried() {
         for (int status : new int[]{401, 403, 429}) {
-            Wire.pageRequests = 0;
-            Wire.pageStatus = status;
+            Wire.indexRequests = 0;
+            Wire.indexStatus = status;
             assertThrows(HttpStatusException.class, () ->
                     new BunkrRepository().searchAlbums(null, "example", 1));
-            assertEquals(1, Wire.pageRequests);
+            assertEquals(1, Wire.indexRequests);
+            assertEquals(0, Wire.pageRequests);
         }
     }
 
@@ -302,11 +316,12 @@ public class BunkrResolutionTest {
         assertEquals(1, Wire.legacyRequests);
     }
 
-    @Test public void transportFailureStillUsesBoundedSearchRetry() {
+    @Test public void indexTransportFailureDoesNotFallBackToRetiredBalbumsSearch() {
         Wire.transportFails = true;
         assertThrows(IOException.class, () ->
                 new BunkrRepository().searchAlbums(null, "example", 1));
-        assertEquals(2, Wire.pageRequests);
+        assertEquals(1, Wire.indexRequests);
+        assertEquals(0, Wire.pageRequests);
     }
 
     @Test public void legacyEmbeddedVideoStillWorks() throws Exception {
@@ -316,31 +331,34 @@ public class BunkrResolutionTest {
     }
 
     @Test public void browserChallengeIsNotReportedAsNoSearchResults() {
-        Wire.html = "<html><head><title>Checkpoint Sentinel</title></head><body>"
+        Wire.indexBody = "<html><head><title>Checkpoint Sentinel</title></head><body>"
                 + "Verify you are human before continuing.</body></html>";
         assertThrows(IOException.class, () ->
                 new BunkrRepository().searchAlbums(null, "example", 1));
-        assertEquals(1, Wire.pageRequests);
+        assertEquals(1, Wire.indexRequests);
+        assertEquals(0, Wire.pageRequests);
     }
 
     @Test public void currentSentinelTitleWithSeparatorIsNotAnEmptySearch() {
-        Wire.html = "<html><title>Checkpoint | Sentinel</title><body>Security checkpoint</body></html>";
+        Wire.indexBody = "<html><title>Checkpoint | Sentinel</title><body>Security checkpoint</body></html>";
         assertThrows(IOException.class, () ->
                 new BunkrRepository().searchAlbums(null, "sample", 1));
-        assertEquals(1, Wire.pageRequests);
+        assertEquals(1, Wire.indexRequests);
+        assertEquals(0, Wire.pageRequests);
     }
 
     @Test public void maintenance503PageIsNotReportedAsNoSearchResults() {
-        Wire.html = "<html><head><title>503 Service unavailable | BUNKR</title></head><body>"
+        Wire.indexBody = "<html><head><title>503 Service unavailable | BUNKR</title></head><body>"
                 + "Our servers are currently under heavy load.</body></html>";
         assertThrows(IOException.class, () ->
                 new BunkrRepository().searchAlbums(null, "example", 1));
     }
 
     @Test public void ordinaryEmptySearchCanStillReturnZeroResults() throws Exception {
-        Wire.html = "<html><head><title>Bunkr Albums</title></head>"
-                + "<body><p>No matches found</p></body></html>";
+        Wire.indexBody = "{\"page\":1,\"pages\":0,\"total\":0,\"results\":[]}";
         assertTrue(new BunkrRepository().searchAlbums(null, "example", 1).isEmpty());
+        assertEquals(1, Wire.indexRequests);
+        assertEquals(0, Wire.pageRequests);
     }
 
     @Test public void constrainedBunkrCdnIsNotPrewarmed() {
