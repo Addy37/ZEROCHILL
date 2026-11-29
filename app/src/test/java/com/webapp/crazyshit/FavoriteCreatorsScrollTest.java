@@ -237,11 +237,16 @@ public class FavoriteCreatorsScrollTest {
         try (ActivityController<CreatorsActivity> controller = Robolectric.buildActivity(CreatorsActivity.class).setup()) {
             CreatorsActivity activity = controller.get();
             RecyclerView grid = grid(activity);
-            RecyclerView.Adapter adapter = grid.getAdapter();
-            RecyclerView.ViewHolder holder = adapter.createViewHolder(grid, 0);
-            adapter.bindViewHolder(holder, 0);
-            holder.itemView.performClick();
+            // Navigation must originate from a real attached card with a valid adapter position.
+            // Manually binding a detached holder leaves NO_POSITION by design.
+            grid.forceLayout();
+            layout(grid);
+            RecyclerView.ViewHolder holder = grid.findViewHolderForAdapterPosition(0);
+            assertNotNull("Favorite card must be attached", holder);
+            assertEquals(0, holder.getBindingAdapterPosition());
+            assertTrue(holder.itemView.performClick());
             Intent launched = shadowOf(activity).getNextStartedActivity();
+            assertNotNull("Tapping a valid favorite opens its gallery", launched);
             assertTrue(CreatorGalleryTransition.isScoped(launched));
             assertEquals(OnlyFapGalleryActivity.class.getName(), launched.getComponent().getClassName());
             assertEquals(id, launched.getStringExtra(NativeFeedBrowserActivity.EXTRA_CREATOR_GALLERY_SESSION));
