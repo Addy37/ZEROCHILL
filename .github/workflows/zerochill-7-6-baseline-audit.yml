@@ -1,0 +1,75 @@
+name: ZEROCHILL 7.6 failed-test baseline audit
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  baseline:
+    if: github.repository == 'Addy37/ZEROCHILL' && github.head_ref == 'audit/7.6-regression-baseline' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: current-main
+            ref: 49cd067d68b8b7d456dcd9210bb6dd33332a6895
+            version: '7.5.1'
+            code: '7005100'
+          - label: public-7.5.1
+            ref: v7.5.1
+            version: '7.5.1'
+            code: '7005100'
+    env:
+      APP_VERSION_NAME: ${{ matrix.version }}
+      APP_VERSION_CODE: ${{ matrix.code }}
+      ZEROCHILL_V7_TRAFFIC: 'true'
+      SUPABASE_URL: https://aavjpykssueavbseqdlf.supabase.co
+      SUPABASE_PUBLISHABLE_KEY: sb_publishable_oSQALszxzeeHxDwEeclucA_5dGEpOLs
+      FEEDBACK_ANON_KEY: sb_publishable_oSQALszxzeeHxDwEeclucA_5dGEpOLs
+      FEEDBACK_ENDPOINT: https://aavjpykssueavbseqdlf.supabase.co/functions/v1/dynamic-api
+      SOURCE_CONFIG_ENDPOINT: https://aavjpykssueavbseqdlf.supabase.co/functions/v1/app-config
+      ANALYTICS_ENDPOINT: ''
+      ANALYTICS_V2_ENDPOINT: ''
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - name: Identify exact baseline
+        run: git rev-parse HEAD
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            21
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - run: sdkmanager 'platforms;android-35' 'platforms;android-36' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.11.1'
+          cache-provider: basic
+      - name: Reproduce failed test classes without release preparation changes
+        run: >-
+          gradle --no-daemon -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64
+          :app:testDebugUnitTest
+          --tests '*BunkrAlbumShowsTest'
+          --tests '*BunkrResolutionTest'
+          --tests '*LibraryCollectionTest'
+          --tests '*MoreMenuLayoutTest'
+          --tests '*SearchResultsPolishTest'
+          --tests '*VisualRefreshTest'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: baseline-${{ matrix.label }}
+          path: |
+            app/build/test-results/testDebugUnitTest/
+            app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: warn
+          retention-days: 14
