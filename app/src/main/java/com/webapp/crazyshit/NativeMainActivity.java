@@ -94,9 +94,8 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
     private MainPagerAdapter primaryPagerAdapter;
     private AppUpdater appUpdater;
     private boolean whatsNewPending;
-    private boolean foregroundForWhatsNew;
-    private boolean continuePromptsAfterAppearance;
-    private boolean waitingForAppearance;
+    private boolean foregroundForGuidance;
+    private boolean startupContentReady;
     private boolean chaosClearDisplay;
     private NavigationMotionController navigationMotion;
     private float contentDownX;
@@ -107,12 +106,13 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
     private Screen screen = Screen.CHAOS;
     private int renderedPrimaryPage = -1;
     private final Runnable ratingPromptCheck = () -> {
-        if (WhatsNewDialog.visible(this) || shouldOfferWhatsNew()) return;
+        if (!startupContentReady || !WhatsNewPolicy.allowsAutomaticDisplay(getIntent())
+                || this.searchPanel != null || hasPendingStartupNotice() || WhatsNewDialog.visible(this)) return;
         if (screen != Screen.CHAOS || primaryPager == null
                 || currentPrimaryPage() != MainPagerAdapter.PAGE_CHAOS
                 || chaosClearDisplay
                 || (miniPlayer != null && miniPlayer.isVisible())) return;
-        RatingFeedbackPrompt.maybeShow(this);
+        GuidedPopups.offer(this, () -> RatingFeedbackPrompt.maybeShow(this));
     };
     private String feedBaseUrl = CrazyShitRepository.HOME;
     private String feedTitle = "Home";
@@ -132,7 +132,6 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         whatsNewPending = WhatsNewPolicy.pending(this);
-        continuePromptsAfterAppearance = state != null && state.getBoolean("continue_prompts_after_appearance", false);
         appliedAppearanceColors = AppearanceTheme.colorSignature(this);
         long activityStartedAt = android.os.SystemClock.elapsedRealtime();
         AppPerformance.startup("main");
@@ -168,64 +167,44 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         showPrimaryPage(startPage);
         dispatchLauncherShortcut();
 
-        // Offer only after normal launcher entry; content/preloading has already started.
-        if (shouldOfferWhatsNew() || WhatsNewDialog.visible(this)) {
-            overlayRoot.post(this::offerWhatsNew);
-            return;
-        }
-
-        offerExistingStartupPrompts();
+        startupContentReady = true;
+        overlayRoot.post(this::offerStartupGuidance);
     }
 
-    private void offerExistingStartupPrompts() {
-        boolean shortcutLaunch = getIntent() != null
-                && AppShortcuts.isShortcutAction(getIntent().getAction());
-        if (!shortcutLaunch && ZeroChillAccountMigrationNotice.shouldShow(this) && overlayRoot != null) {
-            overlayRoot.postDelayed(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                boolean shown = ZeroChillAccountMigrationNotice.maybeShow(this, () -> {
-                    NotificationCoordinator.maybeOfferPermission(this);
-                    scheduleRatingPromptCheck();
-                });
-                if (!shown) {
-                    NotificationCoordinator.maybeOfferPermission(this);
-                    scheduleRatingPromptCheck();
-                }
-            }, 650L);
-            return;
-        }
-        // The 4.3 signup prompt is obsolete after the 7.0 backend migration.
-        if (!BuildConfig.ZEROCHILL_V7_TRAFFIC && !shortcutLaunch
-                && ZeroChillIdUpgradeAnnouncement.shouldShow(this) && overlayRoot != null) {
-            overlayRoot.postDelayed(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                boolean shown = ZeroChillIdUpgradeAnnouncement.maybeShow(this, () -> {
-                    NotificationCoordinator.maybeOfferPermission(this);
-                    scheduleRatingPromptCheck();
-                });
-                if (!shown) {
-                    NotificationCoordinator.maybeOfferPermission(this);
-                    scheduleRatingPromptCheck();
-                }
-            }, 650L);
-            return;
-        }
+    private boolean hasPendingStartupNotice() {
+        return WhatsNewPolicy.allowsAutomaticDisplay(getIntent())
+                && (ZeroChillAccountMigrationNotice.shouldShow(this)
+                || (!BuildConfig.ZEROCHILL_V7_TRAFFIC && ZeroChillIdUpgradeAnnouncement.shouldShow(this))
+                || shouldOfferWhatsNew());
+    }
 
-        NotificationCoordinator.maybeOfferPermission(this);
-        scheduleRatingPromptCheck();
+    private void offerStartupGuidance() {
+        if (!startupContentReady || !foregroundForGuidance || !AccessNoticeDialog.isAccepted(this)
+                || !WhatsNewPolicy.allowsAutomaticDisplay(getIntent())
+                || !GuidedPopups.canOffer(this) || searchPanel != null
+                || WhatsNewDialog.visible(this)) return;
+        if (ZeroChillAccountMigrationNotice.shouldShow(this)
+                && GuidedPopups.offer(this, () -> ZeroChillAccountMigrationNotice.maybeShow(this, () -> {}))) return;
+        if (!BuildConfig.ZEROCHILL_V7_TRAFFIC && ZeroChillIdUpgradeAnnouncement.shouldShow(this)
+                && GuidedPopups.offer(this, () -> ZeroChillIdUpgradeAnnouncement.maybeShow(this, () -> {}))) return;
+        if (shouldOfferWhatsNew() && GuidedPopups.offer(this, () -> WhatsNewDialog.show(this, true))) return;
+        GuidedPopups.offer(this, () -> NotificationCoordinator.maybeOfferPermission(this));
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        if (!WhatsNewPolicy.allowsAutomaticDisplay(intent)) WhatsNewDialog.deferAutomatic(this);
+        if (!WhatsNewPolicy.allowsAutomaticDisplay(intent)) {
+            WhatsNewDialog.deferAutomatic(this);
+            GuidedPopups.defer(this);
+        }
         if (!AccessNoticeDialog.isAccepted(this)) {
             return;
         }
         showPrimaryPage(MainPagerAdapter.PAGE_CHAOS);
         dispatchLauncherShortcut();
-        offerWhatsNew();
+        offerStartupGuidance();
     }
 
     private boolean shouldOfferWhatsNew() {
@@ -234,34 +213,20 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
                 && AccessNoticeDialog.isAccepted(this) && !StartupWizardPolicy.shouldShow(this);
     }
 
-    private void offerWhatsNew() {
-        if (!foregroundForWhatsNew) return;
-        if (!WhatsNewPolicy.allowsAutomaticDisplay(getIntent())) {
-            WhatsNewDialog.deferAutomatic(this);
-            return;
-        }
-        if (shouldOfferWhatsNew()) WhatsNewDialog.show(this, true);
-    }
-
     @Override protected void onPostResume() {
         super.onPostResume();
-        foregroundForWhatsNew = true;
-        offerWhatsNew();
-        if (continuePromptsAfterAppearance && !waitingForAppearance) {
-            continuePromptsAfterAppearance = false;
-            if (WhatsNewPolicy.allowsAutomaticDisplay(getIntent())) offerExistingStartupPrompts();
-        }
+        foregroundForGuidance = true;
+        if (WhatsNewDialog.visible(this)) GuidedPopups.recordInterruption();
+        offerStartupGuidance();
     }
 
-    void onWhatsNewAcknowledged(boolean customize) {
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused && overlayRoot != null) overlayRoot.post(this::offerStartupGuidance);
+    }
+
+    void onWhatsNewAcknowledged() {
         whatsNewPending = false;
-        if (!WhatsNewPolicy.allowsAutomaticDisplay(getIntent())) return;
-        continuePromptsAfterAppearance = true;
-        waitingForAppearance = customize;
-        if (foregroundForWhatsNew && !customize) {
-            continuePromptsAfterAppearance = false;
-            offerExistingStartupPrompts();
-        }
     }
 
     private void buildUi() {
@@ -1686,7 +1651,6 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
-        state.putBoolean("continue_prompts_after_appearance", continuePromptsAfterAppearance);
         if (searchPanel != null) {
             Bundle searchState = new Bundle();
             searchState.putString("scope", isOnlyFapSearchContext() ? "bunkr" : "");
@@ -1702,8 +1666,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
     protected void onPause() {
         if (bottomNavigation != null) bottomNavigation.endSquareDrag(true);
         if (tabReveal != null) tabReveal.cancel();
-        foregroundForWhatsNew = false;
-        waitingForAppearance = false;
+        foregroundForGuidance = false;
         super.onPause();
         if (headerProfileAvatar != null) headerProfileAvatar.pause();
         if (overlayRoot != null) overlayRoot.removeCallbacks(ratingPromptCheck);

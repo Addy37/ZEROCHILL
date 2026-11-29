@@ -27,6 +27,7 @@ public final class SmartCacheActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final java.util.concurrent.ExecutorService io = java.util.concurrent.Executors.newSingleThreadExecutor();
     private LinearLayout cards, dashboard;
+    private View introduction;
     private boolean showingSettings;
     private TextView usage, readyCount, preparingCount, pauseAll, headline, batteryStatus;
     private SmartCacheProgressView storage;
@@ -68,9 +69,16 @@ public final class SmartCacheActivity extends Activity {
         back.setContentDescription("Back");
         header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
         header.addView(text("Smart Cache", 24, ink, true), new LinearLayout.LayoutParams(0, -2, 1));
+        TextView help = action("?", () -> {
+            SmartCacheGuide.showHelp(this, true);
+            if (introduction != null) introduction.setVisibility(View.GONE);
+        });
+        help.setContentDescription("Smart Cache help");
+        header.addView(help, new LinearLayout.LayoutParams(dp(48), dp(48)));
         TextView gear = action("⚙", this::showSettings);
         gear.setTextSize(24);
         gear.setContentDescription("Smart Cache settings");
+        gear.setTooltipText("Change when galleries prepare");
         header.addView(gear, new LinearLayout.LayoutParams(dp(48), dp(48)));
         root.addView(header);
         ScrollView scroll = new ScrollView(this);
@@ -107,6 +115,7 @@ public final class SmartCacheActivity extends Activity {
             refresh();
         });
         pauseAll.setTextSize(22);
+        pauseAll.setTooltipText("Pause or resume background preparation");
         top.addView(pauseAll,new LinearLayout.LayoutParams(dp(44),dp(44)));
         LinearLayout adaptive=vertical();adaptive.setPadding(dp(12),dp(10),dp(12),dp(10));
         GradientDrawable adaptiveBg=new GradientDrawable();adaptiveBg.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(accent,20));adaptiveBg.setCornerRadius(dp(14));adaptive.setBackground(adaptiveBg);
@@ -117,6 +126,9 @@ public final class SmartCacheActivity extends Activity {
         adaptiveDetail=text("Waiting for preparation",12,muted,false);adaptive.addView(adaptiveDetail);
         LinearLayout.LayoutParams adaptiveParams=new LinearLayout.LayoutParams(-1,-2);adaptiveParams.topMargin=dp(12);overview.addView(adaptive,adaptiveParams);
         body.addView(overview);
+        introduction = buildIntroduction();
+        introduction.setVisibility(View.GONE);
+        body.addView(introduction);
         cards = vertical();
         body.addView(cards);
         TextView add = action("+  Add galleries", this::chooseGalleries);
@@ -126,6 +138,25 @@ public final class SmartCacheActivity extends Activity {
         body.addView(add, addParams);
         setContentView(root);
         ViewCompat.requestApplyInsets(root);
+    }
+
+    private View buildIntroduction() {
+        LinearLayout intro = card();
+        intro.addView(text("Get galleries ready", 16, ink, true));
+        intro.addView(text(SmartCacheGuide.INTRO + " " + SmartCacheGuide.PREPARE, 14, muted, false));
+        LinearLayout actions = horizontal();
+        TextView help = action("How it works", () -> {
+            SmartCacheGuide.showHelp(this, true);
+            intro.setVisibility(View.GONE);
+        });
+        TextView done = action("Got it", () -> {
+            SmartCacheGuide.markIntroduced(this);
+            intro.setVisibility(View.GONE);
+        });
+        actions.addView(help, new LinearLayout.LayoutParams(0, dp(48), 1));
+        actions.addView(done, new LinearLayout.LayoutParams(0, dp(48), 1));
+        intro.addView(actions);
+        return intro;
     }
 
     @Override protected void onResume() { super.onResume(); updateBatteryStatus(); SmartCacheAutomation.kick(this); GalleryIndexScheduler.kick(this); ui.removeCallbacks(tick); ui.post(tick); }
@@ -316,6 +347,7 @@ public final class SmartCacheActivity extends Activity {
             });
         }
         ArrayList<JSONObject> tasks = GalleryIndexWorker.records(this);
+        introduction.setVisibility(SmartCacheGuide.offerDashboardIntro(this, !tasks.isEmpty()) ? View.VISIBLE : View.GONE);
         tasks.sort((a,b) -> {
             int order = Boolean.compare(b.optBoolean("pinned"), a.optBoolean("pinned"));
             return order != 0 ? order : Long.compare(b.optLong("lastAccess", b.optLong("created")), a.optLong("lastAccess", a.optLong("created")));

@@ -164,9 +164,6 @@ public class SettingsActivity extends ComponentActivity {
                 this::showBlockedShitTokCreators
         );
 
-        addAction(updates, "What’s New", "Highlights for your installed version.", "",
-                () -> WhatsNewDialog.show(this, false));
-
         SettingsComposeScreen.Section appearance = addGroup("Appearance");
         addAction(
                 appearance,
@@ -185,8 +182,15 @@ public class SettingsActivity extends ComponentActivity {
         SettingsComposeScreen.Section about = addGroup("About ZEROCHILL");
         addAction(about, "Feedback & support", "Send feedback or view your existing conversations.", "",
                 () -> startActivity(new Intent(this, FeedbackActivity.class)));
+        SettingsComposeScreen.Section guides = addGroup("Help & guides");
+        addAction(guides, "What’s New", "Highlights for your installed version.", "",
+                () -> WhatsNewDialog.show(this, false));
+        addAction(guides, "Smart Cache help", "Gallery preparation, automatic options and storage limits.", "",
+                () -> SmartCacheGuide.showHelp(this, false));
+        addAction(guides, "Gestures & playback", "ShitTok, player and gallery controls.", "",
+                () -> GestureGuideDialog.show(this));
         addAction(
-                about,
+                guides,
                 "Startup tour",
                 "Replay the ZEROCHILL introduction without resetting your data.",
                 "",

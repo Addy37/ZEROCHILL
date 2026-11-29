@@ -119,14 +119,15 @@ final class RatingFeedbackPrompt {
                 && (lastErrorAt <= 0L || now - lastErrorAt >= ERROR_COOLDOWN_MS);
     }
 
-    static synchronized void maybeShow(Activity activity) {
-        if (activity == null || activity.isFinishing() || showing || !isEligible(activity)) return;
-        if (Build.VERSION.SDK_INT >= 17 && activity.isDestroyed()) return;
+    static synchronized boolean maybeShow(Activity activity) {
+        if (activity == null || activity.isFinishing() || showing || !isEligible(activity)) return false;
+        if (Build.VERSION.SDK_INT >= 17 && activity.isDestroyed()) return false;
         View decor = activity.getWindow().getDecorView();
-        if (!decor.hasWindowFocus()) return;
+        if (!decor.hasWindowFocus()) return false;
         showing = true;
         markOffered(activity);
         showDialog(activity);
+        return true;
     }
 
     static void markFeedbackSubmitted(Context context) {
@@ -199,7 +200,9 @@ final class RatingFeedbackPrompt {
         dialog.setOnDismissListener(ignored -> showing = false);
         dialog.setContentView(panel);
         dialog.setCanceledOnTouchOutside(true);
+        dialog.setOwnerActivity(activity);
         dialog.show();
+        GuidedPopups.track(dialog);
 
         Window window = dialog.getWindow();
         if (window == null) return;

@@ -71,6 +71,7 @@ public final class CrazyShitApplication extends Application implements androidx.
 
             @Override
             public void onActivityStarted(Activity activity) {
+                GuidedPopups.activityStarted(activity);
                 RatingFeedbackPrompt.onActivityStarted(activity);
                 AnalyticsTracker.onStarted(activity);
                 AppPerformance.started(activity);
@@ -98,6 +99,7 @@ public final class CrazyShitApplication extends Application implements androidx.
 
             @Override
             public void onActivityStopped(Activity activity) {
+                GuidedPopups.activityStopped(activity);
                 RatingFeedbackPrompt.onActivityStopped(activity);
                 AnalyticsTracker.onStopped(activity);
                 AppPerformance.stopped(activity);

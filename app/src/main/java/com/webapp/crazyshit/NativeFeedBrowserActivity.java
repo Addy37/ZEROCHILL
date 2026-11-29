@@ -1791,7 +1791,7 @@ public class NativeFeedBrowserActivity extends Activity {
     }
 
     private void markCacheTipSeen(){
-        getSharedPreferences("smart_cache_settings",0).edit().putBoolean("creator_prepare_tip_seen_v1",true).apply();
+        getSharedPreferences("smart_cache_settings",0).edit().putBoolean(SmartCacheGuide.LEGACY_CREATOR_TIP, true).apply();
     }
 
     private void dismissCacheTip(){
@@ -1800,7 +1800,7 @@ public class NativeFeedBrowserActivity extends Activity {
 
     private void maybeShowCacheTip(){
         if(cacheTip!=null||galleryIndexAction==null||!galleryIndexAction.isShown()||!hasWindowFocus()
-                ||isFinishing()||isDestroyed()||getSharedPreferences("smart_cache_settings",0).getBoolean("creator_prepare_tip_seen_v1",false))return;
+                ||!GuidedPopups.canOffer(this)||SmartCacheGuide.introduced(this))return;
         android.graphics.Rect visible=new android.graphics.Rect();
         if(!galleryIndexAction.getGlobalVisibleRect(visible)||visible.height()<galleryIndexAction.getHeight())return;
         LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
@@ -1809,9 +1809,9 @@ public class NativeFeedBrowserActivity extends Activity {
         background.setColor(AppearanceTheme.surface(this));background.setCornerRadius(dp(18));
         background.setStroke(dp(1),AppearanceTheme.accent(this));panel.setBackground(background);
         int ink=AppearanceTheme.isLight(this)?Color.BLACK:Color.WHITE;
-        TextView heading=text("Less waiting. More watching.",15,ink);
+        TextView heading=text("Prepare this gallery", 15, ink);
         heading.setTypeface(null,android.graphics.Typeface.BOLD);panel.addView(heading);
-        TextView hint=text("Prepare this gallery in the background for faster browsing.",13,ink);
+        TextView hint=text("Smart Cache prepares items and previews in the background.", 13, ink);
         hint.setPadding(0,dp(6),0,0);panel.addView(hint);
         TextView done=text("Got it",14,AppearanceTheme.accent(this));done.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
         done.setOnClickListener(v->dismissCacheTip());panel.addView(done,new LinearLayout.LayoutParams(-1,dp(44)));
@@ -1821,7 +1821,13 @@ public class NativeFeedBrowserActivity extends Activity {
         popup.setOutsideTouchable(true);popup.setElevation(dp(8));popup.setClippingEnabled(true);
         popup.setOnDismissListener(()->{if(cacheTip==popup)cacheTip=null;});
         cacheTip=popup;
-        try {popup.showAsDropDown(galleryIndexAction,0,dp(4));markCacheTipSeen();}
+        try {
+            popup.showAsDropDown(galleryIndexAction, 0, dp(4));
+            if (popup.isShowing()) {
+                markCacheTipSeen();
+                GuidedPopups.recordInterruption();
+            }
+        }
         catch(android.view.WindowManager.BadTokenException ignored){cacheTip=null;}
     }
 
@@ -3840,9 +3846,6 @@ public class NativeFeedBrowserActivity extends Activity {
         }
         applyLayout();
         maybePrefetchShowEpisodes();
-        if (isCreatorGallery() && !creatorAvatarPickerMode) {
-            PawchivePreviewNotice.maybeShow(this, fapelloProfileUrl);
-        }
     }
 
     @Override
@@ -3850,6 +3853,13 @@ public class NativeFeedBrowserActivity extends Activity {
         if (creatorProfile != null) creatorProfile.setActive(false);
         if (creatorGalleryReveal != null) creatorGalleryReveal.cancelAndShow();
         super.onStop();
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused && isCreatorGallery() && !creatorAvatarPickerMode) {
+            PawchivePreviewNotice.maybeShow(this, fapelloProfileUrl);
+        }
     }
 
     @Override

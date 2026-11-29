@@ -94,7 +94,8 @@ public final class WhatsNewDialog extends DialogFragment {
         TextView version = text("Version " + getArguments().getString("version"), 12,
                 AppearanceTheme.accent(activity), true);
         content.addView(version);
-        TextView summary = text(activity.getString(R.string.whats_new_summary), 15,
+        String installedVersion = getArguments().getString("version");
+        TextView summary = text(summary(activity, installedVersion), 15,
                 AppearanceTheme.primaryText(activity), true);
         summary.setPadding(0, dp(14), 0, 0);
         content.addView(summary);
@@ -176,12 +177,26 @@ public final class WhatsNewDialog extends DialogFragment {
         if (getArguments().getBoolean("automatic")
                 && !WhatsNewPolicy.allowsAutomaticDisplay(activity.getIntent())) return;
         if (activity instanceof NativeMainActivity) {
-            ((NativeMainActivity) activity).onWhatsNewAcknowledged(customizing);
+            ((NativeMainActivity) activity).onWhatsNewAcknowledged();
         }
         if (customizing) activity.startActivity(new Intent(activity, AppearanceActivity.class));
     }
 
+    static String summary(Activity activity, String version) {
+        return hasGuidedExperience(version)
+                ? "A quieter startup and easier-to-find guides." : activity.getString(R.string.whats_new_summary);
+    }
+
+    private static boolean hasGuidedExperience(String version) {
+        return version != null && version.contains("-guided-experience.");
+    }
+
     static List<String> notes(Activity activity, String version) {
+        if (hasGuidedExperience(version)) {
+            return java.util.Arrays.asList(
+                    "Startup spaces out automatic tips and notices.",
+                    "Settings → Help & guides keeps the startup tour, playback controls and Smart Cache help together.");
+        }
         // This source revision bundles verified changes in this binary. Its display version
         // comes from packaging, which also supports local/custom Beta version labels.
         try (InputStream input = activity.getResources().openRawResource(R.raw.whats_new_7_0);

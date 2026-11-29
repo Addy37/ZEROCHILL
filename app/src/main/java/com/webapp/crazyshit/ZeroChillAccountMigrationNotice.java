@@ -136,6 +136,7 @@ final class ZeroChillAccountMigrationNotice {
 
         final boolean[] openingAccount = {false};
         dialog.setOnDismissListener(ignored -> {
+            if (GuidedPopups.wasDeferred(dialog)) return;
             activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                     .edit().putBoolean(PREF_SEEN, true).apply();
             if (!openingAccount[0] && afterDismiss != null
@@ -158,7 +159,9 @@ final class ZeroChillAccountMigrationNotice {
         });
         later.setOnClickListener(v -> dialog.dismiss());
 
+        dialog.setOwnerActivity(activity);
         dialog.show();
+        GuidedPopups.track(dialog);
         Window window = dialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));

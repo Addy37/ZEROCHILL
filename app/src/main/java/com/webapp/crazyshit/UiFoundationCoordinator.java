@@ -48,7 +48,6 @@ final class UiFoundationCoordinator {
             attachMain(main, false);
             StableBottomNavigationController.attach(main);
             openChaosOnFreshLaunch(main);
-            GestureGuideDialog.maybeShow(main);
         } else if (activity instanceof NativeFeedBrowserActivity) {
             NativeFeedBrowserActivity browser = (NativeFeedBrowserActivity) activity;
             FeedViewStyleController.attachBrowser(browser);

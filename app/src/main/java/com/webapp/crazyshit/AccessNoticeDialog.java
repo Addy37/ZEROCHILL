@@ -99,6 +99,7 @@ final class AccessNoticeDialog {
                 .setNegativeButton("Exit", (ignored, which) -> activity.finish())
                 .setPositiveButton("I understand", (ignored, which) -> {
                     markAccepted(activity);
+                    GuidedPopups.recordInterruption();
                     if (onAccepted != null) onAccepted.run();
                 })
                 .create();

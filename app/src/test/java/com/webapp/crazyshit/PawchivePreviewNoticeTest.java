@@ -21,8 +21,9 @@ import static org.junit.Assert.assertSame;
 public class PawchivePreviewNoticeTest {
     @Test public void onlyPawchiveShowsNoticeAndDismissalPersistsAcrossGalleries() {
         String firstProfile = "https://pawchive.pw/patreon/user/1";
-        ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).setup();
+        ActivityController<FocusedActivity> controller = Robolectric.buildActivity(FocusedActivity.class).setup();
         Activity activity = controller.get();
+        GuidedPopups.activityStarted(activity);
         AppearanceTheme.setAccent(activity, AppearanceTheme.Accent.PURPLE);
         PawchivePreviewNotice.maybeShow(activity, "https://fapello.com/creator/");
         assertNull(activity.getFragmentManager().findFragmentByTag(PawchivePreviewNotice.TAG));
@@ -45,11 +46,18 @@ public class PawchivePreviewNoticeTest {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
         activity.getFragmentManager().executePendingTransactions();
+        GuidedPopups.activityStopped(activity);
         controller.pause().stop().destroy();
 
-        try (ActivityController<Activity> next = Robolectric.buildActivity(Activity.class).setup()) {
+        try (ActivityController<FocusedActivity> next = Robolectric.buildActivity(FocusedActivity.class).setup()) {
+            GuidedPopups.activityStarted(next.get());
             PawchivePreviewNotice.maybeShow(next.get(), "https://pawchive.pw/fanbox/user/2");
             assertNull(next.get().getFragmentManager().findFragmentByTag(PawchivePreviewNotice.TAG));
+            GuidedPopups.activityStopped(next.get());
         }
+    }
+
+    public static class FocusedActivity extends Activity {
+        @Override public boolean hasWindowFocus() { return true; }
     }
 }

@@ -8,36 +8,15 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import java.util.WeakHashMap;
-
-/** One-time control introduction that can also be reopened from More. */
+/** Playback and gallery controls available on demand from Help & guides. */
 final class GestureGuideDialog {
     private static final String PREF_SEEN = "gesture_guide_beta15_seen";
-    private static final WeakHashMap<Activity, Boolean> PENDING = new WeakHashMap<>();
 
     private GestureGuideDialog() {
-    }
-
-    static void maybeShow(Activity activity) {
-        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
-        if (activity.getSharedPreferences("app_prefs", Activity.MODE_PRIVATE)
-                .getBoolean(PREF_SEEN, false)) {
-            return;
-        }
-        synchronized (PENDING) {
-            if (Boolean.TRUE.equals(PENDING.get(activity))) return;
-            PENDING.put(activity, true);
-        }
-        schedule(activity, 0);
-    }
-
-    static void show(Activity activity) {
-        show(activity, false);
     }
 
     static void markSeen(Context context) {
@@ -48,99 +27,8 @@ final class GestureGuideDialog {
                 .apply();
     }
 
-    private static void schedule(Activity activity, int attempt) {
-        if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
-            clearPending(activity);
-            return;
-        }
-        activity.getWindow().getDecorView().postDelayed(() -> {
-            if (activity.isFinishing() || activity.isDestroyed()) {
-                clearPending(activity);
-                return;
-            }
-            if (ChaosStartupHandoff.isWaiting() || !activity.hasWindowFocus()) {
-                if (attempt < 24) schedule(activity, attempt + 1);
-                else clearPending(activity);
-                return;
-            }
-            showHint(activity);
-        }, attempt == 0 ? 900L : 260L);
-    }
-
-    private static void showHint(Activity activity) {
-        if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
-            clearPending(activity);
-            return;
-        }
-        activity.getSharedPreferences("app_prefs", Activity.MODE_PRIVATE)
-                .edit()
-                .putBoolean(PREF_SEEN, true)
-                .apply();
-
-        FrameLayout root = activity.findViewById(android.R.id.content);
-        if (root == null) {
-            clearPending(activity);
-            return;
-        }
-
-        TextView hint = text(
-                activity,
-                "ShitTok tip  •  Swipe for the next clip  •  Tap to pause",
-                13,
-                Color.WHITE,
-                true
-        );
-        hint.setGravity(Gravity.CENTER_VERTICAL);
-        hint.setPadding(dp(activity, 16), dp(activity, 12), dp(activity, 16), dp(activity, 12));
-        hint.setBackground(cardBackground(activity));
-        hint.setElevation(dp(activity, 10));
-        hint.setClickable(true);
-        hint.setContentDescription("ShitTok gesture tip. Tap to dismiss.");
-
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-1, -2);
-        params.gravity = Gravity.BOTTOM;
-        int systemBottomInset = root.getRootWindowInsets() == null
-                ? 0
-                : root.getRootWindowInsets().getSystemWindowInsetBottom();
-        int bottomMargin = ZeroChillUi.dimension(activity, R.dimen.zc_bottom_nav_height)
-                + systemBottomInset
-                + dp(activity, 10);
-        params.setMargins(dp(activity, 14), 0, dp(activity, 14), bottomMargin);
-        root.addView(hint, params);
-
-        Runnable dismiss = () -> {
-            if (hint.getParent() == null) return;
-            hint.animate()
-                    .alpha(0f)
-                    .translationY(dp(activity, 6))
-                    .setDuration(180L)
-                    .withEndAction(() -> {
-                        if (hint.getParent() instanceof FrameLayout) {
-                            ((FrameLayout) hint.getParent()).removeView(hint);
-                        }
-                        clearPending(activity);
-                    })
-                    .start();
-        };
-        hint.setAlpha(0f);
-        hint.setTranslationY(dp(activity, 8));
-        hint.animate().alpha(1f).translationY(0f).setDuration(220L).start();
-        hint.setOnClickListener(v -> dismiss.run());
-        hint.postDelayed(dismiss, 5200L);
-    }
-
-    private static void show(Activity activity, boolean markSeen) {
-        if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
-            clearPending(activity);
-            return;
-        }
-        if (markSeen) {
-            activity.getSharedPreferences("app_prefs", Activity.MODE_PRIVATE)
-                    .edit()
-                    .putBoolean(PREF_SEEN, true)
-                    .apply();
-        }
-
+    static void show(Activity activity) {
+        if (activity.isFinishing() || activity.isDestroyed()) return;
         ScrollView scroll = new ScrollView(activity);
         scroll.setFillViewport(true);
         LinearLayout content = new LinearLayout(activity);
@@ -159,7 +47,7 @@ final class GestureGuideDialog {
         addGesture(activity, content, "TAP", "Show or hide controls",
                 "Tap a regular video once to reveal the player controls.");
         addGesture(activity, content, "SEEK", "Move through a video",
-                "Use the back and forward controls or drag the cyan timeline.");
+                "Use the back and forward controls or drag the timeline.");
         addGesture(activity, content, "↓", "Minimize a regular video",
                 "Swipe down from a portrait video to keep it playing above the tabs.");
         addGesture(activity, content, "MINI", "Return to the player",
@@ -176,7 +64,6 @@ final class GestureGuideDialog {
                 .setView(scroll)
                 .setPositiveButton("Got it", null)
                 .create();
-        dialog.setOnDismissListener(ignored -> clearPending(activity));
         dialog.show();
         if (dialog.getButton(AlertDialog.BUTTON_POSITIVE) != null) {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(AppearanceTheme.accent(activity));
@@ -196,7 +83,7 @@ final class GestureGuideDialog {
         card.setPadding(dp(activity, 12), dp(activity, 11), dp(activity, 12), dp(activity, 11));
         card.setBackground(cardBackground(activity));
 
-        TextView badgeView = text(activity, badge, 11, Color.rgb(10, 10, 0), true);
+        TextView badgeView = text(activity, badge, 11, AppearanceTheme.onAccent(activity), true);
         badgeView.setGravity(Gravity.CENTER);
         badgeView.setMinWidth(dp(activity, 46));
         badgeView.setBackground(badgeBackground(activity));
@@ -240,12 +127,6 @@ final class GestureGuideDialog {
         return background;
     }
 
-    private static void clearPending(Activity activity) {
-        if (activity == null) return;
-        synchronized (PENDING) {
-            PENDING.remove(activity);
-        }
-    }
 
     private static int dp(Activity activity, int value) {
         return Math.round(value * activity.getResources().getDisplayMetrics().density);

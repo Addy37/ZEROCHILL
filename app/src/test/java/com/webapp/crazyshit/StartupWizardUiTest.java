@@ -88,11 +88,13 @@ public class StartupWizardUiTest {
             assertEquals(0, tour.currentScene());
             assertNull(org.robolectric.util.ReflectionHelpers.getField(tour, "animation"));
             assertNotNull(find(root, "Find your feed."));
-            for (int i = 1; i < 5; i++) {
+            for (int i = 1; i < CinematicTourView.TITLES.length; i++) {
                 findDescription(root, "Next preview").performClick();
                 assertEquals(i, tour.currentScene());
                 assertNotNull(find(root, CinematicTourView.TITLES[i]));
             }
+            assertEquals(CinematicTourView.SMART_CACHE_SCENE, tour.currentScene());
+            assertNotNull(find(root, CinematicTourView.COPY[CinematicTourView.SMART_CACHE_SCENE]));
             findDescription(root, "Next preview").performClick();
             assertEquals(0, tour.currentScene());
             find(root, "CONTINUE").performClick();
@@ -104,13 +106,13 @@ public class StartupWizardUiTest {
         }
     }
 
-    @Test public void fullCharacterCartoonsDrawAllSixPosesWithExistingAccents() {
+    @Test public void fullCharacterCartoonsDrawAllPosesWithExistingAccents() {
         Context context = org.robolectric.RuntimeEnvironment.getApplication();
         android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(200, 200, android.graphics.Bitmap.Config.ARGB_8888);
         android.graphics.Canvas canvas = new android.graphics.Canvas(bitmap);
         for (AppearanceTheme.Accent accent : AppearanceTheme.Accent.values()) {
             WizardMascotArt art = new WizardMascotArt(context, accent.color);
-            for (int pose = 0; pose <= WizardMascotArt.POPCORN; pose++) {
+            for (int pose = 0; pose <= WizardMascotArt.LIGHTNING; pose++) {
                 for (float phase : new float[]{0f, .48f, 1f})
                     art.draw(canvas, 0, 0, 200, pose, phase);
             }
@@ -203,6 +205,63 @@ public class StartupWizardUiTest {
         assertNotNull(find(root, "Make it yours"));
         assertEquals(!before, ((CompoundButton) findSwitch(root,
                 "Favorite creator alerts")).isChecked());
+    }
+
+    @Test public void smartCacheOptInSurvivesRecreationAndIsSavedOnlyOnCompletion() throws Exception {
+        var controller = Robolectric.buildActivity(StartupWizardActivity.class).setup();
+        StartupWizardActivity activity = controller.get();
+        showSettings(activity);
+        find(activity.getWindow().getDecorView(), "+  Smart Cache setup").performClick();
+        CompoundButton optIn = (CompoundButton) findSwitch(activity.getWindow().getDecorView(),
+                "Prepare favorites automatically");
+        assertFalse(optIn.isChecked());
+        optIn.performClick();
+        assertFalse(SmartCacheAutomation.enabled(activity, SmartCacheAutomation.FAVORITES));
+
+        activity = controller.recreate().get();
+        assertTrue(((CompoundButton) findSwitch(activity.getWindow().getDecorView(),
+                "Prepare favorites automatically")).isChecked());
+        assertFalse(SmartCacheAutomation.enabled(activity, SmartCacheAutomation.FAVORITES));
+        completeWithoutNotificationPrompt(activity);
+        assertTrue(SmartCacheAutomation.enabled(activity, SmartCacheAutomation.FAVORITES));
+        assertTrue(SmartCacheGuide.introduced(activity));
+        assertTrue(WhatsNewPolicy.acknowledged(activity));
+        assertFalse(SmartCacheGuide.offerDashboardIntro(activity, false));
+    }
+
+    @Test public void skippingSmartCacheRetainsExistingPreferencesAndLeavesDashboardIntroAvailable() throws Exception {
+        StartupWizardActivity activity = create();
+        SmartCachePolicy.set(activity, SmartCachePolicy.WIFI_ONLY, false);
+        activity.getSharedPreferences("smart_cache_settings", 0).edit()
+                .putBoolean(SmartCacheAutomation.RECENT, true).commit();
+        showSettings(activity);
+        completeWithoutNotificationPrompt(activity);
+        assertFalse(SmartCachePolicy.enabled(activity, SmartCachePolicy.WIFI_ONLY));
+        assertTrue(SmartCacheAutomation.enabled(activity, SmartCacheAutomation.RECENT));
+        assertFalse(SmartCacheAutomation.enabled(activity, SmartCacheAutomation.FAVORITES));
+        assertTrue(SmartCacheGuide.offerDashboardIntro(activity, false));
+    }
+
+    @Test public void replayShowsSmartCacheSetupWithoutChangingSettingsOrCompletingIntro() throws Exception {
+        Intent intent = new Intent(org.robolectric.RuntimeEnvironment.getApplication(), StartupWizardActivity.class)
+                .putExtra(StartupWizardPolicy.EXTRA_PREVIEW, true);
+        StartupWizardActivity activity = Robolectric.buildActivity(StartupWizardActivity.class, intent).setup().get();
+        showSettings(activity);
+        View root = activity.getWindow().getDecorView();
+        find(root, "+  Smart Cache setup").performClick();
+        assertNull(findSwitch(root, "Prepare favorites automatically"));
+        completeWithoutNotificationPrompt(activity);
+        assertFalse(SmartCacheAutomation.enabled(activity, SmartCacheAutomation.FAVORITES));
+        assertFalse(SmartCacheGuide.introduced(activity));
+        assertFalse(StartupWizardPolicy.isComplete(activity));
+        assertNull(Shadows.shadowOf(activity).getNextStartedActivity());
+    }
+
+    private static void completeWithoutNotificationPrompt(StartupWizardActivity activity) {
+        org.robolectric.util.ReflectionHelpers.setField(activity, "ageConfirmed", true);
+        org.robolectric.util.ReflectionHelpers.setField(activity, "favoriteAlerts", false);
+        org.robolectric.util.ReflectionHelpers.setField(activity, "updateAlerts", false);
+        org.robolectric.util.ReflectionHelpers.callInstanceMethod(activity, "finishWizard");
     }
 
     private static StartupWizardActivity create() {
