@@ -124,6 +124,26 @@ jobs:
       - name: Remove signing material
         if: always() && matrix.variant == 'release'
         run: rm -f "$RUNNER_TEMP/zerochill-7-6-0-candidate.jks"
+      - name: Report unit test totals
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          variant = os.environ["VARIANT"].capitalize()
+          reports = Path(f"app/build/test-results/test{variant}UnitTest").glob("TEST-*.xml")
+          totals = dict.fromkeys(("tests", "failures", "errors", "skipped"), 0)
+          for report in reports:
+              suite = ElementTree.parse(report).getroot()
+              for field in totals:
+                  totals[field] += int(suite.get(field, "0"))
+          assert totals["tests"] > totals["skipped"], "No tests executed"
+          assert totals["failures"] == totals["errors"] == 0, totals
+          print(f"{variant} suite: " + ", ".join(f"{count} {field}" for field, count in totals.items()))
+          PY
       - name: Verify production identity, packaged notes, backend configuration and exact source
         if: matrix.variant == 'release'
         run: |

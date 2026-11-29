@@ -21,15 +21,24 @@ class ActiveBunkrAuditTest(unittest.TestCase):
             return '<img src="https://static.scdn.st/thumb.png"><a href="https://bunkr.cr/v/file_1">file</a>'
         return '<video src="https://cdn.example/video.mp4"></video>'
 
-    def test_active_index_is_checked_and_legacy_failures_remain_visible(self):
-        with patch.object(audit, 'fetch', side_effect=self.fetch):
+    def test_default_audit_checks_active_index_album_and_media_without_balbums(self):
+        with patch.object(audit, 'fetch', side_effect=self.fetch) as fetch:
             audit.bunkr()
         results = {r['contract']: r['status'] for r in audit.RESULTS}
         self.assertEqual('PASS', results['bunkr-index/active-search/pages-1-2'])
-        self.assertEqual('FAIL', results['balbums/discover/pagination'])
-        self.assertEqual('FAIL', results['balbums/search'])
+        self.assertEqual('INACTIVE', results['balbums/discover/pagination'])
+        self.assertEqual('INACTIVE', results['balbums/search'])
+        self.assertFalse(any('balbums' in request.args[0] for request in fetch.call_args_list))
         self.assertEqual('PASS', results['album/thumbnails/media-links'])
         self.assertEqual('PASS', results['media-detail/signed-or-direct-resolution'])
+
+    def test_explicit_balbums_probe_reports_legacy_failures(self):
+        with patch.object(audit, 'fetch', side_effect=self.fetch):
+            audit.bunkr(probe_balbums=True)
+        results = {r['contract']: r for r in audit.RESULTS}
+        for contract in ('balbums/discover/pagination', 'balbums/search'):
+            self.assertEqual('FAIL', results[contract]['status'])
+            self.assertIn('403', results[contract]['reason'])
 
     def test_index_malformed_response_is_failure(self):
         with patch.object(audit, 'fetch', return_value='{"error":"unavailable"}'):
