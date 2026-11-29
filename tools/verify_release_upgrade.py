@@ -42,6 +42,12 @@ def resumed_activity():
     return '\n'.join(line for line in shell('dumpsys', 'activity', 'activities').splitlines()
                      if 'ResumedActivity' in line)
 
+def start_launcher():
+    launch = shell('am', 'start', '-W', '-a', 'android.intent.action.MAIN',
+                   '-c', 'android.intent.category.LAUNCHER',
+                   '-n', PKG + '/com.webapp.crazyshit.SplashActivity')
+    assert 'Status: ok' in launch, launch
+
 
 def ui_dump():
     path = '/sdcard/zc-upgrade-ui.xml'
@@ -81,6 +87,12 @@ def main():
     first_install = re.search(r'firstInstallTime=(.*)', before)[1].strip()
     media = pathlib.Path('app/src/test/resources/shittok-orientation/portrait.mp4').read_bytes()
     local_media = DATA + '/files/release-gate-existing.mp4'
+    saved_url = 'https://example.invalid/release-gate'
+    saved_prefs = {'items': json.dumps([{'title':'Release gate saved video',
+        'url':saved_url, 'savedAt':int(time.time()*1000), 'mediaFavorite':True,'watchLater':True}])}
+    if args.earlier_code is not None and args.earlier_code >= 7005085:
+        saved_prefs['collections_v1'] = json.dumps([{'id':'090a7831-c13c-4512-b716-c105c596d052',
+            'name':'Release fixture collection', 'urls':[saved_url]}])
     fixtures = {
         'files/release-gate-existing.mp4': media,
         'shared_prefs/native_video_downloads.xml': prefs(ids={'-446'}, **{'entry_-446': json.dumps({
@@ -91,22 +103,22 @@ def main():
         'shared_prefs/app_prefs.xml': prefs(startup_wizard_v1_complete=True,
             access_notice_2_8_3_accepted=True, release_gate_marker='keep-7.0.4',
             minimize_on_back=False, swipe_down_minimize=False),
-        'shared_prefs/watch_later.xml': prefs(items=json.dumps([{'title':'Release gate saved video',
-            'url':'https://example.invalid/release-gate', 'savedAt':int(time.time()*1000),
-            'mediaFavorite':True,'watchLater':True}])),
+        'shared_prefs/watch_later.xml': prefs(**saved_prefs),
         'shared_prefs/playback_history.xml': prefs(items=json.dumps([{'title':'Release gate history',
             'pageUrl':'https://example.invalid/release-history', 'positionMs':34000,
             'durationMs':90000,'lastWatched':int(time.time()*1000)}])),
         'files/release-gate-backup.json': b'{"release_gate":"existing-backup-preserved"}\n',
     }
     if args.check_launcher:
+        migration_seen = args.version == '7.6.0' and args.earlier_code == 7005100
+        migration_marker = {'zerochill_7_account_migration_notice_seen': True} if migration_seen else {}
         fixtures['shared_prefs/app_prefs.xml'] = prefs(
             access_notice_2_8_3_accepted=True, release_gate_marker='keep-7.0.4',
             appearance_accent='PURPLE', content_preference='trans_men',
             xmegadrive_access_setup_v1_repair_handled=True,
             remember_video_position=True, player_auto_pip=False,
             new_video_notifications_enabled=False, minimize_on_back=False,
-            swipe_down_minimize=False, immersive_motion_enabled=False)
+            swipe_down_minimize=False, immersive_motion_enabled=False, **migration_marker)
         fixtures['shared_prefs/creator_favorites.xml'] = prefs(creators={'Release fixture creator'})
         fixtures['shared_prefs/shittok_blocked_creators.xml'] = prefs(
             creator_keys={'label:release fixture blocked creator'})
@@ -152,20 +164,35 @@ def main():
     shell('input', 'keyevent', 'KEYCODE_WAKEUP')
     shell('wm', 'dismiss-keyguard')
     if args.check_launcher:
-        launch = shell('am', 'start', '-W', '-a', 'android.intent.action.MAIN',
-                       '-c', 'android.intent.category.LAUNCHER',
-                       '-n', PKG + '/com.webapp.crazyshit.SplashActivity')
+        start_launcher()
     else:
         launch = shell('am', 'start', '-W', '-n', PKG + '/com.webapp.crazyshit.NativeMainActivity')
-    assert 'Status: ok' in launch, launch
+        assert 'Status: ok' in launch, launch
     time.sleep(3)
     if args.check_launcher:
         assert 'NativeMainActivity' in resumed_activity(), 'Upgrade unexpectedly left the main flow'
         dump = ui_dump()
+        if args.version == '7.6.0' and args.earlier_code == 7005085:
+            (args.output / 'account-migration-ui.xml').write_text(dump)
+            nodes = list(ET.fromstring(dump).iter('node'))
+            assert any(n.get('text') == 'Your ZEROCHILL ID needs a fresh start' for n in nodes)
+            later = next(n for n in nodes if n.get('text') == 'Maybe later')
+            tap_node(later)
+            time.sleep(1)
+            state = ET.fromstring(shell('cat', DATA + '/shared_prefs/app_prefs.xml'))
+            assert any(n.get('name') == 'zerochill_7_account_migration_notice_seen'
+                       and n.get('value') == 'true' for n in state)
+            # A foreground visit shows only one optional notice. Verify the next launcher visit.
+            shell('am', 'force-stop', PKG)
+            start_launcher()
+            time.sleep(3)
+            assert 'NativeMainActivity' in resumed_activity(), 'Second launch left the main flow'
+            dump = ui_dump()
         (args.output / 'whats-new-ui.xml').write_text(dump)
         root = ET.fromstring(dump)
         assert any(node.get('text') == 'What’s New' for node in root.iter('node'))
-        expected_highlight = ('Better previews. Smarter search.' if args.version == '7.5.1'
+        expected_highlight = ("Smarter gallery caching, simpler Settings, better Spotlight filters and animated navigation." if args.version == '7.6.0'
+                              else 'Better previews. Smarter search.' if args.version == '7.5.1'
                               else 'five independent feeds')
         assert any(expected_highlight in node.get('text', '') for node in root.iter('node'))
         for _ in range(5):

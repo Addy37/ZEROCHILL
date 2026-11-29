@@ -52,6 +52,7 @@ final class LibraryHubView extends ScrollView {
     private LibraryProfileHeader socialHub;
     private LibraryCollectionView collection;
     private CustomCollectionsView customCollections;
+    private TextView galleryQueue;
     private final Map<String, List<ImageView>> thumbnailTargets = new HashMap<>();
     private final Map<String, String> resolvedThumbnails = new HashMap<>();
     private final Map<String, Boolean> portraitThumbnails = new HashMap<>();
@@ -131,7 +132,7 @@ final class LibraryHubView extends ScrollView {
                 () -> activity.startActivity(new Intent(activity, DownloadedActivity.class)),
                 () -> openSavedVideos(FavoritesActivity.START_HISTORY), this::openMediaFavorites);
         content.addView(collection, new LinearLayout.LayoutParams(-1, -2));
-        TextView galleryQueue = new TextView(activity);
+        galleryQueue = new TextView(activity);
         galleryQueue.setText("Smart Cache  ›");
         galleryQueue.setTextSize(15);
         galleryQueue.setTextColor(AppearanceTheme.accent(activity));
@@ -427,6 +428,7 @@ final class LibraryHubView extends ScrollView {
         if (collection != null) collection.applyTheme();
         if (customCollections != null) customCollections.applyTheme();
         int accent = AppearanceTheme.accent(activity);
+        galleryQueue.setTextColor(accent);
         for (int i = 0; i < mediaContent.getChildCount(); i++) {
             View section = mediaContent.getChildAt(i);
             if (!(section instanceof LinearLayout) || ((LinearLayout) section).getChildCount() == 0) continue;

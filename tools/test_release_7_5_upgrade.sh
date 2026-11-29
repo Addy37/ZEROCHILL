@@ -13,6 +13,8 @@ status=0
 baselines=(7.4.0=7004000 7.3.0=7003000)
 if [[ "$APP_VERSION_NAME" == 7.5.1 ]]; then
     baselines=(7.5.0=7005085)
+elif [[ "$APP_VERSION_NAME" == 7.6.0 ]]; then
+    baselines=(7.5.1=7005100 7.5.0=7005085)
 fi
 for release in "${baselines[@]}"; do
     baseline="${release%=*}"
@@ -39,8 +41,13 @@ adb shell dumpsys activity activities > upgrade-results/fresh/activities.txt
 grep -E 'ResumedActivity.*StartupWizardActivity' upgrade-results/fresh/activities.txt
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=tools python3 - <<'PYVERIFY'
 from pathlib import Path
+from xml.etree import ElementTree
 from verify_release_upgrade import ui_dump
-Path('upgrade-results/fresh/onboarding-ui.xml').write_text(ui_dump())
+ui = ui_dump()
+Path('upgrade-results/fresh/onboarding-ui.xml').write_text(ui)
+if not any(node.get('text') == 'GET STARTED' and node.get('enabled') == 'true'
+           for node in ElementTree.fromstring(ui).iter('node')):
+    raise SystemExit('Fresh startup wizard is missing its enabled Get started button')
 PYVERIFY
 printf '%s\n' '{"fresh_install_opened_startup_wizard":true}' > upgrade-results/fresh/result.json
 exit "$status"

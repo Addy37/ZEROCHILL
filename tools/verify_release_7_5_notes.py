@@ -20,6 +20,17 @@ if version == "7.5.0":
     highlights = [line[2:] for line in bundled.splitlines() if line.startswith("- ")]
     assert len(highlights) == 8
     assert all(len(line) <= 90 for line in highlights)
+elif version == "7.6.0":
+    assert code == "7006000"
+    title = "# ZEROCHILL 7.6: The Smart Update"
+    strings = {node.attrib["name"]: node.text for node in ET.parse(
+        "app/src/main/res/values/release_7_5_1.xml").getroot()}
+    assert summary == strings["whats_new_summary"] == "Smarter gallery caching, simpler Settings, better Spotlight filters and animated navigation."
+    bullets = [line for line in release.splitlines() if line.startswith("- ")]
+    assert len(bullets) == 6 and all(len(line) <= 90 for line in bullets)
+    assert bundled.splitlines() == [title, "", summary, "", *bullets]
+    assert ("## " + strings["pawchive_preview_notice_title"] + "\n\n"
+            + strings["pawchive_preview_notice_body"].replace("\\'", "'") + "\n") in release
 else:
     assert version == "7.5.1" and code == "7005100"
     title = "# ZEROCHILL 7.5.1"

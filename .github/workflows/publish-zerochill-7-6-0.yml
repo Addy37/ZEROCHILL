@@ -1,0 +1,152 @@
+name: Publish validated ZEROCHILL 7.6.0
+
+on:
+  push:
+    tags: ['v7.6.0']
+
+permissions:
+  actions: read
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: publish-zerochill-7-6-0
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'Addy37/ZEROCHILL' && github.event.created
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v7.6.0
+      RELEASE_TITLE: 'ZEROCHILL 7.6: The Smart Update'
+      VALIDATED_BUILD_SHA: bb72708221c807e2b4efc9ac471abc6a8c0db5ef
+      VALIDATED_APK_SHA256: e2da333ed646215424ede189430e16e279d61a5b775a968bf92f43c57d846492
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Find the successful candidate for the merged tag tree
+        id: candidate
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse "$TAG^{commit}")" = "$GITHUB_SHA"
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          python3 tools/verify_release_7_5_notes.py 7.6.0 7006000
+          pr="$(gh api "repos/$GITHUB_REPOSITORY/pulls/514")"
+          source="$(jq -er --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '
+            select(.merged and .merge_commit_sha == $sha and .base.ref == "main"
+              and .head.repo.full_name == $repo and .head.ref == "release/zerochill-7.6.0-preparation")
+            | .head.sha' <<< "$pr")"
+          [[ "$source" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$source" "$GITHUB_SHA"
+          test "$(git rev-parse "$source^{tree}")" = "$(git rev-parse "$GITHUB_SHA^{tree}")"
+          git merge-base --is-ancestor "$VALIDATED_BUILD_SHA" "$source"
+          git diff --exit-code "$VALIDATED_BUILD_SHA" "$source" -- . \
+            ':(exclude).github/workflows/zerochill-7-6-0-candidate.yml' \
+            ':(exclude).github/workflows/publish-zerochill-7-6-0.yml' \
+            ':(exclude)tools/verify_release_upgrade.py'
+          run="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/zerochill-7-6-0-candidate.yml/runs" \
+            -f head_sha="$source" -f event=pull_request -f status=success -F per_page=10 |
+            jq -er --arg sha "$source" --arg repo "$GITHUB_REPOSITORY" '
+              .workflow_runs | map(select(.status == "completed" and .conclusion == "success"
+                and .event == "pull_request" and .head_sha == $sha and .head_repository.full_name == $repo
+                and .head_branch == "release/zerochill-7.6.0-preparation")) | first | .id')"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" | jq -e '
+            [.jobs[] | select(.conclusion == "success") | .name]
+            | index("candidate (debug)") != null and index("candidate (release)") != null'
+          printf 'source=%s\nrun=%s\n' "$source" "$run" >> "$GITHUB_OUTPUT"
+          echo "Using the validated signed APK from run $run, source $source."
+
+      - name: Download the exact validated signed APK
+        uses: actions/download-artifact@v4
+        with:
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.candidate.outputs.run }}
+          github-token: ${{ github.token }}
+          name: ZeroChill-7.6.0-candidate-signed-${{ steps.candidate.outputs.source }}
+          path: candidate
+
+      - name: Verify artifact integrity and release identity
+        run: |
+          set -euo pipefail
+          file="ZeroChill-7.6.0-release-zerochill-7.6.0-preparation-${VALIDATED_BUILD_SHA:0:7}.apk"
+          sha="$(sha256sum "candidate/$file" | cut -d' ' -f1)"
+          test "$sha" = "$VALIDATED_APK_SHA256"
+          test "$(cat candidate/SHA256SUMS.txt)" = "$sha  $file"
+          grep -Fx "BUILD_SHA=$VALIDATED_BUILD_SHA" candidate/BUILD_LINEAGE.txt
+          jq -e --arg sha "$VALIDATED_BUILD_SHA" --arg digest "$sha" --argjson size "$(stat -c %s "candidate/$file")" '
+            .source_sha == $sha and .source_branch == "release/zerochill-7.6.0-preparation"
+              and .application_id == "com.addy37.crazyshitunofficial"
+              and .version_name == "7.6.0" and .version_code == 7006000
+              and .certificate_sha256 == "04abf84b3d468cbb1a562dea83b0007e686b2e56018cce911223963faea51356"
+              and .backend == "https://aavjpykssueavbseqdlf.supabase.co" and .legacy_analytics_enabled == false
+              and .previous.version_name == "7.5.1" and .previous.version_code == 7005100
+              and .upgrade_eligible and .size_bytes == $size and .sha256 == $digest
+          ' candidate/VALIDATION.json
+          cp "candidate/$file" ZeroChill.apk
+          sha256sum ZeroChill.apk > SHA256SUMS.txt
+
+      - name: Verify draft assets and publish as latest stable
+        run: |
+          set -euo pipefail
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          if [[ "$latest" == "$TAG" ]]; then
+            echo "Already published; checking the public release in the next step."
+            exit 0
+          fi
+          test "$latest" = v7.5.1
+          find_release_id() {
+            gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+              jq -r --arg tag "$TAG" '.[] | select(.tag_name == $tag) | .id'
+          }
+          release_id="$(find_release_id)"
+          if [[ -z "$release_id" ]]; then
+            gh release create "$TAG" ZeroChill.apk SHA256SUMS.txt --verify-tag --draft \
+              --title "$RELEASE_TITLE" --notes-file RELEASE_NOTES.md
+            release_id="$(find_release_id)"
+          fi
+          [[ "$release_id" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/releases/$release_id" |
+            jq -e --arg tag "$TAG" --arg title "$RELEASE_TITLE" --rawfile notes RELEASE_NOTES.md \
+              --arg apk "sha256:$(cut -d' ' -f1 SHA256SUMS.txt)" \
+              --arg checksums "sha256:$(sha256sum SHA256SUMS.txt | cut -d' ' -f1)" '
+                .tag_name == $tag and .draft and (.prerelease == false) and .name == $title
+                and ((.body | rtrimstr("\n")) == ($notes | rtrimstr("\n")))
+                and ([.assets[] | select(.state == "uploaded") | {key: .name, value: .digest}] | from_entries)
+                  == {"ZeroChill.apk": $apk, "SHA256SUMS.txt": $checksums}'
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" \
+            -F draft=false -f make_latest=true --jq .html_url
+
+      - name: Verify public update metadata and download bytes
+        run: |
+          set -euo pipefail
+          api="https://api.github.com/repos/$GITHUB_REPOSITORY/releases/latest"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          for attempt in 1 2 3; do
+            if curl -fsS --max-time 30 "$api" | jq -e \
+              --arg tag "$TAG" --arg title "$RELEASE_TITLE" --rawfile notes RELEASE_NOTES.md \
+              --arg apk "sha256:$(cut -d' ' -f1 SHA256SUMS.txt)" \
+              --arg checksums "sha256:$(sha256sum SHA256SUMS.txt | cut -d' ' -f1)" \
+              --arg base "$base" '
+                .tag_name == $tag and (.draft == false) and (.prerelease == false) and .name == $title
+                and ((.body | rtrimstr("\n")) == ($notes | rtrimstr("\n")))
+                and any(.assets[]; .name == "ZeroChill.apk" and .state == "uploaded"
+                  and .digest == $apk and .browser_download_url == ($base + "/ZeroChill.apk"))
+                and any(.assets[]; .name == "SHA256SUMS.txt" and .state == "uploaded"
+                  and .digest == $checksums and .browser_download_url == ($base + "/SHA256SUMS.txt"))'; then
+              mkdir -p public
+              curl -fLsS --retry 2 --max-time 180 "$base/SHA256SUMS.txt" -o public/SHA256SUMS.txt
+              curl -fLsS --retry 2 --max-time 300 "$base/ZeroChill.apk" -o public/ZeroChill.apk
+              cmp SHA256SUMS.txt public/SHA256SUMS.txt
+              (cd public && sha256sum -c SHA256SUMS.txt)
+              cat SHA256SUMS.txt
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1

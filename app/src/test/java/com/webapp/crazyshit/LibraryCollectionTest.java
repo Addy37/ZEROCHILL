@@ -67,8 +67,11 @@ public class LibraryCollectionTest {
             View grid = hub.findViewWithTag("library-collection");
             LinearLayout content = ReflectionHelpers.getField(hub, "content");
             assertSame(grid, content.getChildAt(1));
-            assertSame(hub.findViewWithTag("library-custom-collections"), content.getChildAt(2));
-            assertSame(ReflectionHelpers.getField(hub, "mediaContent"), content.getChildAt(3));
+            TextView smartCache = (TextView) content.getChildAt(2);
+            assertEquals("Smart Cache  ›", smartCache.getText().toString());
+            assertTrue(smartCache.isClickable());
+            assertSame(hub.findViewWithTag("library-custom-collections"), content.getChildAt(3));
+            assertSame(ReflectionHelpers.getField(hub, "mediaContent"), content.getChildAt(4));
             Object snapshot = ReflectionHelpers.getField(hub, "displayed");
             work.clear();
             AppearanceTheme.setAccent(activity, AppearanceTheme.Accent.PURPLE);
@@ -76,6 +79,7 @@ public class LibraryCollectionTest {
             assertSame(grid, hub.findViewWithTag("library-collection"));
             assertSame(snapshot, ReflectionHelpers.getField(hub, "displayed"));
             assertFalse(work.containsKey("library-refresh"));
+            assertEquals(AppearanceTheme.accent(activity), smartCache.getCurrentTextColor());
             ViewGroup tile = (ViewGroup) hub.findViewWithTag("library-collection-history");
             assertNotNull(((ImageView) tile.getChildAt(0)).getColorFilter());
             android.graphics.drawable.GradientDrawable surface =
