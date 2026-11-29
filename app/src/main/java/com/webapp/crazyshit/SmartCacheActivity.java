@@ -30,6 +30,8 @@ public final class SmartCacheActivity extends Activity {
     private boolean showingSettings;
     private TextView usage, readyCount, preparingCount, pauseAll, headline, batteryStatus;
     private SmartCacheProgressView storage;
+    private TextView adaptiveTitle,adaptiveCount,adaptiveDetail;
+    private SmartCacheProgressView adaptiveSlots;
     private String last = "";
     private int showReady = 6;
     private boolean selecting;
@@ -106,6 +108,14 @@ public final class SmartCacheActivity extends Activity {
         });
         pauseAll.setTextSize(22);
         top.addView(pauseAll,new LinearLayout.LayoutParams(dp(44),dp(44)));
+        LinearLayout adaptive=vertical();adaptive.setPadding(dp(12),dp(10),dp(12),dp(10));
+        GradientDrawable adaptiveBg=new GradientDrawable();adaptiveBg.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(accent,20));adaptiveBg.setCornerRadius(dp(14));adaptive.setBackground(adaptiveBg);
+        LinearLayout adaptiveLine=horizontal();adaptiveLine.setGravity(Gravity.CENTER_VERTICAL);
+        adaptiveTitle=text("Adaptive preparation",14,accent,true);adaptiveCount=text("",14,ink,true);
+        adaptiveLine.addView(adaptiveTitle,new LinearLayout.LayoutParams(0,-2,1));adaptiveLine.addView(adaptiveCount);adaptive.addView(adaptiveLine);
+        adaptiveSlots=new SmartCacheProgressView(this);LinearLayout.LayoutParams slotParams=new LinearLayout.LayoutParams(-1,dp(6));slotParams.setMargins(0,dp(7),0,dp(7));adaptive.addView(adaptiveSlots,slotParams);
+        adaptiveDetail=text("Waiting for preparation",12,muted,false);adaptive.addView(adaptiveDetail);
+        LinearLayout.LayoutParams adaptiveParams=new LinearLayout.LayoutParams(-1,-2);adaptiveParams.topMargin=dp(12);overview.addView(adaptive,adaptiveParams);
         body.addView(overview);
         cards = vertical();
         body.addView(cards);
@@ -295,6 +305,7 @@ public final class SmartCacheActivity extends Activity {
             reading = true;
             io.execute(() -> {
                 long used = SmartCacheStorage.used(this), cap = SmartCacheStorage.limit(this);
+                GalleryIndexWorker.creatorLimit(getApplicationContext());
                 runOnUiThread(() -> {
                     reading = false;
                     if (isDestroyed()) return;
@@ -323,6 +334,17 @@ public final class SmartCacheActivity extends Activity {
                     .append(':').append(GalleryIndexWorker.active(task)?0:task.optInt("items"));
         }
         readyCount.setText(String.valueOf(ready.size()));preparingCount.setText(String.valueOf(active.size()));
+        SmartCacheAdaptive.Status adaptive=SmartCacheAdaptive.status();
+        int running=0;String waiting="";
+        for(JSONObject task:active){
+            if(SmartCacheNotificationState.running(task.optString("status")))running++;
+            if(waiting.isEmpty()&&task.optString("detail").startsWith("Waiting for"))waiting=task.optString("detail");
+        }
+        adaptiveTitle.setText(adaptive.title);
+        adaptiveCount.setText(adaptive.limit>0?running+" / "+adaptive.limit:running+" active");
+        adaptiveSlots.setProgress(adaptive.limit>0?Math.min(1f,running/(float)adaptive.limit):0f,false);
+        adaptiveDetail.setText(paused?"Preparation paused":active.isEmpty()?"No galleries currently preparing":
+                running==0&&!waiting.isEmpty()?waiting:adaptive.detail);
         if (last.equals(version.toString())) return;
         last = version.toString();
         cards.removeAllViews();

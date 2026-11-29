@@ -110,9 +110,9 @@ final class GalleryIndexNotifications {
                 else label=number(state.items)+" items found";
                 NotificationCompat.Builder b=builder(c).setGroupSummary(true).setContentTitle(heading)
                         .setContentText(label)
-                        .setSubText(galleries(state.active)+" · "+number(state.items)+" items found").setOngoing(true);
+                        .setSubText(galleries(state.active)+" · "+(blocked?state.waitReason():SmartCacheAdaptive.status().detail)).setOngoing(true);
                 if(!blocked)b.setProgress(state.determinate()?state.total:0,state.determinate()?state.ready:0,!state.determinate());
-                String summaryState=state.active+":"+state.known+":"+blocked+":"+heading+":"+paused;
+                String summaryState=state.active+":"+state.known+":"+blocked+":"+heading+":"+paused+":"+SmartCacheAdaptive.status().detail;
                 if(changed==null||!summaryState.equals(lastSummaryState)||now-lastSummary>=MIN_UPDATE_MS){
                     actions(c,b,paused);manager.notify(SUMMARY_ID,b.build());
                     lastSummary=now;lastSummaryState=summaryState;

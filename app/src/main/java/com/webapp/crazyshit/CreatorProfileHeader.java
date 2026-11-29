@@ -142,7 +142,8 @@ final class CreatorProfileHeader extends LinearLayout {
         avatar.setImageResource(R.drawable.ic_more_account);
         avatar.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         FrameLayout cacheAvatarFrame=new FrameLayout(context);
-        cacheAvatarFrame.addView(avatar,new FrameLayout.LayoutParams(-1,-1));
+        FrameLayout.LayoutParams avatarParams=new FrameLayout.LayoutParams(dp(52),dp(52),Gravity.CENTER);
+        cacheAvatarFrame.addView(avatar,avatarParams);
         cacheRing=new SmartCacheIndicator(context,true);
         cacheAvatarFrame.addView(cacheRing,new FrameLayout.LayoutParams(-1,-1));
         identity.addView(cacheAvatarFrame,new LayoutParams(dp(60),dp(60)));
@@ -403,7 +404,7 @@ final class CreatorProfileHeader extends LinearLayout {
         favorite.setContentDescription(description);
         favorite.setSelected(saved);
         if (compactFavorite != null) {
-            compactFavoriteBadge.setText(saved ? "✓" : "+");
+            compactFavoriteBadge.setText(saved ? "♥" : "+");
             compactFavorite.setContentDescription(description);
             compactFavorite.setSelected(saved);
         }

@@ -80,7 +80,8 @@ public class CreatorGalleryHeaderLayoutTest {
         assertNotNull(back); assertEquals(48, back.getWidth()); assertEquals(48, back.getHeight());
         assertNull(findDescription(root, "Feed options"));
         assertFalse(containsText(root, "OnlyFap"));
-        assertFalse(containsText(root, "⋮"));
+        View hiddenOptions=root.findViewWithTag("creator_options_compact");
+        assertNotNull(hiddenOptions);assertEquals(View.GONE,hiddenOptions.getVisibility());
         root.dispatchApplyWindowInsets(insets);
         layout(root);
         assertEquals(48, root.getPaddingTop()); // Repeated delayed fitment never adds twice.
@@ -91,6 +92,12 @@ public class CreatorGalleryHeaderLayoutTest {
         layout(root);
         View compact = root.findViewWithTag("creator_favorite_compact");
         assertEquals(View.VISIBLE, compact.getVisibility());
+        assertTrue(containsText(root,"Geometry fixture"));
+        View cache=root.findViewWithTag("creator_cache_compact");
+        View galleryOptions=root.findViewWithTag("creator_options_compact");
+        assertNotNull(cache);assertEquals(View.VISIBLE,cache.getVisibility());
+        assertNotNull(galleryOptions);assertEquals(View.VISIBLE,galleryOptions.getVisibility());
+        assertFalse(cache.isEnabled()); // No loaded session or existing preparation record in fixture.
         assertEquals(48, back.getHeight());
         assertEquals(336, header.getHeight());
         controller.pause().stop().destroy();

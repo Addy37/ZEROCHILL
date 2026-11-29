@@ -48,7 +48,9 @@ final class SmartCacheIndicator extends LinearLayout {
         setVisibility(GONE);
     }
     void bind(String sessionKey) {
-        key = sessionKey == null ? "" : sessionKey;
+        String next=sessionKey==null?"":sessionKey;
+        if(!next.equals(key))progress.resetProgress();
+        key=next;
         render();
     }
     @Override protected void onAttachedToWindow() {
@@ -65,10 +67,13 @@ final class SmartCacheIndicator extends LinearLayout {
     private void render() {
         JSONObject task = key.isEmpty() ? null : GalleryIndexWorker.record(getContext(), key);
         if (!GalleryIndexWorker.active(task)) {
-            setVisibility(GONE);
-            progress.setProgress(-1, false);
+            boolean ready=ring&&task!=null&&"Ready".equals(task.optString("status"));
+            setVisibility(ready?VISIBLE:GONE);
+            if(ready){progress.setComplete(true);progress.setProgress(1f,false);setContentDescription("Gallery ready");}
+            else progress.resetProgress();
             return;
         }
+        progress.setComplete(false);
         String status = task.optString("status");
         boolean paused = SmartCachePolicy.enabled(getContext(), SmartCachePolicy.PAUSED);
         String message=GalleryIndexWorker.displayStatus(getContext(),task);
