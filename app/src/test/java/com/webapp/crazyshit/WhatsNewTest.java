@@ -170,7 +170,9 @@ public class WhatsNewTest {
                 "Better video thumbnails: Automatic previews with faster loading.",
                 "Smarter Spotlight: Search across all creator sources regardless of your selected preference."
         ), notes);
-        assertNotNull(find(fragment.getDialog().getWindow().getDecorView(), "Better previews. Smarter search."));
+        assertEquals("Better previews. Smarter search.", WhatsNewDialog.summary(activity, "7.5.1"));
+        assertNotNull(find(fragment.getDialog().getWindow().getDecorView(),
+                WhatsNewDialog.summary(activity, BuildConfig.VERSION_NAME)));
         assertEquals(notes, WhatsNewDialog.notes(activity, "6.0.1-dev"));
         find(fragment.getDialog().getWindow().getDecorView(), "LET’S GO").performClick();
         activity.getFragmentManager().executePendingTransactions();

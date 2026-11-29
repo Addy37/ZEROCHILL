@@ -13,9 +13,27 @@ import android.widget.TextView;
 final class ZeroChillDialog {
     private ZeroChillDialog() { }
 
+    /** Opt-in bottom placement; other app dialogs keep their existing presentation. */
+    static int bottomWidth(Context context) {
+        android.util.DisplayMetrics metrics = context.getResources().getDisplayMetrics();
+        return Math.min(Math.round(520 * metrics.density), Math.max(1,
+                metrics.widthPixels - Math.round(24 * metrics.density)));
+    }
+
+    static void anchorBottom(AlertDialog dialog, Context context) {
+        android.view.Window window = dialog.getWindow();
+        if (window == null) return;
+        window.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        android.view.WindowManager.LayoutParams attrs = window.getAttributes();
+        attrs.y = Math.round(8 * context.getResources().getDisplayMetrics().density);
+        window.setAttributes(attrs);
+        if (dialog.isShowing()) window.setLayout(bottomWidth(context), android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
     static final class Builder extends AlertDialog.Builder {
         private final Context context;
         private boolean destructive;
+        private boolean bottom;
 
         Builder(Context context) {
             super(context, R.style.Theme_ZeroChill_Dialog);
@@ -26,6 +44,17 @@ final class ZeroChillDialog {
         }
 
         Builder destructive() { destructive = true; return this; }
+
+        Builder bottom() { bottom = true; return this; }
+
+        @Override public AlertDialog show() {
+            if (!bottom) return super.show();
+            AlertDialog dialog = create();
+            anchorBottom(dialog, context);
+            dialog.show();
+            anchorBottom(dialog, context);
+            return dialog;
+        }
 
         @Override public Builder setPositiveButton(CharSequence label, DialogInterface.OnClickListener action) {
             if (destructive && label != null) {

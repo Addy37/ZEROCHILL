@@ -180,12 +180,11 @@ final class NotificationCoordinator {
         onPreferencesChanged(context);
     }
 
-    static void maybeOfferPermission(Activity activity) {
-        if (Build.VERSION.SDK_INT < 33 || canPost(activity)) return;
+    static boolean maybeOfferPermission(Activity activity) {
+        if (Build.VERSION.SDK_INT < 33 || canPost(activity)) return false;
         SharedPreferences prefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        if (prefs.getBoolean(KEY_EDUCATION_SHOWN, false)) return;
-        if (!prefs.getBoolean(PREF_UPDATE_ALERTS, true)) return;
-        prefs.edit().putBoolean(KEY_EDUCATION_SHOWN, true).apply();
+        if (prefs.getBoolean(KEY_EDUCATION_SHOWN, false)) return false;
+        if (!prefs.getBoolean(PREF_UPDATE_ALERTS, true)) return false;
 
         AlertDialog dialog = new ZeroChillDialog.Builder(activity)
                 .setView(notificationEducationView(activity))
@@ -197,7 +196,13 @@ final class NotificationCoordinator {
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(AppearanceTheme.accent(activity));
             }
         });
+        dialog.setOnDismissListener(ignored -> {
+            if (!GuidedPopups.wasDeferred(dialog)) prefs.edit().putBoolean(KEY_EDUCATION_SHOWN, true).apply();
+        });
+        dialog.setOwnerActivity(activity);
         dialog.show();
+        GuidedPopups.track(dialog);
+        return true;
     }
 
     private static android.view.View notificationEducationView(Activity activity) {

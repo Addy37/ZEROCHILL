@@ -25,7 +25,6 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.recyclerview.widget.GridLayoutManager;
-import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.bumptech.glide.Glide;
@@ -51,7 +50,18 @@ public final class CreatorsActivity extends Activity {
 
     private static final java.util.concurrent.ExecutorService ARTWORK_IO = java.util.concurrent.Executors.newSingleThreadExecutor();
     private java.util.concurrent.Future<?> artworkTask;
-    private android.app.AlertDialog artworkDialog;
+    private LinearLayout artworkPanel,mergeBar;
+    private TextView artworkStatus,artworkPercent,mergeCount,mergeAction;
+    private SmartCacheProgressView artworkProgress;
+    private TextView screenTitle;
+    private ZeroChillMenu activeMenu;
+    private final java.util.LinkedHashSet<String> selectedGroups=new java.util.LinkedHashSet<>();
+    private int artworkRestored;
+    private boolean artworkRefreshPosted;
+    private final Runnable artworkRefresh=()->{
+        artworkRefreshPosted=false;
+        if(!this.stopped&&this.adapter!=null)this.adapter.refreshArtwork();
+    };
     private java.util.concurrent.atomic.AtomicBoolean artworkCancelled = new java.util.concurrent.atomic.AtomicBoolean();
     private int artworkRun;
     private EditText input;
@@ -91,8 +101,6 @@ public final class CreatorsActivity extends Activity {
     };
     private CreatorGridAdapter adapter;
     private Parcelable pendingScroll;
-    private ItemTouchHelper dragHelper;
-    private CreatorGridAdapter.Holder dragged, hovered;
     private ArrayList<String> pendingAvatarKeys;
     private boolean badgesDirty;
     private boolean stopped;
@@ -133,6 +141,7 @@ public final class CreatorsActivity extends Activity {
         header.setPadding(dp(12), dp(8), dp(12), dp(8));
         header.addView(BrowseUi.action(this, "‹", "Back", v -> finish()), new LinearLayout.LayoutParams(dp(48), dp(48)));
         TextView title = BrowseUi.text(this, "Favorite creators", 20, Color.WHITE);
+        screenTitle=title;
         title.setPadding(dp(12), 0, 0, 0);
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         header.addView(BrowseUi.action(this, "+", "Find creators", v -> startActivity(SearchActivity.createBunkrSearch(this))),
@@ -142,14 +151,10 @@ public final class CreatorsActivity extends Activity {
             menu.getMenu().add("Fetch missing artwork").setOnMenuItemClickListener(item -> {
                 fetchMissingArtwork(); return true;
             });
-            menu.getMenu().add(mergeMode ? "Exit merge mode" : "Merge creators").setOnMenuItemClickListener(item -> {
-                mergeMode = !mergeMode;
-                if (mergeMode) updatesOnly = false;
-                if (mergeMode) ZeroChillToast.makeText(this, "Hold a creator and drag onto another to merge.", ZeroChillToast.LENGTH_LONG).show();
-                render();
-                return true;
+            menu.getMenu().add(mergeMode ? "Exit selection" : "Merge creators").setOnMenuItemClickListener(item -> {
+                setMergeMode(!mergeMode);return true;
             });
-            menu.show();
+            showTrackedMenu(menu);
         }), new LinearLayout.LayoutParams(dp(48), dp(48)));
         LibraryDestinationChrome.attachHeader(root, header, title);
         input = new ZeroChillEditText(this);
@@ -174,6 +179,7 @@ public final class CreatorsActivity extends Activity {
         filters.addView(allFilter);
         filters.addView(updatesFilter);
         root.addView(filters, new LinearLayout.LayoutParams(-1, -2));
+        createArtworkPanel(root);
         empty = BrowseUi.text(this, "", 15, BrowseUi.MUTED);
         empty.setGravity(Gravity.CENTER);
         empty.setPadding(dp(24), dp(32), dp(24), dp(24));
@@ -197,66 +203,18 @@ public final class CreatorsActivity extends Activity {
         recycler.setAdapter(adapter);
         recycler.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override public void onScrolled(RecyclerView view, int dx, int dy) {
+                if(dx!=0||dy!=0)dismissMenu();
                 if (dy != 0) scrollDirection = dy > 0 ? 1 : -1;
                 scheduleAvatarPrefetch();
                 updateStickyLetter();
             }
             @Override public void onScrollStateChanged(RecyclerView view, int state) {
+                if(state!=RecyclerView.SCROLL_STATE_IDLE)dismissMenu();
                 scheduleAvatarPrefetch();
                 if (state == RecyclerView.SCROLL_STATE_IDLE) view.post(badgeRefresh);
             }
         });
-        dragHelper = new ItemTouchHelper(new ItemTouchHelper.SimpleCallback(
-                ItemTouchHelper.UP | ItemTouchHelper.DOWN | ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT, 0) {
-            @Override public boolean isLongPressDragEnabled() { return mergeMode; }
-            @Override public boolean onMove(RecyclerView list, RecyclerView.ViewHolder source,
-                                            RecyclerView.ViewHolder target) { return false; }
-            @Override public void onSwiped(RecyclerView.ViewHolder holder, int direction) { }
-            @Override public void onSelectedChanged(RecyclerView.ViewHolder selected, int state) {
-                super.onSelectedChanged(selected, state);
-                if (state == ItemTouchHelper.ACTION_STATE_DRAG && selected instanceof CreatorGridAdapter.Holder) {
-                    dragged = (CreatorGridAdapter.Holder) selected;
-                    dragged.itemView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-                    dragged.itemView.setScaleX(1.05f); dragged.itemView.setScaleY(1.05f);
-                    dragged.itemView.setElevation(dp(12));
-                }
-            }
-            @Override public void onChildDraw(android.graphics.Canvas canvas, RecyclerView list,
-                                              RecyclerView.ViewHolder selected, float dx, float dy,
-                                              int state, boolean active) {
-                super.onChildDraw(canvas, list, selected, dx, dy, state, active);
-                if (state != ItemTouchHelper.ACTION_STATE_DRAG || !active || dragged == null) return;
-                float x = selected.itemView.getLeft() + dx + selected.itemView.getWidth() / 2f;
-                float y = selected.itemView.getTop() + dy + selected.itemView.getHeight() / 2f;
-                CreatorGridAdapter.Holder next = null;
-                for (int i = 0; i < list.getChildCount(); i++) {
-                    View child = list.getChildAt(i);
-                    if (child == selected.itemView || x < child.getLeft() || x > child.getRight()
-                            || y < child.getTop() || y > child.getBottom()) continue;
-                    RecyclerView.ViewHolder holder = list.getChildViewHolder(child);
-                    if (holder instanceof CreatorGridAdapter.Holder) next = (CreatorGridAdapter.Holder) holder;
-                    break;
-                }
-                if (hovered != next) {
-                    if (hovered != null) hovered.itemView.setBackground(null);
-                    hovered = next;
-                    if (hovered != null) hovered.itemView.setBackground(
-                            BrowseUi.rounded(CreatorsActivity.this, Color.rgb(18, 40, 52), 16));
-                }
-            }
-            @Override public void clearView(RecyclerView list, RecyclerView.ViewHolder selected) {
-                CreatorCatalog.FavoriteGroup from = dragged == null ? null : dragged.bound;
-                CreatorCatalog.FavoriteGroup to = hovered == null ? null : hovered.bound;
-                if (hovered != null) hovered.itemView.setBackground(null);
-                selected.itemView.setScaleX(1f); selected.itemView.setScaleY(1f);
-                selected.itemView.setElevation(0f);
-                dragged = hovered = null;
-                super.clearView(list, selected);
-                if (from != null && to != null && from != to)
-                    list.post(() -> confirmMerge(from, to));
-            }
-        });
-        dragHelper.attachToRecyclerView(recycler);
+
 
         recentLabel = BrowseUi.text(this, "Recently visited", 12, AppearanceTheme.secondaryText(this));
         recentLabel.setPadding(dp(16), dp(2), dp(16), dp(6));
@@ -308,11 +266,14 @@ public final class CreatorsActivity extends Activity {
         letterIndex.setPaddingRelative(dp(12), 0, 0, 0);
         stage.addView(letterIndex, new FrameLayout.LayoutParams(dp(34), -1, Gravity.END));
         root.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
+        createMergeBar(root);
         setContentView(root);
         input.addTextChangedListener(BrowseUi.onText(value -> render()));
         if (state != null) {
             updatesOnly = state.getBoolean("updates_only", false);
             mergeMode = state.getBoolean("merge_mode", false);
+            ArrayList<String> restored=state.getStringArrayList("merge_selection");
+            if(mergeMode&&restored!=null)selectedGroups.addAll(restored);
             input.setText(state.getString("query", ""));
             inlineSearch.restore(state);
             pendingScroll = state.getParcelable("scroll");
@@ -322,44 +283,141 @@ public final class CreatorsActivity extends Activity {
                 | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     }
 
+    private void dismissMenu(){
+        ZeroChillMenu menu=activeMenu;activeMenu=null;if(menu!=null)menu.dismiss();
+    }
+    private void showTrackedMenu(ZeroChillMenu menu){
+        dismissMenu();activeMenu=menu;
+        menu.setOnDismissListener(()->{if(activeMenu==menu)activeMenu=null;});
+        menu.show();
+    }
+    private TextView panelAction(String label,Runnable action){
+        TextView view=BrowseUi.text(this,label,14,AppearanceTheme.accent(this));
+        view.setGravity(Gravity.CENTER);view.setMinHeight(dp(44));view.setPadding(dp(12),0,dp(12),0);
+        view.setOnClickListener(v->action.run());ZeroChillMotion.installPressFeedback(view);return view;
+    }
+    private void createArtworkPanel(LinearLayout root){
+        artworkPanel=new LinearLayout(this);artworkPanel.setOrientation(LinearLayout.VERTICAL);
+        artworkPanel.setPadding(dp(14),dp(8),dp(12),dp(12));
+        artworkPanel.setBackground(BrowseUi.rounded(this,AppearanceTheme.surface(this),18));
+        LinearLayout.LayoutParams outer=new LinearLayout.LayoutParams(-1,-2);outer.setMargins(dp(12),0,dp(12),dp(8));root.addView(artworkPanel,outer);
+        LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout copy=new LinearLayout(this);copy.setOrientation(LinearLayout.VERTICAL);
+        TextView title=BrowseUi.text(this,"Restoring artwork",14,AppearanceTheme.primaryText(this));
+        title.setTypeface(null,Typeface.BOLD);copy.addView(title);
+        artworkStatus=BrowseUi.text(this,"Checking favorite creators…",12,AppearanceTheme.secondaryText(this));copy.addView(artworkStatus);
+        row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
+        artworkPercent=BrowseUi.text(this,"",18,AppearanceTheme.accent(this));row.addView(artworkPercent);
+        TextView cancel=panelAction("×",this::cancelArtwork);cancel.setContentDescription("Cancel artwork restoration");row.addView(cancel,new LinearLayout.LayoutParams(dp(44),dp(44)));
+        artworkPanel.addView(row);
+        artworkProgress=new SmartCacheProgressView(this);
+        artworkPanel.addView(artworkProgress,new LinearLayout.LayoutParams(-1,dp(6)));
+        artworkPanel.setVisibility(View.GONE);
+    }
     private void fetchMissingArtwork() {
-        if (artworkTask != null && !artworkTask.isDone()) return;
-        artworkCancelled = new java.util.concurrent.atomic.AtomicBoolean();
-        final java.util.concurrent.atomic.AtomicBoolean cancelled = artworkCancelled;
-        final int run = ++artworkRun;
-        artworkDialog = new ZeroChillDialog.Builder(this).setTitle("Fetch missing artwork")
-                .setMessage("Checking favorite creators…")
-                .setNegativeButton("Cancel", (dialog, which) -> cancelArtwork()).show();
-        artworkDialog.setOnCancelListener(dialog -> cancelArtwork());
-        artworkTask = ARTWORK_IO.submit(() -> {
-            FavoriteCreatorArtworkHydrator.Result result = new FavoriteCreatorArtworkHydrator()
-                    .fetchMissing(this, cancelled::get, progress -> runOnUiThread(() -> {
-                        if (stopped || cancelled.get() || run != artworkRun) return;
-                        if (artworkDialog != null) artworkDialog.setMessage(
-                                "Fetching artwork " + progress.completed + " of " + progress.total + "…");
-                        render();
-                    }));
-            runOnUiThread(() -> {
-                if (stopped || cancelled.get() || run != artworkRun) return;
-                if (artworkDialog != null) artworkDialog.dismiss();
-                artworkDialog = null;
-                render();
-                String summary = result.total == 0 ? "All favorite creators already have artwork."
-                        : "Artwork restored for " + result.restored + " creators. "
-                        + result.unresolved + " could not be matched."
-                        + (result.errors == 0 ? "" : " " + result.errors + " lookups failed. Try again later.");
-                new ZeroChillDialog.Builder(this).setTitle("Artwork fetch complete")
-                        .setMessage(summary).setPositiveButton("Done", null).show();
+        if(artworkTask!=null&&!artworkTask.isDone())return;
+        artworkCancelled=new java.util.concurrent.atomic.AtomicBoolean();
+        final java.util.concurrent.atomic.AtomicBoolean cancelled=artworkCancelled;
+        final int run=++artworkRun;
+        artworkRestored=0;
+        artworkStatus.setText("Checking favorite creators…");artworkPercent.setText("");
+        artworkProgress.setProgress(-1,true);artworkPanel.setVisibility(View.VISIBLE);
+        artworkTask=ARTWORK_IO.submit(()->{
+            FavoriteCreatorArtworkHydrator.Result result=new FavoriteCreatorArtworkHydrator()
+                    .fetchMissing(this,cancelled::get,progress->runOnUiThread(()->{
+                if(stopped||cancelled.get()||run!=artworkRun)return;
+                artworkStatus.setText(progress.completed+" of "+progress.total+" creators checked");
+                float fraction=progress.total==0?1f:(float)progress.completed/progress.total;
+                artworkPercent.setText(Math.round(fraction*100)+"%");artworkProgress.setProgress(fraction,true);
+                if(progress.restored>artworkRestored){
+                    artworkRestored=progress.restored;
+                    if(!artworkRefreshPosted){artworkRefreshPosted=true;artworkPanel.postDelayed(artworkRefresh,400);}
+                }
+            }));
+            runOnUiThread(()->{
+                if(stopped||cancelled.get()||run!=artworkRun)return;
+                artworkPanel.removeCallbacks(artworkRefresh);artworkRefreshPosted=false;adapter.refreshArtwork();
+                artworkPanel.setVisibility(View.GONE);
+                String summary=result.total==0?"All favorite creators already have artwork."
+                        :"Artwork restored for "+result.restored+" creators. "+result.unresolved+" could not be matched."
+                        +(result.errors==0?"":" "+result.errors+" lookups failed.");
+                ZeroChillToast.makeText(this,summary,ZeroChillToast.LENGTH_LONG).show();
             });
         });
     }
-
-    private void cancelArtwork() {
-        artworkRun++;
-        artworkCancelled.set(true);
-        if (artworkTask != null) artworkTask.cancel(true);
-        if (artworkDialog != null) artworkDialog.dismiss();
-        artworkDialog = null;
+    private void cancelArtwork(){
+        artworkRun++;artworkCancelled.set(true);
+        if(artworkTask!=null)artworkTask.cancel(true);
+        if(artworkPanel!=null){
+            artworkPanel.removeCallbacks(artworkRefresh);artworkRefreshPosted=false;
+            if(artworkPanel.getVisibility()==View.VISIBLE&&!stopped&&adapter!=null)adapter.refreshArtwork();
+            artworkPanel.setVisibility(View.GONE);
+        }
+    }
+    private static String selectionKey(CreatorCatalog.FavoriteGroup group){
+        java.util.ArrayList<String> keys=new java.util.ArrayList<>(group.relationshipKeys);
+        java.util.Collections.sort(keys);
+        return new org.json.JSONArray(keys).toString();
+    }
+    private void createMergeBar(LinearLayout root){
+        mergeBar=new LinearLayout(this);mergeBar.setGravity(Gravity.CENTER_VERTICAL);
+        mergeBar.setPadding(dp(14),dp(8),dp(12),dp(8));
+        mergeBar.setBackground(BrowseUi.rounded(this,AppearanceTheme.surface(this),18));
+        mergeCount=BrowseUi.text(this,"0 selected",14,AppearanceTheme.primaryText(this));
+        mergeCount.setTypeface(null,Typeface.BOLD);
+        mergeBar.addView(mergeCount,new LinearLayout.LayoutParams(0,-2,1));
+        TextView cancel=panelAction("Cancel",()->setMergeMode(false));mergeBar.addView(cancel);
+        mergeAction=panelAction("Merge creators",this::confirmSelected);
+        mergeAction.setBackground(BrowseUi.rounded(this,AppearanceTheme.accent(this),14));
+        mergeAction.setTextColor(AppearanceTheme.onAccent(this));
+        mergeBar.addView(mergeAction);
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.setMargins(dp(12),dp(6),dp(12),dp(8));root.addView(mergeBar,params);
+        mergeBar.setVisibility(View.GONE);
+    }
+    private void updateMergeBar(){
+        screenTitle.setText(mergeMode?"Select creators":"Favorite creators");
+        mergeBar.setVisibility(mergeMode?View.VISIBLE:View.GONE);
+        mergeCount.setText(selectedGroups.size()+" selected");
+        mergeAction.setEnabled(selectedGroups.size()>=2);mergeAction.setAlpha(selectedGroups.size()>=2?1f:.45f);
+    }
+    private void setMergeMode(boolean enabled){
+        dismissMenu();mergeMode=enabled;selectedGroups.clear();
+        if(recycler!=null&&recycler.getLayoutManager()!=null)pendingScroll=recycler.getLayoutManager().onSaveInstanceState();
+        if(enabled)updatesOnly=false;
+        render();
+    }
+    private void toggleSelection(CreatorCatalog.FavoriteGroup group){
+        if(!mergeMode)return;
+        String key=selectionKey(group);
+        if(!selectedGroups.remove(key))selectedGroups.add(key);
+        updateMergeBar();adapter.refreshSelection(key);
+    }
+    private void confirmSelected(){
+        if(!mergeMode||selectedGroups.size()<2)return;
+        java.util.LinkedHashMap<String,CreatorCatalog.FavoriteGroup> current=new java.util.LinkedHashMap<>();
+        for(CreatorCatalog.FavoriteGroup group:CreatorCatalog.favoriteGroups(this))current.put(selectionKey(group),group);
+        if(!current.keySet().containsAll(selectedGroups)){
+            selectedGroups.retainAll(current.keySet());render();
+            ZeroChillToast.makeText(this,"Favorites changed. Check your selection.",ZeroChillToast.LENGTH_SHORT).show();return;
+        }
+        java.util.Iterator<String> iterator=selectedGroups.iterator();
+        CreatorCatalog.FavoriteGroup first=current.get(iterator.next());
+        java.util.LinkedHashMap<String,NativeContentItem> members=new java.util.LinkedHashMap<>(first.members);
+        java.util.LinkedHashSet<String> source=new java.util.LinkedHashSet<>(first.relationshipKeys),target=new java.util.LinkedHashSet<>();
+        while(iterator.hasNext()){
+            CreatorCatalog.FavoriteGroup group=current.get(iterator.next());
+            if(!java.util.Collections.disjoint(source,group.relationshipKeys)||!java.util.Collections.disjoint(target,group.relationshipKeys))return;
+            members.putAll(group.members);target.addAll(group.relationshipKeys);
+        }
+        String name=first.members.keySet().iterator().next();
+        for(Map.Entry<String,NativeContentItem> entry:first.members.entrySet())
+            if(entry.getValue().title.equals(first.item.title)){name=entry.getKey();break;}
+        BrowseUi.hideKeyboard(this,input);
+        CreatorMergeSheet.show(this,"Merge creators",members,name,name,"Merge",(chosenName,chosenAvatar)->{
+            if(ManualCreatorMergeStore.merge(this,source,target,chosenName,chosenAvatar)){
+                setMergeMode(false);SmartCacheAutomation.kick(getApplicationContext());
+            }else ZeroChillToast.makeText(this,"Could not merge these creators.",ZeroChillToast.LENGTH_SHORT).show();
+        });
     }
 
     private TextView creatorFilter(String title, boolean updates) {
@@ -372,7 +430,7 @@ public final class CreatorsActivity extends Activity {
         chip.setOnClickListener(v -> {
             if (updatesOnly == updates) return;
             updatesOnly = updates;
-            if (updates) mergeMode = false;
+            if(updates){mergeMode=false;selectedGroups.clear();}
             render();
             recycler.scrollToPosition(0);
         });
@@ -396,6 +454,7 @@ public final class CreatorsActivity extends Activity {
                 LETTERS.indexOf(creatorLetter(group.item.title)))
                 .thenComparing(group -> CreatorNameMatcher.normalized(group.item.title)));
         bindRecent(creators);
+        updateMergeBar();
         if (updatesOnly) {
             Map<String, Integer> counts = UpdateInboxStore.unreadCreatorContentCounts(this);
             creators.removeIf(group -> UpdateInboxStore.unreadCreatorContentCount(counts, creatorAliases(group)) == 0);
@@ -408,7 +467,7 @@ public final class CreatorsActivity extends Activity {
         bindLetterIndex();
         updateStickyLetter();
         count.setText(creators.size() + (creators.size() == 1 ? " creator" : " creators")
-                + (mergeMode ? " · Merge mode" : updatesOnly ? " · New updates" : " · A–Z"));
+                + (mergeMode ? " · Tap profiles to select" : updatesOnly ? " · New updates" : " · A–Z"));
         empty.setVisibility(creators.isEmpty() ? View.VISIBLE : View.GONE);
         empty.setText(updatesOnly ? "No creators with new updates." : input.length() == 0 ? "No favorite creators yet\n\nTap + to find creators, then tap ☆ to save them here."
                 : "No favorite creators match your search.");
@@ -419,8 +478,9 @@ public final class CreatorsActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        if(activeMenu!=null){dismissMenu();return;}
         if (inlineSearch != null && inlineSearch.close()) return;
-        if (mergeMode) { mergeMode = false; render(); return; }
+        if (mergeMode) { setMergeMode(false); return; }
         super.onBackPressed();
     }
 
@@ -646,7 +706,7 @@ public final class CreatorsActivity extends Activity {
         if (recentScroll == null || recentRow == null) return;
         recentRow.removeAllViews();
         boolean searching = input != null && input.length() > 0;
-        if (updatesOnly || searching || creators == null || creators.isEmpty()) {
+        if (mergeMode || updatesOnly || searching || creators == null || creators.isEmpty()) {
             recentScroll.setVisibility(View.GONE);
             recentLabel.setVisibility(View.GONE);
             return;
@@ -734,25 +794,8 @@ public final class CreatorsActivity extends Activity {
                 NativeFeedBrowserActivity.createCreatorGallery(this, spec, sessionId), anchor, group.item);
     }
 
-    private void confirmMerge(CreatorCatalog.FavoriteGroup source, CreatorCatalog.FavoriteGroup target) {
-        if (isFinishing() || isDestroyed()) return;
-        java.util.LinkedHashMap<String, NativeContentItem> members = new java.util.LinkedHashMap<>(target.members);
-        members.putAll(source.members);
-        String name = target.members.keySet().iterator().next();
-        for (Map.Entry<String, NativeContentItem> entry : target.members.entrySet())
-            if (entry.getValue().title.equals(target.item.title)) { name = entry.getKey(); break; }
-        String avatar = name;
-        if (target.item.imageUrl.isEmpty() || members.get(name).imageUrl.isEmpty()) {
-            for (Map.Entry<String, NativeContentItem> entry : members.entrySet())
-                if (!entry.getValue().imageUrl.isEmpty()) { avatar = entry.getKey(); break; }
-        }
-        CreatorMergeSheet.show(this, "Merge creators", members, name, avatar, "Merge", (chosenName, chosenAvatar) -> {
-            if (ManualCreatorMergeStore.merge(this, source.relationshipKeys, target.relationshipKeys,
-                    chosenName, chosenAvatar)) render();
-        });
-    }
-
     private void showMenu(View anchor, CreatorCatalog.FavoriteGroup group) {
+        if(mergeMode)return;
         ZeroChillMenu menu = new ZeroChillMenu(this, anchor);
         if (group.manual) {
             menu.getMenu().add("Merged creators").setOnMenuItemClickListener(item -> {
@@ -791,7 +834,7 @@ public final class CreatorsActivity extends Activity {
         menu.getMenu().add("Remove from favorites").setOnMenuItemClickListener(item -> {
             removeGroup(group); return true;
         });
-        menu.show();
+        showTrackedMenu(menu);
     }
 
     private void pickAvatar(CreatorCatalog.FavoriteGroup group) {
@@ -879,6 +922,44 @@ public final class CreatorsActivity extends Activity {
             scheduleAvatarPrefetch();
         }
 
+        void refreshArtwork(){
+            Map<String,CreatorCatalog.FavoriteGroup> fresh=new HashMap<>();
+            for(CreatorCatalog.FavoriteGroup group:CreatorCatalog.favoriteGroups(CreatorsActivity.this))fresh.put(selectionKey(group),group);
+            List<CreatorAvatarOverrideStore.Override> overrides=CreatorAvatarOverrideStore.load(CreatorsActivity.this);
+            Map<String,Integer> counts=UpdateInboxStore.unreadCreatorContentCounts(CreatorsActivity.this);
+            for(int i=0;i<cards.size();i++){
+                Card old=cards.get(i);CreatorCatalog.FavoriteGroup group=fresh.get(selectionKey(old.group));
+                if(group==null||old.group.item.imageUrl.equals(group.item.imageUrl))continue;
+                CustomTarget<Drawable> target=prefetchTargets.remove(i);if(target!=null)Glide.with(CreatorsActivity.this).clear(target);
+                cards.set(i,new Card(group,overrides,counts));notifyItemChanged(i);
+            }
+            scheduleAvatarPrefetch();
+        }
+        // A search or list refresh can invalidate a holder before the next layout.
+        // Never act on a stale bound profile while the filtered grid is rebinding.
+        CreatorCatalog.FavoriteGroup actionableGroup(Holder holder){
+            int position=holder.getBindingAdapterPosition();
+            if(position==RecyclerView.NO_POSITION||position>=cards.size()||holder.bound==null)return null;
+            CreatorCatalog.FavoriteGroup current=cards.get(position).group;
+            return selectionKey(current).equals(selectionKey(holder.bound))?current:null;
+        }
+        void refreshSelection(String key){
+            for(int i=0;i<cards.size();i++)if(selectionKey(cards.get(i).group).equals(key))notifyItemChanged(i,"selection");
+        }
+        void bindSelection(Holder holder,Card card){
+            boolean selected=mergeMode&&selectedGroups.contains(selectionKey(card.group));
+            holder.avatarCard.setStrokeWidth(dp(selected?3:1));
+            holder.avatarCard.setStrokeColor(androidx.core.graphics.ColorUtils.setAlphaComponent(AppearanceTheme.accent(CreatorsActivity.this),selected?255:72));
+            holder.selection.setVisibility(mergeMode?View.VISIBLE:View.GONE);
+            holder.selection.setText(selected?"✓":"");
+            holder.selection.setTextColor(AppearanceTheme.onAccent(CreatorsActivity.this));
+            holder.selection.setBackground(BrowseUi.rounded(CreatorsActivity.this,selected?AppearanceTheme.accent(CreatorsActivity.this):AppearanceTheme.outline(CreatorsActivity.this),13));
+            holder.more.setVisibility(mergeMode?View.INVISIBLE:View.VISIBLE);
+            if(mergeMode){
+                holder.mergeBadge.setVisibility(View.GONE);holder.updateBadge.setVisibility(View.GONE);
+                holder.itemView.setContentDescription((selected?"Deselect ":"Select ")+card.group.item.title);
+            }
+        }
         void refreshBadges() {
             Map<String, Integer> counts = UpdateInboxStore.unreadCreatorContentCounts(CreatorsActivity.this);
             for (int i = 0; i < cards.size(); i++) {
@@ -1024,7 +1105,12 @@ public final class CreatorsActivity extends Activity {
 
             SmartCacheIndicator indicator = new SmartCacheIndicator(CreatorsActivity.this,true);
             avatarFrame.addView(indicator,1,new FrameLayout.LayoutParams(-1,-1));
+            TextView selection=BrowseUi.text(CreatorsActivity.this,"",15,AppearanceTheme.onAccent(CreatorsActivity.this));
+            selection.setGravity(Gravity.CENTER);selection.setTypeface(null,Typeface.BOLD);selection.setVisibility(View.GONE);
+            selection.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            avatarFrame.addView(selection,new FrameLayout.LayoutParams(dp(24),dp(24),Gravity.TOP|Gravity.END));
             Holder holder = new Holder(wrapper, avatar, name, updateBadge, mergeBadge, more);
+            holder.avatarCard=avatarCard;holder.selection=selection;
             holder.cacheIndicator = indicator;
             return holder;
         }
@@ -1044,12 +1130,22 @@ public final class CreatorsActivity extends Activity {
             );
             bindBadges(holder, card);
 
-            holder.itemView.setOnClickListener(v -> openCreator(group, holder.avatar));
+            bindSelection(holder,card);
+            holder.itemView.setOnClickListener(v -> {
+                CreatorCatalog.FavoriteGroup current=actionableGroup(holder);
+                if(current==null)return;
+                if(mergeMode)toggleSelection(current);else openCreator(current,holder.avatar);
+            });
             holder.more.setContentDescription("Creator options for " + item.title);
-            holder.more.setOnClickListener(v -> showMenu(v, group));
+            holder.more.setOnClickListener(v -> {
+                CreatorCatalog.FavoriteGroup current=actionableGroup(holder);
+                if(current!=null)showMenu(v,current);
+            });
             holder.itemView.setOnLongClickListener(v -> {
-                if (mergeMode) return false;
-                showMenu(v, group);
+                CreatorCatalog.FavoriteGroup current=actionableGroup(holder);
+                if(current==null)return true;
+                if(mergeMode){toggleSelection(current);return true;}
+                showMenu(v,current);
                 return true;
             });
 
@@ -1105,12 +1201,13 @@ public final class CreatorsActivity extends Activity {
 
         @Override
         public void onBindViewHolder(Holder holder, int position, List<Object> payloads) {
-            if (!payloads.isEmpty()) bindBadges(holder, cards.get(position));
+            if (!payloads.isEmpty()){bindBadges(holder,cards.get(position));bindSelection(holder,cards.get(position));}
             else onBindViewHolder(holder, position);
         }
 
         @Override
         public void onViewRecycled(Holder holder) {
+            dismissMenu();
             holder.bound = null;
             holder.cacheIndicator.bind("");
             Glide.with(holder.avatar).clear(holder.avatar);
@@ -1126,6 +1223,8 @@ public final class CreatorsActivity extends Activity {
             final ColorDrawable placeholder = new ColorDrawable(Color.rgb(19, 23, 27));
             CreatorCatalog.FavoriteGroup bound;
             SmartCacheIndicator cacheIndicator;
+            MaterialCardView avatarCard;
+            TextView selection;
 
             Holder(
                     View itemView,
@@ -1188,8 +1287,9 @@ public final class CreatorsActivity extends Activity {
         render();
     }
     @Override protected void onStop() {
-        cancelArtwork();
         stopped = true;
+        dismissMenu();
+        cancelArtwork();
         endIndexDrag(false);
         UpdateInboxStore.unregisterChangeListener(this, inboxListener);
         recycler.removeCallbacks(avatarPrefetch);
@@ -1226,6 +1326,7 @@ public final class CreatorsActivity extends Activity {
         state.putString("query", input.getText().toString());
         state.putBoolean("updates_only", updatesOnly);
         state.putBoolean("merge_mode", mergeMode);
+        state.putStringArrayList("merge_selection",new ArrayList<>(selectedGroups));
         inlineSearch.save(state);
         state.putParcelable("scroll", recycler.getLayoutManager().onSaveInstanceState());
         if (pendingAvatarKeys != null) {
@@ -1234,6 +1335,7 @@ public final class CreatorsActivity extends Activity {
         super.onSaveInstanceState(state);
     }
     @Override protected void onDestroy() {
+        dismissMenu();
         cancelArtwork();
         super.onDestroy();
     }

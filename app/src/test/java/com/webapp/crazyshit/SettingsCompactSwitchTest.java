@@ -14,6 +14,22 @@ import org.robolectric.util.ReflectionHelpers;
 @RunWith(RobolectricTestRunner.class)
 @Config(application = Application.class, sdk = 35)
 public class SettingsCompactSwitchTest {
+    @Test public void settingsChoicesAreBottomAnchoredAndKeepTheirCallbacks() {
+        android.app.Activity activity = Robolectric.buildActivity(android.app.Activity.class).setup().get();
+        java.util.concurrent.atomic.AtomicInteger choice = new java.util.concurrent.atomic.AtomicInteger(-1);
+        android.app.AlertDialog dialog = new ZeroChillDialog.Builder(activity).bottom()
+                .setTitle("Choose").setSingleChoiceItems(new String[]{"One", "Two"}, 0,
+                        (d, which) -> { choice.set(which); d.dismiss(); })
+                .setNegativeButton("Cancel", null).show();
+        assertEquals(android.view.Gravity.BOTTOM,
+                dialog.getWindow().getAttributes().gravity & android.view.Gravity.VERTICAL_GRAVITY_MASK);
+        assertEquals(ZeroChillDialog.bottomWidth(activity), dialog.getWindow().getAttributes().width);
+        android.widget.ListView list = dialog.getListView();
+        list.performItemClick(list.getChildAt(1), 1, list.getAdapter().getItemId(1));
+        assertEquals(1, choice.get());
+        assertFalse(dialog.isShowing());
+    }
+
     @Test public void composeSettingsSwitchesKeepValuesAndCallbacks() {
         android.content.Context app = org.robolectric.RuntimeEnvironment.getApplication();
         ContentPreference.prefs(app).edit().clear().putBoolean("haptics_enabled", false).commit();
@@ -31,8 +47,34 @@ public class SettingsCompactSwitchTest {
                 assertTrue("Duplicate setting: " + item.getTitle(), titles.add(item.getTitle()));
         }
         assertEquals(new java.util.HashSet<>(java.util.Arrays.asList("Appearance", "Notifications",
-                "Content & playback", "Account & privacy", "Library & storage", "App updates",
-                "Advanced", "About ZEROCHILL")), categories);
+                "Content & playback", "Account & privacy", "Library & storage", "App & system",
+                "Smart Cache", "Help & support", "About")), categories);
+        assertEquals(sections, SettingsComposeScreen.visibleSections(sections));
+        for (SettingsComposeScreen.Section section : sections) {
+            java.util.List<SettingsComposeScreen.Item> grouped = new java.util.ArrayList<>();
+            SettingsComposeScreen.groupedItems(section, "").values().forEach(grouped::addAll);
+            assertEquals("Grouping lost a setting in " + section.getTitle(),
+                    new java.util.HashSet<>(section.getItems()), new java.util.HashSet<>(grouped));
+            assertEquals(section.getItems().size(), grouped.size());
+        }
+        java.util.Map<String, String> homes = new java.util.HashMap<>();
+        for (SettingsComposeScreen.Section section : sections)
+            for (SettingsComposeScreen.Item item : section.getItems())
+                homes.put(item.getTitle(), section.getTitle());
+        assertEquals("Help & support", homes.get("Startup tour"));
+        assertEquals("Help & support", homes.get("Gestures & playback"));
+        assertEquals("Help & support", homes.get("Feedback & support"));
+        assertEquals("Smart Cache", homes.get("Smart Cache help"));
+        assertEquals("Smart Cache", homes.get("Smart Cache dashboard"));
+        assertEquals("About", homes.get("What’s New"));
+        assertEquals("About", homes.get("Support development"));
+        assertEquals("App & system", homes.get("Check for app update"));
+        assertEquals("App & system", homes.get("Performance details"));
+        assertEquals("Library & storage", homes.get("Downloads"));
+        assertEquals("Appearance", homes.get("Haptic feedback"));
+        assertEquals(1, sections.stream().filter(SettingsComposeScreen.Section::getFeatured).count());
+        for (SettingsComposeScreen.Section section : sections)
+            assertTrue("Singleton section: " + section.getTitle(), section.getItems().size() >= 2);
         assertTrue(titles.contains("Account notification preferences"));
         assertFalse(titles.contains("Favorite creators"));
         assertFalse(titles.contains("Library"));
@@ -40,15 +82,21 @@ public class SettingsCompactSwitchTest {
         for (SettingsComposeScreen.Section section : sections)
             for (SettingsComposeScreen.Item item : section.getItems())
                 if (item.getChecked() != null) switches.add(item);
-        assertEquals(3, switches.size());
-        SettingsComposeScreen.Item haptics = switches.stream()
+        assertEquals(2, switches.size());
+        SettingsComposeScreen.Section appearance = sections.stream()
+                .filter(section -> section.getTitle().equals("Appearance")).findFirst().get();
+        assertNotNull(appearance.getDirectAction());
+        SettingsComposeScreen.Item haptics = appearance.getItems().stream()
                 .filter(item -> item.getTitle().equals("Haptic feedback")).findFirst().get();
-        assertEquals(Boolean.FALSE, haptics.getChecked());
-        haptics.toggle(true);
-        assertEquals(Boolean.TRUE, haptics.getChecked());
+        assertTrue(SettingsComposeScreen.matchesSetting("Appearance", haptics, "haptic"));
+        haptics.getAction().run();
+        android.content.Intent intent = org.robolectric.Shadows.shadowOf(activity).getNextStartedActivity();
+        assertEquals(AppearanceActivity.class.getName(), intent.getComponent().getClassName());
+        assertTrue(intent.getBooleanExtra(AppearanceActivity.EXTRA_FOCUS_HAPTICS, false));
+        assertFalse(AppearanceComposeScreen.hapticsEnabled(activity));
+        AppearanceComposeScreen.setHapticsEnabled(activity, true);
         assertTrue(ContentPreference.prefs(activity).getBoolean("haptics_enabled", false));
-        haptics.toggle(false);
-        assertEquals(Boolean.FALSE, haptics.getChecked());
+        AppearanceComposeScreen.setHapticsEnabled(activity, false);
         assertFalse(ContentPreference.prefs(activity).getBoolean("haptics_enabled", true));
         controller.destroy();
     }

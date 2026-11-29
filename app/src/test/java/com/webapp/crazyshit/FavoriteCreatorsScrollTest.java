@@ -237,11 +237,16 @@ public class FavoriteCreatorsScrollTest {
         try (ActivityController<CreatorsActivity> controller = Robolectric.buildActivity(CreatorsActivity.class).setup()) {
             CreatorsActivity activity = controller.get();
             RecyclerView grid = grid(activity);
-            RecyclerView.Adapter adapter = grid.getAdapter();
-            RecyclerView.ViewHolder holder = adapter.createViewHolder(grid, 0);
-            adapter.bindViewHolder(holder, 0);
-            holder.itemView.performClick();
+            // Navigation must originate from a real attached card with a valid adapter position.
+            // Manually binding a detached holder leaves NO_POSITION by design.
+            grid.forceLayout();
+            layout(grid);
+            RecyclerView.ViewHolder holder = grid.findViewHolderForAdapterPosition(0);
+            assertNotNull("Favorite card must be attached", holder);
+            assertEquals(0, holder.getBindingAdapterPosition());
+            assertTrue(holder.itemView.performClick());
             Intent launched = shadowOf(activity).getNextStartedActivity();
+            assertNotNull("Tapping a valid favorite opens its gallery", launched);
             assertTrue(CreatorGalleryTransition.isScoped(launched));
             assertEquals(OnlyFapGalleryActivity.class.getName(), launched.getComponent().getClassName());
             assertEquals(id, launched.getStringExtra(NativeFeedBrowserActivity.EXTRA_CREATOR_GALLERY_SESSION));
@@ -396,6 +401,41 @@ public class FavoriteCreatorsScrollTest {
             assertFalse(activity.isFinishing());
             assertNull(shadowOf(activity).getNextStartedActivity());
             assertEquals(1, CreatorFavoriteStore.names(context).size());
+        }
+    }
+
+    @Test public void mergeSelectionSurvivesSearchAndDoesNotOpenGallery() {
+        seedFavorites(3);
+        try(ActivityController<CreatorsActivity> controller=Robolectric.buildActivity(CreatorsActivity.class).setup()){
+            CreatorsActivity activity=controller.get();
+            RecyclerView list=grid(activity);layout(list);
+            ReflectionHelpers.callInstanceMethod(activity,"setMergeMode",
+                    ReflectionHelpers.ClassParameter.from(boolean.class,true));
+            list.forceLayout();layout(list);
+            RecyclerView.ViewHolder first=list.findViewHolderForAdapterPosition(0);
+            assertNotNull(first);
+            TextView firstName=ReflectionHelpers.getField(first,"name");
+            assertEquals("Testcreator000",firstName.getText().toString());
+            assertTrue(first.itemView.performClick());
+            java.util.Set<?> selected=ReflectionHelpers.getField(activity,"selectedGroups");
+            assertEquals(1,selected.size());
+            android.widget.EditText input=ReflectionHelpers.getField(activity,"input");
+            input.setText("Testcreator002");
+            // Before RecyclerView consumes the dataset change, the old holder cannot act.
+            first.itemView.performClick();
+            assertEquals(1,selected.size());
+            assertEquals(1,list.getAdapter().getItemCount());
+            list.forceLayout();layout(list);
+            RecyclerView.ViewHolder filtered=list.findViewHolderForAdapterPosition(0);
+            assertNotNull("Filtered card must be rebound",filtered);
+            TextView filteredName=ReflectionHelpers.getField(filtered,"name");
+            assertEquals("Testcreator002",filteredName.getText().toString());
+            assertTrue(filtered.itemView.performClick());
+            assertEquals(2,selected.size());
+            TextView action=ReflectionHelpers.getField(activity,"mergeAction");
+            assertTrue(action.isEnabled());
+            assertNull(shadowOf(activity).getNextStartedActivity());
+            assertEquals(3,CreatorFavoriteStore.names(context).size());
         }
     }
 

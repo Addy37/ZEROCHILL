@@ -40,6 +40,9 @@ public final class StartupWizardActivity extends Activity {
     private static final int PAGE_COUNT = 4;
     private int showcaseScene;
     private boolean preferencesExpanded;
+    private boolean cacheSetupExpanded;
+    private boolean cacheGuideSeen;
+    private SmartCacheGuide.Setup cacheSetup;
     private final ArrayList<View> ambientGlows = new ArrayList<>();
     private CinematicTourView tour;
 
@@ -87,7 +90,10 @@ public final class StartupWizardActivity extends Activity {
         hapticsEnabled = prefs.getBoolean("haptics_enabled", true);
         selectedAccent = AppearanceTheme.accentChoice(this);
         previewAccentColor = selectedAccent.color;
+        cacheSetup = new SmartCacheGuide.Setup(state == null ? null : state.getBundle("wizard_cache_choices"));
         if (state != null) {
+            cacheSetupExpanded = state.getBoolean("wizard_cache_expanded");
+            cacheGuideSeen = state.getBoolean("wizard_cache_seen");
             int savedPage = state.getInt("wizard_page", PAGE_WELCOME);
             if (!state.getBoolean("wizard_four_steps", false) && savedPage == 3) savedPage = PAGE_MEET;
             page = Math.max(PAGE_WELCOME, Math.min(PAGE_SETTINGS, savedPage));
@@ -119,6 +125,9 @@ public final class StartupWizardActivity extends Activity {
         out.putBoolean("wizard_four_steps", true);
         out.putInt("wizard_scene", showcaseScene);
         out.putBoolean("wizard_preferences_expanded", preferencesExpanded);
+        out.putBoolean("wizard_cache_expanded", cacheSetupExpanded);
+        out.putBoolean("wizard_cache_seen", cacheGuideSeen);
+        out.putBundle("wizard_cache_choices", cacheSetup.snapshot());
         out.putBoolean("wizard_age", ageConfirmed);
         out.putBoolean("wizard_access", xmegaAccessAuthorized);
         out.putBoolean("wizard_access_pending", accessSetupInProgress);
@@ -393,7 +402,11 @@ public final class StartupWizardActivity extends Activity {
     }
 
     private View buildMeetPage() {
-        tour = new CinematicTourView(this, previewAccentColor, showcaseScene, index -> showcaseScene = index);
+        if (showcaseScene == CinematicTourView.SMART_CACHE_SCENE) cacheGuideSeen = true;
+        tour = new CinematicTourView(this, previewAccentColor, showcaseScene, index -> {
+            showcaseScene = index;
+            if (index == CinematicTourView.SMART_CACHE_SCENE) cacheGuideSeen = true;
+        });
         return tour;
     }
 
@@ -410,6 +423,7 @@ public final class StartupWizardActivity extends Activity {
         accountCardHost.setOrientation(LinearLayout.VERTICAL);
         column.addView(accountCardHost, cardParams());
         refreshAccountCard();
+        addSmartCacheSetup(column);
 
         LinearLayout preferences = new LinearLayout(this);
         preferences.setOrientation(LinearLayout.VERTICAL);
@@ -456,11 +470,40 @@ public final class StartupWizardActivity extends Activity {
         LinearLayout.LayoutParams noteParams = new LinearLayout.LayoutParams(-1, -2);
         noteParams.topMargin = dp(8);
         column.addView(note, noteParams);
-        TextView later = text("Change these later in Settings. Replay from About ZEROCHILL.", 12f,
+        TextView later = text("Change these later in Settings. Replay from Help & support.", 12f,
                 color(R.color.zc_text_muted), false);
         later.setGravity(Gravity.CENTER);
         column.addView(later, cardParams());
         return scroll;
+    }
+
+    private void addSmartCacheSetup(LinearLayout column) {
+        LinearLayout options = new LinearLayout(this);
+        options.setOrientation(LinearLayout.VERTICAL);
+        TextView expand = actionButton((cacheSetupExpanded ? "−  " : "+  ") + "Smart Cache setup", false);
+        column.addView(expand, new LinearLayout.LayoutParams(-1, dp(48)));
+        column.addView(options, cardParams());
+        options.setVisibility(cacheSetupExpanded ? View.VISIBLE : View.GONE);
+        expand.setOnClickListener(view -> {
+            cacheSetupExpanded = !cacheSetupExpanded;
+            if (cacheSetupExpanded) cacheGuideSeen = true;
+            options.setVisibility(cacheSetupExpanded ? View.VISIBLE : View.GONE);
+            expand.setText((cacheSetupExpanded ? "−  " : "+  ") + "Smart Cache setup");
+        });
+        options.addView(infoCard("Optional preparation", preview
+                ? "Open Smart Cache settings to change when galleries prepare."
+                : SmartCacheGuide.INTRO + " Tap Prepare gallery in a creator gallery to start."));
+        if (preview) return;
+        addCacheOption(options, SmartCacheAutomation.FAVORITES, "Prepare favorites automatically",
+                "Allow Smart Cache to prepare your favorite creators in the background.");
+        addCacheOption(options, SmartCachePolicy.WIFI_ONLY, "Wi-Fi only", "Use Wi-Fi for background preparation.");
+        addCacheOption(options, SmartCachePolicy.CHARGING_ONLY, "Only while charging", "Wait for external power.");
+        addCacheOption(options, SmartCachePolicy.PROTECT_BATTERY, "Protect battery", "Pause preparation when battery is low or Battery Saver is on.");
+    }
+
+    private void addCacheOption(LinearLayout options, String option, String title, String body) {
+        options.addView(settingsSwitch(title, body, cacheSetup.current(this, option),
+                checked -> cacheSetup.choose(option, checked)), cardParams());
     }
 
     private View buildAccentCard() {
@@ -835,13 +878,19 @@ public final class StartupWizardActivity extends Activity {
                 .putBoolean(NotificationCoordinator.PREF_UPDATE_ALERTS, updateAlerts)
                 .putBoolean("haptics_enabled", hapticsEnabled)
                 .apply();
+        if (preview) {
+            completeLaunch();
+            return;
+        }
 
         AccessNoticeDialog.markAccepted(this);
         if (xmegaAccessAuthorized) XMegaDriveAgeSession.markSetupComplete(this);
         GestureGuideDialog.markSeen(this);
         NotificationCoordinator.markOnboardingHandled(this);
         StartupWizardPolicy.markComplete(this);
-        if (!preview) WhatsNewPolicy.suppressForCurrentVersion(this);
+        if (cacheGuideSeen) SmartCacheGuide.markIntroduced(this);
+        cacheSetup.apply(this);
+        WhatsNewPolicy.suppressForCurrentVersion(this);
         NotificationCoordinator.onPreferencesChanged(this);
 
         if ((favoriteAlerts || updateAlerts)

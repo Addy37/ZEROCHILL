@@ -153,7 +153,12 @@ public class NativeFeedBrowserActivity extends Activity {
     private TabLayout creatorTabs;
     private CreatorProfileHeader creatorProfile;
     private CreatorGalleryReveal creatorGalleryReveal;
-    private FrameLayout compactCreatorFavorite;
+    private FrameLayout compactCreatorFavorite, compactCreatorAvatar;
+    private LinearLayout compactCreatorIdentity;
+    private TextView compactCreatorCount, compactGalleryOptions;
+    private ImageView compactCacheAction;
+    private LinearLayout creatorToolbar;
+    private boolean creatorCollapsed;
     private AppBarLayout creatorAppBar;
     private ShowDetailsHeader showDetailsHeader;
     private AppBarLayout showDetailsAppBar;
@@ -503,6 +508,7 @@ public class NativeFeedBrowserActivity extends Activity {
             if (!indexedSession.isEmpty()) bunkrGallerySessionId = indexedSession;
         }
         buildUi();
+        if (isCreatorGallery()) BunkrGallerySessionStore.pin(bunkrGallerySessionId);
         if (state == null) {
             BunkrGallerySessionStore.Snapshot warm = isCreatorGallery()
                     ? BunkrGallerySessionStore.snapshot(bunkrGallerySessionId) : null;
@@ -520,9 +526,9 @@ public class NativeFeedBrowserActivity extends Activity {
                 String restoreId = bunkrGallerySessionId;
                 io.execute(() -> {
                     BunkrGallerySessionStore.Snapshot restored =
-                            BunkrGallerySessionStore.restore(this, restoreId);
+                            GalleryIndexWorker.restoreQueuedSession(this, creatorGallerySessionKey, restoreId);
                     runOnUiThread(() -> {
-                        if (isFinishing() || isDestroyed()) return;
+                        if (isFinishing() || isDestroyed() || !restoreId.equals(bunkrGallerySessionId)) return;
                         loading = false;
                         if (isMatchingCreatorSession(restored) && !restored.items.isEmpty()) {
                             showHotCreatorSnapshot(restored);
@@ -591,13 +597,55 @@ public class NativeFeedBrowserActivity extends Activity {
         heading.setSingleLine(true);
         heading.setEllipsize(android.text.TextUtils.TruncateAt.END);
         if (!isCreatorGallery()) top.addView(heading, new LinearLayout.LayoutParams(0, -2, 1f));
-        else top.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        else {
+            creatorToolbar=top;
+            compactCreatorAvatar=new FrameLayout(this);
+            compactCreatorAvatar.setVisibility(View.GONE);
+            compactCreatorAvatar.setContentDescription("Return to creator profile");
+            compactCreatorAvatar.setOnClickListener(v->scrollCreatorToTop());
+            ZeroChillMotion.installPressFeedback(compactCreatorAvatar);
+            top.addView(compactCreatorAvatar,new LinearLayout.LayoutParams(dp(40),actionHeight));
+            compactCreatorIdentity=new LinearLayout(this);
+            compactCreatorIdentity.setOrientation(LinearLayout.VERTICAL);
+            compactCreatorIdentity.setGravity(Gravity.CENTER_VERTICAL);
+            compactCreatorIdentity.setPadding(dp(4),0,dp(4),0);
+            heading.setText(title);heading.setTextSize(16);
+            compactCreatorIdentity.addView(heading,new LinearLayout.LayoutParams(-1,-2));
+            compactCreatorCount=text("Gallery",11,Color.rgb(174,174,182));
+            compactCreatorCount.setSingleLine(true);
+            compactCreatorCount.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            compactCreatorIdentity.addView(compactCreatorCount,new LinearLayout.LayoutParams(-1,-2));
+            compactCreatorIdentity.setVisibility(View.INVISIBLE);
+            compactCreatorIdentity.setOnClickListener(v->scrollCreatorToTop());
+            compactCreatorIdentity.setContentDescription(title+", return to top");
+            top.addView(compactCreatorIdentity,new LinearLayout.LayoutParams(0,actionHeight,1f));
+        }
 
         if (isCreatorGallery()) {
             compactCreatorFavorite = new FrameLayout(this);
             compactCreatorFavorite.setTag("creator_favorite_compact");
             compactCreatorFavorite.setVisibility(View.GONE);
             top.addView(compactCreatorFavorite, new LinearLayout.LayoutParams(dp(48), actionHeight));
+            if(!creatorAvatarPickerMode){
+                compactCacheAction=new ImageView(this);
+                compactCacheAction.setImageResource(R.drawable.ic_smart_cache_bolt);
+                compactCacheAction.setColorFilter(AppearanceTheme.accent(this));
+                compactCacheAction.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+                compactCacheAction.setPadding(dp(12),dp(12),dp(12),dp(12));
+                compactCacheAction.setTag("creator_cache_compact");
+                compactCacheAction.setVisibility(View.GONE);
+                compactCacheAction.setContentDescription("Prepare gallery in the background");
+                compactCacheAction.setOnClickListener(v->{dismissCacheTip();markCacheTipSeen();requestGalleryIndex();});
+                ZeroChillMotion.installPressFeedback(compactCacheAction);
+                top.addView(compactCacheAction,new LinearLayout.LayoutParams(dp(48),actionHeight));
+                compactGalleryOptions=text("⋮",24,Color.WHITE);
+                compactGalleryOptions.setTag("creator_options_compact");
+                compactGalleryOptions.setGravity(Gravity.CENTER);
+                compactGalleryOptions.setVisibility(View.GONE);
+                compactGalleryOptions.setContentDescription("Gallery options");
+                compactGalleryOptions.setOnClickListener(this::showCompactGalleryOptions);
+                top.addView(compactGalleryOptions,new LinearLayout.LayoutParams(dp(40),actionHeight));
+            }
         }
 
         TextView options = text("⋮", 28, Color.rgb(220, 220, 226));
@@ -630,7 +678,7 @@ public class NativeFeedBrowserActivity extends Activity {
                     creatorGalleryCacheKey,
                     creatorAliases
             );
-            creatorProfile.bindCompactFavorite(compactCreatorFavorite);
+            creatorProfile.bindCompactFavorite(compactCreatorFavorite,compactCreatorAvatar);
             if(!creatorAvatarPickerMode){
                 creatorProfile.bindCacheProgress(creatorGallerySessionKey);
                 galleryIndexAction=creatorProfile.cacheAction(()->{dismissCacheTip();markCacheTipSeen();requestGalleryIndex();});
@@ -685,6 +733,14 @@ public class NativeFeedBrowserActivity extends Activity {
                 creatorProfile.setExpanded(progress < .99f);
                 if(progress>.2f)dismissCacheTip();
                 boolean showFavorite = progress >= .99f || creatorProfile.isFavoriteOffscreen(verticalOffset);
+                if(creatorCollapsed!=showFavorite){
+                    creatorCollapsed=showFavorite;
+                    compactCreatorIdentity.setVisibility(showFavorite?View.VISIBLE:View.INVISIBLE);
+                    compactCreatorAvatar.setVisibility(showFavorite?View.VISIBLE:View.GONE);
+                    if(compactGalleryOptions!=null)compactGalleryOptions.setVisibility(showFavorite?View.VISIBLE:View.GONE);
+                    creatorToolbar.setBackgroundColor(showFavorite?Color.argb(245,12,14,18):Color.TRANSPARENT);
+                    updateCompactCacheAction();
+                }
                 if (showFavorite && compactCreatorFavorite.getVisibility() != View.VISIBLE) {
                     compactCreatorFavorite.setVisibility(View.VISIBLE);
                     compactCreatorFavorite.setAlpha(0f);
@@ -1580,9 +1636,11 @@ public class NativeFeedBrowserActivity extends Activity {
             ZeroChillToast.makeText(this, "Offline: showing prepared gallery", ZeroChillToast.LENGTH_SHORT).show();
             return;
         }
-        if (isCreatorGallery() && GalleryIndexWorker.owns(this, creatorGallerySessionKey, bunkrGallerySessionId)) {
+        if (isCreatorGallery() && GalleryIndexWorker.owns(this, creatorGallerySessionKey, bunkrGallerySessionId)
+                && BunkrGallerySessionStore.snapshot(bunkrGallerySessionId) != null) {
             refresh.setRefreshing(false);
-            syncGalleryIndex();
+            lastAutomaticGalleryPage = -1;
+            load(itemCount() > 0);
             return;
         }
         galleryThumbnailUi.removeCallbacks(flushImageOmissions);
@@ -1603,6 +1661,7 @@ public class NativeFeedBrowserActivity extends Activity {
         empty.setVisibility(View.GONE);
         if (usesAlbumSession()) {
             replaceBunkrItems(new ArrayList<>());
+            if (isCreatorGallery()) BunkrGallerySessionStore.unpin(bunkrGallerySessionId);
             bunkrGallerySessionId = isCreatorGallery()
                     ? BunkrGallerySessionStore.createCreator(
                             title,
@@ -1611,6 +1670,7 @@ public class NativeFeedBrowserActivity extends Activity {
                     )
                     : BunkrGallerySessionStore.create(title, baseUrl);
             if (isCreatorGallery()) {
+                BunkrGallerySessionStore.pin(bunkrGallerySessionId);
                 creatorGalleryRepository.reset(
                         bunkrGallerySessionId,
                         creatorQuery,
@@ -1633,6 +1693,43 @@ public class NativeFeedBrowserActivity extends Activity {
         }
         updateShowDetailsHeader();
         load(false);
+    }
+
+    private void scrollCreatorToTop(){
+        RecyclerView active=activeCreatorRecycler();
+        if(active!=null)active.scrollToPosition(0);
+        if(creatorAppBar!=null)creatorAppBar.setExpanded(true,ZeroChillMotion.animationsEnabled(this));
+    }
+
+    private void showCompactGalleryOptions(View anchor){
+        ZeroChillMenu menu=new ZeroChillMenu(this,anchor);
+        menu.getMenu().add(Menu.NONE,1,0,"Return to top");
+        menu.getMenu().add(Menu.NONE,2,1,"Refresh gallery");
+        menu.setOnMenuItemClickListener(item->{
+            if(item.getItemId()==1){scrollCreatorToTop();return true;}
+            if(item.getItemId()==2){reload();return true;}
+            return false;
+        });
+        menu.show();
+    }
+
+    private void updateCompactCacheAction(){
+        if(compactCacheAction==null)return;
+        boolean hasIndex=GalleryIndexWorker.hasRecord(this,creatorGallerySessionKey,bunkrGallerySessionId);
+        boolean available=hasIndex||(!loading&&!restoringBrowser&&itemCount()>0);
+        compactCacheAction.setVisibility(creatorCollapsed?View.VISIBLE:View.GONE);
+        compactCacheAction.setEnabled(available);
+        compactCacheAction.setAlpha(available?1f:.4f);
+        org.json.JSONObject task=hasIndex?GalleryIndexWorker.record(this,creatorGallerySessionKey):null;
+        String label=task==null?"Prepare gallery":GalleryIndexWorker.displayStatus(this,task);
+        float fraction=task==null?-1:SmartCachePresentation.fraction(task.optString("status"),task.optInt("ready"),task.optInt("total"));
+        if(fraction>=0&&GalleryIndexWorker.active(task))label+=" · "+Math.round(fraction*100)+"%";
+        compactCacheAction.setImageResource(task!=null&&"Ready".equals(task.optString("status"))?R.drawable.ic_save_sheet_check:R.drawable.ic_smart_cache_bolt);
+        compactCacheAction.setContentDescription(task==null?"Prepare gallery in the background":label+", open Smart Cache");
+        if(compactCreatorCount!=null){
+            String count=java.text.NumberFormat.getIntegerInstance().format(itemCount())+" items loaded";
+            compactCreatorCount.setText(task!=null&&GalleryIndexWorker.active(task)?label:count);
+        }
     }
 
     private void requestGalleryIndex() {
@@ -1661,7 +1758,7 @@ public class NativeFeedBrowserActivity extends Activity {
         if (galleryIndexAction == null || bunkrGallerySessionId == null) return;
         boolean active = GalleryIndexWorker.owns(this, creatorGallerySessionKey, bunkrGallerySessionId);
         if (active || indexWasActive) {
-            BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.snapshot(bunkrGallerySessionId);
+            BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.committedSnapshot(bunkrGallerySessionId);
             if (!loading && snapshot != null && (snapshot.currentPage != indexSeenPage
                     || snapshot.items.size() != indexSeenCount)) {
                 appendBunkrItems(snapshot.items);
@@ -1688,12 +1785,13 @@ public class NativeFeedBrowserActivity extends Activity {
                 indexLabel += " · "+Math.round(fraction*100)+"%";
         }
         creatorProfile.renderCacheChip(indexLabel,!hasIndex,visible);
+        updateCompactCacheAction();
         if(!visible||hasIndex)dismissCacheTip();
         else maybeShowCacheTip();
     }
 
     private void markCacheTipSeen(){
-        getSharedPreferences("smart_cache_settings",0).edit().putBoolean("creator_prepare_tip_seen_v1",true).apply();
+        getSharedPreferences("smart_cache_settings",0).edit().putBoolean(SmartCacheGuide.LEGACY_CREATOR_TIP, true).apply();
     }
 
     private void dismissCacheTip(){
@@ -1702,7 +1800,7 @@ public class NativeFeedBrowserActivity extends Activity {
 
     private void maybeShowCacheTip(){
         if(cacheTip!=null||galleryIndexAction==null||!galleryIndexAction.isShown()||!hasWindowFocus()
-                ||isFinishing()||isDestroyed()||getSharedPreferences("smart_cache_settings",0).getBoolean("creator_prepare_tip_seen_v1",false))return;
+                ||!GuidedPopups.canOffer(this)||SmartCacheGuide.introduced(this))return;
         android.graphics.Rect visible=new android.graphics.Rect();
         if(!galleryIndexAction.getGlobalVisibleRect(visible)||visible.height()<galleryIndexAction.getHeight())return;
         LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
@@ -1711,9 +1809,9 @@ public class NativeFeedBrowserActivity extends Activity {
         background.setColor(AppearanceTheme.surface(this));background.setCornerRadius(dp(18));
         background.setStroke(dp(1),AppearanceTheme.accent(this));panel.setBackground(background);
         int ink=AppearanceTheme.isLight(this)?Color.BLACK:Color.WHITE;
-        TextView heading=text("Less waiting. More watching.",15,ink);
+        TextView heading=text("Prepare this gallery", 15, ink);
         heading.setTypeface(null,android.graphics.Typeface.BOLD);panel.addView(heading);
-        TextView hint=text("Prepare this gallery in the background for faster browsing.",13,ink);
+        TextView hint=text("Smart Cache prepares items and previews in the background.", 13, ink);
         hint.setPadding(0,dp(6),0,0);panel.addView(hint);
         TextView done=text("Got it",14,AppearanceTheme.accent(this));done.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
         done.setOnClickListener(v->dismissCacheTip());panel.addView(done,new LinearLayout.LayoutParams(-1,dp(44)));
@@ -1723,20 +1821,25 @@ public class NativeFeedBrowserActivity extends Activity {
         popup.setOutsideTouchable(true);popup.setElevation(dp(8));popup.setClippingEnabled(true);
         popup.setOnDismissListener(()->{if(cacheTip==popup)cacheTip=null;});
         cacheTip=popup;
-        try {popup.showAsDropDown(galleryIndexAction,0,dp(4));markCacheTipSeen();}
+        try {
+            popup.showAsDropDown(galleryIndexAction, 0, dp(4));
+            if (popup.isShowing()) {
+                markCacheTipSeen();
+                GuidedPopups.recordInterruption();
+            }
+        }
         catch(android.view.WindowManager.BadTokenException ignored){cacheTip=null;}
     }
 
     private void load(boolean append) {
         if (preparedOffline() && itemCount() > 0) return;
-        if (isCreatorGallery() && GalleryIndexWorker.owns(this, creatorGallerySessionKey, bunkrGallerySessionId)) {
-            syncGalleryIndex();
-            return;
-        }
-        if (restoringBrowser || loading || endReached) return;
+        if (restoringBrowser || loading || isFinishing() || isDestroyed()) return;
+        if (isCreatorGallery()) syncGalleryIndex();
+        if (endReached) return;
         loading = true;
         updateAlbumMore();
         updateEpisodeRangeUi();
+        int seenCreatorPage = currentPage;
         int requestPage = append ? currentPage + 1 : 1;
         int requestGeneration = generation;
         String requestSession = bunkrGallerySessionId;
@@ -1757,6 +1860,7 @@ public class NativeFeedBrowserActivity extends Activity {
                 } else if (memeMode) {
                     result = memeRepository.fetch(this, requestPage);
                 } else if (isCreatorGallery()) {
+                    java.util.concurrent.atomic.AtomicBoolean firstPreview = new java.util.concurrent.atomic.AtomicBoolean(true);
                     creatorBatch = creatorGalleryRepository.fetchNext(
                             this,
                             requestSession,
@@ -1767,18 +1871,24 @@ public class NativeFeedBrowserActivity extends Activity {
                             creatorSeedUrls,
                             creatorSeedImages,
                             creatorAliases,
+                            seenCreatorPage,
                             items -> {
+                                BunkrGallerySessionStore.Snapshot shared = firstPreview.getAndSet(false)
+                                        ? BunkrGallerySessionStore.committedSnapshot(requestSession) : null;
                                 BunkrGallerySessionStore.appendPreview(requestSession, items);
                                 runOnUiThread(() -> {
-                                if (requestGeneration != generation || isFinishing() || isDestroyed()) return;
-                                appendBunkrItems(items);
-                                if (itemCount() > 0) {
-                                    if (progress instanceof ZeroChillLoadingView) {
-                                        ((ZeroChillLoadingView) progress).finish();
+                                    if (requestGeneration != generation || isFinishing() || isDestroyed()) return;
+                                    if (shared != null && shared.items.size() != itemCount()) {
+                                        appendBunkrItems(shared.items);
                                     }
-                                    if (gallerySkeleton != null) gallerySkeleton.setVisibility(View.GONE);
-                                    empty.setVisibility(View.GONE);
-                                }
+                                    appendBunkrItems(items);
+                                    if (itemCount() > 0) {
+                                        if (progress instanceof ZeroChillLoadingView) {
+                                            ((ZeroChillLoadingView) progress).finish();
+                                        }
+                                        if (gallerySkeleton != null) gallerySkeleton.setVisibility(View.GONE);
+                                        empty.setVisibility(View.GONE);
+                                    }
                                 });
                             }
                     );
@@ -1814,10 +1924,10 @@ public class NativeFeedBrowserActivity extends Activity {
                     refresh.setRefreshing(false);
                     int before = isMixedMediaAlbum() ? bunkrAlbumItems.size() : itemCount();
                     BunkrGallerySessionStore.Snapshot currentCreator = isCreatorGallery()
-                            ? BunkrGallerySessionStore.snapshot(requestSession) : null;
+                            ? BunkrGallerySessionStore.committedSnapshot(requestSession) : null;
                     if (currentCreator != null) {
                         if (itemCount() != currentCreator.items.size()) {
-                            replaceBunkrItems(currentCreator.items);
+                            appendBunkrItems(currentCreator.items);
                         }
                         currentPage = currentCreator.currentPage;
                     } else if (usesAlbumSession()) {
@@ -2100,6 +2210,7 @@ public class NativeFeedBrowserActivity extends Activity {
 
     private void updateCreatorTabLabels() {
         if (creatorTabs == null) return;
+        updateCompactCacheAction();
         String[] labels = {"All", "Pictures", "Videos"};
         for (int tab = 0; tab < CREATOR_TAB_COUNT; tab++) {
             TabLayout.Tab target = creatorTabs.getTabAt(tab);
@@ -3592,6 +3703,7 @@ public class NativeFeedBrowserActivity extends Activity {
                     updateShowDetailsHeader();
                 } else {
                     if (usesAlbumSession()) {
+                        if (isCreatorGallery()) BunkrGallerySessionStore.unpin(bunkrGallerySessionId);
                         bunkrGallerySessionId = isCreatorGallery()
                                 ? BunkrGallerySessionStore.createCreator(
                                         title,
@@ -3599,16 +3711,12 @@ public class NativeFeedBrowserActivity extends Activity {
                                         creatorGallerySessionKey
                                 )
                                 : BunkrGallerySessionStore.create(title, baseUrl);
-                        if (isCreatorGallery()) creatorGalleryRepository.reset(
-                                bunkrGallerySessionId,
-                                creatorQuery,
-                                fapelloProfileUrl,
-                                title,
-                                creatorSeedNames,
-                                creatorSeedUrls,
-                                creatorSeedImages,
-                                creatorAliases
-                        );
+                        if (isCreatorGallery()) {
+                            BunkrGallerySessionStore.pin(bunkrGallerySessionId);
+                            creatorGalleryRepository.reset(
+                                    bunkrGallerySessionId, creatorQuery, fapelloProfileUrl, title,
+                                    creatorSeedNames, creatorSeedUrls, creatorSeedImages, creatorAliases);
+                        }
                     }
                     load(false); return;
                 }
@@ -3738,9 +3846,6 @@ public class NativeFeedBrowserActivity extends Activity {
         }
         applyLayout();
         maybePrefetchShowEpisodes();
-        if (isCreatorGallery() && !creatorAvatarPickerMode) {
-            PawchivePreviewNotice.maybeShow(this, fapelloProfileUrl);
-        }
     }
 
     @Override
@@ -3748,6 +3853,13 @@ public class NativeFeedBrowserActivity extends Activity {
         if (creatorProfile != null) creatorProfile.setActive(false);
         if (creatorGalleryReveal != null) creatorGalleryReveal.cancelAndShow();
         super.onStop();
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused && isCreatorGallery() && !creatorAvatarPickerMode) {
+            PawchivePreviewNotice.maybeShow(this, fapelloProfileUrl);
+        }
     }
 
     @Override
@@ -3766,6 +3878,7 @@ public class NativeFeedBrowserActivity extends Activity {
         if (albumCover != null) com.bumptech.glide.Glide.with(albumCover).clear(albumCover);
         if (creatorTabsMediator != null) creatorTabsMediator.detach();
         io.shutdownNow();
+        if (isCreatorGallery()) BunkrGallerySessionStore.unpin(bunkrGallerySessionId);
         super.onDestroy();
     }
 

@@ -17,15 +17,18 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.util.function.IntConsumer;
 
-/** One retained phone preview, five local scenes. No media or network dependency. */
+/** One retained phone preview, six local scenes. No media or network dependency. */
 final class CinematicTourView extends LinearLayout {
-    static final String[] TITLES = {"Find your feed.", "Find what you want.", "Explore creators.", "Make it yours.", "Everything at your fingertips."};
+    static final int SMART_CACHE_SCENE = 5;
+    static final String[] TITLES = {"Find your feed.", "Find what you want.", "Explore creators.", "Make it yours.",
+            "Everything at your fingertips.", "Get galleries ready."};
     static final String[] COPY = {
             "ShitTok: five feeds. Swipe to the next clip, or tap to pause.",
             "Spotlight searches by source. Find Shows, albums, creators and saved content.",
             "OnlyFap galleries: open a creator or album and pinch to resize the grid.",
             "Your Library: resume, save, download and organize custom collections.",
-            "Favorite creators: slide along A–Z. Hold for actions or double-tap supported videos to seek."
+            "Favorite creators: slide along A–Z. Hold for actions or double-tap supported videos to seek.",
+            "Smart Cache prepares gallery items and previews in the background. Tap Prepare gallery to start."
     };
     private final int accent;
     private final IntConsumer changed;
@@ -221,12 +224,14 @@ final class CinematicTourView extends LinearLayout {
                 case 1: search(c,t); break;
                 case 2: gallery(c,t); break;
                 case 3: library(c,t); break;
+                case SMART_CACHE_SCENE: smartCache(c,t); break;
                 default: creators(c,t);
             }
             c.restoreToCount(layer);
             c.restore();
             box(c,61,294,159,308,7,0xff202632);
-            for(int i=0;i<5;i++) circle(c,72+i*19,301,3.5f,i==scene?accent:0xff7d8996);
+            for (int i = 0; i < TITLES.length; i++)
+                circle(c, 110 + (i - (TITLES.length - 1) / 2f) * 16, 301, 3.5f, i == scene ? accent : 0xff7d8996);
             c.restore();
         }
         float ease(float t) { return t*t*(3-2*t); }
@@ -307,6 +312,18 @@ final class CinematicTourView extends LinearLayout {
             mascot.draw(c,85,Math.max(45,Math.min(226,y-23)),58,WizardMascotArt.SKATE,t);
             box(c,128,y-9,159,y+22,9,accent);
             label(c,letters[index],143.5f,y+12,17,Color.BLACK);
+        }
+        void smartCache(Canvas canvas, float progress) {
+            label(canvas, "Smart Cache", 110, 40, 12, Color.WHITE);
+            mascot.draw(canvas, 49, 51 - 5 * progress, 122, WizardMascotArt.LIGHTNING, progress);
+            for (int row = 0; row < 3; row++) {
+                float y = 177 + row * 34;
+                box(canvas, 51, y, 169, y + 29, 7, 0xff202632);
+                box(canvas, 58, y + 7, 105 - row * 8, y + 11, 2, Color.WHITE);
+                box(canvas, 58, y + 18, 160, y + 22, 2, 0xff46515c);
+                float width = 102 * Math.max(0, Math.min(1, progress * 1.6f - row * .28f));
+                box(canvas, 58, y + 18, 58 + width, y + 22, 2, accent);
+            }
         }
         float lerp(float a,float b,float t){return a+(b-a)*t;}
         void art(Canvas c,float l,float t,float rr,float b,int variant) {

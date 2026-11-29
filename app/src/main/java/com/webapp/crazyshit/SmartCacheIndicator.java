@@ -48,7 +48,9 @@ final class SmartCacheIndicator extends LinearLayout {
         setVisibility(GONE);
     }
     void bind(String sessionKey) {
-        key = sessionKey == null ? "" : sessionKey;
+        String next=sessionKey==null?"":sessionKey;
+        if(!next.equals(key))progress.resetProgress();
+        key=next;
         render();
     }
     @Override protected void onAttachedToWindow() {
@@ -65,15 +67,20 @@ final class SmartCacheIndicator extends LinearLayout {
     private void render() {
         JSONObject task = key.isEmpty() ? null : GalleryIndexWorker.record(getContext(), key);
         if (!GalleryIndexWorker.active(task)) {
-            setVisibility(GONE);
-            progress.setProgress(-1, false);
+            boolean ready=ring&&task!=null&&"Ready".equals(task.optString("status"));
+            setVisibility(ready?VISIBLE:GONE);
+            if(ready){progress.setComplete(true);progress.setProgress(1f,false);setContentDescription("Gallery ready");}
+            else progress.resetProgress();
             return;
         }
+        progress.setComplete(false);
         String status = task.optString("status");
         boolean paused = SmartCachePolicy.enabled(getContext(), SmartCachePolicy.PAUSED);
         String message=GalleryIndexWorker.displayStatus(getContext(),task);
-        float fraction=SmartCachePresentation.fraction(status,task.optInt("ready"),task.optInt("total"));
-        boolean blocked=paused||"Stopping".equals(message)||message.startsWith("Waiting for")||"Paused".equals(message);
+        String progressPhase = task.optBoolean("paginationFinished") && !task.optBoolean("refreshPending")
+                ? "Preparing thumbnails" : status;
+        float fraction=SmartCachePresentation.fraction(progressPhase,task.optInt("ready"),task.optInt("total"));
+        boolean blocked=paused||"Waiting".equals(status)||"Stopping".equals(message)||message.startsWith("Waiting for");
         int items=task.optInt("items"),ready=task.optInt("ready"),total=task.optInt("total");
         String count=SmartCachePresentation.found(items);
         acquired.setText(count);

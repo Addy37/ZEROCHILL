@@ -174,6 +174,7 @@ final class ZeroChillIdUpgradeAnnouncement {
         dialog.setContentView(card);
         dialog.setCanceledOnTouchOutside(true);
         dialog.setOnDismissListener(ignored -> {
+            if (GuidedPopups.wasDeferred(dialog)) return;
             markSeen(activity);
             if (afterDismiss != null && !activity.isFinishing() && !activity.isDestroyed()) {
                 afterDismiss.run();
@@ -194,7 +195,9 @@ final class ZeroChillIdUpgradeAnnouncement {
         signIn.setOnClickListener(signInAction);
         later.setOnClickListener(v -> dialog.dismiss());
 
+        dialog.setOwnerActivity(activity);
         dialog.show();
+        GuidedPopups.track(dialog);
         Window window = dialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));

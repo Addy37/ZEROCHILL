@@ -145,17 +145,19 @@ public class MainActivity extends Activity {
         buildUi();
         configureWebView();
         configureBackHandling();
-        restoreKnownUpdate();
-        checkForUpdates(false);
-
         String requestedStart = getIntent().getStringExtra("start_url");
         if (!AccessNoticeDialog.isAccepted(this)) {
-            AccessNoticeDialog.show(this, () ->
-                    webView.loadUrl(requestedStart == null || requestedStart.isEmpty()
-                            ? HOME
-                            : requestedStart));
-        } else if (state == null || webView.restoreState(state) == null) {
-            webView.loadUrl(requestedStart == null || requestedStart.isEmpty() ? HOME : requestedStart);
+            AccessNoticeDialog.show(this, () -> {
+                webView.loadUrl(requestedStart == null || requestedStart.isEmpty() ? HOME : requestedStart);
+                restoreKnownUpdate();
+                checkForUpdates(false);
+            });
+        } else {
+            if (state == null || webView.restoreState(state) == null) {
+                webView.loadUrl(requestedStart == null || requestedStart.isEmpty() ? HOME : requestedStart);
+            }
+            restoreKnownUpdate();
+            checkForUpdates(false);
         }
     }
 

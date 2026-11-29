@@ -2,7 +2,7 @@ package com.webapp.crazyshit;
 
 /** Pure scheduling and terminal-state policy used by the persisted WorkManager queue. */
 final class GalleryIndexQueue {
-    static final int MAX_ACTIVE = 6;
+    static final int MAX_ACTIVE = 12;
     static final int MAX_PREVIEW_REQUESTS = 8;
     static final int MAX_PAGE_REQUESTS = 3;
     static final int MAX_ITEMS = 10000;
@@ -19,12 +19,21 @@ final class GalleryIndexQueue {
         return 4;
     }
 
+    // A full or charge-limited battery can still be powered by a connected charger.
+    static boolean externalPower(int plugged, boolean managerCharging) {
+        return plugged >= 0 ? plugged != 0 : managerCharging;
+    }
+
+    static boolean capacityIncreased(int previous, int current) {
+        return previous >= 0 && current > previous;
+    }
+
     static int creatorLimit(boolean screenOn, boolean playback, boolean charging, int thermal) {
         if(thermal>=4)return 0;
         if(thermal>=3)return 1;
         if(playback)return thermal>=2?1:2;
         if(thermal>=2)return 2;
-        return charging&&!screenOn?MAX_ACTIVE:3;
+        return charging?6:3;
     }
     static int fairPreviewSlots(int desired,int running) {
         return Math.min(desired,Math.max(1,MAX_PREVIEW_REQUESTS/Math.max(1,running)));

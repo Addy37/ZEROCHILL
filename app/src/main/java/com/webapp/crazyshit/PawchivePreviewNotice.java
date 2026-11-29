@@ -22,8 +22,11 @@ public final class PawchivePreviewNotice extends DialogFragment {
         }
         FragmentManager fragments = activity.getFragmentManager();
         if (!fragments.isStateSaved() && fragments.findFragmentByTag(TAG) == null) {
-            new PawchivePreviewNotice().show(fragments, TAG);
-            fragments.executePendingTransactions();
+            GuidedPopups.offer(activity, () -> {
+                new PawchivePreviewNotice().show(fragments, TAG);
+                fragments.executePendingTransactions();
+                return true;
+            });
         }
     }
 
@@ -38,6 +41,11 @@ public final class PawchivePreviewNotice extends DialogFragment {
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
                 .setTextColor(AppearanceTheme.accent(activity)));
         return dialog;
+    }
+
+    @Override public void onStart() {
+        super.onStart();
+        GuidedPopups.recordInterruption();
     }
 
     @Override public void onCancel(DialogInterface dialog) {

@@ -11,7 +11,9 @@ final class SmartCacheProgressView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Rect visible = new Rect();
     private final RectF bounds = new RectF();
-    private float fraction = -1;
+    private float fraction = -1, previousFraction=-1;
+    private long changeAt;
+    private boolean complete;
     private boolean moving, ring;
     SmartCacheProgressView(Context context) {
         super(context);
@@ -19,8 +21,17 @@ final class SmartCacheProgressView extends View {
         paint.setStrokeCap(Paint.Cap.ROUND);
     }
     void setRing(boolean enabled) { ring=enabled; invalidate(); }
+    void setComplete(boolean value){if(complete!=value){complete=value;invalidate();}}
+    void resetProgress(){fraction=previousFraction=-1;moving=false;complete=false;changeAt=0;invalidate();}
+    private float displayedFraction(long now){
+        if(!ring||previousFraction<0||fraction<0||!ZeroChillMotion.animationsEnabled(getContext()))return fraction;
+        float t=Math.max(0f,Math.min(1f,(now-changeAt)/260f));
+        return previousFraction+(fraction-previousFraction)*(1-(1-t)*(1-t));
+    }
     void setProgress(float value, boolean animate) {
         if (fraction == value && moving == animate) return;
+        long now=SystemClock.uptimeMillis();
+        previousFraction=displayedFraction(now);changeAt=now;
         fraction = value; moving = animate; invalidate();
     }
     @Override protected void onDraw(Canvas canvas) {
@@ -36,11 +47,29 @@ final class SmartCacheProgressView extends View {
             if(radius<=0)return;
             float x=getWidth()/2f,y=getHeight()/2f;
             bounds.set(x-radius,y-radius,x+radius,y+radius);
-            paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(3*d);
-            paint.setColor(ColorUtils.setAlphaComponent(accent,85));canvas.drawOval(bounds,paint);
-            paint.setColor(accent);
-            if(fraction>=0)canvas.drawArc(bounds,-90,360*fraction,false,paint);
-            else if(moving)canvas.drawArc(bounds,phase*360-90,105,false,paint);
+            float drawn=displayedFraction(SystemClock.uptimeMillis());
+            paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(2*d);
+            paint.setColor(ColorUtils.setAlphaComponent(accent,65));canvas.drawOval(bounds,paint);
+            float sweep=drawn>=0?360*drawn:moving?105:0;
+            float start=drawn>=0?-90:phase*360-90;
+            if(sweep>0){
+                paint.setStrokeWidth(4*d);paint.setColor(ColorUtils.setAlphaComponent(accent,35));
+                canvas.drawArc(bounds,start,sweep,false,paint);
+                paint.setStrokeWidth(2.5f*d);paint.setColor(accent);
+                canvas.drawArc(bounds,start,sweep,false,paint);
+            }
+            if(getWidth()>=48*d&&fraction>=0){
+                String badge=complete?"✓":Math.round(fraction*100)+"%";
+                paint.setTextSize(9*d);paint.setTypeface(Typeface.create(Typeface.DEFAULT,Typeface.BOLD));
+                float half=Math.max(10*d,paint.measureText(badge)/2+4*d);
+                float bottom=getHeight()-d,top=bottom-14*d;
+                paint.setStyle(Paint.Style.FILL);paint.setColor(0xff10161c);
+                canvas.drawRoundRect(x-half,top,x+half,bottom,7*d,7*d,paint);
+                paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(d);paint.setColor(accent);
+                canvas.drawRoundRect(x-half,top,x+half,bottom,7*d,7*d,paint);
+                paint.setStyle(Paint.Style.FILL);paint.setColor(Color.WHITE);paint.setTextAlign(Paint.Align.CENTER);
+                canvas.drawText(badge,x,(top+bottom-paint.ascent()-paint.descent())/2,paint);
+            }
         }else{
             float left=d,right=getWidth()-d,top=d,bottom=getHeight()-d;
             if(right<=left||bottom<=top)return;
@@ -60,7 +89,8 @@ final class SmartCacheProgressView extends View {
             }
             // No heavy border on compact tracks.
         }
-        if(animate)postInvalidateDelayed(33);
+        if(animate||(ring&&previousFraction>=0&&fraction>=0&&previousFraction!=fraction
+                &&SystemClock.uptimeMillis()-changeAt<260&&ZeroChillMotion.animationsEnabled(getContext())&&isShown()))postInvalidateDelayed(33);
     }
     @Override public void onVisibilityAggregated(boolean visible){super.onVisibilityAggregated(visible);if(visible)invalidate();}
 }

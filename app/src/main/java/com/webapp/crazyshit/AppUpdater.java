@@ -97,8 +97,13 @@ final class AppUpdater {
                                     release.beta
                             );
                         }
-                        if (manual || !isCardSnoozed(release.version)) {
+                        if (manual) {
                             showUpdateCard(release, current);
+                        } else if (!isCardSnoozed(release.version) && AccessNoticeDialog.isAccepted(activity)) {
+                            GuidedPopups.offer(activity, () -> {
+                                showUpdateCard(release, current);
+                                return true;
+                            });
                         }
                     } else if (manual) {
                         if (betaChannel) {

@@ -26,6 +26,8 @@ final class ZeroChillMenu {
     private final MenuBuilder menu;
     private OnMenuItemClickListener listener;
     private Runnable dismissListener;
+    private PopupWindow activePopup;
+    void dismiss(){if(activePopup!=null)activePopup.dismiss();}
 
     ZeroChillMenu(Context context, View anchor) {
         this.context = context;
@@ -44,7 +46,7 @@ final class ZeroChillMenu {
     void setOnMenuItemClickListener(OnMenuItemClickListener listener) { this.listener = listener; }
 
     void setOnDismissListener(Runnable listener) { dismissListener = listener; }
-    private void dismissed() { if (dismissListener != null) dismissListener.run(); }
+    private void dismissed() { activePopup=null;if (dismissListener != null) dismissListener.run(); }
 
     void show() {
         showInternal(true, false);
@@ -64,7 +66,7 @@ final class ZeroChillMenu {
         Runnable notifyDismissed = () -> {
             if (!notified[0]) { notified[0] = true; dismissed(); }
         };
-        if (preferCompose && ZeroChillComposeMenu.show(context, anchor, menu, this::dispatch, notifyDismissed, above)) return;
+        if (preferCompose && ZeroChillComposeMenu.show(context, anchor, menu, this::dispatch, notifyDismissed, above, popup -> activePopup=popup)) return;
         LinearLayout rows = new LinearLayout(context);
         rows.setOrientation(LinearLayout.VERTICAL);
         int inset = dp(6);
@@ -100,6 +102,7 @@ final class ZeroChillMenu {
         };
         popup.setOnDismissListener(cleanup::run);
         popup.setElevation(dp(12));
+        activePopup=popup;
         for (int index = 0; index < menu.size(); index++) {
             MenuItem item = menu.getItem(index);
             if (!item.isVisible()) continue;

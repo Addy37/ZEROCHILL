@@ -340,24 +340,29 @@ public class CreatorPlayerQolTest {
         host.setTheme(R.style.Theme_CrazyShit);
         CreatorProfileHeader header = new CreatorProfileHeader(host, "QoL Creator", "", "");
         FrameLayout compact = new FrameLayout(host);
-        header.bindCompactFavorite(compact);
+        FrameLayout avatarAction = new FrameLayout(host);
+        header.bindCompactFavorite(compact, avatarAction);
         host.setContentView(header);
         layout(header, 360, 184);
         assertFalse(header.isFavoriteOffscreen(0));
         assertTrue(header.isFavoriteOffscreen(-184));
-        TextView badge = compact.findViewWithTag("creator_favorite_badge");
-        android.widget.ImageView avatar = compact.findViewWithTag("creator_favorite_avatar");
+        android.widget.ImageView badge = compact.findViewWithTag("creator_favorite_badge");
+        android.widget.ImageView avatar = avatarAction.findViewWithTag("creator_favorite_avatar");
+        assertNotNull(badge.getDrawable());
+        assertNull(compact.findViewWithTag("creator_favorite_avatar"));
         assertNotNull(avatar.getDrawable());
         assertTrue(avatar.getClipToOutline());
         assertFalse(avatar.isClickable());
         assertFalse(badge.isClickable());
         assertTrue(compact.isFocusable());
         assertEquals("Favorite QoL Creator", compact.getContentDescription());
-        assertEquals("+", badge.getText().toString());
+        assertFalse(compact.isSelected());
+        android.graphics.ColorFilter unselectedTint = badge.getColorFilter();
         compact.performClick();
         TextView full = header.findViewWithTag("creator_favorite");
         assertEquals("★  Favorited", full.getText().toString());
-        assertEquals("✓", badge.getText().toString());
+        assertNotNull(badge.getDrawable());
+        assertNotEquals(unselectedTint, badge.getColorFilter());
         assertTrue(compact.isSelected());
         assertEquals("Unfavorite QoL Creator", compact.getContentDescription());
         android.view.accessibility.AccessibilityNodeInfo node = compact.createAccessibilityNodeInfo();
@@ -368,8 +373,9 @@ public class CreatorPlayerQolTest {
         TextView restoredFull = restored.findViewWithTag("creator_favorite");
         assertEquals("★  Favorited", restoredFull.getText().toString());
         full.performClick();
-        assertEquals("+", badge.getText().toString());
+        assertNotNull(badge.getDrawable());
         assertFalse(compact.isSelected());
+        assertEquals("Favorite QoL Creator", compact.getContentDescription());
         host.finish();
     }
 

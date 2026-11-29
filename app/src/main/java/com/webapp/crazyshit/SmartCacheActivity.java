@@ -27,9 +27,12 @@ public final class SmartCacheActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final java.util.concurrent.ExecutorService io = java.util.concurrent.Executors.newSingleThreadExecutor();
     private LinearLayout cards, dashboard;
+    private View introduction;
     private boolean showingSettings;
-    private TextView usage, readyCount, preparingCount, pauseAll, headline;
+    private TextView usage, readyCount, preparingCount, pauseAll, headline, batteryStatus;
     private SmartCacheProgressView storage;
+    private TextView adaptiveTitle,adaptiveCount,adaptiveDetail;
+    private SmartCacheProgressView adaptiveSlots;
     private String last = "";
     private int showReady = 6;
     private boolean selecting;
@@ -66,9 +69,16 @@ public final class SmartCacheActivity extends Activity {
         back.setContentDescription("Back");
         header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
         header.addView(text("Smart Cache", 24, ink, true), new LinearLayout.LayoutParams(0, -2, 1));
+        TextView help = action("?", () -> {
+            SmartCacheGuide.showHelp(this, true);
+            if (introduction != null) introduction.setVisibility(View.GONE);
+        });
+        help.setContentDescription("Smart Cache help");
+        header.addView(help, new LinearLayout.LayoutParams(dp(48), dp(48)));
         TextView gear = action("⚙", this::showSettings);
         gear.setTextSize(24);
         gear.setContentDescription("Smart Cache settings");
+        gear.setTooltipText("Change when galleries prepare");
         header.addView(gear, new LinearLayout.LayoutParams(dp(48), dp(48)));
         root.addView(header);
         ScrollView scroll = new ScrollView(this);
@@ -105,8 +115,20 @@ public final class SmartCacheActivity extends Activity {
             refresh();
         });
         pauseAll.setTextSize(22);
+        pauseAll.setTooltipText("Pause or resume background preparation");
         top.addView(pauseAll,new LinearLayout.LayoutParams(dp(44),dp(44)));
+        LinearLayout adaptive=vertical();adaptive.setPadding(dp(12),dp(10),dp(12),dp(10));
+        GradientDrawable adaptiveBg=new GradientDrawable();adaptiveBg.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(accent,20));adaptiveBg.setCornerRadius(dp(14));adaptive.setBackground(adaptiveBg);
+        LinearLayout adaptiveLine=horizontal();adaptiveLine.setGravity(Gravity.CENTER_VERTICAL);
+        adaptiveTitle=text("Adaptive preparation",14,accent,true);adaptiveCount=text("",14,ink,true);
+        adaptiveLine.addView(adaptiveTitle,new LinearLayout.LayoutParams(0,-2,1));adaptiveLine.addView(adaptiveCount);adaptive.addView(adaptiveLine);
+        adaptiveSlots=new SmartCacheProgressView(this);LinearLayout.LayoutParams slotParams=new LinearLayout.LayoutParams(-1,dp(6));slotParams.setMargins(0,dp(7),0,dp(7));adaptive.addView(adaptiveSlots,slotParams);
+        adaptiveDetail=text("Waiting for preparation",12,muted,false);adaptive.addView(adaptiveDetail);
+        LinearLayout.LayoutParams adaptiveParams=new LinearLayout.LayoutParams(-1,-2);adaptiveParams.topMargin=dp(12);overview.addView(adaptive,adaptiveParams);
         body.addView(overview);
+        introduction = buildIntroduction();
+        introduction.setVisibility(View.GONE);
+        body.addView(introduction);
         cards = vertical();
         body.addView(cards);
         TextView add = action("+  Add galleries", this::chooseGalleries);
@@ -118,7 +140,26 @@ public final class SmartCacheActivity extends Activity {
         ViewCompat.requestApplyInsets(root);
     }
 
-    @Override protected void onResume() { super.onResume(); io.execute(()->GalleryIndexWorker.reconcileStopping(getApplicationContext())); ui.removeCallbacks(tick); ui.post(tick); }
+    private View buildIntroduction() {
+        LinearLayout intro = card();
+        intro.addView(text("Get galleries ready", 16, ink, true));
+        intro.addView(text(SmartCacheGuide.INTRO + " " + SmartCacheGuide.PREPARE, 14, muted, false));
+        LinearLayout actions = horizontal();
+        TextView help = action("How it works", () -> {
+            SmartCacheGuide.showHelp(this, true);
+            intro.setVisibility(View.GONE);
+        });
+        TextView done = action("Got it", () -> {
+            SmartCacheGuide.markIntroduced(this);
+            intro.setVisibility(View.GONE);
+        });
+        actions.addView(help, new LinearLayout.LayoutParams(0, dp(48), 1));
+        actions.addView(done, new LinearLayout.LayoutParams(0, dp(48), 1));
+        intro.addView(actions);
+        return intro;
+    }
+
+    @Override protected void onResume() { super.onResume(); updateBatteryStatus(); SmartCacheAutomation.kick(this); GalleryIndexScheduler.kick(this); ui.removeCallbacks(tick); ui.post(tick); }
     @Override protected void onPause() { ui.removeCallbacks(tick); super.onPause(); }
     @Override protected void onDestroy() { io.shutdownNow(); super.onDestroy(); }
 
@@ -152,6 +193,15 @@ public final class SmartCacheActivity extends Activity {
         settingSwitch(connection,"Wi-Fi only",SmartCachePolicy.enabled(this,SmartCachePolicy.WIFI_ONLY),v->SmartCachePolicy.set(this,SmartCachePolicy.WIFI_ONLY,v));
         settingSwitch(connection,"Only while charging",SmartCachePolicy.enabled(this,SmartCachePolicy.CHARGING_ONLY),v->SmartCachePolicy.set(this,SmartCachePolicy.CHARGING_ONLY,v));
         settingSwitch(connection,"Protect battery",SmartCachePolicy.enabled(this,SmartCachePolicy.PROTECT_BATTERY),v->SmartCachePolicy.set(this,SmartCachePolicy.PROTECT_BATTERY,v));
+        View batteryRule=new View(this);batteryRule.setBackgroundColor(AppearanceTheme.outline(this));
+        LinearLayout.LayoutParams batteryRuleParams=new LinearLayout.LayoutParams(-1,dp(1));batteryRuleParams.setMargins(0,dp(8),0,dp(12));connection.addView(batteryRule,batteryRuleParams);
+        connection.addView(text("Background processing",15,ink,true));
+        TextView explanation=text("Allow Android to limit Smart Cache less often during overnight preparation. Optional; other battery protections remain active.",13,muted,false);
+        explanation.setPadding(0,dp(4),0,dp(8));connection.addView(explanation);
+        batteryStatus=text("",13,muted,false);connection.addView(batteryStatus);
+        TextView manage=action("Manage battery restrictions",this::openBatterySettings);
+        manage.setTextColor(accent);connection.addView(manage,new LinearLayout.LayoutParams(-1,dp(48)));
+        updateBatteryStatus();
         LinearLayout storageGroup=settingsGroup(body,"Storage");
         storageGroup.addView(text("Maximum storage",14,ink,true));
         android.widget.RadioGroup limits=new android.widget.RadioGroup(this);
@@ -176,6 +226,25 @@ public final class SmartCacheActivity extends Activity {
         setContentView(root);ViewCompat.requestApplyInsets(root);
     }
 
+    private void updateBatteryStatus(){
+        if(batteryStatus==null||!showingSettings)return;
+        android.os.PowerManager power=getSystemService(android.os.PowerManager.class);
+        boolean exempt=power!=null&&power.isIgnoringBatteryOptimizations(getPackageName());
+        batteryStatus.setText(exempt?"Battery optimization exemption enabled":"Battery optimization enabled");
+        batteryStatus.setTextColor(exempt?accent:muted);
+    }
+    private void openBatterySettings(){
+        try{
+            startActivity(new android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+        }catch(android.content.ActivityNotFoundException|SecurityException unavailable){
+            try{
+                startActivity(new android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.parse("package:"+getPackageName())));
+            }catch(android.content.ActivityNotFoundException|SecurityException ignored){
+                Toast.makeText(this,"Open Android settings, then Apps > ZeroChill > Battery.",Toast.LENGTH_LONG).show();
+            }
+        }
+    }
     private LinearLayout settingsGroup(LinearLayout body,String name){
         TextView heading=text(name,14,accent,true);heading.setPadding(0,dp(14),0,dp(6));body.addView(heading);
         LinearLayout group=card();body.addView(group);return group;
@@ -190,7 +259,7 @@ public final class SmartCacheActivity extends Activity {
         group.addView(toggle,new LinearLayout.LayoutParams(-1,dp(48)));
     }
     private void closeSettings(){
-        showingSettings=false;setContentView(dashboard);ViewCompat.requestApplyInsets(dashboard);last="";refresh();
+        showingSettings=false;batteryStatus=null;setContentView(dashboard);ViewCompat.requestApplyInsets(dashboard);last="";refresh();
     }
     @Override public void onBackPressed(){if(showingSettings)closeSettings();else super.onBackPressed();}
 
@@ -204,7 +273,8 @@ public final class SmartCacheActivity extends Activity {
                 for (CreatorCatalog.FavoriteGroup group : CreatorCatalog.favoriteGroups(this)) {
                     CreatorGallerySpec spec = CreatorGallerySpec.from(group);
                     if (!OnlyFapCreatorResults.unresolved(spec.item) && seen.add(spec.sessionKey)
-                            && GalleryIndexWorker.record(this, spec.sessionKey) == null) options.add(spec);
+                            && (GalleryIndexWorker.record(this,spec.sessionKey)==null
+                            || GalleryIndexWorker.automationPaused(GalleryIndexWorker.record(this,spec.sessionKey)))) options.add(spec);
                 }
             } catch (RuntimeException ignored) {}
             runOnUiThread(() -> {
@@ -218,6 +288,10 @@ public final class SmartCacheActivity extends Activity {
                     showSheet(sheet,panel);return;
                 }
                 boolean[] chosen=new boolean[options.size()];
+                panel.addView(action("Prepare all favorites ("+options.size()+")",()->{
+                    java.util.Arrays.fill(chosen,true);sheet.dismiss();prepareChosen(options,chosen);
+                }),new LinearLayout.LayoutParams(-1,dp(48)));
+                panel.addView(text("Or choose individual creators",13,muted,false));
                 ScrollView scroll=new ScrollView(this);
                 LinearLayout list=vertical();scroll.addView(list);
                 panel.addView(scroll,new LinearLayout.LayoutParams(-1,Math.min(dp(options.size()*48),Math.max(dp(96),getResources().getDisplayMetrics().heightPixels/3))));
@@ -232,19 +306,23 @@ public final class SmartCacheActivity extends Activity {
                     boolean selected=false;for(boolean checked:chosen)selected|=checked;
                     if(!selected)return;
                     sheet.dismiss();
-                    if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
-                        requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},9423);
-                    io.execute(()->{
-                        int queued=0,requested=0;
-                        for(int x=0;x<chosen.length;x++)if(chosen[x]){
-                            requested++;if(GalleryIndexWorker.prepareFavorite(getApplicationContext(),options.get(x)))queued++;
-                        }
-                        final String message=queued+" of "+requested+" galleries queued";
-                        runOnUiThread(()->{if(!isDestroyed()){Toast.makeText(this,message,Toast.LENGTH_SHORT).show();refresh();}});
-                    });
+                    prepareChosen(options,chosen);
                 }),new LinearLayout.LayoutParams(-1,dp(48)));
                 showSheet(sheet,panel);
             });
+        });
+    }
+
+    private void prepareChosen(ArrayList<CreatorGallerySpec> options,boolean[] chosen){
+        if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},9423);
+        io.execute(()->{
+            int queued=0,requested=0;
+            for(int x=0;x<chosen.length;x++)if(chosen[x]){
+                requested++;if(GalleryIndexWorker.prepareFavorite(getApplicationContext(),options.get(x)))queued++;
+            }
+            final String message=queued+" of "+requested+" galleries queued";
+            runOnUiThread(()->{if(!isDestroyed()){Toast.makeText(this,message,Toast.LENGTH_SHORT).show();refresh();}});
         });
     }
 
@@ -258,6 +336,7 @@ public final class SmartCacheActivity extends Activity {
             reading = true;
             io.execute(() -> {
                 long used = SmartCacheStorage.used(this), cap = SmartCacheStorage.limit(this);
+                GalleryIndexWorker.creatorLimit(getApplicationContext());
                 runOnUiThread(() -> {
                     reading = false;
                     if (isDestroyed()) return;
@@ -268,6 +347,7 @@ public final class SmartCacheActivity extends Activity {
             });
         }
         ArrayList<JSONObject> tasks = GalleryIndexWorker.records(this);
+        introduction.setVisibility(SmartCacheGuide.offerDashboardIntro(this, !tasks.isEmpty()) ? View.VISIBLE : View.GONE);
         tasks.sort((a,b) -> {
             int order = Boolean.compare(b.optBoolean("pinned"), a.optBoolean("pinned"));
             return order != 0 ? order : Long.compare(b.optLong("lastAccess", b.optLong("created")), a.optLong("lastAccess", a.optLong("created")));
@@ -286,6 +366,21 @@ public final class SmartCacheActivity extends Activity {
                     .append(':').append(GalleryIndexWorker.active(task)?0:task.optInt("items"));
         }
         readyCount.setText(String.valueOf(ready.size()));preparingCount.setText(String.valueOf(active.size()));
+        SmartCacheAdaptive.Status adaptive=SmartCacheAdaptive.status();
+        int running = GalleryIndexWorker.runningCount();
+        String waiting = "";
+        for (JSONObject task : active) {
+            if ("Waiting".equals(task.optString("status")) && !task.optString("detail").isEmpty()) {
+                waiting = task.optString("detail").equals("Preparation paused") && !paused
+                        ? "Waiting to resume preparation" : task.optString("detail");
+                if (!"Waiting for preparation slot".equals(waiting)) break;
+            }
+        }
+        adaptiveTitle.setText(adaptive.title);
+        adaptiveCount.setText(adaptive.limit>0?running+" / "+adaptive.limit:running+" active");
+        adaptiveSlots.setProgress(adaptive.limit>0?Math.min(1f,running/(float)adaptive.limit):0f,false);
+        adaptiveDetail.setText(paused?"Preparation paused":active.isEmpty()?"No galleries currently preparing":
+                running==0&&!waiting.isEmpty()?waiting:adaptive.detail);
         if (last.equals(version.toString())) return;
         last = version.toString();
         cards.removeAllViews();
@@ -396,6 +491,10 @@ public final class SmartCacheActivity extends Activity {
         // Use saved artwork only; opening the dashboard never triggers extra provider requests.
         io.execute(() -> {
             BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.restore(getApplicationContext(), session);
+            if (snapshot != null && task.optString("key").equals(snapshot.creatorQuery)) {
+                GalleryIndexWorker.restoredProgress(getApplicationContext(), snapshot.creatorQuery, session,
+                        BunkrGallerySessionStore.committedItemCount(session));
+            }
             java.io.File result = null;
             if (snapshot != null) for (int i = 0; i < Math.min(100, snapshot.items.size()); i++) {
                 result = PreparedGalleryThumbnails.cached(getApplicationContext(), snapshot.items.get(i));

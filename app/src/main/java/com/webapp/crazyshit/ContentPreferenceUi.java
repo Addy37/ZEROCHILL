@@ -21,14 +21,18 @@ final class ContentPreferenceUi {
     }
 
     static void choose(Context context, Runnable changed) {
-        choose(context, changed, false);
+        choose(context, changed, false, false);
     }
 
     static void chooseOnlyFap(Context context, Runnable changed) {
-        choose(context, changed, true);
+        choose(context, changed, true, false);
     }
 
-    private static void choose(Context context, Runnable changed, boolean onlyFap) {
+    static void chooseInSettings(Context context, Runnable changed) {
+        choose(context, changed, false, true);
+    }
+
+    private static void choose(Context context, Runnable changed, boolean onlyFap, boolean bottom) {
         int cyan = ZeroChillUi.color(context, R.color.zc_cyan);
         LinearLayout panel = new LinearLayout(context);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -60,7 +64,7 @@ final class ContentPreferenceUi {
             row.setTag("preference_" + option.value);
             row.setSelected(selected);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setMinimumHeight(dp(context, 48));
+            row.setMinimumHeight(dp(context, bottom ? 60 : 48));
             row.setPadding(dp(context, 8), dp(context, 6), dp(context, 8), dp(context, 6));
             row.setBackground(selected ? ZeroChillUi.rounded(context,
                     (cyan & 0x00FFFFFF) | 0x30000000,
@@ -120,13 +124,14 @@ final class ContentPreferenceUi {
             dialog.getWindow().setWindowAnimations(ZeroChillMotion.animationsEnabled(context)
                     ? R.style.Animation_ZeroChill_Preference : 0);
         }
+        if (bottom) ZeroChillDialog.anchorBottom(dialog, context);
         dialog.show();
         android.view.Window window = dialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
             window.getDecorView().setPadding(0, 0, 0, 0);
             android.util.DisplayMetrics metrics = context.getResources().getDisplayMetrics();
-            int width = pickerWidth(context);
+            int width = bottom ? ZeroChillDialog.bottomWidth(context) : pickerWidth(context);
             // Keep every option reachable with large fonts, small windows and rotation.
             panel.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
@@ -134,6 +139,7 @@ final class ContentPreferenceUi {
             scroll.getLayoutParams().height = Math.min(scroll.getMeasuredHeight(),
                     Math.max(dp(context, 100), (int) (metrics.heightPixels * .82f) - chrome));
             window.setLayout(width, -2);
+            if (bottom) ZeroChillDialog.anchorBottom(dialog, context);
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             window.setDimAmount(.16f);
         }
