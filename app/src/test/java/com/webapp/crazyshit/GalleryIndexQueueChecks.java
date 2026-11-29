@@ -8,6 +8,16 @@ public final class GalleryIndexQueueChecks {
 
     public static void main(String[] args) {
         check(GalleryIndexQueue.MAX_ACTIVE == 6);
+        check(GalleryIndexQueue.externalPower(1,false));
+        check(GalleryIndexQueue.externalPower(2,false));
+        check(GalleryIndexQueue.externalPower(4,false));
+        check(!GalleryIndexQueue.externalPower(0,true));
+        check(GalleryIndexQueue.externalPower(-1,true));
+        check(!GalleryIndexQueue.externalPower(-1,false));
+        check(GalleryIndexQueue.capacityIncreased(3,6));
+        check(!GalleryIndexQueue.capacityIncreased(6,3));
+        check(!GalleryIndexQueue.capacityIncreased(3,3));
+        check(!GalleryIndexQueue.capacityIncreased(-1,6));
         check(GalleryIndexQueue.creatorLimit(true,false,false,0)==3);
         check(GalleryIndexQueue.creatorLimit(true,false,true,0)==6);
         check(GalleryIndexQueue.creatorLimit(false,false,true,0)==6);

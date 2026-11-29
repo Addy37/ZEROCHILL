@@ -19,6 +19,15 @@ final class GalleryIndexQueue {
         return 4;
     }
 
+    // A full or charge-limited battery can still be powered by a connected charger.
+    static boolean externalPower(int plugged, boolean managerCharging) {
+        return plugged >= 0 ? plugged != 0 : managerCharging;
+    }
+
+    static boolean capacityIncreased(int previous, int current) {
+        return previous >= 0 && current > previous;
+    }
+
     static int creatorLimit(boolean screenOn, boolean playback, boolean charging, int thermal) {
         if(thermal>=4)return 0;
         if(thermal>=3)return 1;

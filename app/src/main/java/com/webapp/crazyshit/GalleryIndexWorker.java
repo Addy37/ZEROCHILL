@@ -72,9 +72,10 @@ public final class GalleryIndexWorker extends Worker {
 
     static int creatorLimit(Context context){
         android.os.PowerManager power=context.getSystemService(android.os.PowerManager.class);
-        android.os.BatteryManager battery=context.getSystemService(android.os.BatteryManager.class);
-        return GalleryIndexQueue.creatorLimit(power==null||power.isInteractive(),playback(context),
-                battery!=null&&battery.isCharging(),thermal(context));
+        int limit=GalleryIndexQueue.creatorLimit(power==null||power.isInteractive(),playback(context),
+                SmartCachePolicy.onExternalPower(context),thermal(context));
+        SmartCacheAutomation.observeCapacity(context,limit);
+        return limit;
     }
 
     private static boolean hasCapacity(Context context,String token){

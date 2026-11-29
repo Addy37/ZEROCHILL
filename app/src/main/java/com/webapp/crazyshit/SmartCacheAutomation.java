@@ -26,6 +26,16 @@ public final class SmartCacheAutomation extends Worker {
     private static final java.util.concurrent.ScheduledExecutorService REFILL=java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
     private static final Object REFILL_LOCK=new Object();
     private static java.util.concurrent.ScheduledFuture<?> pending;
+    private static final java.util.concurrent.atomic.AtomicInteger observedCapacity =
+            new java.util.concurrent.atomic.AtomicInteger(-1);
+
+    // Existing workers already evaluate admission at page/preview boundaries.
+    // Detect an increased capacity there, even if a power broadcast was missed.
+    static void observeCapacity(Context context,int limit){
+        if(!any(context))return;
+        int previous=observedCapacity.getAndSet(limit);
+        if(GalleryIndexQueue.capacityIncreased(previous,limit))kick(context);
+    }
     private static SharedPreferences.OnSharedPreferenceChangeListener changes;
     private static android.net.ConnectivityManager.NetworkCallback network;
     private static android.content.BroadcastReceiver powerChanges;
@@ -53,16 +63,26 @@ public final class SmartCacheAutomation extends Worker {
         app.getSharedPreferences("creator_favorites",0).registerOnSharedPreferenceChangeListener(changes);
         app.getSharedPreferences("smart_cache_settings",0).registerOnSharedPreferenceChangeListener(changes);
         powerChanges=new android.content.BroadcastReceiver(){
-            @Override public void onReceive(Context c,android.content.Intent intent){kick(app);}
+            @Override public void onReceive(Context c,android.content.Intent intent){
+                String action=intent.getAction();
+                SmartCachePolicy.invalidatePowerState();
+                if(android.content.Intent.ACTION_BATTERY_CHANGED.equals(action)){
+                    GalleryIndexWorker.creatorLimit(app);
+                }else{
+                    // The delayed refill re-reads the sticky state after the plug transition.
+                    kick(app);
+                }
+            }
         };
         android.content.IntentFilter filter=new android.content.IntentFilter();
+        filter.addAction(android.content.Intent.ACTION_BATTERY_CHANGED);
         filter.addAction(android.content.Intent.ACTION_POWER_CONNECTED);
         filter.addAction(android.content.Intent.ACTION_POWER_DISCONNECTED);
         filter.addAction(android.content.Intent.ACTION_BATTERY_OKAY);
         filter.addAction(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
         filter.addAction(android.content.Intent.ACTION_SCREEN_ON);
         filter.addAction(android.content.Intent.ACTION_SCREEN_OFF);
-        try{androidx.core.content.ContextCompat.registerReceiver(app,powerChanges,filter,androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED);}catch(RuntimeException ignored){}
+        try{androidx.core.content.ContextCompat.registerReceiver(app,powerChanges,filter,androidx.core.content.ContextCompat.RECEIVER_EXPORTED);}catch(RuntimeException ignored){}
         android.net.ConnectivityManager connectivity=app.getSystemService(android.net.ConnectivityManager.class);
         if(connectivity!=null)try{
             network=new android.net.ConnectivityManager.NetworkCallback(){

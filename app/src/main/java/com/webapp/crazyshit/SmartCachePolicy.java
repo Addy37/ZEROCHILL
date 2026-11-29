@@ -16,6 +16,30 @@ final class SmartCachePolicy {
     static final String PROTECT_BATTERY = "protect_battery";
     static final String PAUSED = "paused";
     private SmartCachePolicy() {}
+    private static long powerCheckedAt = -1;
+    private static boolean externalPower;
+
+    static synchronized void invalidatePowerState() {
+        powerCheckedAt = -1;
+    }
+
+    // Consult the sticky battery snapshot rather than relying only on isCharging(),
+    // which may be false while charge is limited or the battery is already full.
+    // Bound binder queries even when multiple preview workers check policy.
+    static synchronized boolean onExternalPower(Context context) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (powerCheckedAt >= 0 && now - powerCheckedAt < 1000) return externalPower;
+        int plugged = -1;
+        try {
+            android.content.Intent state = context.getApplicationContext().registerReceiver(
+                    null, new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+            if (state != null) plugged = state.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1);
+        } catch (RuntimeException ignored) {}
+        BatteryManager battery = context.getSystemService(BatteryManager.class);
+        externalPower = GalleryIndexQueue.externalPower(plugged, battery != null && battery.isCharging());
+        powerCheckedAt = now;
+        return externalPower;
+    }
 
     private static SharedPreferences prefs(Context context) {
         return context.getApplicationContext().getSharedPreferences("smart_cache_settings", Context.MODE_PRIVATE);
@@ -37,7 +61,7 @@ final class SmartCachePolicy {
         boolean wifi = capabilities != null && capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
         BatteryManager battery = context.getSystemService(BatteryManager.class);
         PowerManager power = context.getSystemService(PowerManager.class);
-        boolean charging = battery != null && battery.isCharging();
+        boolean charging = onExternalPower(context);
         int percent = battery == null ? -1 : battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
         boolean low = (percent >= 0 && percent <= 15) || (power != null && power.isPowerSaveMode());
         return GalleryIndexQueue.blocked(enabled(context, PAUSED), connected,
