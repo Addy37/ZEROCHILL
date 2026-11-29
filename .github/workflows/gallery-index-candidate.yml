@@ -136,7 +136,8 @@ jobs:
           old = identity(stable)
           assert new[0] == old[0], 'Signing certificate differs'
           assert old[1] == 'com.addy37.crazyshitunofficial' and new[1] == old[1]+'.dev', 'Beta package not isolated'
-          assert new[2:] == (int(os.environ['APP_VERSION_CODE']), os.environ['APP_VERSION_NAME']), 'Unexpected beta version'
+          expected_version = (int(os.environ['APP_VERSION_CODE']), os.environ['APP_VERSION_NAME'] + '-dev')
+          assert new[2:] == expected_version, f'Unexpected beta version: {new[2:]}'
           pathlib.Path('candidate/VALIDATION.txt').write_text(
               'Source: '+os.environ['ZEROCHILL_SOURCE_SHA']+'\n'
               +'Package: '+new[1]+'\nVersion code: '+str(new[2])+'\n'
