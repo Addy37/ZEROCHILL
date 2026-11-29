@@ -29,12 +29,13 @@ final class SearchProviderControls {
     }
 
     static boolean supportsCategories(OnlyFapSearchSource source) {
-        return source == OnlyFapSearchSource.ALL || source == OnlyFapSearchSource.ONLYHAVEN;
+        return source == OnlyFapSearchSource.ONLYHAVEN;
     }
 
     static ContentPreference categoryFor(OnlyFapSearchSource source, String value) {
         if (source != OnlyFapSearchSource.ONLYHAVEN) return ContentPreference.ALL;
-        for (ContentPreference choice : ContentPreference.standardValues())
+        if ("TRANS_WOMEN".equals(value) || "TRANS_MEN".equals(value)) return ContentPreference.TRANS;
+        for (ContentPreference choice : onlyHavenCategories())
             if (choice.name().equals(value)) return choice;
         return ContentPreference.ALL;
     }
@@ -43,14 +44,32 @@ final class SearchProviderControls {
         return OnlyFapSearchSource.fromId(context.getSharedPreferences(PREFS, 0).getString("source", "ALL"));
     }
 
-    static ContentPreference savedCategory(android.content.Context context) {
-        return categoryFor(savedSource(context),
+    static ContentPreference[] onlyHavenCategories() {
+        return new ContentPreference[]{ContentPreference.ALL, ContentPreference.WOMEN,
+                ContentPreference.TRANS, ContentPreference.MEN, ContentPreference.GROUPS};
+    }
+
+    static String categoryLabel(ContentPreference choice) {
+        return choice == ContentPreference.ALL ? "All" : choice.label;
+    }
+
+    static ContentPreference rememberedOnlyHavenCategory(android.content.Context context) {
+        return categoryFor(OnlyFapSearchSource.ONLYHAVEN,
                 context.getSharedPreferences(PREFS, 0).getString("category", "ALL"));
     }
 
+    static ContentPreference savedCategory(android.content.Context context) {
+        return savedSource(context) == OnlyFapSearchSource.ONLYHAVEN
+                ? rememberedOnlyHavenCategory(context) : ContentPreference.ALL;
+    }
+
     static void saveOnlyFap(android.content.Context context, OnlyFapSearchSource source, ContentPreference category) {
-        context.getSharedPreferences(PREFS, 0).edit().putString("source", source.name())
-                .putString("category", categoryFor(source, category.name()).name()).apply();
+        android.content.SharedPreferences.Editor editor = context.getSharedPreferences(PREFS, 0)
+                .edit().putString("source", source.name());
+        // Leaving OnlyHaven hides the filter but retains its last chosen category.
+        if (source == OnlyFapSearchSource.ONLYHAVEN)
+            editor.putString("category", categoryFor(source, category.name()).name());
+        editor.apply();
     }
 
     static List<Option> supported(SearchPanel.Scope scope) {

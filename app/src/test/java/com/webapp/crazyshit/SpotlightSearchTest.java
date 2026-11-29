@@ -61,7 +61,7 @@ public class SpotlightSearchTest {
         for (SearchPanel.Scope scope : SearchPanel.Scope.values())
             assertEquals(scope == SearchPanel.Scope.ONLYFAP || scope == SearchPanel.Scope.EROME,
                     SearchProviderControls.hasFilters(scope));
-        assertTrue(SearchProviderControls.supportsCategories(OnlyFapSearchSource.ALL));
+        assertFalse(SearchProviderControls.supportsCategories(OnlyFapSearchSource.ALL));
         assertTrue(SearchProviderControls.supportsCategories(OnlyFapSearchSource.ONLYHAVEN));
         assertFalse(SearchProviderControls.supportsCategories(OnlyFapSearchSource.PAWCHIVE));
         ContentPreference before = ContentPreference.get(host);
@@ -72,6 +72,11 @@ public class SpotlightSearchTest {
         SearchProviderControls.saveOnlyFap(host, OnlyFapSearchSource.PAWCHIVE, ContentPreference.WOMEN);
         assertEquals(OnlyFapSearchSource.PAWCHIVE, SearchProviderControls.savedSource(host));
         assertEquals(ContentPreference.ALL, SearchProviderControls.savedCategory(host));
+        assertEquals(ContentPreference.WOMEN, SearchProviderControls.rememberedOnlyHavenCategory(host));
+        assertEquals(ContentPreference.TRANS, SearchProviderControls.categoryFor(OnlyFapSearchSource.ONLYHAVEN, "TRANS_MEN"));
+        assertEquals(ContentPreference.TRANS, SearchProviderControls.categoryFor(OnlyFapSearchSource.ONLYHAVEN, "TRANS_WOMEN"));
+        assertEquals(Arrays.asList(ContentPreference.ALL, ContentPreference.WOMEN, ContentPreference.TRANS,
+                ContentPreference.MEN, ContentPreference.GROUPS), Arrays.asList(SearchProviderControls.onlyHavenCategories()));
         SearchProviderControls.saveOnlyFap(host, OnlyFapSearchSource.ALL, ContentPreference.ALL);
         assertEquals(before, ContentPreference.get(host));
         assertEquals(eromeBefore, EromePreference.get(host));
