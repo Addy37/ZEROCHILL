@@ -113,6 +113,14 @@ final class FapzoneCreatorSearchRepository {
         return search(context, query, limit, listener, ContentPreference.ALL, true);
     }
 
+    /** Spotlight can explicitly select the existing category search without changing feed preferences. */
+    List<NativeContentItem> searchForCategory(Context context, String query, int limit,
+            ContentPreference preference, ResultListener listener) throws IOException {
+        if (preference == null || preference == ContentPreference.ALL || preference == ContentPreference.PAWCHIVE)
+            throw new IllegalArgumentException("A supported category is required");
+        return search(context, query, limit, listener, preference, false);
+    }
+
     private List<NativeContentItem> search(Context context, String query, int limit,
             ResultListener listener, ContentPreference preference, boolean includePawchive) throws IOException {
         lastSearchComplete = false;

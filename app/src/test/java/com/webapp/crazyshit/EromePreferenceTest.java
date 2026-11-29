@@ -64,12 +64,16 @@ public class EromePreferenceTest {
         SearchPanel panel = new SearchPanel(host.get(), new Intent().putExtra("scope", "erome"), true, () -> {});
         panel.create(null);
         try {
-            View straight = find(panel.view, "Erome preference Straight");
-            assertTrue(straight != null);
-            straight.performClick();
+            View filters = find(panel.view, "Search filters: All");
+            assertTrue(filters != null && filters.getVisibility() == View.VISIBLE);
+            filters.performClick();
+            android.app.AlertDialog dialog = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+            android.widget.ListView list = dialog.getListView();
+            int position = EromePreference.Choice.STRAIGHT.ordinal();
+            list.performItemClick(list.getChildAt(position), position, list.getAdapter().getItemId(position));
             assertEquals(EromePreference.Choice.STRAIGHT, EromePreference.get(host.get()));
             find(panel.view, "Shows search").performClick();
-            assertNull(find(panel.view, "Erome preference Gay"));
+            assertEquals(View.GONE, filters.getVisibility());
             assertEquals(EromePreference.Choice.STRAIGHT, EromePreference.get(host.get()));
         } finally {
             panel.close();
