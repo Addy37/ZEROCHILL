@@ -6,6 +6,10 @@ import android.content.SharedPreferences
 import android.os.Bundle
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -15,6 +19,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -112,6 +120,26 @@ internal class SquareNavigationBridge(private val nav: ZeroChillBottomNavigation
 
     @Composable private fun Navigation() {
         val selectedIndex = remember { { committedIndex.intValue } }
+        // A shared clock keeps the base and glass replica in sync. Start only on
+        // a newly committed destination; never replay on draw, drag or initial composition.
+        val iconProgress = remember { Animatable(1f) }
+        var previousIndex by remember { mutableIntStateOf(committedIndex.intValue) }
+        var animatedIndex by remember { mutableIntStateOf(-1) }
+        val destination = committedIndex.intValue
+        val navigating = pagerInMotion.value
+        LaunchedEffect(destination, navigating) {
+            iconProgress.snapTo(1f)
+            animatedIndex = -1
+            if (!navigating && previousIndex != destination) {
+                previousIndex = destination
+                if (ZeroChillMotion.animationsEnabled(activity) && nav.alpha > .01f) {
+                    animatedIndex = destination
+                    iconProgress.snapTo(0f)
+                    iconProgress.animateTo(1f, tween(NavbarIconMotion.duration(destination), easing = LinearEasing))
+                    animatedIndex = -1
+                }
+            }
+        }
         val externalPosition = remember { { position.floatValue } }
         val moving = remember { { pagerInMotion.value } }
         val shell = rememberLayerBackdrop()
@@ -158,8 +186,18 @@ internal class SquareNavigationBridge(private val nav: ZeroChillBottomNavigation
                             modifier = Modifier.semantics { selected = selectedIndex() == index },
                         ) {
                             Box {
-                                Icon(painterResource(Icons[index]), Labels[index], tint = ink,
-                                    modifier = Modifier.size(26.dp))
+                                val artwork = remember { NavbarIconMotion() }
+                                if (animatedIndex == index) {
+                                    Canvas(Modifier.size(26.dp).semantics { contentDescription = Labels[index] }) {
+                                        drawIntoCanvas { canvas ->
+                                            artwork.draw(canvas.nativeCanvas, index, iconProgress.value,
+                                                ink.toArgb(), size.width, size.height)
+                                        }
+                                    }
+                                } else {
+                                    Icon(painterResource(Icons[index]), Labels[index], tint = ink,
+                                        modifier = Modifier.size(26.dp))
+                                }
                                 if (index == 3 && unread.value) Box(Modifier.align(Alignment.TopEnd)
                                     .size(5.dp).background(selectedInk, RoundedCornerShape(50)))
                             }
