@@ -935,6 +935,14 @@ public final class CreatorsActivity extends Activity {
             }
             scheduleAvatarPrefetch();
         }
+        // A search or list refresh can invalidate a holder before the next layout.
+        // Never act on a stale bound profile while the filtered grid is rebinding.
+        CreatorCatalog.FavoriteGroup actionableGroup(Holder holder){
+            int position=holder.getBindingAdapterPosition();
+            if(position==RecyclerView.NO_POSITION||position>=cards.size()||holder.bound==null)return null;
+            CreatorCatalog.FavoriteGroup current=cards.get(position).group;
+            return selectionKey(current).equals(selectionKey(holder.bound))?current:null;
+        }
         void refreshSelection(String key){
             for(int i=0;i<cards.size();i++)if(selectionKey(cards.get(i).group).equals(key))notifyItemChanged(i,"selection");
         }
@@ -1123,12 +1131,21 @@ public final class CreatorsActivity extends Activity {
             bindBadges(holder, card);
 
             bindSelection(holder,card);
-            holder.itemView.setOnClickListener(v -> {if(mergeMode)toggleSelection(group);else openCreator(group,holder.avatar);});
+            holder.itemView.setOnClickListener(v -> {
+                CreatorCatalog.FavoriteGroup current=actionableGroup(holder);
+                if(current==null)return;
+                if(mergeMode)toggleSelection(current);else openCreator(current,holder.avatar);
+            });
             holder.more.setContentDescription("Creator options for " + item.title);
-            holder.more.setOnClickListener(v -> showMenu(v, group));
+            holder.more.setOnClickListener(v -> {
+                CreatorCatalog.FavoriteGroup current=actionableGroup(holder);
+                if(current!=null)showMenu(v,current);
+            });
             holder.itemView.setOnLongClickListener(v -> {
-                if(mergeMode){toggleSelection(group);return true;}
-                showMenu(v, group);
+                CreatorCatalog.FavoriteGroup current=actionableGroup(holder);
+                if(current==null)return true;
+                if(mergeMode){toggleSelection(current);return true;}
+                showMenu(v,current);
                 return true;
             });
 

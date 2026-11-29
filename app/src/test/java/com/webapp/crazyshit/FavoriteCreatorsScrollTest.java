@@ -406,16 +406,26 @@ public class FavoriteCreatorsScrollTest {
             RecyclerView list=grid(activity);layout(list);
             ReflectionHelpers.callInstanceMethod(activity,"setMergeMode",
                     ReflectionHelpers.ClassParameter.from(boolean.class,true));
-            layout(list);
-            RecyclerView.ViewHolder first=list.getChildViewHolder(list.getChildAt(0));
+            list.forceLayout();layout(list);
+            RecyclerView.ViewHolder first=list.findViewHolderForAdapterPosition(0);
+            assertNotNull(first);
+            TextView firstName=ReflectionHelpers.getField(first,"name");
+            assertEquals("Testcreator000",firstName.getText().toString());
             assertTrue(first.itemView.performClick());
             java.util.Set<?> selected=ReflectionHelpers.getField(activity,"selectedGroups");
             assertEquals(1,selected.size());
             android.widget.EditText input=ReflectionHelpers.getField(activity,"input");
-            input.setText("Testcreator002");layout(list);
+            input.setText("Testcreator002");
+            // Before RecyclerView consumes the dataset change, the old holder cannot act.
+            first.itemView.performClick();
             assertEquals(1,selected.size());
             assertEquals(1,list.getAdapter().getItemCount());
-            assertTrue(list.getChildAt(0).performClick());
+            list.forceLayout();layout(list);
+            RecyclerView.ViewHolder filtered=list.findViewHolderForAdapterPosition(0);
+            assertNotNull("Filtered card must be rebound",filtered);
+            TextView filteredName=ReflectionHelpers.getField(filtered,"name");
+            assertEquals("Testcreator002",filteredName.getText().toString());
+            assertTrue(filtered.itemView.performClick());
             assertEquals(2,selected.size());
             TextView action=ReflectionHelpers.getField(activity,"mergeAction");
             assertTrue(action.isEnabled());
