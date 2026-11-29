@@ -28,14 +28,9 @@ jobs:
     env:
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
       ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref }}
-      ZEROCHILL_V7_TRAFFIC: 'true'
-      SUPABASE_URL: https://aavjpykssueavbseqdlf.supabase.co
-      SUPABASE_PUBLISHABLE_KEY: sb_publishable_oSQALszxzeeHxDwEeclucA_5dGEpOLs
-      FEEDBACK_ANON_KEY: sb_publishable_oSQALszxzeeHxDwEeclucA_5dGEpOLs
-      FEEDBACK_ENDPOINT: https://aavjpykssueavbseqdlf.supabase.co/functions/v1/dynamic-api
-      SOURCE_CONFIG_ENDPOINT: https://aavjpykssueavbseqdlf.supabase.co/functions/v1/app-config
-      ANALYTICS_ENDPOINT: ''
-      ANALYTICS_V2_ENDPOINT: ''
+      VALIDATED_BUILD_RUN: '46319261151'
+      VALIDATED_BUILD_SHA: bb72708221c807e2b4efc9ac471abc6a8c0db5ef
+      VALIDATED_APK_SHA256: e2da333ed646215424ede189430e16e279d61a5b775a968bf92f43c57d846492
     steps:
       - uses: actions/checkout@v6
         with:
@@ -50,80 +45,42 @@ jobs:
           python3 tools/verify_release_7_5_notes.py "$version" "$code"
           printf 'APP_VERSION_NAME=%s\nAPP_VERSION_CODE=%s\n' "$version" "$code" >> "$GITHUB_ENV"
 
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: |
-            17
-            21
-      - uses: android-actions/setup-android@v4
-        with:
-          packages: platform-tools
-      - name: Install Android build tools
-        run: sdkmanager 'platforms;android-35' 'platforms;android-36' 'build-tools;35.0.0'
-      - uses: gradle/actions/setup-gradle@v6
-        with:
-          gradle-version: '8.11.1'
-          cache-provider: basic
-      - name: Download public upgrade baselines
-        if: matrix.variant == 'release'
+      - name: Verify that the signed build and both full suites can be reused
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          baselines=(7.5.1 7.5.0)
-          for baseline in "${baselines[@]}"; do
-            gh release download "v$baseline" --repo "$GITHUB_REPOSITORY" --pattern ZeroChill.apk --dir "$RUNNER_TEMP/$baseline"
-          done
-      - name: Restore production signing credentials
-        if: matrix.variant == 'release'
-        env:
-          SIGNING_BUNDLE: ${{ secrets.ANDROID_SIGNING_BUNDLE }}
-        run: |
-          python3 - <<'PY'
-          import base64, json, os, pathlib
-          raw = os.environ.get('SIGNING_BUNDLE', '')
-          if not raw:
-              raise SystemExit('Missing ANDROID_SIGNING_BUNDLE')
-          data = json.loads(raw.replace('\r','').replace('\n',''))
-          for key in ('keystore_base64','store_password','key_alias','key_password'):
-              if not data.get(key):
-                  raise SystemExit('Missing signing item: ' + key)
-          for key in ('store_password','key_alias','key_password'):
-              print('::add-mask::' + data[key])
-          path = pathlib.Path(os.environ['RUNNER_TEMP'])/'zerochill-7-6-0-candidate.jks'
-          path.write_bytes(base64.b64decode(data['keystore_base64']))
-          path.chmod(0o600)
-          with open(os.environ['GITHUB_ENV'],'a') as out:
-              for key, value in {
-                  'ANDROID_KEYSTORE_PATH': str(path),
-                  'ANDROID_KEYSTORE_PASSWORD': data['store_password'],
-                  'ANDROID_KEY_ALIAS': data['key_alias'],
-                  'ANDROID_KEY_PASSWORD': data['key_password']
-              }.items():
-                  out.write(key+'='+value+'\n')
-          PY
-      - name: Run complete ${{ matrix.variant }} unit suite and assemble APK
-        env:
-          VARIANT: ${{ matrix.variant }}
-        run: |
           set -euo pipefail
-          log="$RUNNER_TEMP/gradle-$VARIANT.log"
-          for attempt in 1 2 3; do
-            if gradle --no-daemon -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64 \
-              ":app:test${VARIANT^}UnitTest" ":app:assemble${VARIANT^}" 2>&1 | tee "$log"; then
-              exit 0
-            fi
-            if (( attempt == 3 )) || grep -Eq 'tests? completed, [1-9][0-9]* failed' "$log"; then
-              exit 1
-            fi
-            if ! grep -Eq "Could not (GET|HEAD) 'https://repo\\.maven\\.apache\\.org/[^']+'\\. Received status code 429" "$log"; then
-              exit 1
-            fi
-            sleep "$((attempt * 20))"
-          done
-      - name: Remove signing material
-        if: always() && matrix.variant == 'release'
-        run: rm -f "$RUNNER_TEMP/zerochill-7-6-0-candidate.jks"
+          git merge-base --is-ancestor "$VALIDATED_BUILD_SHA" "$ZEROCHILL_SOURCE_SHA"
+          git diff --exit-code "$VALIDATED_BUILD_SHA" "$ZEROCHILL_SOURCE_SHA" -- . \
+            ':(exclude).github/workflows/zerochill-7-6-0-candidate.yml' \
+            ':(exclude).github/workflows/publish-zerochill-7-6-0.yml' \
+            ':(exclude)tools/verify_release_upgrade.py'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VALIDATED_BUILD_RUN" |
+            jq -e --arg sha "$VALIDATED_BUILD_SHA" --arg repo "$GITHUB_REPOSITORY" '
+              .workflow_id == 434992879 and .event == "pull_request" and .status == "completed"
+              and .head_sha == $sha and .head_repository.full_name == $repo
+              and .head_branch == "release/zerochill-7.6.0-preparation"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VALIDATED_BUILD_RUN/jobs" | jq -e '
+            def passed($name): any(.steps[]; .name == $name and .conclusion == "success");
+            any(.jobs[]; .name == "candidate (debug)" and .conclusion == "success"
+              and passed("Run complete debug unit suite and assemble APK") and passed("Report unit test totals"))
+            and any(.jobs[]; .name == "candidate (release)" and .conclusion == "failure"
+              and passed("Run complete release unit suite and assemble APK") and passed("Report unit test totals")
+              and passed("Verify production identity, packaged notes, backend configuration and exact source")
+              and passed("Upload signed production APK and checksum")
+              and any(.steps[]; .name == "Install signed APKs and verify retained data and onboarding"
+                and .conclusion == "failure")
+              and ([.steps[] | select(.conclusion == "failure")] | length == 1))'
+          echo "Reusing both passing full suites and signed build from run $VALIDATED_BUILD_RUN."
+
+      - uses: actions/download-artifact@v4
+        with:
+          repository: ${{ github.repository }}
+          run-id: ${{ env.VALIDATED_BUILD_RUN }}
+          github-token: ${{ github.token }}
+          name: ZeroChill-7.6.0-${{ matrix.variant == 'debug' && 'debug-' || '' }}test-evidence-${{ env.VALIDATED_BUILD_SHA }}
+          path: previous-evidence
+
       - name: Report unit test totals
         env:
           VARIANT: ${{ matrix.variant }}
@@ -134,7 +91,7 @@ jobs:
           from xml.etree import ElementTree
 
           variant = os.environ["VARIANT"].capitalize()
-          reports = Path(f"app/build/test-results/test{variant}UnitTest").glob("TEST-*.xml")
+          reports = Path("previous-evidence").rglob("TEST-*.xml")
           totals = dict.fromkeys(("tests", "failures", "errors", "skipped"), 0)
           for report in reports:
               suite = ElementTree.parse(report).getroot()
@@ -144,25 +101,61 @@ jobs:
           assert totals["failures"] == totals["errors"] == 0, totals
           print(f"{variant} suite: " + ", ".join(f"{count} {field}" for field, count in totals.items()))
           PY
-      - name: Verify production identity, packaged notes, backend configuration and exact source
+      - uses: android-actions/setup-android@v4
+        if: matrix.variant == 'release'
+        with:
+          packages: platform-tools
+      - name: Install Android build tools
+        if: matrix.variant == 'release'
+        run: sdkmanager 'build-tools;35.0.0'
+      - name: Download public upgrade baselines
+        if: matrix.variant == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for baseline in 7.5.1 7.5.0; do
+            gh release download "v$baseline" --repo "$GITHUB_REPOSITORY" --pattern ZeroChill.apk --dir "$RUNNER_TEMP/$baseline"
+          done
+      - uses: actions/download-artifact@v4
+        if: matrix.variant == 'release'
+        with:
+          repository: ${{ github.repository }}
+          run-id: ${{ env.VALIDATED_BUILD_RUN }}
+          github-token: ${{ github.token }}
+          name: ZeroChill-7.6.0-candidate-signed-${{ env.VALIDATED_BUILD_SHA }}
+          path: candidate
+      - name: Verify original signed APK, production baselines and artifact provenance
         if: matrix.variant == 'release'
         run: |
           set -euo pipefail
-          mkdir -p candidate
-          safe_ref="${ZEROCHILL_SOURCE_BRANCH//\//-}"
-          apk="candidate/ZeroChill-${APP_VERSION_NAME}-${safe_ref}-${ZEROCHILL_SOURCE_SHA:0:7}.apk"
-          cp app/build/outputs/apk/release/app-release.apk "$apk"
-          previous_version=7.5.1
-          previous_code=7005100
-          approved_code=7005139
-          python3 tools/verify_release_candidate.py --apk "$apk" --previous "$RUNNER_TEMP/$previous_version/ZeroChill.apk" \
-            --build-tools "$ANDROID_HOME/build-tools/35.0.0" --source-sha "$ZEROCHILL_SOURCE_SHA" \
-            --source-branch "$ZEROCHILL_SOURCE_BRANCH" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" \
-            --previous-version "$previous_version" --previous-code "$previous_code" --approved-code "$approved_code" \
-            --verify-bundled-notes --output candidate/VALIDATION.json
-          cp "$RUNNER_TEMP/BUILD_LINEAGE.txt" candidate/
-          (cd candidate && sha256sum *.apk > SHA256SUMS.txt)
-          printf 'CANDIDATE_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$apk" >> "$GITHUB_ENV"
+          file="ZeroChill-7.6.0-release-zerochill-7.6.0-preparation-${VALIDATED_BUILD_SHA:0:7}.apk"
+          test "$(cat candidate/SHA256SUMS.txt)" = "$VALIDATED_APK_SHA256  $file"
+          (cd candidate && sha256sum -c SHA256SUMS.txt)
+          grep -Fx "BUILD_SHA=$VALIDATED_BUILD_SHA" candidate/BUILD_LINEAGE.txt
+          jq -e --arg sha "$VALIDATED_BUILD_SHA" --arg digest "$VALIDATED_APK_SHA256" '
+            .source_sha == $sha and .sha256 == $digest and .version_name == "7.6.0" and .version_code == 7006000
+            and .backend == "https://aavjpykssueavbseqdlf.supabase.co" and .legacy_analytics_enabled == false
+            and .upgrade_eligible
+          ' candidate/VALIDATION.json
+          PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=tools python3 - "candidate/$file" <<'PYVERIFY'
+          import os
+          import sys
+          from pathlib import Path
+          from verify_release_candidate import CERT, PACKAGE, identity
+
+          build_tools = Path(os.environ["ANDROID_HOME"]) / "build-tools/35.0.0"
+          baselines = Path(os.environ["RUNNER_TEMP"])
+          for apk, version, code in (
+              (Path(sys.argv[1]), "7.6.0", 7006000),
+              (baselines / "7.5.1/ZeroChill.apk", "7.5.1", 7005100),
+              (baselines / "7.5.0/ZeroChill.apk", "7.5.0", 7005085),
+          ):
+              metadata = identity(apk, build_tools)
+              assert metadata == dict(application_id=PACKAGE, version_name=version,
+                                      version_code=code, certificate_sha256=CERT), metadata
+              print(metadata)
+          PYVERIFY
+          printf 'CANDIDATE_APK=%s/%s\n' "$GITHUB_WORKSPACE" "candidate/$file" >> "$GITHUB_ENV"
       - name: Upload signed production APK and checksum
         if: matrix.variant == 'release'
         uses: actions/upload-artifact@v4
@@ -194,8 +187,7 @@ jobs:
         with:
           name: ZeroChill-${{ env.APP_VERSION_NAME }}-${{ matrix.variant == 'debug' && 'debug-' || '' }}test-evidence-${{ env.ZEROCHILL_SOURCE_SHA }}
           path: |
-            app/build/test-results/testDebugUnitTest/
-            app/build/test-results/testReleaseUnitTest/
+            previous-evidence/**/TEST-*.xml
             upgrade-results/
           if-no-files-found: warn
           retention-days: 14

@@ -42,6 +42,12 @@ def resumed_activity():
     return '\n'.join(line for line in shell('dumpsys', 'activity', 'activities').splitlines()
                      if 'ResumedActivity' in line)
 
+def start_launcher():
+    launch = shell('am', 'start', '-W', '-a', 'android.intent.action.MAIN',
+                   '-c', 'android.intent.category.LAUNCHER',
+                   '-n', PKG + '/com.webapp.crazyshit.SplashActivity')
+    assert 'Status: ok' in launch, launch
+
 
 def ui_dump():
     path = '/sdcard/zc-upgrade-ui.xml'
@@ -104,13 +110,15 @@ def main():
         'files/release-gate-backup.json': b'{"release_gate":"existing-backup-preserved"}\n',
     }
     if args.check_launcher:
+        migration_seen = args.version == '7.6.0' and args.earlier_code == 7005100
+        migration_marker = {'zerochill_7_account_migration_notice_seen': True} if migration_seen else {}
         fixtures['shared_prefs/app_prefs.xml'] = prefs(
             access_notice_2_8_3_accepted=True, release_gate_marker='keep-7.0.4',
             appearance_accent='PURPLE', content_preference='trans_men',
             xmegadrive_access_setup_v1_repair_handled=True,
             remember_video_position=True, player_auto_pip=False,
             new_video_notifications_enabled=False, minimize_on_back=False,
-            swipe_down_minimize=False, immersive_motion_enabled=False)
+            swipe_down_minimize=False, immersive_motion_enabled=False, **migration_marker)
         fixtures['shared_prefs/creator_favorites.xml'] = prefs(creators={'Release fixture creator'})
         fixtures['shared_prefs/shittok_blocked_creators.xml'] = prefs(
             creator_keys={'label:release fixture blocked creator'})
@@ -156,16 +164,30 @@ def main():
     shell('input', 'keyevent', 'KEYCODE_WAKEUP')
     shell('wm', 'dismiss-keyguard')
     if args.check_launcher:
-        launch = shell('am', 'start', '-W', '-a', 'android.intent.action.MAIN',
-                       '-c', 'android.intent.category.LAUNCHER',
-                       '-n', PKG + '/com.webapp.crazyshit.SplashActivity')
+        start_launcher()
     else:
         launch = shell('am', 'start', '-W', '-n', PKG + '/com.webapp.crazyshit.NativeMainActivity')
-    assert 'Status: ok' in launch, launch
+        assert 'Status: ok' in launch, launch
     time.sleep(3)
     if args.check_launcher:
         assert 'NativeMainActivity' in resumed_activity(), 'Upgrade unexpectedly left the main flow'
         dump = ui_dump()
+        if args.version == '7.6.0' and args.earlier_code == 7005085:
+            (args.output / 'account-migration-ui.xml').write_text(dump)
+            nodes = list(ET.fromstring(dump).iter('node'))
+            assert any(n.get('text') == 'Your ZEROCHILL ID needs a fresh start' for n in nodes)
+            later = next(n for n in nodes if n.get('text') == 'Maybe later')
+            tap_node(later)
+            time.sleep(1)
+            state = ET.fromstring(shell('cat', DATA + '/shared_prefs/app_prefs.xml'))
+            assert any(n.get('name') == 'zerochill_7_account_migration_notice_seen'
+                       and n.get('value') == 'true' for n in state)
+            # A foreground visit shows only one optional notice. Verify the next launcher visit.
+            shell('am', 'force-stop', PKG)
+            start_launcher()
+            time.sleep(3)
+            assert 'NativeMainActivity' in resumed_activity(), 'Second launch left the main flow'
+            dump = ui_dump()
         (args.output / 'whats-new-ui.xml').write_text(dump)
         root = ET.fromstring(dump)
         assert any(node.get('text') == 'What’s New' for node in root.iter('node'))

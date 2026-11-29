@@ -22,6 +22,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TAG: v7.6.0
       RELEASE_TITLE: 'ZEROCHILL 7.6: The Smart Update'
+      VALIDATED_BUILD_SHA: bb72708221c807e2b4efc9ac471abc6a8c0db5ef
+      VALIDATED_APK_SHA256: e2da333ed646215424ede189430e16e279d61a5b775a968bf92f43c57d846492
     steps:
       - uses: actions/checkout@v6
         with:
@@ -43,6 +45,11 @@ jobs:
           [[ "$source" =~ ^[0-9a-f]{40}$ ]]
           git merge-base --is-ancestor "$source" "$GITHUB_SHA"
           test "$(git rev-parse "$source^{tree}")" = "$(git rev-parse "$GITHUB_SHA^{tree}")"
+          git merge-base --is-ancestor "$VALIDATED_BUILD_SHA" "$source"
+          git diff --exit-code "$VALIDATED_BUILD_SHA" "$source" -- . \
+            ':(exclude).github/workflows/zerochill-7-6-0-candidate.yml' \
+            ':(exclude).github/workflows/publish-zerochill-7-6-0.yml' \
+            ':(exclude)tools/verify_release_upgrade.py'
           run="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/zerochill-7-6-0-candidate.yml/runs" \
             -f head_sha="$source" -f event=pull_request -f status=success -F per_page=10 |
             jq -er --arg sha "$source" --arg repo "$GITHUB_REPOSITORY" '
@@ -65,15 +72,14 @@ jobs:
           path: candidate
 
       - name: Verify artifact integrity and release identity
-        env:
-          SOURCE: ${{ steps.candidate.outputs.source }}
         run: |
           set -euo pipefail
-          file="ZeroChill-7.6.0-release-zerochill-7.6.0-preparation-${SOURCE:0:7}.apk"
+          file="ZeroChill-7.6.0-release-zerochill-7.6.0-preparation-${VALIDATED_BUILD_SHA:0:7}.apk"
           sha="$(sha256sum "candidate/$file" | cut -d' ' -f1)"
+          test "$sha" = "$VALIDATED_APK_SHA256"
           test "$(cat candidate/SHA256SUMS.txt)" = "$sha  $file"
-          grep -Fx "BUILD_SHA=$SOURCE" candidate/BUILD_LINEAGE.txt
-          jq -e --arg sha "$SOURCE" --arg digest "$sha" --argjson size "$(stat -c %s "candidate/$file")" '
+          grep -Fx "BUILD_SHA=$VALIDATED_BUILD_SHA" candidate/BUILD_LINEAGE.txt
+          jq -e --arg sha "$VALIDATED_BUILD_SHA" --arg digest "$sha" --argjson size "$(stat -c %s "candidate/$file")" '
             .source_sha == $sha and .source_branch == "release/zerochill-7.6.0-preparation"
               and .application_id == "com.addy37.crazyshitunofficial"
               and .version_name == "7.6.0" and .version_code == 7006000
