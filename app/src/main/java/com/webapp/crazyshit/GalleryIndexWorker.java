@@ -565,7 +565,8 @@ public final class GalleryIndexWorker extends Worker {
                 }else pending.put(index,PREVIEW_IO.submit(()->{
                     long started=SystemClock.elapsedRealtime();
                     boolean result=PreparedGalleryThumbnails.prepare(app,item);
-                    SmartCacheAdaptive.sample(result,SystemClock.elapsedRealtime()-started);
+                    // A missing or unsupported preview is not a device-wide capacity failure.
+                    if(result)SmartCacheAdaptive.sample(true,SystemClock.elapsedRealtime()-started);
                     return result;
                 }));
             }
