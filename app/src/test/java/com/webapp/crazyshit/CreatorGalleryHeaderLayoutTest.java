@@ -98,6 +98,10 @@ public class CreatorGalleryHeaderLayoutTest {
         assertNotNull(cache);assertEquals(View.VISIBLE,cache.getVisibility());
         assertNotNull(galleryOptions);assertEquals(View.VISIBLE,galleryOptions.getVisibility());
         assertFalse(cache.isEnabled()); // No loaded session or existing preparation record in fixture.
+        View avatar=root.findViewWithTag("creator_favorite_avatar");
+        assertNotNull(avatar);
+        assertTrue(compact.isClickable());
+        assertNotSame(compact,avatar.getParent());
         assertEquals(48, back.getHeight());
         assertEquals(336, header.getHeight());
         controller.pause().stop().destroy();

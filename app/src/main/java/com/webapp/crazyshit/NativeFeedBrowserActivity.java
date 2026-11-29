@@ -155,7 +155,8 @@ public class NativeFeedBrowserActivity extends Activity {
     private CreatorGalleryReveal creatorGalleryReveal;
     private FrameLayout compactCreatorFavorite, compactCreatorAvatar;
     private LinearLayout compactCreatorIdentity;
-    private TextView compactCreatorCount, compactCacheAction, compactGalleryOptions;
+    private TextView compactCreatorCount, compactGalleryOptions;
+    private ImageView compactCacheAction;
     private LinearLayout creatorToolbar;
     private boolean creatorCollapsed;
     private AppBarLayout creatorAppBar;
@@ -625,9 +626,12 @@ public class NativeFeedBrowserActivity extends Activity {
             compactCreatorFavorite.setVisibility(View.GONE);
             top.addView(compactCreatorFavorite, new LinearLayout.LayoutParams(dp(48), actionHeight));
             if(!creatorAvatarPickerMode){
-                compactCacheAction=text("ϟ",26,AppearanceTheme.accent(this));
+                compactCacheAction=new ImageView(this);
+                compactCacheAction.setImageResource(R.drawable.ic_smart_cache_bolt);
+                compactCacheAction.setColorFilter(AppearanceTheme.accent(this));
+                compactCacheAction.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+                compactCacheAction.setPadding(dp(12),dp(12),dp(12),dp(12));
                 compactCacheAction.setTag("creator_cache_compact");
-                compactCacheAction.setGravity(Gravity.CENTER);
                 compactCacheAction.setVisibility(View.GONE);
                 compactCacheAction.setContentDescription("Prepare gallery in the background");
                 compactCacheAction.setOnClickListener(v->{dismissCacheTip();markCacheTipSeen();requestGalleryIndex();});
@@ -1715,7 +1719,7 @@ public class NativeFeedBrowserActivity extends Activity {
         String label=task==null?"Prepare gallery":GalleryIndexWorker.displayStatus(this,task);
         float fraction=task==null?-1:SmartCachePresentation.fraction(task.optString("status"),task.optInt("ready"),task.optInt("total"));
         if(fraction>=0&&GalleryIndexWorker.active(task))label+=" · "+Math.round(fraction*100)+"%";
-        compactCacheAction.setText(task!=null&&"Ready".equals(task.optString("status"))?"✓":"ϟ");
+        compactCacheAction.setImageResource(task!=null&&"Ready".equals(task.optString("status"))?R.drawable.ic_save_sheet_check:R.drawable.ic_smart_cache_bolt);
         compactCacheAction.setContentDescription(task==null?"Prepare gallery in the background":label+", open Smart Cache");
         if(compactCreatorCount!=null){
             String count=java.text.NumberFormat.getIntegerInstance().format(itemCount())+" items loaded";
