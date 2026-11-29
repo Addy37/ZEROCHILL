@@ -37,7 +37,8 @@ final class SmartCacheAdaptive {
         String detail=thermal>=4?"Waiting for device to cool":veryLowMemory||lowMemory?"Protecting available memory":
                 thermal>=2?"Reducing workload due to heat":playback?"Protecting video playback":
                 !charging?"Running on battery":thermal==1?"Charging · device warming":
-                target>=ceiling?"Charging · maximum device capacity":"Charging · adapting to performance";
+                policy.backingOff()?"Charging · adjusting to source throughput":
+                target>=ceiling?"Charging · maximum device capacity":"Charging · accelerating";
         status=new Status(target,ceiling,mode,detail);
         return target;
     }
