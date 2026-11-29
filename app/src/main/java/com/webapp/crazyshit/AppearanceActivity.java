@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity;
 
 /** Lifecycle host for Compose Appearance. Preference and backup keys stay unchanged. */
 public final class AppearanceActivity extends ComponentActivity {
+    public static final String EXTRA_FOCUS_HAPTICS = "focus_haptics";
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);

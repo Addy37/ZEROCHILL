@@ -470,7 +470,7 @@ public final class StartupWizardActivity extends Activity {
         LinearLayout.LayoutParams noteParams = new LinearLayout.LayoutParams(-1, -2);
         noteParams.topMargin = dp(8);
         column.addView(note, noteParams);
-        TextView later = text("Change these later in Settings. Replay from Help & guides.", 12f,
+        TextView later = text("Change these later in Settings. Replay from Help & support.", 12f,
                 color(R.color.zc_text_muted), false);
         later.setGravity(Gravity.CENTER);
         column.addView(later, cardParams());

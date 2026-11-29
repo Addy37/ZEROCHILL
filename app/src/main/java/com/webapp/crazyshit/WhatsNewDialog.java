@@ -195,7 +195,7 @@ public final class WhatsNewDialog extends DialogFragment {
         if (hasGuidedExperience(version)) {
             return java.util.Arrays.asList(
                     "Startup spaces out automatic tips and notices.",
-                    "Settings → Help & guides keeps the startup tour, playback controls and Smart Cache help together.");
+                    "Settings → Help & support has the startup tour and gestures. Smart Cache has its own guide.");
         }
         // This source revision bundles verified changes in this binary. Its display version
         // comes from packaging, which also supports local/custom Beta version labels.

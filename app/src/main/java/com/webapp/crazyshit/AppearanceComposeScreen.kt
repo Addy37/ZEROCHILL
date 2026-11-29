@@ -1,6 +1,12 @@
 package com.webapp.crazyshit
 
 import android.os.Build
+import android.content.Context
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -91,6 +97,7 @@ object AppearanceComposeScreen {
         val edge: Float,
         val splitting: Boolean,
         val motion: Boolean,
+        val haptics: Boolean,
     ) {
         companion object {
             fun read(activity: AppearanceActivity) = State(
@@ -105,14 +112,31 @@ object AppearanceComposeScreen {
                 edge = AppearanceTheme.glassEdge(activity),
                 splitting = AppearanceTheme.glassColorSplitting(activity),
                 motion = AppearanceTheme.prefs(activity).getBoolean("immersive_motion_enabled", true),
+                haptics = hapticsEnabled(activity),
             )
         }
     }
 
+    @JvmStatic
+    fun hapticsEnabled(context: Context): Boolean =
+        AppearanceTheme.prefs(context).getBoolean("haptics_enabled", true)
+
+    @JvmStatic
+    fun setHapticsEnabled(context: Context, enabled: Boolean) {
+        AppearanceTheme.prefs(context).edit().putBoolean("haptics_enabled", enabled).apply()
+    }
+
+    @OptIn(ExperimentalFoundationApi::class)
     @Composable
     private fun AppearancePage(activity: AppearanceActivity) {
         var state by remember { mutableStateOf(State.read(activity)) }
         var resetOpen by remember { mutableStateOf(false) }
+        val hapticRequester = remember { BringIntoViewRequester() }
+        var hapticPlaced by remember { mutableStateOf(false) }
+        val focusHaptics = activity.intent.getBooleanExtra(AppearanceActivity.EXTRA_FOCUS_HAPTICS, false)
+        LaunchedEffect(focusHaptics, hapticPlaced) {
+            if (focusHaptics && hapticPlaced) hapticRequester.bringIntoView()
+        }
         val accent by animateColorAsState(Color(state.accent.color), tween(220), label = "accent")
         fun refresh() { state = State.read(activity) }
 
@@ -243,11 +267,19 @@ object AppearanceComposeScreen {
                 }
 
                 Panel {
-                    Heading("Motion", "Customize animations")
+                    Heading("Motion & feedback", "Customize animations and touch feedback")
                     Toggle("Animations", "Respects Android reduced motion", state.motion, true, accent) {
                         AppearanceTheme.prefs(activity).edit()
                             .putBoolean("immersive_motion_enabled", it).apply()
                         refresh()
+                    }
+                    Box(Modifier.fillMaxWidth().bringIntoViewRequester(hapticRequester)
+                        .onGloballyPositioned { hapticPlaced = true }) {
+                        Toggle("Haptic feedback", "Vibration for supported touch interactions",
+                            state.haptics, true, accent) {
+                            setHapticsEnabled(activity, it)
+                            refresh()
+                        }
                     }
                 }
 

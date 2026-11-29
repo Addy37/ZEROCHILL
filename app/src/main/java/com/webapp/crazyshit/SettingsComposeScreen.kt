@@ -7,6 +7,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -42,6 +47,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -49,7 +56,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.function.Consumer
@@ -68,7 +74,13 @@ object SettingsComposeScreen {
     private val Muted = Color(0xFF929DAC)
 
     /** Java-facing model, intentionally independent of Android Views. */
-    class Section(val title: String) {
+    class Section @JvmOverloads constructor(
+        val title: String,
+        val summary: String = "",
+        val icon: Int = R.drawable.ic_more_settings,
+        val featured: Boolean = false,
+        val directAction: Runnable? = null,
+    ) {
         val items = mutableStateListOf<Item>()
 
         fun addAction(title: String, subtitle: String, trailing: String, action: Runnable): Item {
@@ -103,14 +115,14 @@ object SettingsComposeScreen {
     }
 
     class Navigation(initialPage: String) {
-        var page by mutableStateOf(initialPage)
+        var page by mutableStateOf(SettingsComposeScreen.normalizePage(initialPage))
             private set
         var query by mutableStateOf("")
         var target by mutableStateOf("")
             private set
 
         fun open(section: String, item: String = "") {
-            page = section
+            page = SettingsComposeScreen.normalizePage(section)
             target = item
             query = ""
         }
@@ -122,18 +134,23 @@ object SettingsComposeScreen {
         }
     }
 
-    private data class Destination(val title: String, val summary: String, val icon: Int)
-    private val destinations = listOf(
-        Destination("Appearance", "Themes, colors, glass and motion", R.drawable.ic_more_view_style),
-        Destination("Notifications", "Messages, creators and app alerts", R.drawable.ic_more_update),
-        Destination("Content & playback", "Preferences, preloading and blocked creators", R.drawable.ic_player_play),
-        Destination("Account & privacy", "Profile, security and privacy", R.drawable.ic_more_account),
-        Destination("Library & storage", "History, saved items and backups", R.drawable.ic_more_library),
-        Destination("Smart Cache", "Gallery preparation and storage limits", R.drawable.ic_more_library),
-        Destination("App updates", "Check for updates and What's New", R.drawable.ic_action_replay),
-        Destination("Advanced", "Source configuration and diagnostics", R.drawable.ic_more_settings),
-        Destination("About ZEROCHILL", "Version and startup tour", R.drawable.ic_more_help),
-    )
+    // Old saved pages and intent extras still resolve after category consolidation.
+    @JvmStatic
+    fun normalizePage(page: String): String = when (page) {
+        "App updates", "Advanced" -> "App & system"
+        "Help & guides" -> "Help & support"
+        "About ZEROCHILL" -> "About"
+        else -> page
+    }
+
+    /** Both search and the hub render this exact set; no duplicate destination list. */
+    @JvmStatic
+    fun visibleSections(sections: List<Section>): List<Section> =
+        sections.filter { it.items.isNotEmpty() }
+
+    @JvmStatic
+    fun columnsFor(widthDp: Int, fontScale: Float): Int =
+        if (widthDp < 360 || fontScale >= 1.3f) 1 else 2
 
     @JvmStatic
     fun mount(activity: SettingsActivity, sections: List<Section>, navigation: Navigation) {
@@ -155,7 +172,8 @@ object SettingsComposeScreen {
                 onBackground = Ink, surface = Surface, onSurface = Ink,
             ),
         ) {
-            val current = sections.firstOrNull { it.title == navigation.page }
+            val available = visibleSections(sections)
+            val current = available.firstOrNull { it.title == navigation.page }
             val focus = LocalFocusManager.current
             Column(
                 modifier = Modifier.fillMaxSize().background(Black)
@@ -203,14 +221,10 @@ object SettingsComposeScreen {
                             )
                             val query = navigation.query.trim()
                             if (query.isEmpty()) {
-                                destinations.filter { d -> sections.any { it.title == d.title } }
-                                    .forEach { destination ->
-                                        HubRow(destination.title, destination.summary, destination.icon, accent) {
-                                            if (destination.title == "Smart Cache") sections.firstOrNull { it.title == destination.title }?.items?.firstOrNull()?.action?.run()
-                                            else navigation.open(destination.title)
-                                        }
-                                        SettingsDivider()
-                                    }
+                                SettingsHub(available, accent) { section ->
+                                    val direct = section.directAction
+                                    if (direct != null) direct.run() else navigation.open(section.title)
+                                }
                                 Column(Modifier.fillMaxWidth().padding(top = 22.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally) {
                                     Row {
@@ -220,17 +234,17 @@ object SettingsComposeScreen {
                                     Text(BuildConfig.VERSION_NAME, color = Muted, fontSize = 11.sp)
                                 }
                             } else {
-                                val matches = sections.flatMap { section ->
+                                val matches = available.flatMap { section ->
                                     section.items.filter { matchesSetting(section.title, it, query) }
-                                        .map { section.title to it }
+                                        .map { section to it }
                                 }
                                 if (matches.isEmpty()) Text("No matching settings", color = Muted,
                                     modifier = Modifier.padding(16.dp))
                                 matches.forEach { (section, item) ->
-                                    HubRow(item.title, section, R.drawable.ic_more_settings, accent) {
+                                    HubRow(item.title, section.title, section.icon, accent) {
                                         focus.clearFocus()
-                                        if (section == "Smart Cache") item.action?.run()
-                                        else navigation.open(section, item.title)
+                                        if (section.directAction != null) item.action?.run()
+                                        else navigation.open(section.title, item.title)
                                     }
                                     SettingsDivider()
                                 }
@@ -247,7 +261,7 @@ object SettingsComposeScreen {
                                 SettingRow(item, accent)
                                 SettingsDivider()
                             }
-                            if (current.title == "About ZEROCHILL") Text(
+                            if (current.title == "About") Text(
                                 "ZEROCHILL " + BuildConfig.VERSION_NAME + "\nNO LIMITS. ALL CONTENT.",
                                 color = Muted, fontSize = 12.sp, textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth().padding(20.dp),
@@ -261,8 +275,53 @@ object SettingsComposeScreen {
 
     @JvmStatic
     fun matchesSetting(section: String, item: Item, query: String): Boolean {
-        val haystack = listOf(section, item.title, item.subtitle, item.trailing).joinToString(" ")
-        return query.trim().split(Regex("\\s+")).all { haystack.contains(it, ignoreCase = true) }
+        fun normalize(value: String) = value.replace("’", "").replace("'", "")
+        val haystack = normalize(listOf(section, item.title, item.subtitle, item.trailing).joinToString(" "))
+        return normalize(query).trim().split(Regex("\\s+")).all { haystack.contains(it, ignoreCase = true) }
+    }
+
+
+    @Composable
+    private fun SettingsHub(sections: List<Section>, accent: Color, open: (Section) -> Unit) {
+        val columns = columnsFor(LocalConfiguration.current.screenWidthDp, LocalDensity.current.fontScale)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            sections.filter { it.featured }.forEach { section ->
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Surface)) {
+                    HubRow("Your profile", section.summary, section.icon, accent) { open(section) }
+                }
+            }
+            sections.filterNot { it.featured }.chunked(columns).forEach { row ->
+                if (columns == 1) {
+                    CategoryCard(row.first(), accent, Modifier.fillMaxWidth()) { open(row.first()) }
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        row.forEach { section ->
+                            CategoryCard(section, accent, Modifier.weight(1f).fillMaxHeight()) { open(section) }
+                        }
+                        if (row.size < columns) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun CategoryCard(section: Section, accent: Color, modifier: Modifier, open: () -> Unit) {
+        Column(
+            modifier = modifier.heightIn(min = 132.dp).clip(RoundedCornerShape(22.dp))
+                .background(Surface).clickable(onClick = open).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(accent.copy(alpha = .12f)),
+                contentAlignment = Alignment.Center) {
+                Icon(painterResource(section.icon), null, tint = accent, modifier = Modifier.size(22.dp))
+            }
+            Text(section.title, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(section.summary, color = Secondary, fontSize = 12.sp, lineHeight = 16.sp)
+        }
     }
 
     @Composable
@@ -313,14 +372,12 @@ object SettingsComposeScreen {
                 Text(
                     item.title,
                     color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 if (item.subtitle.isNotBlank()) {
                     Text(
                         item.subtitle,
                         color = Secondary, fontSize = 12.sp,
-                        lineHeight = 16.sp, maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
+                        lineHeight = 16.sp,
                     )
                 }
             }
@@ -339,8 +396,6 @@ object SettingsComposeScreen {
                         item.trailing,
                         color = accent,
                         fontSize = 11.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.width(98.dp),
                         textAlign = TextAlign.End,
                     )

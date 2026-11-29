@@ -16,7 +16,6 @@ import android.widget.TextView;
 
 import androidx.core.content.ContextCompat;
 
-
 public class SettingsActivity extends ComponentActivity {
     public static final String EXTRA_CHECK_FOR_UPDATES = "check_for_updates";
     public static final String EXTRA_SECTION = "settings_section";
@@ -60,7 +59,7 @@ public class SettingsActivity extends ComponentActivity {
         ZeroChillUi.applySystemBars(this);
         String page = state != null ? state.getString("settings_page", "")
                 : getIntent().getStringExtra(EXTRA_SECTION);
-        if (getIntent().getBooleanExtra(EXTRA_CHECK_FOR_UPDATES, false)) page = "App updates";
+        if (getIntent().getBooleanExtra(EXTRA_CHECK_FOR_UPDATES, false)) page = "App & system";
         navigation = new SettingsComposeScreen.Navigation(page == null ? "" : page);
         getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() { navigateBack(); }
@@ -82,7 +81,28 @@ public class SettingsActivity extends ComponentActivity {
     /** Keep all original actions and preference keys; only the presentation changes. */
     private void buildUi() {
         settingsSections.clear();
-        SettingsComposeScreen.Section notifications = addGroup("Notifications");
+
+        // This ordered registry is the single source for browsing and search.
+        SettingsComposeScreen.Section privacy = addGroup("Account & privacy",
+                "Profile, security and privacy", R.drawable.ic_more_account, true, null);
+        SettingsComposeScreen.Section appearance = addGroup("Appearance",
+                "Colors, glass and motion", R.drawable.ic_more_view_style, false,
+                () -> openAppearance(false));
+        SettingsComposeScreen.Section content = addGroup("Content & playback",
+                "Preferences, preloading and blocked creators", R.drawable.ic_player_play);
+        SettingsComposeScreen.Section smartCache = addGroup("Smart Cache",
+                "Gallery preparation and automation", R.drawable.ic_smart_cache_bolt);
+        SettingsComposeScreen.Section library = addGroup("Library & storage",
+                "Downloads, history and backups", R.drawable.ic_more_library);
+        SettingsComposeScreen.Section notifications = addGroup("Notifications",
+                "Messages, creators and app alerts", R.drawable.ic_more_update);
+        SettingsComposeScreen.Section system = addGroup("App & system",
+                "Updates and diagnostics", R.drawable.ic_more_settings);
+        SettingsComposeScreen.Section help = addGroup("Help & support",
+                "Guides, feedback and startup tour", R.drawable.ic_more_help);
+        SettingsComposeScreen.Section about = addGroup("About",
+                "Version, release notes and support", R.drawable.ic_more_help);
+
         addAction(notifications, "Account notification preferences",
                 "Comment replies, likes, direct messages, message previews, grouping, creator and app alerts.", "",
                 () -> startActivity(new Intent(this, ZeroChillSocialSettingsActivity.class)
@@ -115,9 +135,8 @@ public class SettingsActivity extends ComponentActivity {
                 NotificationCoordinator.PREF_UPDATE_ALERTS,
                 true
         );
-        SettingsComposeScreen.Section updates = addGroup("App updates");
         addAction(
-                updates,
+                system,
                 "Check for app update",
                 "Installed version " + BuildConfig.VERSION_NAME,
                 "",
@@ -125,10 +144,9 @@ public class SettingsActivity extends ComponentActivity {
                     if (appUpdater != null) appUpdater.check(true);
                 }
         );
-        SettingsComposeScreen.Section advanced = addGroup("Advanced");
         if (getPackageName().endsWith(".dev")) {
             addAction(
-                    advanced,
+                    system,
                     "Preview update experience",
                     "Test the floating update card, progress bar, and ready state. No APK is installed.",
                     "",
@@ -144,7 +162,6 @@ public class SettingsActivity extends ComponentActivity {
             );
         }
 
-        SettingsComposeScreen.Section content = addGroup("Content & playback");
         addAction(content, "Content preference", ContentPreference.get(this).label, "",
                 () -> ContentPreferenceUi.choose(this, this::recreate));
 
@@ -164,33 +181,26 @@ public class SettingsActivity extends ComponentActivity {
                 this::showBlockedShitTokCreators
         );
 
-        SettingsComposeScreen.Section appearance = addGroup("Appearance");
-        addAction(
-                appearance,
-                "Customize appearance",
-                "Themes, accent colors, glass and motion.",
-                "",
-                () -> startActivity(new Intent(this, AppearanceActivity.class))
-        );
-        addSwitch(
-                appearance,
-                "Haptic feedback",
-                "",
-                "haptics_enabled",
-                true
-        );
-        SettingsComposeScreen.Section about = addGroup("About ZEROCHILL");
-        addAction(about, "Feedback & support", "Send feedback or view your existing conversations.", "",
-                () -> startActivity(new Intent(this, FeedbackActivity.class)));
-        SettingsComposeScreen.Section guides = addGroup("Help & guides");
-        addAction(guides, "What’s New", "Highlights for your installed version.", "",
+        addAction(appearance, "Customize appearance", "Themes, accent colors, glass, motion and animations.", "",
+                () -> openAppearance(false));
+        // Search opens the real Appearance control, not a second copy of the preference.
+        addAction(appearance, "Haptic feedback", "Touch vibration and feedback.", "",
+                () -> openAppearance(true));
+
+        addAction(about, "What’s New", "Highlights for your installed version.", "",
                 () -> WhatsNewDialog.show(this, false));
-        addAction(guides, "Smart Cache help", "Gallery preparation, automatic options and storage limits.", "",
+        addAction(about, "Support development", "GitHub Sponsors or Cash App.", "",
+                () -> LandscapeMoreDialog.createSupportDialog(this).show());
+        addAction(help, "Feedback & support", "Send feedback or view your existing conversations.", "",
+                () -> startActivity(new Intent(this, FeedbackActivity.class)));
+        addAction(smartCache, "Smart Cache dashboard", "Preparation queue, previews and cache storage.", "",
+                () -> GalleryIndexWorker.showQueue(this));
+        addAction(smartCache, "Smart Cache help", "Gallery preparation, automatic options and storage limits.", "",
                 () -> SmartCacheGuide.showHelp(this, false));
-        addAction(guides, "Gestures & playback", "ShitTok, player and gallery controls.", "",
+        addAction(help, "Gestures & playback", "ShitTok, player and gallery controls.", "",
                 () -> GestureGuideDialog.show(this));
         addAction(
-                guides,
+                help,
                 "Startup tour",
                 "Replay the ZEROCHILL introduction without resetting your data.",
                 "",
@@ -201,7 +211,8 @@ public class SettingsActivity extends ComponentActivity {
                 }
         );
 
-        SettingsComposeScreen.Section library = addGroup("Library & storage");
+        addAction(library, "Downloads", "Manage downloaded videos and active transfers.", "",
+                () -> startActivity(new Intent(this, DownloadedActivity.class)));
         addAction(
                 library,
                 "Backup & restore",
@@ -217,11 +228,6 @@ public class SettingsActivity extends ComponentActivity {
                 this::showManageLibraryData
         );
 
-        SettingsComposeScreen.Section smartCache = addGroup("Smart Cache");
-        addAction(smartCache, "Smart Cache dashboard", "Preparation queue, previews and cache storage.", "",
-                () -> GalleryIndexWorker.showQueue(this));
-
-        SettingsComposeScreen.Section privacy = addGroup("Account & privacy");
         addAction(privacy, "Your account", "ZEROCHILL ID, profile and account security.", "",
                 () -> startActivity(new Intent(this, ZeroChillAccountActivity.class)));
         addAction(privacy, "Blocked users", "Manage accounts you have blocked.", "",
@@ -236,27 +242,26 @@ public class SettingsActivity extends ComponentActivity {
         );
 
         sourceConfigStatusView = addAction(
-                advanced,
+                system,
                 "Source configuration",
                 sourceConfigSummary(),
                 "",
                 this::showSourceConfigDetails
         );
         addAction(
-                advanced,
+                system,
                 "Performance details",
                 "Loading and scrolling timings from this session.",
                 "",
                 this::showPerformanceDetails
         );
         addAction(
-                advanced,
+                system,
                 "Test notification",
                 "Preview a ZeroChill update alert and check notification access.",
                 "",
                 () -> NotificationCoordinator.showTestNotification(this)
         );
-
 
         SettingsComposeScreen.mount(this, new java.util.ArrayList<>(settingsSections), navigation);
     }
@@ -271,10 +276,21 @@ public class SettingsActivity extends ComponentActivity {
         super.onSaveInstanceState(state);
     }
 
-    private SettingsComposeScreen.Section addGroup(String title) {
-        SettingsComposeScreen.Section section = new SettingsComposeScreen.Section(title);
+    private SettingsComposeScreen.Section addGroup(String title, String summary, int icon) {
+        return addGroup(title, summary, icon, false, null);
+    }
+
+    private SettingsComposeScreen.Section addGroup(String title, String summary, int icon,
+                                                    boolean featured, Runnable directAction) {
+        SettingsComposeScreen.Section section =
+                new SettingsComposeScreen.Section(title, summary, icon, featured, directAction);
         settingsSections.add(section);
         return section;
+    }
+
+    private void openAppearance(boolean focusHaptics) {
+        startActivity(new Intent(this, AppearanceActivity.class)
+                .putExtra(AppearanceActivity.EXTRA_FOCUS_HAPTICS, focusHaptics));
     }
 
     private void addSwitch(

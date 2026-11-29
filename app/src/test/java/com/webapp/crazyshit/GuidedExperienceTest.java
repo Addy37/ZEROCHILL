@@ -114,7 +114,7 @@ public class GuidedExperienceTest {
     @Test public void guidedUpdateNotesDescribeWhereToFindHelp() {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         var notes = WhatsNewDialog.notes(activity, "7.5.1-guided-experience.22-dev");
-        assertTrue(notes.stream().anyMatch(line -> line.contains("Help & guides")));
+        assertTrue(notes.stream().anyMatch(line -> line.contains("Help & support")));
         assertFalse(notes.stream().anyMatch(line -> line.contains("Prepare gallery")));
         assertFalse(SmartCacheGuide.introduced(activity));
     }
