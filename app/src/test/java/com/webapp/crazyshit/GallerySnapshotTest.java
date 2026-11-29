@@ -2,6 +2,8 @@ package com.webapp.crazyshit;
 
 import android.app.Application;
 import android.content.Context;
+import android.content.ContextWrapper;
+import java.io.File;
 import java.util.Collections;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -34,7 +36,15 @@ public class GallerySnapshotTest {
     }
 
     @Test public void workerCheckpointKeepsProgressiveMediaWithItsCommittedCursor() throws Exception {
-        Context context = RuntimeEnvironment.getApplication();
+        Context context = new ContextWrapper(RuntimeEnvironment.getApplication()) {
+            @Override public Context getApplicationContext() { return this; }
+
+            @Override public File getNoBackupFilesDir() {
+                return new File(super.getNoBackupFilesDir().getPath()) {
+                    @Override public long getUsableSpace() { return 2 * SmartCacheStorage.RESERVE; }
+                };
+            }
+        };
         String id = BunkrGallerySessionStore.createCreator("Anna", "", "Anna");
         NativeContentItem first = new NativeContentItem(NativeContentItem.KIND_IMAGE, "First",
                 "https://fapello.com/anna/1/", "", "", "", "", "");
