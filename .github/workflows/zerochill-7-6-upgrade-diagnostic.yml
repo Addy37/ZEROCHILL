@@ -1,0 +1,38 @@
+name: Inspect ZEROCHILL 7.6 upgrade evidence
+on:
+  push:
+    branches: [audit/7.6-regression-baseline]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          repository: ${{ github.repository }}
+          run-id: 46319261151
+          github-token: ${{ github.token }}
+          name: ZeroChill-7.6.0-test-evidence-bb72708221c807e2b4efc9ac471abc6a8c0db5ef
+          path: evidence
+      - name: Show the emulator UI observed by the harness
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree
+          for path in sorted(Path("evidence").rglob("*.xml")):
+              if path.name not in ("whats-new-ui.xml", "onboarding-ui.xml"):
+                  continue
+              print(path)
+              for node in ElementTree.parse(path).iter("node"):
+                  if node.get("text") or node.get("content-desc"):
+                      print(node.get("text"), node.get("content-desc"), node.get("package"))
+          PY
+          find evidence -name install-evidence.json -o -name result.json | sort |
+            while read -r report; do
+              printf '%s\n' "$report"
+              cat "$report"
+              printf '\n'
+            done

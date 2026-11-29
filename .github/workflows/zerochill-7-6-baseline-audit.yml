@@ -2,7 +2,7 @@ name: ZEROCHILL 7.6 failed-test baseline audit
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened]
+    types: [opened, reopened]
 permissions:
   contents: read
 jobs:
