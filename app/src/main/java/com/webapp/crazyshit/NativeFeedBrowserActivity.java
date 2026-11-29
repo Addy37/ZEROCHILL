@@ -153,7 +153,7 @@ public class NativeFeedBrowserActivity extends Activity {
     private TabLayout creatorTabs;
     private CreatorProfileHeader creatorProfile;
     private CreatorGalleryReveal creatorGalleryReveal;
-    private FrameLayout compactCreatorFavorite;
+    private FrameLayout compactCreatorFavorite, compactCreatorAvatar;
     private LinearLayout compactCreatorIdentity;
     private TextView compactCreatorCount, compactCacheAction, compactGalleryOptions;
     private LinearLayout creatorToolbar;
@@ -597,6 +597,12 @@ public class NativeFeedBrowserActivity extends Activity {
         if (!isCreatorGallery()) top.addView(heading, new LinearLayout.LayoutParams(0, -2, 1f));
         else {
             creatorToolbar=top;
+            compactCreatorAvatar=new FrameLayout(this);
+            compactCreatorAvatar.setVisibility(View.GONE);
+            compactCreatorAvatar.setContentDescription("Return to creator profile");
+            compactCreatorAvatar.setOnClickListener(v->scrollCreatorToTop());
+            ZeroChillMotion.installPressFeedback(compactCreatorAvatar);
+            top.addView(compactCreatorAvatar,new LinearLayout.LayoutParams(dp(40),actionHeight));
             compactCreatorIdentity=new LinearLayout(this);
             compactCreatorIdentity.setOrientation(LinearLayout.VERTICAL);
             compactCreatorIdentity.setGravity(Gravity.CENTER_VERTICAL);
@@ -619,7 +625,7 @@ public class NativeFeedBrowserActivity extends Activity {
             compactCreatorFavorite.setVisibility(View.GONE);
             top.addView(compactCreatorFavorite, new LinearLayout.LayoutParams(dp(48), actionHeight));
             if(!creatorAvatarPickerMode){
-                compactCacheAction=text("⚡",21,AppearanceTheme.accent(this));
+                compactCacheAction=text("ϟ",26,AppearanceTheme.accent(this));
                 compactCacheAction.setTag("creator_cache_compact");
                 compactCacheAction.setGravity(Gravity.CENTER);
                 compactCacheAction.setVisibility(View.GONE);
@@ -667,7 +673,7 @@ public class NativeFeedBrowserActivity extends Activity {
                     creatorGalleryCacheKey,
                     creatorAliases
             );
-            creatorProfile.bindCompactFavorite(compactCreatorFavorite);
+            creatorProfile.bindCompactFavorite(compactCreatorFavorite,compactCreatorAvatar);
             if(!creatorAvatarPickerMode){
                 creatorProfile.bindCacheProgress(creatorGallerySessionKey);
                 galleryIndexAction=creatorProfile.cacheAction(()->{dismissCacheTip();markCacheTipSeen();requestGalleryIndex();});
@@ -725,6 +731,7 @@ public class NativeFeedBrowserActivity extends Activity {
                 if(creatorCollapsed!=showFavorite){
                     creatorCollapsed=showFavorite;
                     compactCreatorIdentity.setVisibility(showFavorite?View.VISIBLE:View.INVISIBLE);
+                    compactCreatorAvatar.setVisibility(showFavorite?View.VISIBLE:View.GONE);
                     if(compactGalleryOptions!=null)compactGalleryOptions.setVisibility(showFavorite?View.VISIBLE:View.GONE);
                     creatorToolbar.setBackgroundColor(showFavorite?Color.argb(245,12,14,18):Color.TRANSPARENT);
                     updateCompactCacheAction();
@@ -1708,7 +1715,7 @@ public class NativeFeedBrowserActivity extends Activity {
         String label=task==null?"Prepare gallery":GalleryIndexWorker.displayStatus(this,task);
         float fraction=task==null?-1:SmartCachePresentation.fraction(task.optString("status"),task.optInt("ready"),task.optInt("total"));
         if(fraction>=0&&GalleryIndexWorker.active(task))label+=" · "+Math.round(fraction*100)+"%";
-        compactCacheAction.setText(task!=null&&"Ready".equals(task.optString("status"))?"✓":"⚡");
+        compactCacheAction.setText(task!=null&&"Ready".equals(task.optString("status"))?"✓":"ϟ");
         compactCacheAction.setContentDescription(task==null?"Prepare gallery in the background":label+", open Smart Cache");
         if(compactCreatorCount!=null){
             String count=java.text.NumberFormat.getIntegerInstance().format(itemCount())+" items loaded";

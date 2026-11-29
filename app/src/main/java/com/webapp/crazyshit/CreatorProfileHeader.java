@@ -41,7 +41,7 @@ final class CreatorProfileHeader extends LinearLayout {
     private boolean resumed;
     private FrameLayout compactFavorite;
     private ImageView compactAvatar;
-    private TextView compactFavoriteBadge;
+    private ImageView compactFavoriteBadge;
     private android.content.SharedPreferences favoritePreferences;
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener favoriteListener =
             (prefs, key) -> refresh();
@@ -316,7 +316,7 @@ final class CreatorProfileHeader extends LinearLayout {
                 .into(avatar);
     }
 
-    void bindCompactFavorite(FrameLayout action) {
+    void bindCompactFavorite(FrameLayout action,FrameLayout avatarAction) {
         compactFavorite = action;
         action.setFocusable(true);
         action.setAccessibilityDelegate(new View.AccessibilityDelegate() {
@@ -329,18 +329,13 @@ final class CreatorProfileHeader extends LinearLayout {
             }
         });
 
-        // Keep the complete photo and corner badge inside a centered 40dp cluster.
-        FrameLayout cluster = new FrameLayout(getContext());
-        action.addView(cluster, new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER));
         FrameLayout ring = new FrameLayout(getContext());
         ring.setTag("creator_favorite_ring");
         GradientDrawable outline = BrowseUi.rounded(getContext(), Color.BLACK, 18);
         outline.setStroke(dp(1), AppearanceTheme.accent(getContext()));
         ring.setBackground(outline);
         ring.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        FrameLayout.LayoutParams ringParams =
-                new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP | Gravity.START);
-        cluster.addView(ring, ringParams);
+        avatarAction.addView(ring,new FrameLayout.LayoutParams(dp(36),dp(36),Gravity.CENTER));
 
         compactAvatar = new ImageView(getContext());
         compactAvatar.setTag("creator_favorite_avatar");
@@ -348,25 +343,16 @@ final class CreatorProfileHeader extends LinearLayout {
         compactAvatar.setBackground(BrowseUi.rounded(getContext(), BrowseUi.SURFACE, 16));
         compactAvatar.setClipToOutline(true);
         compactAvatar.setImageResource(R.drawable.ic_more_account);
-        ring.addView(compactAvatar, new FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER));
+        ring.addView(compactAvatar,new FrameLayout.LayoutParams(dp(30),dp(30),Gravity.CENTER));
         compactCacheRing=new SmartCacheIndicator(getContext(),true);
         ring.addView(compactCacheRing,new FrameLayout.LayoutParams(-1,-1));
         compactCacheRing.bind(cacheProgressKey);
         loadAvatar(compactAvatar);
 
-        compactFavoriteBadge = BrowseUi.text(getContext(), "+", 13, AppearanceTheme.onAccent(getContext()));
-        // A decorative icon, not body text: keep its glyph inside the badge at large font sizes.
-        compactFavoriteBadge.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, dp(12));
-        compactFavoriteBadge.setIncludeFontPadding(false);
+        compactFavoriteBadge=new ImageView(getContext());
         compactFavoriteBadge.setTag("creator_favorite_badge");
-        compactFavoriteBadge.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        compactFavoriteBadge.setGravity(Gravity.CENTER);
-        GradientDrawable badge = BrowseUi.rounded(getContext(), AppearanceTheme.accent(getContext()), 8);
-        badge.setStroke(dp(1), Color.BLACK);
-        compactFavoriteBadge.setBackground(badge);
         compactFavoriteBadge.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        cluster.addView(compactFavoriteBadge,
-                new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.BOTTOM | Gravity.END));
+        action.addView(compactFavoriteBadge,new FrameLayout.LayoutParams(dp(24),dp(24),Gravity.CENTER));
         ZeroChillMotion.installPressFeedback(action);
         action.setOnClickListener(v -> toggleFavorite());
         refresh();
@@ -404,7 +390,8 @@ final class CreatorProfileHeader extends LinearLayout {
         favorite.setContentDescription(description);
         favorite.setSelected(saved);
         if (compactFavorite != null) {
-            compactFavoriteBadge.setText(saved ? "♥" : "+");
+            compactFavoriteBadge.setImageResource(saved?R.drawable.ic_action_heart_filled:R.drawable.ic_action_heart_outline);
+            compactFavoriteBadge.setColorFilter(saved?AppearanceTheme.accent(getContext()):Color.WHITE);
             compactFavorite.setContentDescription(description);
             compactFavorite.setSelected(saved);
         }

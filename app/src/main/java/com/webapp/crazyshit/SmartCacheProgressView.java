@@ -14,7 +14,6 @@ final class SmartCacheProgressView extends View {
     private float fraction = -1, previousFraction=-1;
     private long changeAt;
     private boolean complete;
-    private boolean ringBadge=true;
     private boolean moving, ring;
     SmartCacheProgressView(Context context) {
         super(context);
@@ -22,7 +21,6 @@ final class SmartCacheProgressView extends View {
         paint.setStrokeCap(Paint.Cap.ROUND);
     }
     void setRing(boolean enabled) { ring=enabled; invalidate(); }
-    void setRingBadge(boolean enabled){ringBadge=enabled;invalidate();}
     void setComplete(boolean value){if(complete!=value){complete=value;invalidate();}}
     void resetProgress(){fraction=previousFraction=-1;moving=false;complete=false;changeAt=0;invalidate();}
     private float displayedFraction(long now){
@@ -60,7 +58,7 @@ final class SmartCacheProgressView extends View {
                 paint.setStrokeWidth(2.5f*d);paint.setColor(accent);
                 canvas.drawArc(bounds,start,sweep,false,paint);
             }
-            if(ringBadge&&getWidth()>=48*d&&fraction>=0){
+            if(getWidth()>=48*d&&fraction>=0){
                 String badge=complete?"✓":Math.round(fraction*100)+"%";
                 paint.setTextSize(9*d);paint.setTypeface(Typeface.create(Typeface.DEFAULT,Typeface.BOLD));
                 float half=Math.max(10*d,paint.measureText(badge)/2+4*d);
