@@ -1,7 +1,10 @@
-# ZEROCHILL 7.5.1
+# ZEROCHILL 7.6: The Smart Update
 
-Better previews. Smarter search.
+Smarter gallery caching, simpler Settings, better Spotlight filters and animated navigation.
 
-- Pawchive improvements: Restored missing videos in mixed galleries.
-- Better video thumbnails: Automatic previews with faster loading.
-- Smarter Spotlight: Search across all creator sources regardless of your selected preference.
+- Smart Cache: Prepare creator galleries in the background with adaptive Turbo.
+- Spotlight: Category filters for OnlyHaven and Erome.
+- Settings: Redesigned sections and easier access to Help & support.
+- Guided experience: Smart Cache tips and a simpler startup tour.
+- Feedback: Refreshed layout, saved drafts and clearer ratings.
+- Navigation: New animations for four main tabs.

@@ -166,11 +166,14 @@ public class WhatsNewTest {
         WhatsNewDialog fragment = (WhatsNewDialog) activity.getFragmentManager().findFragmentByTag(WhatsNewDialog.TAG);
         java.util.List<String> notes = WhatsNewDialog.notes(activity, "7.0-test");
         assertEquals(java.util.Arrays.asList(
-                "Pawchive improvements: Restored missing videos in mixed galleries.",
-                "Better video thumbnails: Automatic previews with faster loading.",
-                "Smarter Spotlight: Search across all creator sources regardless of your selected preference."
+                "Smart Cache: Prepare creator galleries in the background with adaptive Turbo.",
+                "Spotlight: Category filters for OnlyHaven and Erome.",
+                "Settings: Redesigned sections and easier access to Help & support.",
+                "Guided experience: Smart Cache tips and a simpler startup tour.",
+                "Feedback: Refreshed layout, saved drafts and clearer ratings.",
+                "Navigation: New animations for four main tabs."
         ), notes);
-        assertEquals("Better previews. Smarter search.", WhatsNewDialog.summary(activity, "7.5.1"));
+        assertEquals("Smarter gallery caching, simpler Settings, better Spotlight filters and animated navigation.", WhatsNewDialog.summary(activity, "7.6.0"));
         assertNotNull(find(fragment.getDialog().getWindow().getDecorView(),
                 WhatsNewDialog.summary(activity, BuildConfig.VERSION_NAME)));
         assertEquals(notes, WhatsNewDialog.notes(activity, "6.0.1-dev"));

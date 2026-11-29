@@ -13,6 +13,8 @@ status=0
 baselines=(7.4.0=7004000 7.3.0=7003000)
 if [[ "$APP_VERSION_NAME" == 7.5.1 ]]; then
     baselines=(7.5.0=7005085)
+elif [[ "$APP_VERSION_NAME" == 7.6.0 ]]; then
+    baselines=(7.5.1=7005100 7.5.0=7005085)
 fi
 for release in "${baselines[@]}"; do
     baseline="${release%=*}"

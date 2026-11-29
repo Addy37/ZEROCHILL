@@ -165,7 +165,8 @@ def main():
         (args.output / 'whats-new-ui.xml').write_text(dump)
         root = ET.fromstring(dump)
         assert any(node.get('text') == 'What’s New' for node in root.iter('node'))
-        expected_highlight = ('Better previews. Smarter search.' if args.version == '7.5.1'
+        expected_highlight = ("Smarter gallery caching, simpler Settings, better Spotlight filters and animated navigation." if args.version == '7.6.0'
+                              else 'Better previews. Smarter search.' if args.version == '7.5.1'
                               else 'five independent feeds')
         assert any(expected_highlight in node.get('text', '') for node in root.iter('node'))
         for _ in range(5):
