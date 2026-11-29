@@ -64,16 +64,26 @@ public class EromePreferenceTest {
         SearchPanel panel = new SearchPanel(host.get(), new Intent().putExtra("scope", "erome"), true, () -> {});
         panel.create(null);
         try {
-            View filters = find(panel.view, "Search filters: All");
-            assertTrue(filters != null && filters.getVisibility() == View.VISIBLE);
-            filters.performClick();
+            View gear = find(panel.view, "Erome content settings");
+            assertTrue(gear != null);
+            gear.performClick();
             android.app.AlertDialog dialog = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
             android.widget.ListView list = dialog.getListView();
             int position = EromePreference.Choice.STRAIGHT.ordinal();
             list.performItemClick(list.getChildAt(position), position, list.getAdapter().getItemId(position));
             assertEquals(EromePreference.Choice.STRAIGHT, EromePreference.get(host.get()));
+            View straight = find(panel.view, "Erome preference Straight");
+            assertTrue(straight != null);
+            straight.performClick();
+            assertEquals(EromePreference.Choice.STRAIGHT, EromePreference.get(host.get()));
             find(panel.view, "Shows search").performClick();
-            assertEquals(View.GONE, filters.getVisibility());
+            assertNull(find(panel.view, "Erome preference Gay"));
+            assertTrue(find(panel.view, "Erome content settings") != null);
+            find(panel.view, "OnlyFap search").performClick();
+            assertTrue(find(panel.view, "OnlyFap source All") != null);
+            assertTrue(find(panel.view, "OnlyFap source Pawchive") != null);
+            assertTrue(find(panel.view, "OnlyHaven content settings") != null);
+            assertNull(find(panel.view, "Search filters: All"));
             assertEquals(EromePreference.Choice.STRAIGHT, EromePreference.get(host.get()));
         } finally {
             panel.close();
