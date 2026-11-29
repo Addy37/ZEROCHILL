@@ -150,26 +150,8 @@ object AppearanceComposeScreen {
                 onSurface = Ink,
             ),
         ) {
-            Column(
-                modifier = Modifier.fillMaxSize().background(Black)
-                    .padding(WindowInsets.safeDrawing.asPaddingValues())
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier.size(46.dp).clip(RoundedCornerShape(14.dp))
-                            .clickable { activity.finish() },
-                        contentAlignment = Alignment.Center,
-                    ) { Text("‹", fontSize = 34.sp, color = accent) }
-                    Spacer(Modifier.width(8.dp))
-                    Column {
-                        Text("Appearance", fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Ink)
-                        Text("OLED BLACK  /  ZEROCHILL", fontSize = 11.sp, letterSpacing = 1.sp, color = Muted)
-                    }
-                }
-
+            SettingsComposeScreen.OneHandedPage("Appearance", "Colors, glass and motion",
+                R.drawable.ic_more_view_style, accent, onBack = { activity.finish() }) {
                 Panel {
                     Heading("Colors", "OLED black stays fixed. Pick your accent.")
                     Row(
@@ -180,7 +162,7 @@ object AppearanceComposeScreen {
                             val selected = state.accent == choice
                             val color = Color(choice.color)
                             Box(
-                                modifier = Modifier.size(43.dp).clip(RoundedCornerShape(15.dp))
+                                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(15.dp))
                                     .background(Raised)
                                     .border(
                                         BorderStroke(if (selected) 2.dp else 1.dp, if (selected) color else Stroke),
@@ -203,6 +185,7 @@ object AppearanceComposeScreen {
                     Preview(state, accent)
                 }
 
+                Spacer(Modifier.height(12.dp))
                 Panel {
                     Heading("Liquid glass", "Fine-tune the existing OG effects")
                     listOf(
@@ -223,7 +206,7 @@ object AppearanceComposeScreen {
                                         containerColor = if (selected) accent.copy(alpha = .16f) else Raised,
                                         contentColor = if (selected) accent else Secondary,
                                     ),
-                                    modifier = Modifier.weight(1f).height(43.dp),
+                                    modifier = Modifier.weight(1f).height(48.dp),
                                 ) {
                                     Text(preset.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 }
@@ -266,6 +249,7 @@ object AppearanceComposeScreen {
                     }
                 }
 
+                Spacer(Modifier.height(12.dp))
                 Panel {
                     Heading("Motion & feedback", "Customize animations and touch feedback")
                     Toggle("Animations", "Respects Android reduced motion", state.motion, true, accent) {

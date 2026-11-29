@@ -14,6 +14,22 @@ import org.robolectric.util.ReflectionHelpers;
 @RunWith(RobolectricTestRunner.class)
 @Config(application = Application.class, sdk = 35)
 public class SettingsCompactSwitchTest {
+    @Test public void settingsChoicesAreBottomAnchoredAndKeepTheirCallbacks() {
+        android.app.Activity activity = Robolectric.buildActivity(android.app.Activity.class).setup().get();
+        java.util.concurrent.atomic.AtomicInteger choice = new java.util.concurrent.atomic.AtomicInteger(-1);
+        android.app.AlertDialog dialog = new ZeroChillDialog.Builder(activity).bottom()
+                .setTitle("Choose").setSingleChoiceItems(new String[]{"One", "Two"}, 0,
+                        (d, which) -> { choice.set(which); d.dismiss(); })
+                .setNegativeButton("Cancel", null).show();
+        assertEquals(android.view.Gravity.BOTTOM,
+                dialog.getWindow().getAttributes().gravity & android.view.Gravity.VERTICAL_GRAVITY_MASK);
+        assertEquals(ZeroChillDialog.bottomWidth(activity), dialog.getWindow().getAttributes().width);
+        android.widget.ListView list = dialog.getListView();
+        list.performItemClick(list.getChildAt(1), 1, list.getAdapter().getItemId(1));
+        assertEquals(1, choice.get());
+        assertFalse(dialog.isShowing());
+    }
+
     @Test public void composeSettingsSwitchesKeepValuesAndCallbacks() {
         android.content.Context app = org.robolectric.RuntimeEnvironment.getApplication();
         ContentPreference.prefs(app).edit().clear().putBoolean("haptics_enabled", false).commit();
@@ -34,6 +50,13 @@ public class SettingsCompactSwitchTest {
                 "Content & playback", "Account & privacy", "Library & storage", "App & system",
                 "Smart Cache", "Help & support", "About")), categories);
         assertEquals(sections, SettingsComposeScreen.visibleSections(sections));
+        for (SettingsComposeScreen.Section section : sections) {
+            java.util.List<SettingsComposeScreen.Item> grouped = new java.util.ArrayList<>();
+            SettingsComposeScreen.groupedItems(section, "").values().forEach(grouped::addAll);
+            assertEquals("Grouping lost a setting in " + section.getTitle(),
+                    new java.util.HashSet<>(section.getItems()), new java.util.HashSet<>(grouped));
+            assertEquals(section.getItems().size(), grouped.size());
+        }
         java.util.Map<String, String> homes = new java.util.HashMap<>();
         for (SettingsComposeScreen.Section section : sections)
             for (SettingsComposeScreen.Item item : section.getItems())

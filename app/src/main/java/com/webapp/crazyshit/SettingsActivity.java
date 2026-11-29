@@ -103,10 +103,12 @@ public class SettingsActivity extends ComponentActivity {
         SettingsComposeScreen.Section about = addGroup("About",
                 "Version, release notes and support", R.drawable.ic_more_help);
 
+        notifications.group("Account alerts");
         addAction(notifications, "Account notification preferences",
                 "Comment replies, likes, direct messages, message previews, grouping, creator and app alerts.", "",
                 () -> startActivity(new Intent(this, ZeroChillSocialSettingsActivity.class)
                         .putExtra(ZeroChillSocialSettingsActivity.EXTRA_MODE, ZeroChillSocialSettingsActivity.MODE_NOTIFICATIONS)));
+        notifications.group("Creator updates");
         addSwitch(
                 notifications,
                 "Favorite creator updates",
@@ -128,6 +130,7 @@ public class SettingsActivity extends ComponentActivity {
                 "",
                 this::checkNotificationsNow
         );
+        notifications.group("App alerts");
         addSwitch(
                 notifications,
                 "App update alerts",
@@ -135,6 +138,7 @@ public class SettingsActivity extends ComponentActivity {
                 NotificationCoordinator.PREF_UPDATE_ALERTS,
                 true
         );
+        system.group("App updates");
         addAction(
                 system,
                 "Check for app update",
@@ -145,6 +149,7 @@ public class SettingsActivity extends ComponentActivity {
                 }
         );
         if (getPackageName().endsWith(".dev")) {
+            system.group("Beta tools");
             addAction(
                     system,
                     "Preview update experience",
@@ -162,9 +167,11 @@ public class SettingsActivity extends ComponentActivity {
             );
         }
 
+        content.group("Content");
         addAction(content, "Content preference", ContentPreference.get(this).label, "",
-                () -> ContentPreferenceUi.choose(this, this::recreate));
+                () -> ContentPreferenceUi.chooseInSettings(this, this::recreate));
 
+        content.group("ShitTok");
         SettingsComposeScreen.Section playback = content;
         addAction(
                 playback,
@@ -187,16 +194,21 @@ public class SettingsActivity extends ComponentActivity {
         addAction(appearance, "Haptic feedback", "Touch vibration and feedback.", "",
                 () -> openAppearance(true));
 
+        about.group("Release notes");
         addAction(about, "What’s New", "Highlights for your installed version.", "",
                 () -> WhatsNewDialog.show(this, false));
+        about.group("Support development");
         addAction(about, "Support development", "GitHub Sponsors or Cash App.", "",
                 () -> LandscapeMoreDialog.createSupportDialog(this).show());
+        help.group("Get support");
         addAction(help, "Feedback & support", "Send feedback or view your existing conversations.", "",
                 () -> startActivity(new Intent(this, FeedbackActivity.class)));
+        smartCache.group("Preparation");
         addAction(smartCache, "Smart Cache dashboard", "Preparation queue, previews and cache storage.", "",
                 () -> GalleryIndexWorker.showQueue(this));
         addAction(smartCache, "Smart Cache help", "Gallery preparation, automatic options and storage limits.", "",
                 () -> SmartCacheGuide.showHelp(this, false));
+        help.group("Learn ZEROCHILL");
         addAction(help, "Gestures & playback", "ShitTok, player and gallery controls.", "",
                 () -> GestureGuideDialog.show(this));
         addAction(
@@ -211,8 +223,10 @@ public class SettingsActivity extends ComponentActivity {
                 }
         );
 
+        library.group("Downloads");
         addAction(library, "Downloads", "Manage downloaded videos and active transfers.", "",
                 () -> startActivity(new Intent(this, DownloadedActivity.class)));
+        library.group("Backup");
         addAction(
                 library,
                 "Backup & restore",
@@ -220,6 +234,7 @@ public class SettingsActivity extends ComponentActivity {
                 "",
                 this::showBackupRestore
         );
+        library.group("Clear local data");
         addAction(
                 library,
                 "Manage history & Watch Later",
@@ -228,11 +243,13 @@ public class SettingsActivity extends ComponentActivity {
                 this::showManageLibraryData
         );
 
+        privacy.group("Account & security");
         addAction(privacy, "Your account", "ZEROCHILL ID, profile and account security.", "",
                 () -> startActivity(new Intent(this, ZeroChillAccountActivity.class)));
         addAction(privacy, "Blocked users", "Manage accounts you have blocked.", "",
                 () -> startActivity(new Intent(this, ZeroChillSocialSettingsActivity.class)
                         .putExtra(ZeroChillSocialSettingsActivity.EXTRA_MODE, ZeroChillSocialSettingsActivity.MODE_BLOCKED)));
+        privacy.group("Clear local data");
         addAction(
                 privacy,
                 "Clear site data",
@@ -241,6 +258,7 @@ public class SettingsActivity extends ComponentActivity {
                 this::confirmClearSiteData
         );
 
+        system.group("Diagnostics");
         sourceConfigStatusView = addAction(
                 system,
                 "Source configuration",
@@ -345,7 +363,7 @@ public class SettingsActivity extends ComponentActivity {
 
     private void showBackupRestore() {
         String[] actions = {"Export backup", "Restore backup"};
-        new ZeroChillDialog.Builder(this)
+        new ZeroChillDialog.Builder(this).bottom()
                 .setTitle("Backup & restore")
                 .setItems(actions, (dialog, which) -> {
                     if (which == 0) backup.exportFile();
@@ -357,7 +375,7 @@ public class SettingsActivity extends ComponentActivity {
 
     private void showManageLibraryData() {
         String[] actions = {"Clear watch history", "Clear Watch Later"};
-        new ZeroChillDialog.Builder(this)
+        new ZeroChillDialog.Builder(this).bottom()
                 .setTitle("Manage history & Watch Later")
                 .setItems(actions, (dialog, which) -> {
                     if (which == 0) {
@@ -525,7 +543,7 @@ public class SettingsActivity extends ComponentActivity {
 
         String[] labels = new String[blocked.size()];
         for (int i = 0; i < blocked.size(); i++) labels[i] = blocked.get(i).label;
-        new ZeroChillDialog.Builder(this)
+        new ZeroChillDialog.Builder(this).bottom()
                 .setTitle("Blocked ShitTok creators")
                 .setItems(labels, (dialog, which) -> {
                     if (which < 0 || which >= blocked.size()) return;
@@ -549,7 +567,7 @@ public class SettingsActivity extends ComponentActivity {
                 "Wi-Fi / unmetered only",
                 "Minimal"
         };
-        new ZeroChillDialog.Builder(this)
+        new ZeroChillDialog.Builder(this).bottom()
                 .setTitle("ShitTok preloading")
                 .setSingleChoiceItems(
                         choices,
@@ -579,7 +597,7 @@ public class SettingsActivity extends ComponentActivity {
                 "Every 6 hours"
         };
 
-        new ZeroChillDialog.Builder(this)
+        new ZeroChillDialog.Builder(this).bottom()
                 .setTitle("Creator update frequency")
                 .setSingleChoiceItems(choices, selected, (dialog, which) -> {
                     int hours = which == 2 ? 6 : which == 1 ? 3 : 1;

@@ -54,6 +54,23 @@ public class SettingsComposeScreenModelTest {
         assertEquals(2, SettingsComposeScreen.columnsFor(412, 1f));
     }
 
+    @Test public void groupedSettingsRetainEveryActionAndPromoteSearchTarget() {
+        SettingsComposeScreen.Section section = new SettingsComposeScreen.Section("Content");
+        section.group("Content");
+        SettingsComposeScreen.Item first = section.addAction("Preference", "", "", () -> {});
+        section.group("ShitTok");
+        SettingsComposeScreen.Item second = section.addAction("Preloading", "", "", () -> {});
+        SettingsComposeScreen.Item third = section.addAction("Blocked creators", "", "", () -> {});
+        java.util.Map<String, java.util.List<SettingsComposeScreen.Item>> groups =
+                SettingsComposeScreen.groupedItems(section, "Blocked creators");
+        assertEquals(java.util.Arrays.asList("ShitTok", "Content"), new java.util.ArrayList<>(groups.keySet()));
+        assertEquals(java.util.Arrays.asList(third, second), groups.get("ShitTok"));
+        assertEquals(java.util.Arrays.asList(first), groups.get("Content"));
+        assertEquals(80, SettingsComposeScreen.headerHeightDp(350));
+        assertEquals(210, SettingsComposeScreen.headerHeightDp(700));
+        assertEquals(260, SettingsComposeScreen.headerHeightDp(1000));
+    }
+
     @Test public void switchInvokesCallbackOncePerActualChange() {
         SettingsComposeScreen.Section section = new SettingsComposeScreen.Section("Appearance");
         AtomicBoolean saved = new AtomicBoolean(true);
