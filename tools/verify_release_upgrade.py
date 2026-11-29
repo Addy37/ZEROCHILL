@@ -81,6 +81,12 @@ def main():
     first_install = re.search(r'firstInstallTime=(.*)', before)[1].strip()
     media = pathlib.Path('app/src/test/resources/shittok-orientation/portrait.mp4').read_bytes()
     local_media = DATA + '/files/release-gate-existing.mp4'
+    saved_url = 'https://example.invalid/release-gate'
+    saved_prefs = {'items': json.dumps([{'title':'Release gate saved video',
+        'url':saved_url, 'savedAt':int(time.time()*1000), 'mediaFavorite':True,'watchLater':True}])}
+    if args.earlier_code is not None and args.earlier_code >= 7005085:
+        saved_prefs['collections_v1'] = json.dumps([{'id':'090a7831-c13c-4512-b716-c105c596d052',
+            'name':'Release fixture collection', 'urls':[saved_url]}])
     fixtures = {
         'files/release-gate-existing.mp4': media,
         'shared_prefs/native_video_downloads.xml': prefs(ids={'-446'}, **{'entry_-446': json.dumps({
@@ -91,9 +97,7 @@ def main():
         'shared_prefs/app_prefs.xml': prefs(startup_wizard_v1_complete=True,
             access_notice_2_8_3_accepted=True, release_gate_marker='keep-7.0.4',
             minimize_on_back=False, swipe_down_minimize=False),
-        'shared_prefs/watch_later.xml': prefs(items=json.dumps([{'title':'Release gate saved video',
-            'url':'https://example.invalid/release-gate', 'savedAt':int(time.time()*1000),
-            'mediaFavorite':True,'watchLater':True}])),
+        'shared_prefs/watch_later.xml': prefs(**saved_prefs),
         'shared_prefs/playback_history.xml': prefs(items=json.dumps([{'title':'Release gate history',
             'pageUrl':'https://example.invalid/release-history', 'positionMs':34000,
             'durationMs':90000,'lastWatched':int(time.time()*1000)}])),

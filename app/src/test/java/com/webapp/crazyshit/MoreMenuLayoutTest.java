@@ -1,11 +1,14 @@
 package com.webapp.crazyshit;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
 import android.app.Application;
 import android.app.Dialog;
+import android.os.Looper;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -66,11 +69,17 @@ public final class MoreMenuLayoutTest {
             dialog.show();
             assertTrue(first.getChildAt(0).performClick());
             assertEquals(1, invoked.get());
-            assertTrue(!dialog.isShowing());
+            assertFalse(dialog.isShowing());
+            dialog.show();
+            assertTrue(smartCache.performClick());
+            assertFalse(dialog.isShowing());
+            assertEquals(SmartCacheActivity.class.getName(),
+                    shadowOf(activity).getNextStartedActivity().getComponent().getClassName());
             for (View secondary : new View[]{feedback, support}) {
                 dialog.show();
                 assertTrue(secondary.performClick());
-                assertTrue(!dialog.isShowing());
+                assertFalse(dialog.isShowing());
+                shadowOf(Looper.getMainLooper()).idle();
             }
             assertEquals(3, invoked.get());
         }

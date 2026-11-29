@@ -163,7 +163,7 @@ jobs:
           cp "$RUNNER_TEMP/BUILD_LINEAGE.txt" candidate/
           (cd candidate && sha256sum *.apk > SHA256SUMS.txt)
           printf 'CANDIDATE_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$apk" >> "$GITHUB_ENV"
-      - name: Upload signed phone-test APK and checksum
+      - name: Upload signed production APK and checksum
         if: matrix.variant == 'release'
         uses: actions/upload-artifact@v4
         with:
