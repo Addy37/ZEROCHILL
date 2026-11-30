@@ -291,7 +291,7 @@ public final class ZeroChillMessageActivity extends Activity {
 
     private void loadPartner() {
         final int generation = ++partnerRequestGeneration;
-        ZeroChillSocialRepository.loadProfile(this, partnerId, (profile, error) -> runOnUiThread(() -> {
+        ZeroChillSocialRepository.loadBasicProfile(this, partnerId, (profile, error) -> runOnUiThread(() -> {
             if (generation != partnerRequestGeneration || !accountStillCurrent()
                     || isFinishing() || isDestroyed()) return;
             if (error != null || profile == null || profile.currentUser) {
@@ -1028,6 +1028,9 @@ public final class ZeroChillMessageActivity extends Activity {
             // wrapped lines. Measure both dimensions from the text in the first pass.
             bubble.addView(body, new LinearLayout.LayoutParams(-2, -2));
 
+            ZeroChillVideoCard.Rich sharedVideo = new ZeroChillVideoCard.Rich(ZeroChillMessageActivity.this);
+            bubble.addView(sharedVideo, new LinearLayout.LayoutParams(-2, -2));
+
             ImageView media=SocialMedia.inline(ZeroChillMessageActivity.this,"","",true);
             bubble.addView(media,new LinearLayout.LayoutParams(-2,-2));
             TextView reactions=text("",13,AppearanceTheme.accent(ZeroChillMessageActivity.this),false);
@@ -1052,7 +1055,7 @@ public final class ZeroChillMessageActivity extends Activity {
             statusParams.gravity = Gravity.END;
             messageColumn.addView(status, statusParams);
             row.addView(messageColumn, new LinearLayout.LayoutParams(-2, -2));
-            return new Holder(outer, row, separator, senderAvatar, bubble, body, time, status,media,reactions);
+            return new Holder(outer, row, separator, senderAvatar, bubble, body, time, status,media,reactions,sharedVideo);
         }
 
         @Override
@@ -1104,15 +1107,22 @@ public final class ZeroChillMessageActivity extends Activity {
             GradientDrawable background=messageBubble(!incoming,joinsPrevious,joinsNext);
             if(selectedMessage!=null&&selectedMessage.id.equals(item.id)){background.setColor(AppearanceTheme.selectionSurface(ZeroChillMessageActivity.this));background.setStroke(dp(2),AppearanceTheme.accent(ZeroChillMessageActivity.this));}
             holder.bubble.setBackground(background);
-            ZeroChillVideoCard.bind(ZeroChillMessageActivity.this, holder.body, item.body);
-            bindMessageLinks(holder.body, item.body, AppearanceTheme.accent(ZeroChillMessageActivity.this));
+            String text = item.sharedVideo == null ? item.body : item.sharedNote;
+            ZeroChillVideoCard.bind(ZeroChillMessageActivity.this, holder.body, text);
+            bindMessageLinks(holder.body, text, AppearanceTheme.accent(ZeroChillMessageActivity.this));
+            holder.sharedVideo.bind(item.sharedVideo, bodyWidth);
+            if (item.sharedVideo != null) holder.sharedVideo.setOnLongClickListener(v -> {
+                showReactions(holder.bubble, item);
+                return true;
+            });
             holder.body.setOnLongClickListener(v -> {
                 showReactions(holder.bubble, item);
                 return true;
             });
             holder.body.setVisibility(
-                    !item.attachmentPath.isEmpty()
-                                    && (item.body.equals("Photo") || item.body.equals("GIF"))
+                    (item.sharedVideo != null && item.sharedNote.isEmpty())
+                            || (!item.attachmentPath.isEmpty()
+                                    && (item.body.equals("Photo") || item.body.equals("GIF")))
                             ? View.GONE
                             : View.VISIBLE);
             SocialMedia.bind(holder.media,item.attachmentBucket,item.attachmentPath);
@@ -1133,7 +1143,8 @@ public final class ZeroChillMessageActivity extends Activity {
             holder.boundId = item.id;
             holder.wasPending = item.pending;
             holder.time.setTextColor(incoming ? AppearanceTheme.mutedText(ZeroChillMessageActivity.this) : AppearanceTheme.secondaryText(ZeroChillMessageActivity.this));
-            holder.itemView.setContentDescription((incoming ? "From " : "You: ") + ZeroChillVideoCard.preview(item.body));
+            holder.itemView.setContentDescription((incoming ? "From " : "You: ") + (item.sharedVideo == null
+                    ? ZeroChillVideoCard.preview(item.body) : "Shared video · " + item.sharedVideo.title));
             holder.bubble.setOnLongClickListener(v -> {
                 showReactions(holder.bubble,item);
                 return true;
@@ -1145,6 +1156,7 @@ public final class ZeroChillMessageActivity extends Activity {
             final TextView separator;
             final ImageView senderAvatar;
             final ImageView media;
+            final ZeroChillVideoCard.Rich sharedVideo;
             final TextView reactions;
             final LinearLayout bubble;
             final TextView body;
@@ -1153,7 +1165,7 @@ public final class ZeroChillMessageActivity extends Activity {
             String boundId = "";
             boolean wasPending;
 
-            Holder(View itemView, LinearLayout row, TextView separator, ImageView senderAvatar, LinearLayout bubble, TextView body, TextView time, TextView status, ImageView media, TextView reactions) {
+            Holder(View itemView, LinearLayout row, TextView separator, ImageView senderAvatar, LinearLayout bubble, TextView body, TextView time, TextView status, ImageView media, TextView reactions, ZeroChillVideoCard.Rich sharedVideo) {
                 super(itemView);this.row=row;this.separator=separator;
                 this.senderAvatar = senderAvatar;
                 this.bubble = bubble;
@@ -1161,6 +1173,7 @@ public final class ZeroChillMessageActivity extends Activity {
                 this.time = time;
                 this.status = status;
                 this.media=media; this.reactions=reactions;
+                this.sharedVideo = sharedVideo;
             }
         }
     }

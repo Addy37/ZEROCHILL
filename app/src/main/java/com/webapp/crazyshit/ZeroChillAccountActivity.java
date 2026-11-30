@@ -21,15 +21,15 @@ import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import com.bumptech.glide.Glide;
-
 /** First-party ZeroChill account entry point. Existing app use remains account-optional. */
 public final class ZeroChillAccountActivity extends Activity {
     static final String EXTRA_START_CREATE = "zerochill_account_start_create";
+    static final String EXTRA_EDIT_PROFILE = "zerochill_account_edit_profile";
     private static final String STATE_CREATE_MODE = "state_create_mode";
     private static final int AVATAR_REQUEST = 6401;
     private static final int SECURITY_REQUEST = 6402;
     private static final int AVATAR_CROP_REQUEST = 6403;
+    private static final int PUBLIC_PROFILE_REQUEST = 6404;
     private String avatarOwner = "";
     private static final String DRAFT_USER = "draft_user";
     private static final String DRAFT_NAME = "draft_name";
@@ -39,8 +39,9 @@ public final class ZeroChillAccountActivity extends Activity {
     private ProgressBar progress;
     private boolean createMode;
     private ZeroChillAccountRepository.AccountState account;
-    private TextView identityPrimary;
-    private TextView identitySecondary;
+    private TextView screenTitle;
+    private ProfilePresentation.Hero profileHero;
+    private ProfileSharingEditor sharingEditor;
     private String renderedUserId = "";
     private EditText nameField;
     private EditText bioField;
@@ -51,7 +52,6 @@ public final class ZeroChillAccountActivity extends Activity {
     private boolean editingProfile;
     private boolean resumed;
     private LibrarySocialHubView socialHub;
-    private TextView profileBio;
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener sessionListener =
             (prefs, key) -> runOnUiThread(this::refreshAccountIfChanged);
 
@@ -76,6 +76,7 @@ public final class ZeroChillAccountActivity extends Activity {
         String shown = account.signedIn ? account.userId : "";
         if (!current.equals(shown)) {
             closeSocialHub();
+            closeSharingEditor();
             clearDraft();
             editingProfile = false;
             account = null;
@@ -98,6 +99,9 @@ public final class ZeroChillAccountActivity extends Activity {
         createMode = state == null
                 ? requestedCreate
                 : state.getBoolean(STATE_CREATE_MODE, requestedCreate);
+        if (state == null && getIntent() != null) {
+            editingProfile = getIntent().getBooleanExtra(EXTRA_EDIT_PROFILE, false);
+        }
         if (state != null) {
             editingProfile = state.getBoolean("editing_profile", false);
             avatarOwner = state.getString("avatar_owner", "");
@@ -115,6 +119,7 @@ public final class ZeroChillAccountActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        if (intent != null && intent.getBooleanExtra(EXTRA_EDIT_PROFILE, false)) editingProfile = true;
         if (!handleAuthRedirect(intent)) loadAccount();
     }
 
@@ -152,9 +157,16 @@ public final class ZeroChillAccountActivity extends Activity {
         nameField = bioField = null;
     }
 
+    private void closeSharingEditor() {
+        if (sharingEditor != null) sharingEditor.close();
+        sharingEditor = null;
+        profileHero = null;
+    }
+
     @Override
     protected void onDestroy() {
         closeSocialHub();
+        closeSharingEditor();
         ResponsiveFitmentController.release(this);
         super.onDestroy();
     }
@@ -223,13 +235,9 @@ public final class ZeroChillAccountActivity extends Activity {
         titles.setPadding(dp(6), 0, 0, 0);
         top.addView(titles, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        TextView title = text("Account", 24, AppearanceTheme.primaryText(this), true);
-        titles.addView(title);
-        SecondaryScreenChrome.header(top, title, false);
-        TextView subtitle = text("ZEROCHILL ID", 11,
-                ZeroChillUi.color(this, R.color.zc_text_muted), true);
-        subtitle.setLetterSpacing(0.10f);
-        titles.addView(subtitle);
+        screenTitle = text("Account", 24, AppearanceTheme.primaryText(this), true);
+        titles.addView(screenTitle);
+        SecondaryScreenChrome.header(top, screenTitle, false);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -284,7 +292,8 @@ public final class ZeroChillAccountActivity extends Activity {
         closeSocialHub();
         editingProfile = false;
         renderedUserId = "";
-        identityPrimary = identitySecondary = null;
+        screenTitle.setText("Account");
+        closeSharingEditor();
         nameField = bioField = null;
         content.removeAllViews();
 
@@ -510,118 +519,43 @@ public final class ZeroChillAccountActivity extends Activity {
     }
 
     private void showProfile(ZeroChillAccountRepository.AccountState state) {
+        showProfile(state, false);
+    }
+
+    private void showProfile(ZeroChillAccountRepository.AccountState state, boolean photoUploaded) {
         if (renderedUserId.equals(state.userId)) captureDraft();
         else if (hasDraft && !draftUser.equals(state.userId)) clearDraft();
         closeSocialHub();
+        closeSharingEditor();
         account = state;
         renderedUserId = state.userId;
+        screenTitle.setText("My profile");
         content.removeAllViews();
 
-        addEyebrow(content, "YOUR IDENTITY");
+        ProfilePresentation.Hero hero = new ProfilePresentation.Hero(this, state.userId, state.avatarPath,
+                state.displayName, state.username, state.bio, null);
+        profileHero = hero;
+        content.addView(hero, new LinearLayout.LayoutParams(-1, -2));
 
-        LinearLayout hero = new LinearLayout(this);
-        hero.setOrientation(LinearLayout.HORIZONTAL);
-        hero.setGravity(Gravity.CENTER_VERTICAL);
-        hero.setPadding(dp(4), dp(10), dp(4), dp(10));
-        hero.setBackgroundColor(Color.TRANSPARENT);
-
-        FrameLayout avatarHalo = new FrameLayout(this);
-        avatarHalo.setBackground(circle(AppearanceTheme.raised(ZeroChillAccountActivity.this)));
-        avatarHalo.setPadding(dp(3), dp(3), dp(3), dp(3));
-
-        ImageView avatar = new ImageView(this);
-        avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        avatar.setClipToOutline(true);
-        avatar.setOutlineProvider(new android.view.ViewOutlineProvider() {
-            @Override public void getOutline(View view, android.graphics.Outline outline) {
-                outline.setOval(0, 0, view.getWidth(), view.getHeight());
-            }
-        });
-        avatar.setBackground(circle(Color.rgb(13, 15, 19)));
-        AccountAvatarImages.track(avatar, state.userId);
-        String avatarUrl = ZeroChillAccountRepository.avatarUrl(state.avatarPath);
-        if (!avatarUrl.isEmpty()) {
-            AccountAvatarImages.bind(avatar, state.userId, state.avatarPath);
-        } else {
-            avatar.setImageResource(R.drawable.ic_more_account);
-            avatar.setPadding(dp(20), dp(20), dp(20), dp(20));
-            avatar.setColorFilter(AppearanceTheme.secondaryText(ZeroChillAccountActivity.this));
-        }
-        avatarHalo.addView(avatar, new FrameLayout.LayoutParams(-1, -1));
-        hero.addView(avatarHalo, new LinearLayout.LayoutParams(dp(82), dp(82)));
-
-        LinearLayout identity = new LinearLayout(this);
-        identity.setOrientation(LinearLayout.VERTICAL);
-        identity.setPadding(dp(14), 0, 0, 0);
-
-        TextView username = text(
-                SocialUi.name(state.displayName, state.username),
-                21,
-                Color.WHITE,
-                true
-        );
-        identity.addView(username);
-        identityPrimary = username;
-
-        {
-            TextView display = text(
-                    SocialUi.cleanName(state.username),
-                    13,
-                    AppearanceTheme.secondaryText(ZeroChillAccountActivity.this),
-                    true
-            );
-            LinearLayout.LayoutParams displayParams = new LinearLayout.LayoutParams(-1, -2);
-            displayParams.topMargin = dp(3);
-            identity.addView(display, displayParams);
-            display.setVisibility(state.displayName.isEmpty() ? View.GONE : View.VISIBLE);
-            identitySecondary = display;
-        }
-
-        TextView email = text(
-                state.email,
-                11,
-                ZeroChillUi.color(this, R.color.zc_text_muted),
-                false
-        );
-        LinearLayout.LayoutParams emailParams = new LinearLayout.LayoutParams(-1, -2);
-        emailParams.topMargin = dp(5);
-        identity.addView(email, emailParams);
-        profileBio = text(state.bio, 12, ZeroChillUi.color(this, R.color.zc_text_secondary), false);
-        profileBio.setVisibility(state.bio.isEmpty() ? View.GONE : View.VISIBLE);
-        LinearLayout.LayoutParams profileBioParams = new LinearLayout.LayoutParams(-1, -2);
-        profileBioParams.topMargin = dp(8);
-        identity.addView(profileBio, profileBioParams);
-        TextView publicLink = text("View public profile  ›", 12, AppearanceTheme.accent(ZeroChillAccountActivity.this), true);
-        publicLink.setGravity(Gravity.CENTER_VERTICAL);
-        publicLink.setMinHeight(dp(48));
-        publicLink.setContentDescription("View public profile");
+        int accent = AppearanceTheme.accent(this);
+        TextView editProfile = ProfilePresentation.action(this, "Edit profile", accent, true);
+        ProfilePresentation.add(content, editProfile, 10);
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        ProfilePresentation.add(content, actions, 7);
+        TextView changeAvatar = ProfilePresentation.action(this, "Change avatar", accent, false);
+        changeAvatar.setOnClickListener(v -> chooseAvatar());
+        actions.addView(changeAvatar, new LinearLayout.LayoutParams(0, -1, 1f));
+        TextView publicLink = ProfilePresentation.action(this, "View public profile", accent, false);
         publicLink.setOnClickListener(v -> {
             Intent intent = new Intent(this, ZeroChillPublicProfileActivity.class);
             intent.putExtra(ZeroChillPublicProfileActivity.EXTRA_USER_ID, state.userId);
-            startActivity(intent);
+            intent.putExtra(ZeroChillPublicProfileActivity.EXTRA_FROM_ACCOUNT, true);
+            startActivityForResult(intent, PUBLIC_PROFILE_REQUEST);
         });
-        ZeroChillMotion.installPressFeedback(publicLink);
-        identity.addView(publicLink);
-        hero.addView(identity, new LinearLayout.LayoutParams(0, -2, 1f));
-
-        LinearLayout.LayoutParams heroParams = new LinearLayout.LayoutParams(-1, -2);
-        heroParams.topMargin = dp(9);
-        content.addView(hero, heroParams);
-
-        LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams actionsParams = new LinearLayout.LayoutParams(-1, dp(48));
-        actionsParams.topMargin = dp(9);
-        content.addView(actions, actionsParams);
-
-        TextView changeAvatar = secondaryButton("Change avatar");
-        changeAvatar.setOnClickListener(v -> chooseAvatar());
-        actions.addView(changeAvatar, new LinearLayout.LayoutParams(0, -1, 1f));
-
-        TextView editProfile = secondaryButton("Edit profile");
-        LinearLayout.LayoutParams editParams = new LinearLayout.LayoutParams(0, -1, 1f);
-        editParams.setMarginStart(dp(8));
-        actions.addView(editProfile, editParams);
+        LinearLayout.LayoutParams linkParams = new LinearLayout.LayoutParams(0, -1, 1f);
+        linkParams.setMarginStart(dp(7));
+        actions.addView(publicLink, linkParams);
 
         LinearLayout editor = new LinearLayout(this);
         editor.setOrientation(LinearLayout.VERTICAL);
@@ -704,15 +638,7 @@ public final class ZeroChillAccountActivity extends Activity {
                             account = updated;
                             hasDraft = false;
                             draftUser = draftName = draftBio = "";
-                            if (identityPrimary != null) identityPrimary.setText(
-                                    SocialUi.name(updated.displayName, updated.username));
-                            if (identitySecondary != null) {
-                                identitySecondary.setText(SocialUi.cleanName(updated.username));
-                                identitySecondary.setVisibility(updated.displayName.isEmpty()
-                                        ? View.GONE : View.VISIBLE);
-                            }
-                            profileBio.setText(updated.bio);
-                            profileBio.setVisibility(updated.bio.isEmpty() ? View.GONE : View.VISIBLE);
+                            if (profileHero == hero) hero.setIdentity(updated.displayName, updated.username, updated.bio);
                             save.setText("Saved");
                             if (ZeroChillMotion.animationsEnabled(this)) {
                                 save.setAlpha(0.6f);
@@ -726,6 +652,16 @@ public final class ZeroChillAccountActivity extends Activity {
                     }));
         });
 
+        sharingEditor = new ProfileSharingEditor(this, state.userId,
+                () -> profileHero == hero && sameAccount(state.userId), profile -> {
+                    hero.setAvatarPath(account.avatarPath);
+                    hero.setStyle(profile);
+                    int profileAccent = ProfilePresentation.accent(this, profile.accentPreset);
+                    ProfilePresentation.styleAction(this, editProfile, profileAccent, true);
+                });
+        editor.addView(sharingEditor, new LinearLayout.LayoutParams(-1, -2));
+        sharingEditor.load(photoUploaded);
+
         socialHub = new LibrarySocialHubView(this, "SOCIAL");
         LinearLayout.LayoutParams socialParams = new LinearLayout.LayoutParams(-1, -2);
         socialParams.topMargin = dp(24);
@@ -733,6 +669,11 @@ public final class ZeroChillAccountActivity extends Activity {
         socialHub.setActive(resumed);
 
         section("ACCOUNT & SECURITY");
+        if (!state.email.isEmpty()) {
+            TextView email = text(state.email, 12, AppearanceTheme.secondaryText(this), false);
+            email.setPadding(dp(8), dp(5), dp(8), dp(5));
+            content.addView(email);
+        }
         settingsRow("Change email", android.R.drawable.ic_dialog_email, () -> openSecurity("email"));
         settingsRow("Change password", android.R.drawable.ic_lock_lock, () -> openSecurity("password"));
         settingsRow("Delete account", android.R.drawable.ic_menu_delete, () -> openSecurity("delete"));
@@ -759,13 +700,6 @@ public final class ZeroChillAccountActivity extends Activity {
         signOutParams.topMargin = dp(16);
         content.addView(signOut, signOutParams);
 
-        TextView footer = text(
-                "SYNCED TO ZEROCHILL\nYour creators, comments, replies, likes, and DMs stay linked to this identity.",
-                11, ZeroChillUi.color(this, R.color.zc_text_muted), false);
-        footer.setLineSpacing(dp(5), 1f);
-        LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(-1, -2);
-        footerParams.topMargin = dp(20);
-        content.addView(footer, footerParams);
     }
 
     static InputFilter codePointFilter(int maximum) {
@@ -844,6 +778,13 @@ public final class ZeroChillAccountActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == PUBLIC_PROFILE_REQUEST) {
+            if (resultCode == RESULT_OK && account != null && sameAccount(account.userId)) {
+                editingProfile = true;
+                showProfile(account);
+            }
+            return;
+        }
         if (requestCode == SECURITY_REQUEST) {
             if (resultCode == RESULT_OK) loadAccount();
             return;
@@ -874,7 +815,7 @@ public final class ZeroChillAccountActivity extends Activity {
                 } else {
                     AccountAvatarImages.changed(owner, updated.avatarPath);
                     UpdateInboxStore.refreshActorAvatar(this, owner, updated.avatarPath);
-                    showProfile(updated);
+                    showProfile(updated, true);
                     ZeroChillToast.makeText(this, "Avatar updated.", ZeroChillToast.LENGTH_SHORT).show();
                 }
             }));
@@ -966,14 +907,6 @@ public final class ZeroChillAccountActivity extends Activity {
         return view;
     }
 
-    private GradientDrawable fieldBackground() {
-        GradientDrawable background = new GradientDrawable();
-        background.setColor(AppearanceTheme.surface(ZeroChillAccountActivity.this));
-        background.setCornerRadius(dp(15));
-        background.setStroke(dp(1), AppearanceTheme.outline(ZeroChillAccountActivity.this));
-        return background;
-    }
-
     private GradientDrawable panelBackground(int radiusDp) {
         GradientDrawable background = new GradientDrawable();
         background.setColor(AppearanceTheme.surface(ZeroChillAccountActivity.this));
@@ -995,19 +928,6 @@ public final class ZeroChillAccountActivity extends Activity {
         background.setColor(AppearanceTheme.surface(ZeroChillAccountActivity.this));
         background.setCornerRadius(dp(12));
         background.setStroke(dp(1), AppearanceTheme.outline(ZeroChillAccountActivity.this));
-        return background;
-    }
-
-    private GradientDrawable circle(int fill) {
-        GradientDrawable background = new GradientDrawable();
-        background.setShape(GradientDrawable.OVAL);
-        background.setColor(fill);
-        return background;
-    }
-
-    private GradientDrawable headerBackground() {
-        GradientDrawable background = new GradientDrawable();
-        background.setColor(AppearanceTheme.background(ZeroChillAccountActivity.this));
         return background;
     }
 

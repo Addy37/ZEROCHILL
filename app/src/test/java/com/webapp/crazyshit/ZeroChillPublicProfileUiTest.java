@@ -11,6 +11,7 @@ import android.widget.ImageView;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -36,7 +37,7 @@ public class ZeroChillPublicProfileUiTest {
         ZeroChillPublicProfileActivity activity = create();
         render(activity, profile(false, "Miami. Here for chaos and creators."));
         assertNotNull(find(activity.getWindow().getDecorView(), "Miami. Here for chaos and creators."));
-        assertNotNull(find(activity.getWindow().getDecorView(), "addy37test"));
+        assertNotNull(find(activity.getWindow().getDecorView(), "@addy37test"));
         assertNotNull(findType(activity.getWindow().getDecorView(), ScrollView.class));
         capture(activity.findViewById(android.R.id.content), "profile-account-2-public.png", 320, 800);
 
@@ -47,29 +48,33 @@ public class ZeroChillPublicProfileUiTest {
     @Test public void ownProfileRoutesToAccountWithoutOtherUsersActions() throws Exception {
         ZeroChillPublicProfileActivity activity = create();
         render(activity, profile(true, "My bio"));
-        assertNull(find(activity.getWindow().getDecorView(), "MESSAGE"));
-        assertNull(find(activity.getWindow().getDecorView(), "BLOCK"));
-        assertNull(find(activity.getWindow().getDecorView(), "REPORT"));
-        View edit = find(activity.getWindow().getDecorView(), "EDIT MY PROFILE");
+        assertNull(find(activity.getWindow().getDecorView(), "Send message"));
+        assertNotEquals(View.VISIBLE, findDescription(activity.getWindow().getDecorView(), "Profile options").getVisibility());
+        View edit = find(activity.getWindow().getDecorView(), "Edit profile");
         assertNotNull(edit);
         edit.performClick();
         Intent started = Shadows.shadowOf(activity).getNextStartedActivity();
         assertEquals(ZeroChillAccountActivity.class.getName(), started.getComponent().getClassName());
+        assertTrue(started.getBooleanExtra(ZeroChillAccountActivity.EXTRA_EDIT_PROFILE, false));
     }
 
     @Test public void publicProfileUsesCompactHeroAndMessageSizing() throws Exception {
         ZeroChillPublicProfileActivity activity = create();
         render(activity, profile(false, ""));
 
-        View message = find(activity.getWindow().getDecorView(), "MESSAGE");
+        View root = activity.getWindow().getDecorView();
+        View message = find(root, "Send message");
         assertNotNull(message);
-        assertEquals(dp(activity, 48), message.getLayoutParams().height);
+        assertEquals(dp(activity, 48), message.getMinimumHeight());
+        assertEquals(View.VISIBLE, findDescription(root, "Profile options").getVisibility());
+        assertNull(find(root, "Block"));
+        assertNull(find(root, "Report"));
 
         ImageView avatar = (ImageView) findType(activity.getWindow().getDecorView(), ImageView.class);
         assertNotNull(avatar);
         View halo = (View) avatar.getParent();
-        assertEquals(dp(activity, 96), halo.getLayoutParams().width);
-        assertEquals(dp(activity, 96), halo.getLayoutParams().height);
+        assertEquals(dp(activity, 76), halo.getLayoutParams().width);
+        assertEquals(dp(activity, 76), halo.getLayoutParams().height);
     }
 
     @Test public void sharedCreatorsOpenInZeroChillSheet() throws Exception {
@@ -83,11 +88,13 @@ public class ZeroChillPublicProfileUiTest {
                 new JSONObject().put("creator_key", "kira").put("creator_name", "kira pregiato")));
 
         Method method = ZeroChillPublicProfileActivity.class.getDeclaredMethod(
-                "showSharedCreatorsSheet",
+                "showCreatorSheet",
+                String.class,
+                String.class,
                 ArrayList.class
         );
         method.setAccessible(true);
-        method.invoke(activity, rows);
+        method.invoke(activity, "Shared creators", "2 creators in common", rows);
 
         Dialog dialog = ShadowDialog.getLatestDialog();
         assertNotNull(dialog);
@@ -98,14 +105,37 @@ public class ZeroChillPublicProfileUiTest {
         assertNotNull(find(dialog.getWindow().getDecorView(), "CLOSE"));
     }
 
-    @Test public void sharedCreatorNamesStayBoundedWhileCountCanShowFullIntersection() throws Exception {
-        ArrayList<ZeroChillSocialRepository.SharedCreator> rows = new ArrayList<>();
-        for (int i = 0; i < 5; i++) rows.add(new ZeroChillSocialRepository.SharedCreator(
-                new JSONObject().put("creator_key", "key" + i).put("creator_name", "Creator " + i)));
-        String preview = ZeroChillPublicProfileActivity.sharedNames(rows);
-        assertTrue(preview.contains("Creator 0"));
-        assertTrue(preview.contains("Creator 2"));
-        assertFalse(preview.contains("Creator 3"));
+    @Test public void featuredCreatorPreviewShowsThreeWhileViewAllShowsEveryCreator() throws Exception {
+        ZeroChillPublicProfileActivity activity = create();
+        JSONArray rows = new JSONArray();
+        for (int i = 0; i < 5; i++) rows.put(new JSONObject()
+                .put("creator_key", "key" + i).put("creator_name", "Creator " + i));
+        render(activity, new ZeroChillSocialRepository.PublicProfile(profileJson("")
+                .put("featured_creators", rows), false));
+        View root = activity.getWindow().getDecorView();
+        assertNotNull(find(root, "Creator 0"));
+        assertNotNull(find(root, "Creator 2"));
+        assertNull(find(root, "Creator 3"));
+        View all = findDescription(root, "View all featured creators");
+        assertNotNull(all);
+        all.performClick();
+        assertNotNull(find(ShadowDialog.getLatestDialog().getWindow().getDecorView(), "Creator 4"));
+    }
+
+    @Test public void memberStyleShowsFullMascotAndOnlyEnabledCounts() throws Exception {
+        ZeroChillPublicProfileActivity activity = create();
+        render(activity, new ZeroChillSocialRepository.PublicProfile(profileJson("A member bio")
+                .put("avatar_preset", "lightning").put("accent_preset", "purple")
+                .put("banner_preset", "grid").put("badges", new JSONArray().put("founder").put("bug_hunter"))
+                .put("comment_count", 0).put("favorite_creator_count", 12), false));
+        View root = activity.getWindow().getDecorView();
+        assertNotNull(findDescription(root, "Lightning mascot avatar"));
+        assertNotNull(find(root, "Joined September 2026"));
+        assertNotNull(find(root, "Founder"));
+        assertNotNull(find(root, "Bug Hunter"));
+        assertNotNull(find(root, "0 comments  ·  12 favorite creators"));
+        assertEquals(ProfilePresentation.highlight(AppearanceTheme.Accent.PURPLE.color),
+                ((TextView) find(root, "Send message")).getCurrentTextColor());
     }
 
     private static ZeroChillPublicProfileActivity create() {
@@ -115,12 +145,16 @@ public class ZeroChillPublicProfileUiTest {
     }
 
     private static ZeroChillSocialRepository.PublicProfile profile(boolean mine, String bio) throws Exception {
-        return new ZeroChillSocialRepository.PublicProfile(new JSONObject()
+        return new ZeroChillSocialRepository.PublicProfile(profileJson(bio), mine);
+    }
+
+    private static JSONObject profileJson(String bio) throws Exception {
+        return new JSONObject()
                 .put("user_id", "00000000-0000-0000-0000-000000000001")
                 .put("username", "addy37test")
                 .put("display_name", "Addy37")
                 .put("bio", bio)
-                .put("created_at", "2026-09-30T00:00:00Z"), mine);
+                .put("created_at", "2026-09-30T00:00:00Z");
     }
 
     private static void render(ZeroChillPublicProfileActivity activity,
@@ -144,6 +178,18 @@ public class ZeroChillPublicProfileUiTest {
             ViewGroup group = (ViewGroup) root;
             for (int i = 0; i < group.getChildCount(); i++) {
                 View result = find(group.getChildAt(i), text);
+                if (result != null) return result;
+            }
+        }
+        return null;
+    }
+
+    private static View findDescription(View root, String description) {
+        if (description.equals(root.getContentDescription())) return root;
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View result = findDescription(group.getChildAt(i), description);
                 if (result != null) return result;
             }
         }

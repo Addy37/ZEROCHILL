@@ -2,6 +2,21 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7 Social Update candidate
+
+`feature/social-update-7.7` starts from verified remote `main` at
+`ac4f90c9944a60772eef6b1920f026547289a2fc`, the source of the published 7.6.0
+APK. The first phone candidate uses `7.7.0-beta.1` and version code `7006901`.
+The branch-scoped candidate workflow checks the exact PR head against current
+`main`, verifies the original production package and certificate against the
+published 7.6.0 APK, and tests in-place installation on an Android 15 emulator.
+
+The 7.7 migration is additive and pending owner approval. Basic profiles,
+ordinary messages and external sharing continue on the unmigrated backend.
+Founder assignment requires an independently verified owner Auth UUID and an
+operator write. Until the migration is approved, validate new backend behavior
+against disposable fixtures. Physical phone acceptance remains pending.
+
 ## ZEROCHILL 7.3.0 verified publication
 
 The owner passed the final phone test and authorized publication of the exact signed

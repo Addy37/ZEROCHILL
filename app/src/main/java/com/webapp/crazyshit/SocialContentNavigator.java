@@ -71,34 +71,76 @@ final class SocialContentNavigator {
                     showFallback(activity, accountId, pageUrl, title, commentId, reply);
                     return;
                 }
-                Intent intent = new Intent(activity, VideoDetailActivity.class);
-                intent.putExtra(PlayerActivity.EXTRA_MEDIA_URL, resolved.mediaUrl);
-                // Comments are indexed by their original page URL. Do not swap in a resolver redirect.
-                intent.putExtra(PlayerActivity.EXTRA_PAGE_URL, pageUrl);
-                intent.putExtra(PlayerActivity.EXTRA_TITLE,
-                        title.isEmpty() ? clean(resolved.title) : title);
-                intent.putExtra(VideoDetailActivity.EXTRA_MEDIA_REFERER, resolved.requestReferer);
-                intent.putExtra(VideoDetailActivity.EXTRA_SOURCE, source(pageUrl));
-                intent.putExtra(VideoDetailActivity.EXTRA_SOCIAL_ENTRY, true);
-                intent.putExtra(VideoDetailActivity.EXTRA_SOCIAL_FOCUS_COMMENT_ID, commentId);
-                intent.putExtra(VideoDetailActivity.EXTRA_SOCIAL_AUTO_REPLY, reply);
-                try {
-                    intent.putExtra(PlayerActivity.EXTRA_USER_AGENT,
-                            WebSettings.getDefaultUserAgent(activity));
-                } catch (Exception ignored) {}
-                try {
-                    String cookies = CookieManager.getInstance().getCookie(resolved.mediaUrl);
-                    if ((cookies == null || cookies.isEmpty()) && resolved.pageUrl != null) {
-                        cookies = CookieManager.getInstance().getCookie(resolved.pageUrl);
-                    }
-                    if (cookies != null) intent.putExtra(PlayerActivity.EXTRA_COOKIES, cookies);
-                } catch (Exception ignored) {}
                 NativeContentItem artwork = cached == null ? entry.firstItem() : cached;
-                if (artwork != null && !artwork.imageUrl.isEmpty()) intent.putExtra(VideoDetailActivity.EXTRA_POSTER_URL, artwork.imageUrl);
+                // Comments are indexed by the original page URL, including when a provider redirects.
+                Intent intent = playerIntent(activity, resolved, pageUrl, title, source(pageUrl),
+                        artwork == null ? "" : artwork.imageUrl)
+                        .putExtra(VideoDetailActivity.EXTRA_SOCIAL_ENTRY, true)
+                        .putExtra(VideoDetailActivity.EXTRA_SOCIAL_FOCUS_COMMENT_ID, commentId)
+                        .putExtra(VideoDetailActivity.EXTRA_SOCIAL_AUTO_REPLY, reply);
                 if (activity instanceof VideoDetailActivity) ((VideoDetailActivity) activity).prepareForSocialNavigation();
                 activity.startActivity(intent);
             });
         });
+    }
+
+    static void openSharedVideo(Activity activity, SocialVideoReference video) {
+        if (activity == null || video == null || activity.isFinishing() || activity.isDestroyed()) return;
+        String account = session.current(activity);
+        if (account.isEmpty()) return;
+        String request = "share:" + video.pageUrl;
+        synchronized (PENDING) {
+            if (request.equals(PENDING.get(activity))) return;
+            PENDING.put(activity, request);
+        }
+        ZeroChillToast.makeText(activity, "Opening video…", ZeroChillToast.LENGTH_SHORT).show();
+        executor.execute(() -> {
+            CrazyShitRepository.StreamInfo stream = null;
+            try {
+                // Resolve against the recipient's current source configuration, never the sender's media URL.
+                stream = resolver.resolve(activity, video.pageUrl, null);
+            } catch (Exception ignored) {
+                // An expired reference must leave the conversation or profile visible.
+            }
+            CrazyShitRepository.StreamInfo resolved = stream;
+            MAIN.post(() -> {
+                synchronized (PENDING) {
+                    if (!request.equals(PENDING.get(activity))) return;
+                    PENDING.remove(activity);
+                }
+                if (activity.isFinishing() || activity.isDestroyed()
+                        || !activity.hasWindowFocus() || !account.equals(session.current(activity))) return;
+                if (resolved == null || clean(resolved.mediaUrl).isEmpty() || isImageMedia(resolved.mediaUrl)) {
+                    ZeroChillToast.makeText(activity, "This video is no longer available from its source.",
+                            ZeroChillToast.LENGTH_LONG).show();
+                    return;
+                }
+                activity.startActivity(playerIntent(activity, resolved, video.pageUrl, video.title,
+                        video.source, video.thumbnailUrl));
+            });
+        });
+    }
+
+    private static Intent playerIntent(Activity activity, CrazyShitRepository.StreamInfo stream,
+                                       String pageUrl, String title, String source, String poster) {
+        Intent intent = new Intent(activity, VideoDetailActivity.class)
+                .putExtra(PlayerActivity.EXTRA_MEDIA_URL, stream.mediaUrl)
+                .putExtra(PlayerActivity.EXTRA_PAGE_URL, pageUrl)
+                .putExtra(PlayerActivity.EXTRA_TITLE, title.isEmpty() ? clean(stream.title) : title)
+                .putExtra(VideoDetailActivity.EXTRA_MEDIA_REFERER, stream.requestReferer)
+                .putExtra(VideoDetailActivity.EXTRA_SOURCE, source);
+        if (!poster.isEmpty()) intent.putExtra(VideoDetailActivity.EXTRA_POSTER_URL, poster);
+        try {
+            intent.putExtra(PlayerActivity.EXTRA_USER_AGENT, WebSettings.getDefaultUserAgent(activity));
+        } catch (Exception ignored) { }
+        try {
+            String cookies = CookieManager.getInstance().getCookie(stream.mediaUrl);
+            if ((cookies == null || cookies.isEmpty()) && stream.pageUrl != null) {
+                cookies = CookieManager.getInstance().getCookie(stream.pageUrl);
+            }
+            if (cookies != null) intent.putExtra(PlayerActivity.EXTRA_COOKIES, cookies);
+        } catch (Exception ignored) { }
+        return intent;
     }
 
     private static void showFallback(Activity activity, String accountId, String pageUrl,
