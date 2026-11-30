@@ -71,10 +71,16 @@ def main():
     parser.add_argument('--code', type=int, default=7000005)
     parser.add_argument('--earlier-code', type=int)
     parser.add_argument('--check-launcher', action='store_true')
+    parser.add_argument('--disable-emulator-launcher', action='store_true')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     adb('root'); adb('wait-for-device')
     assert shell('id').startswith('uid=0'), 'Disposable rooted emulator required'
+    if args.disable_emulator_launcher:
+        launcher = 'com.google.android.apps.nexuslauncher'
+        if f'package:{launcher}' in shell('pm', 'list', 'packages', launcher).splitlines():
+            shell('am', 'force-stop', launcher)
+            shell('pm', 'disable-user', '--user', '0', launcher)
     # Keep both production APKs offline. No test account, feedback, or push registration traffic.
     shell('cmd', 'connectivity', 'airplane-mode', 'enable')
     shell('svc', 'wifi', 'disable'); shell('svc', 'data', 'disable')
@@ -215,14 +221,20 @@ def main():
                    for n in state), 'Clicked popup did not acknowledge this release'
     assert shell('pidof', PKG).strip(), 'App exited at startup'
     (args.output / 'memory-start.txt').write_text(shell('dumpsys', 'meminfo', PKG))
-    shell('am', 'start', '-W', '-n', PKG + '/com.webapp.crazyshit.DownloadedActivity')
-    time.sleep(2)
-    ui = ui_dump()
-    (args.output / 'downloads-ui.xml').write_text(ui)
-    root = ET.fromstring(ui)
-    actions = [n for n in root.iter('node') if n.get('content-desc') ==
-               'Download options for Release gate existing download']
-    assert actions, 'Existing download must remain visible in Downloads'
+    download_screen = PKG + '/com.webapp.crazyshit.DownloadedActivity'
+    launch = shell('am', 'start', '-W', '-n', download_screen)
+    assert 'Status: ok' in launch, launch
+    for _ in range(4):
+        ui = ui_dump()
+        (args.output / 'downloads-ui.xml').write_text(ui)
+        root = ET.fromstring(ui)
+        actions = [node for node in root.iter('node') if node.get('content-desc') ==
+                   'Download options for Release gate existing download']
+        if actions:
+            break
+        time.sleep(2)
+    assert actions, ('Existing download must remain visible in Downloads. '
+                     f'Foreground activity: {resumed_activity()}')
     tap_node(actions[0])
     time.sleep(.5)
     shell('input', 'keyevent', '4')

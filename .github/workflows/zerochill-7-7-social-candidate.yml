@@ -7,9 +7,10 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  group: zerochill-7-7-social-${{ github.event.pull_request.number }}
+  group: zerochill-7-7-social-upgrade-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
@@ -18,7 +19,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [debug, release, signed]
+        # Full debug/release jobs for the exact APK source continue on the original run.
+        variant: [signed]
     if: >-
       github.repository == 'Addy37/ZEROCHILL' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
@@ -26,6 +28,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 65
     env:
+      APK_SOURCE_SHA: 8e79cdedab0d7ca81123c054fb546ea2f9b06328
+      APK_SOURCE_RUN: '46404092830'
+      APK_SHA256: 201127c7565f19d8ee38cd2d88418a48e7f98b041b035ecb0f27e81d6d83734e
       APP_VERSION_NAME: '7.7.0-beta.4'
       APP_VERSION_CODE: '7006904'
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
@@ -56,81 +61,67 @@ jobs:
           packages: platform-tools
       - name: Install the Android build tools
         run: sdkmanager 'platforms;android-35' 'platforms;android-36' 'build-tools;35.0.0'
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: actions/download-artifact@v4
         with:
-          gradle-version: '8.11.1'
-          cache-provider: basic
-      - name: Run full Android unit tests
-        if: matrix.variant != 'signed'
-        env:
-          TEST_VARIANT: ${{ matrix.variant }}
-        run: |
-          case "$TEST_VARIANT" in
-            debug) task=:app:testDebugUnitTest ;;
-            release) task=:app:testReleaseUnitTest ;;
-            *) exit 1 ;;
-          esac
-          gradle --no-daemon --console=plain --max-workers=3 "$task"
-      - name: Restore existing production signing identity
-        if: matrix.variant == 'signed'
-        env:
-          SIGNING_BUNDLE: ${{ secrets.ANDROID_SIGNING_BUNDLE }}
+          repository: ${{ github.repository }}
+          run-id: ${{ env.APK_SOURCE_RUN }}
+          github-token: ${{ github.token }}
+          name: ZeroChill-${{ env.APP_VERSION_NAME }}-signed-${{ env.APK_SOURCE_SHA }}
+          path: candidate
+      - uses: actions/download-artifact@v4
+        with:
+          repository: ${{ github.repository }}
+          run-id: ${{ env.APK_SOURCE_RUN }}
+          github-token: ${{ github.token }}
+          name: ZeroChill-${{ env.APP_VERSION_NAME }}-signed-evidence-${{ env.APK_SOURCE_SHA }}
+          path: previous-evidence
+      - name: Inspect the prior upgrade fixture
         run: |
           python3 - <<'PY'
-          import base64, json, os, pathlib
-          raw = os.environ.get('SIGNING_BUNDLE', '')
-          if not raw:
-              raise SystemExit('Missing existing ANDROID_SIGNING_BUNDLE')
-          data = json.loads(raw.replace('\r', '').replace('\n', ''))
-          for key in ('keystore_base64', 'store_password', 'key_alias', 'key_password'):
-              if not data.get(key):
-                  raise SystemExit('Missing signing item: ' + key)
-          for key in ('store_password', 'key_alias', 'key_password'):
-              print('::add-mask::' + data[key])
-          path = pathlib.Path(os.environ['RUNNER_TEMP']) / 'zerochill-social-beta.jks'
-          path.write_bytes(base64.b64decode(data['keystore_base64']))
-          path.chmod(0o600)
-          with open(os.environ['GITHUB_ENV'], 'a') as output:
-              for key, value in {
-                  'ANDROID_KEYSTORE_PATH': str(path),
-                  'ANDROID_KEYSTORE_PASSWORD': data['store_password'],
-                  'ANDROID_KEY_ALIAS': data['key_alias'],
-                  'ANDROID_KEY_PASSWORD': data['key_password'],
-              }.items():
-                  output.write(key + '=' + value + '\n')
+          from pathlib import Path
+          from xml.etree import ElementTree
+          root = Path('previous-evidence')
+          for file in root.rglob('install-evidence.json'):
+              print(file.read_text())
+          for file in root.rglob('downloads-ui.xml'):
+              for node in ElementTree.parse(file).iter('node'):
+                  label = node.get('text') or node.get('content-desc')
+                  if label:
+                      print(node.get('package'), label)
           PY
-      - name: Assemble the signed beta
-        if: matrix.variant == 'signed'
-        run: gradle --no-daemon --console=plain --max-workers=3 :app:assembleRelease
-      - name: Verify the APK against the published 7.6.0 package and signer
-        if: matrix.variant == 'signed'
+      - name: Verify the unchanged signed beta and published upgrade baseline
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          bash tools/verify-android-build-lineage.sh "$RUNNER_TEMP/BUILD_LINEAGE.txt"
+          git merge-base --is-ancestor "$APK_SOURCE_SHA" HEAD
+          git diff --exit-code "$APK_SOURCE_SHA" HEAD -- . \
+            ':(exclude).github/workflows/zerochill-7-7-social-candidate.yml' \
+            ':(exclude)ZEROCHILL_BUILD_LINEAGE.md' \
+            ':(exclude)tools/verify_release_upgrade.py'
           gh release download v7.6.0 --pattern ZeroChill.apk --dir "$RUNNER_TEMP/previous"
-          mkdir -p candidate
-          safe_ref="${ZEROCHILL_SOURCE_BRANCH//\//-}"
-          apk="candidate/ZeroChill-${APP_VERSION_NAME}-${safe_ref}-${ZEROCHILL_SOURCE_SHA:0:8}.apk"
-          cp app/build/outputs/apk/release/app-release.apk "$apk"
-          python3 tools/verify_release_candidate.py \
-            --apk "$apk" --previous "$RUNNER_TEMP/previous/ZeroChill.apk" \
-            --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
-            --source-sha "$ZEROCHILL_SOURCE_SHA" --source-branch "$ZEROCHILL_SOURCE_BRANCH" \
-            --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" \
-            --previous-version 7.6.0 --previous-code 7006000 --output candidate/VALIDATION.json
-          cp "$RUNNER_TEMP/BUILD_LINEAGE.txt" candidate/
-          (cd candidate && sha256sum *.apk > SHA256SUMS.txt)
+          apk="candidate/ZeroChill-${APP_VERSION_NAME}-feature-social-update-7.7-${APK_SOURCE_SHA:0:8}.apk"
+          [[ "$(sha256sum "$apk" | cut -d ' ' -f 1)" == "$APK_SHA256" ]]
+          (cd candidate && sha256sum -c SHA256SUMS.txt)
+          PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=tools python3 - "$apk" <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          from verify_release_candidate import CERT, PACKAGE, identity
+          candidate = Path(sys.argv[1])
+          build_tools = Path(os.environ['ANDROID_HOME']) / 'build-tools/35.0.0'
+          previous = Path(os.environ['RUNNER_TEMP']) / 'previous/ZeroChill.apk'
+          for apk, version, code in (
+              (candidate, os.environ['APP_VERSION_NAME'], int(os.environ['APP_VERSION_CODE'])),
+              (previous, '7.6.0', 7006000),
+          ):
+              assert identity(apk, build_tools) == dict(application_id=PACKAGE, version_name=version,
+                                                        version_code=code, certificate_sha256=CERT)
+          metadata = json.loads((candidate.parent / 'VALIDATION.json').read_text())
+          assert metadata['source_sha'] == os.environ['APK_SOURCE_SHA']
+          assert metadata['sha256'] == os.environ['APK_SHA256']
+          print('Verified the original signed beta, its source and the 7.6.0 upgrade baseline')
+          PY
           printf 'CANDIDATE_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$apk" >> "$GITHUB_ENV"
-      - name: Upload the signed phone-test beta
-        if: matrix.variant == 'signed'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ZeroChill-${{ env.APP_VERSION_NAME }}-signed-${{ github.event.pull_request.head.sha }}
-          path: candidate/
-          retention-days: 14
-          if-no-files-found: error
       - name: Enable Android emulator acceleration
         if: matrix.variant == 'signed'
         run: |
@@ -152,14 +143,12 @@ jobs:
             python3 tools/verify_release_upgrade.py
             --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK"
             --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE"
-            --earlier-code 7006000 --output upgrade-results
+            --earlier-code 7006000 --disable-emulator-launcher --output upgrade-results
       - name: Upload test and upgrade evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ZeroChill-${{ env.APP_VERSION_NAME }}-${{ matrix.variant }}-evidence-${{ github.event.pull_request.head.sha }}
+          name: ZeroChill-${{ env.APP_VERSION_NAME }}-upgrade-evidence-${{ github.event.pull_request.head.sha }}
           if-no-files-found: warn
           retention-days: 14
-          path: |
-            app/build/test-results/**/TEST-*.xml
-            upgrade-results/
+          path: upgrade-results/

@@ -12,7 +12,10 @@ account navigation assertions.
 The branch-scoped candidate workflow checks the exact PR head against current
 `main`, verifies the original production package and certificate against the
 published 7.6.0 APK, and tests in-place installation on an Android 15 emulator.
-The signed job runs alongside the full debug and release unit suites.
+The signed job and full debug/release suites run on Actions `46404092830`.
+The upgrade recheck reuses its signed artifact `15370659028` from source
+`8e79cdedab0d7ca81123c054fb546ea2f9b06328`. It verifies the exact APK digest
+before running the same offline data checks with the emulator launcher disabled.
 
 The 7.7 migration is additive and pending owner approval. Basic profiles,
 ordinary messages and external sharing continue on the unmigrated backend.
