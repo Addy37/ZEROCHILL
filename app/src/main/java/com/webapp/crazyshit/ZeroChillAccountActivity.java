@@ -36,6 +36,12 @@ public final class ZeroChillAccountActivity extends Activity {
     private static final String DRAFT_BIO = "draft_bio";
 
     private LinearLayout content;
+    private LinearLayout profileShell;
+    private FrameLayout editorHost;
+    private ProfileEditorPage.Preview editorPreview;
+    private ZeroChillSocialRepository.PublicProfile loadedStyle;
+    private Bundle editorDraft;
+    private Object editorBackCallback;
     private ScrollView profileScroll;
     private MemberProfilePanel memberPanel;
     private Bundle memberState;
@@ -110,6 +116,7 @@ public final class ZeroChillAccountActivity extends Activity {
         if (state != null) {
             editingProfile = state.getBoolean("editing_profile", false);
             memberState = state.getBundle("member_profile_panel");
+            editorDraft = state.getBundle("profile_editor");
             avatarOwner = state.getString("avatar_owner", "");
             draftUser = state.getString(DRAFT_USER, "");
             draftName = state.getString(DRAFT_NAME, "");
@@ -133,6 +140,7 @@ public final class ZeroChillAccountActivity extends Activity {
     protected void onSaveInstanceState(Bundle out) {
         captureDraft();
         out.putBoolean("editing_profile", editingProfile);
+        if (sharingEditor != null) out.putBundle("profile_editor", sharingEditor.saveDraft());
         if (memberPanel != null) memberState = memberPanel.saveState();
         if (memberState != null) out.putBundle("member_profile_panel", memberState);
         out.putString("avatar_owner", avatarOwner);
@@ -173,6 +181,10 @@ public final class ZeroChillAccountActivity extends Activity {
         }
         if (sharingEditor != null) sharingEditor.close();
         sharingEditor = null;
+        loadedStyle = null;
+        setEditorVisible(false);
+        editorHost.removeAllViews();
+        editorPreview = null;
         profileHero = null;
     }
 
@@ -224,6 +236,7 @@ public final class ZeroChillAccountActivity extends Activity {
         root.setBackgroundColor(AppearanceTheme.background(this));
 
         LinearLayout shell = new LinearLayout(this);
+        profileShell = shell;
         shell.setOrientation(LinearLayout.VERTICAL);
         shell.setBackgroundColor(Color.TRANSPARENT);
         root.addView(shell, new FrameLayout.LayoutParams(-1, -1));
@@ -262,6 +275,16 @@ public final class ZeroChillAccountActivity extends Activity {
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(16), dp(14), dp(16), dp(28));
         profileScroll.addView(content, new ScrollView.LayoutParams(-1, -2));
+
+        editorHost = new FrameLayout(this);
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(editorHost, (view, insets) -> {
+            androidx.core.graphics.Insets safe = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()
+                    | androidx.core.view.WindowInsetsCompat.Type.displayCutout());
+            view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+            return insets;
+        });
+        editorHost.setVisibility(View.GONE);
+        root.addView(editorHost, new FrameLayout.LayoutParams(-1, -1));
 
         progress = new ZeroChillProgressBar(this);
         ZeroChillUi.styleProgress(progress);
@@ -532,12 +555,9 @@ public final class ZeroChillAccountActivity extends Activity {
     }
 
     private void showProfile(ZeroChillAccountRepository.AccountState state) {
-        showProfile(state, false);
-    }
-
-    private void showProfile(ZeroChillAccountRepository.AccountState state, boolean photoUploaded) {
         if (renderedUserId.equals(state.userId)) captureDraft();
         else if (hasDraft && !draftUser.equals(state.userId)) clearDraft();
+        boolean showEditor = editingProfile;
         closeSocialHub();
         closeSharingEditor();
         account = state;
@@ -561,12 +581,6 @@ public final class ZeroChillAccountActivity extends Activity {
         hero.attachCounts(panel.counts());
         TextView editProfile = ProfilePresentation.action(this, "Edit profile", accent, true);
         ProfilePresentation.add(content, editProfile, 10);
-        LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        ProfilePresentation.add(content, actions, 7);
-        TextView changeAvatar = ProfilePresentation.action(this, "Change avatar", accent, false);
-        changeAvatar.setOnClickListener(v -> chooseAvatar());
-        actions.addView(changeAvatar, new LinearLayout.LayoutParams(0, -1, 1f));
         TextView publicLink = ProfilePresentation.action(this, "View public profile", accent, false);
         publicLink.setOnClickListener(v -> {
             Intent intent = new Intent(this, ZeroChillPublicProfileActivity.class);
@@ -574,26 +588,69 @@ public final class ZeroChillAccountActivity extends Activity {
             intent.putExtra(ZeroChillPublicProfileActivity.EXTRA_FROM_ACCOUNT, true);
             startActivityForResult(intent, PUBLIC_PROFILE_REQUEST);
         });
-        LinearLayout.LayoutParams linkParams = new LinearLayout.LayoutParams(0, -1, 1f);
-        linkParams.setMarginStart(dp(7));
-        actions.addView(publicLink, linkParams);
-
-        LinearLayout editor = new LinearLayout(this);
-        editor.setOrientation(LinearLayout.VERTICAL);
-        editor.setVisibility(editingProfile ? View.VISIBLE : View.GONE);
-        content.addView(editor, new LinearLayout.LayoutParams(-1, -2));
+        ProfilePresentation.add(content, publicLink, 7);
         editProfile.setOnClickListener(v -> {
-            editingProfile = !editingProfile;
-            editor.setVisibility(editingProfile ? View.VISIBLE : View.GONE);
-            editProfile.setText(editingProfile ? "Close editor" : "Edit profile");
+            if (sameAccount(state.userId)) setEditorVisible(true);
         });
-        editProfile.setText(editingProfile ? "Close editor" : "Edit profile");
+        buildProfileEditor(state, hero, editProfile, panel);
+        if (showEditor) setEditorVisible(true);
+        sharingEditor.load(false);
+        ProfilePresentation.addFullWidth(content, panel, 12);
+        panel.setActive(resumed);
+        panel.load();
 
-        TextView section = text("PROFILE", 12, AppearanceTheme.mutedText(ZeroChillAccountActivity.this), true);
-        section.setLetterSpacing(0.11f);
-        LinearLayout.LayoutParams sectionParams = new LinearLayout.LayoutParams(-1, -2);
-        sectionParams.topMargin = dp(24);
-        editor.addView(section, sectionParams);
+        socialHub = new LibrarySocialHubView(this, "SOCIAL");
+        LinearLayout.LayoutParams socialParams = new LinearLayout.LayoutParams(-1, -2);
+        socialParams.topMargin = dp(24);
+        content.addView(socialHub, socialParams);
+        socialHub.setActive(resumed);
+
+        section("ACCOUNT & SECURITY");
+        if (!state.email.isEmpty()) {
+            TextView email = text(state.email, 12, AppearanceTheme.secondaryText(this), false);
+            email.setPadding(dp(8), dp(5), dp(8), dp(5));
+            content.addView(email);
+        }
+        settingsRow("Change email", android.R.drawable.ic_dialog_email, () -> openSecurity("email"));
+        settingsRow("Change password", android.R.drawable.ic_lock_lock, () -> openSecurity("password"));
+        settingsRow("Delete account", android.R.drawable.ic_menu_delete, () -> openSecurity("delete"));
+
+        settingsRow("Notification preferences", android.R.drawable.ic_dialog_info, () ->
+                startActivity(new Intent(this, SettingsActivity.class)
+                        .putExtra(SettingsActivity.EXTRA_SECTION, "Notifications")));
+        settingsRow("Blocked users", android.R.drawable.ic_menu_close_clear_cancel, () -> openSocial("blocked"));
+
+        TextView signOut = secondaryButton("SIGN OUT");
+        signOut.setTextColor(Color.rgb(228, 138, 138));
+        signOut.setOnClickListener(v -> {
+            signOut.setEnabled(false);
+            String owner = state.userId;
+            ZeroChillAccountRepository.signOut(this, (ignored, error) -> runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || account == null || !owner.equals(account.userId)) return;
+                account = null;
+                clearDraft();
+                createMode = false;
+                showAuth();
+            }));
+        });
+        LinearLayout.LayoutParams signOutParams = new LinearLayout.LayoutParams(-1, dp(48));
+        signOutParams.topMargin = dp(16);
+        content.addView(signOut, signOutParams);
+    }
+
+    private void buildProfileEditor(ZeroChillAccountRepository.AccountState state, ProfilePresentation.Hero hero,
+            TextView editProfile, MemberProfilePanel panel) {
+        ProfileEditorPage page = new ProfileEditorPage(this, "Edit profile", this::leaveEditor, true);
+        editorHost.addView(page, new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout editor = page.body;
+        editorPreview = new ProfileEditorPage.Preview(this,
+                SocialUi.name(state.displayName, state.username), state.username);
+        ProfilePresentation.add(editor, editorPreview, 0);
+        updateEditorPreview();
+
+        TextView section = page.label("Identity", 16, true);
+        androidx.core.view.ViewCompat.setAccessibilityHeading(section, true);
+        ProfilePresentation.add(editor, section, 18);
 
         TextView nameLabel = text("Display name", 12, ZeroChillUi.color(this, R.color.zc_text_secondary), false);
         LinearLayout.LayoutParams nameLabelParams = new LinearLayout.LayoutParams(-1, -2);
@@ -639,10 +696,8 @@ public final class ZeroChillAccountActivity extends Activity {
             @Override public void afterTextChanged(Editable s) {}
         });
 
-        TextView save = primaryButton("Save profile");
-        LinearLayout.LayoutParams saveParams = new LinearLayout.LayoutParams(-1, dp(48));
-        saveParams.topMargin = dp(10);
-        editor.addView(save, saveParams);
+        TextView save = ProfilePresentation.action(this, "Save profile", AppearanceTheme.accent(this), true);
+        ProfilePresentation.add(editor, save, 10);
         save.setOnClickListener(v -> {
             String owner = state.userId;
             if (!sameAccount(owner)) return;
@@ -659,7 +714,10 @@ public final class ZeroChillAccountActivity extends Activity {
                             account = updated;
                             hasDraft = false;
                             draftUser = draftName = draftBio = "";
-                            if (profileHero == hero) hero.setIdentity(updated.displayName, updated.username, updated.bio);
+                            if (profileHero == hero) {
+                                hero.setIdentity(updated.displayName, updated.username, updated.bio);
+                                updateEditorPreview();
+                            }
                             save.setText("Saved");
                             if (ZeroChillMotion.animationsEnabled(this)) {
                                 save.setAlpha(0.6f);
@@ -675,56 +733,67 @@ public final class ZeroChillAccountActivity extends Activity {
 
         sharingEditor = new ProfileSharingEditor(this, state.userId,
                 () -> profileHero == hero && sameAccount(state.userId), profile -> {
+                    loadedStyle = profile;
                     hero.setAvatarPath(account.avatarPath);
                     hero.setStyle(profile);
+                    updateEditorPreview();
                     int profileAccent = ProfilePresentation.accent(this, profile.accentPreset);
                     ProfilePresentation.styleAction(this, editProfile, profileAccent, true);
                     panel.setAccent(profileAccent);
-                });
-        editor.addView(sharingEditor, new LinearLayout.LayoutParams(-1, -2));
-        sharingEditor.load(photoUploaded);
-        ProfilePresentation.addFullWidth(content, panel, 12);
-        panel.setActive(resumed);
-        panel.load();
+                }, this::chooseAvatar);
+        sharingEditor.restoreDraft(editorDraft);
+        editorDraft = null;
+        ProfilePresentation.add(editor, sharingEditor, 22);
+    }
 
-        socialHub = new LibrarySocialHubView(this, "SOCIAL");
-        LinearLayout.LayoutParams socialParams = new LinearLayout.LayoutParams(-1, -2);
-        socialParams.topMargin = dp(24);
-        content.addView(socialHub, socialParams);
-        socialHub.setActive(resumed);
+    private void updateEditorPreview() {
+        if (editorPreview == null) return;
+        String avatar = loadedStyle == null ? "" : loadedStyle.avatarPreset;
+        String banner = loadedStyle == null ? "" : loadedStyle.bannerPreset;
+        String accent = loadedStyle == null ? "" : loadedStyle.accentPreset;
+        editorPreview.setName(SocialUi.name(account.displayName, account.username));
+        editorPreview.style(ProfilePresentation.Avatar.from(avatar), ProfilePresentation.Banner.from(banner),
+                ProfilePresentation.accent(this, accent), account.userId, account.avatarPath);
+    }
 
-        section("ACCOUNT & SECURITY");
-        if (!state.email.isEmpty()) {
-            TextView email = text(state.email, 12, AppearanceTheme.secondaryText(this), false);
-            email.setPadding(dp(8), dp(5), dp(8), dp(5));
-            content.addView(email);
+    private void leaveEditor() {
+        captureDraft();
+        View focus = getCurrentFocus();
+        if (focus != null) {
+            getSystemService(android.view.inputmethod.InputMethodManager.class)
+                    .hideSoftInputFromWindow(focus.getWindowToken(), 0);
+            focus.clearFocus();
         }
-        settingsRow("Change email", android.R.drawable.ic_dialog_email, () -> openSecurity("email"));
-        settingsRow("Change password", android.R.drawable.ic_lock_lock, () -> openSecurity("password"));
-        settingsRow("Delete account", android.R.drawable.ic_menu_delete, () -> openSecurity("delete"));
+        setEditorVisible(false);
+    }
 
-        settingsRow("Notification preferences", android.R.drawable.ic_dialog_info, () ->
-                startActivity(new Intent(this, SettingsActivity.class)
-                        .putExtra(SettingsActivity.EXTRA_SECTION, "Notifications")));
-        settingsRow("Blocked users", android.R.drawable.ic_menu_close_clear_cancel, () -> openSocial("blocked"));
+    private void setEditorVisible(boolean visible) {
+        if (visible && sharingEditor == null) return;
+        editingProfile = visible;
+        editorHost.setVisibility(visible ? View.VISIBLE : View.GONE);
+        profileShell.setVisibility(visible ? View.INVISIBLE : View.VISIBLE);
+        if (visible) {
+            androidx.core.view.ViewCompat.requestApplyInsets(editorHost);
+            editorHost.getChildAt(0).requestFocus();
+        }
+        if (sharingEditor != null) sharingEditor.setEditing(visible);
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            if (visible && editorBackCallback == null) {
+                android.window.OnBackInvokedCallback callback = this::leaveEditor;
+                getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                        android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);
+                editorBackCallback = callback;
+            } else if (!visible && editorBackCallback != null) {
+                getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(
+                        (android.window.OnBackInvokedCallback) editorBackCallback);
+                editorBackCallback = null;
+            }
+        }
+    }
 
-        TextView signOut = secondaryButton("SIGN OUT");
-        signOut.setTextColor(Color.rgb(228, 138, 138));
-        signOut.setOnClickListener(v -> {
-            signOut.setEnabled(false);
-            String owner = state.userId;
-            ZeroChillAccountRepository.signOut(this, (ignored, error) -> runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed() || account == null || !owner.equals(account.userId)) return;
-                account = null;
-                clearDraft();
-                createMode = false;
-                showAuth();
-            }));
-        });
-        LinearLayout.LayoutParams signOutParams = new LinearLayout.LayoutParams(-1, dp(48));
-        signOutParams.topMargin = dp(16);
-        content.addView(signOut, signOutParams);
-
+    @Override public void onBackPressed() {
+        if (editingProfile) leaveEditor();
+        else super.onBackPressed();
     }
 
     static InputFilter codePointFilter(int maximum) {
@@ -805,8 +874,7 @@ public final class ZeroChillAccountActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == PUBLIC_PROFILE_REQUEST) {
             if (resultCode == RESULT_OK && account != null && sameAccount(account.userId)) {
-                editingProfile = true;
-                showProfile(account);
+                setEditorVisible(true);
             }
             return;
         }
@@ -840,7 +908,13 @@ public final class ZeroChillAccountActivity extends Activity {
                 } else {
                     AccountAvatarImages.changed(owner, updated.avatarPath);
                     UpdateInboxStore.refreshActorAvatar(this, owner, updated.avatarPath);
-                    showProfile(updated, true);
+                    if (sameAccount(owner) && sharingEditor != null) {
+                        account = updated;
+                        profileHero.setAvatarPath(updated.avatarPath);
+                        profileHero.setStyle(loadedStyle);
+                        updateEditorPreview();
+                        sharingEditor.load(true);
+                    }
                     ZeroChillToast.makeText(this, "Avatar updated.", ZeroChillToast.LENGTH_SHORT).show();
                 }
             }));
@@ -973,6 +1047,9 @@ public final class ZeroChillAccountActivity extends Activity {
     private void showBusy(boolean busy) {
         progress.setVisibility(busy ? View.VISIBLE : View.GONE);
         content.setVisibility(busy ? View.INVISIBLE : View.VISIBLE);
+        if (editingProfile && editorHost.getChildCount() > 0) {
+            editorHost.setVisibility(busy ? View.INVISIBLE : View.VISIBLE);
+        }
     }
 
     private void showRetry() {

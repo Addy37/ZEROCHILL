@@ -90,6 +90,10 @@ public class ZeroChillAccountUiTest {
         assertEquals(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
                 activity.getWindow().getAttributes().softInputMode
                         & WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST);
+        assertFalse(findDescription(root, "Display name").isShown());
+        find(root, "Edit profile").performClick();
+        assertTrue(findDescription(root, "Display name").isShown());
+        assertFalse(find(root, "View public profile").isShown());
         EditText name = (EditText) findDescription(root, "Display name");
         EditText bio = (EditText) findDescription(root, "Bio");
         assertEquals("Addy37", name.getText().toString());
@@ -100,6 +104,8 @@ public class ZeroChillAccountUiTest {
         assertEquals(160, bio.length());
         assertNotNull(find(root, "160/160"));
 
+        activity.onBackPressed();
+        assertTrue(find(root, "View public profile").isShown());
         find(root, "View public profile").performClick();
         Intent launched = Shadows.shadowOf(activity).getNextStartedActivity();
         assertEquals(ZeroChillPublicProfileActivity.class.getName(),
@@ -128,12 +134,16 @@ public class ZeroChillAccountUiTest {
         assertTrue(content.indexOfChild(hub) > content.indexOfChild(hero));
         assertTrue(content.indexOfChild(hub) < content.indexOfChild(find(root, "ACCOUNT & SECURITY")));
         assertTrue(content.indexOfChild(find(root, "SIGN OUT")) > content.indexOfChild(hub));
-        View editor = (View) findDescription(root, "Display name").getParent();
-        assertEquals(View.GONE, editor.getVisibility());
+        View field = findDescription(root, "Display name");
+        MemberProfilePanel panel = org.robolectric.util.ReflectionHelpers.getField(activity, "memberPanel");
+        assertFalse(field.isShown());
         find(root, "Edit profile").performClick();
-        assertEquals(View.VISIBLE, editor.getVisibility());
-        find(root, "Close editor").performClick();
-        assertEquals(View.GONE, editor.getVisibility());
+        assertTrue(field.isShown());
+        assertFalse(messages.isShown());
+        activity.onBackPressed();
+        assertFalse(field.isShown());
+        assertTrue(messages.isShown());
+        assertSame(panel, org.robolectric.util.ReflectionHelpers.getField(activity, "memberPanel"));
         messages.performClick();
         assertEquals(ZeroChillInboxActivity.class.getName(), Shadows.shadowOf(activity)
                 .getNextStartedActivity().getComponent().getClassName());
@@ -169,7 +179,7 @@ public class ZeroChillAccountUiTest {
         before.finish();
         ZeroChillAccountActivity after = create(state);
         render(after);
-        assertEquals(View.VISIBLE, ((View) findDescription(after.getWindow().getDecorView(), "Display name").getParent()).getVisibility());
+        assertTrue(findDescription(after.getWindow().getDecorView(), "Display name").isShown());
         assertEquals("Draft name", ((EditText) findDescription(
                 after.getWindow().getDecorView(), "Display name")).getText().toString());
         assertEquals("Draft bio", ((EditText) findDescription(
@@ -187,6 +197,7 @@ public class ZeroChillAccountUiTest {
         activity.getResources().getConfiguration().fontScale = 1.5f;
         render(activity);
         View root = activity.findViewById(android.R.id.content);
+        find(root, "Edit profile").performClick();
         int width = 640, height = 1600;
         root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
@@ -199,7 +210,7 @@ public class ZeroChillAccountUiTest {
             assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, out));
         }
         image.recycle();
-        assertNotNull(find(root, "Change avatar"));
+        assertTrue(find(root, "Save profile").isShown());
     }
 
     private static ZeroChillAccountActivity create(Bundle state) {

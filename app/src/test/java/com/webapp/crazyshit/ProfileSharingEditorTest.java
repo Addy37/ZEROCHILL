@@ -1,10 +1,16 @@
 package com.webapp.crazyshit;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.Application;
+import android.app.Dialog;
 import android.content.Context;
-import android.os.Looper;
+import android.os.Bundle;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.EditText;
+import android.widget.TextView;
+
+import androidx.recyclerview.widget.RecyclerView;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -13,42 +19,58 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
-import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.shadows.ShadowDialog;
+import org.robolectric.util.ReflectionHelpers;
 
-import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertSame;
+import static org.junit.Assert.*;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(application = Application.class, sdk = 35, shadows = ProfileSharingEditorTest.Profiles.class)
+@Config(application = Application.class, sdk = 35, qualifiers = "w360dp-h800dp",
+        shadows = {ProfileSharingEditorTest.Profiles.class, ProfileSharingEditorTest.Privacy.class})
 public class ProfileSharingEditorTest {
     private static final String OWNER = "00000000-0000-0000-0000-000000000001";
     private static final String REMOTE = "00000000-0000-0000-0000-000000000002";
-    private static ZeroChillSocialRepository.PublicProfile profile;
+    private static JSONObject profile;
     private static MediaCollectionStore.Group published;
     private static String removed;
     private static Map<String, Object> styleChanges;
+    private static JSONObject privacyChanges;
+    private static boolean failPrivacy;
     private ProfileSharingEditor editor;
+    private int refreshes;
 
     @Implements(value = ZeroChillSocialRepository.class, isInAndroidSdk = false)
     public static class Profiles {
         @Implementation protected static void loadProfile(Context context, String id,
                 ZeroChillSocialRepository.Callback<ZeroChillSocialRepository.PublicProfile> callback) {
-            callback.complete(profile, null);
+            callback.complete(new ZeroChillSocialRepository.PublicProfile(profile, true), null);
         }
 
         @Implementation protected static void saveProfileStyle(Context context, Map<String, Object> changes,
                 ZeroChillSocialRepository.Callback<Boolean> callback) {
             styleChanges = changes;
+            for (Map.Entry<String, Object> entry : changes.entrySet()) put(profile, entry.getKey(), entry.getValue());
+            callback.complete(true, null);
+        }
+
+        @Implementation protected static void saveFeaturedCreators(Context context,
+                List<ZeroChillSocialRepository.SharedCreator> creators, ZeroChillSocialRepository.Callback<Boolean> callback) {
+            JSONArray featured = new JSONArray();
+            for (ZeroChillSocialRepository.SharedCreator creator : creators) {
+                JSONObject item = new JSONObject();
+                put(item, "creator_key", creator.key);
+                put(item, "creator_name", creator.name);
+                featured.put(item);
+            }
+            put(profile, "featured_creators", featured);
             callback.complete(true, null);
         }
 
@@ -65,76 +87,220 @@ public class ProfileSharingEditorTest {
         }
     }
 
+    @Implements(value = MemberProfileRepository.class, isInAndroidSdk = false)
+    public static class Privacy {
+        @Implementation protected static void savePrivacy(Context context, JSONObject changes,
+                ZeroChillSocialRepository.Callback<Boolean> callback) {
+            privacyChanges = changes;
+            callback.complete(!failPrivacy, null);
+        }
+    }
+
     @Before public void setUp() throws Exception {
         published = null;
         removed = null;
         styleChanges = null;
-        profile = new ZeroChillSocialRepository.PublicProfile(new JSONObject().put("user_id", OWNER)
+        privacyChanges = null;
+        failPrivacy = false;
+        profile = new JSONObject().put("user_id", OWNER).put("display_name", "My profile")
                 .put("avatar_preset", "").put("shared_collections", new JSONArray()
-                        .put(new JSONObject().put("id", REMOTE).put("name", "Remote copy"))), true);
+                        .put(new JSONObject().put("id", REMOTE).put("name", "Remote copy")));
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
-        editor = new ProfileSharingEditor(activity, OWNER, () -> true, value -> {});
+        editor = new ProfileSharingEditor(activity, OWNER, () -> true, value -> {}, () -> {});
         activity.setContentView(editor);
+        editor.setEditing(true);
+        editor.setMemberState(new MemberProfileRepository.State(new JSONObject()
+                .put("legacy_creators_shared", true)
+                .put("visibility", new JSONObject().put("collections", "friends"))), () -> refreshes++);
         editor.load(false);
     }
 
-    @Test public void selectsOneCollectionAndWaitsForExplicitPublish() throws Exception {
-        MediaCollectionStore.Group first = new MediaCollectionStore.Group("one", "Private one", Collections.emptyList());
-        MediaCollectionStore.Group second = new MediaCollectionStore.Group("two", "Private two", Collections.emptyList());
-        showChoices(java.util.Arrays.asList(first, second));
+    @Test public void collectionCardsPreviewWithoutPublishingAndRequireExplicitAction() {
+        MediaCollectionStore.Group group = new MediaCollectionStore.Group("local", "Private picks", Collections.emptyList());
+        showCollections(Collections.singletonList(new MediaCollectionStore.Preview(group, 1, Collections.emptyList())));
+        assertNotNull(findText(menu(), "Private · On this device"));
+        assertNotNull(findText(menu(), "Published · Friends only"));
+
+        SocialVideoReference video = SocialVideoReference.fromItem(new NativeContentItem(
+                NativeContentItem.KIND_MEDIA, "Preview clip", "https://efukt.com/12345_Clip.html", "", "", "", ""));
+        assertNotNull(video);
+        ReflectionHelpers.callInstanceMethod(editor, "showCollectionPreview",
+                ReflectionHelpers.ClassParameter.from(String.class, group.name),
+                ReflectionHelpers.ClassParameter.from(MediaCollectionStore.Group.class, group),
+                ReflectionHelpers.ClassParameter.from(ZeroChillSocialRepository.SharedCollection.class, null),
+                ReflectionHelpers.ClassParameter.from(List.class, Collections.singletonList(video)));
+        assertNotNull(findText(menu(), "Preview clip"));
         assertNull(published);
-        select(2);
-        assertNull(published);
-        latest().getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
-        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        Dialog active = ShadowDialog.getLatestDialog();
+        active.onBackPressed();
+        assertNotNull(findText(menu(), "Private picks"));
         assertNull(published);
 
-        showChoices(java.util.Arrays.asList(first, second));
-        select(2);
-        assertEquals("Publish", latest().getButton(AlertDialog.BUTTON_POSITIVE).getText().toString());
-        latest().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
-        Shadows.shadowOf(Looper.getMainLooper()).idle();
-        assertSame(second, published);
+        ReflectionHelpers.callInstanceMethod(editor, "showCollectionPreview",
+                ReflectionHelpers.ClassParameter.from(String.class, group.name),
+                ReflectionHelpers.ClassParameter.from(MediaCollectionStore.Group.class, group),
+                ReflectionHelpers.ClassParameter.from(ZeroChillSocialRepository.SharedCollection.class, null),
+                ReflectionHelpers.ClassParameter.from(List.class, Collections.singletonList(video)));
+        tapText(menu(), "Publish collection");
+        assertSame(group, published);
         assertNull(removed);
     }
 
-    @Test public void removesRemoteCopyWithoutLocalCollection() throws Exception {
-        showChoices(Collections.emptyList());
-        select(0);
+    @Test public void removesRemoteCopyWithoutLocalCollection() {
+        showCollections(Collections.emptyList());
+        tapRow(menu(), "Preview Remote copy,");
+        assertNotNull(findText(menu(), "Collection preview"));
         assertNull(removed);
-        latest().getButton(AlertDialog.BUTTON_NEUTRAL).performClick();
-        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        tapText(menu(), "Remove from profile");
         assertEquals(REMOTE, removed);
         assertNull(published);
     }
 
-    @Test public void visibilitySaveSendsOnlyExplicitlyChangedFields() throws Exception {
-        Method method = ProfileSharingEditor.class.getDeclaredMethod("showVisibilityChoices");
-        method.setAccessible(true);
-        method.invoke(editor);
-        latest().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
-        Shadows.shadowOf(Looper.getMainLooper()).idle();
-        assertNull(styleChanges);
+    @Test public void featuredSelectionSurvivesSearchLimitAndSave() {
+        List<NativeContentItem> favorites = new ArrayList<>();
+        for (int i = 1; i <= 7; i++) favorites.add(new NativeContentItem(
+                NativeContentItem.KIND_CREATOR, "Creator " + i, "https://fapello.com/creator-" + i + "/", "", "", "", ""));
+        showFeatured(favorites);
+        EditText search = (EditText) find(menu(), view -> view instanceof EditText);
+        for (int i = 1; i <= 7; i++) {
+            search.setText("Creator " + i);
+            creatorCard(i).performClick();
+        }
+        assertNotNull(findText(menu(), "6/6 selected · Remove one to add another"));
+        assertFalse(creatorCard(7).isSelected());
+        search.setText("Creator 1");
+        assertTrue(creatorCard(1).isSelected());
+        creatorCard(1).performClick();
+        search.setText("Creator 7");
+        creatorCard(7).performClick();
+        assertTrue(creatorCard(7).isSelected());
+        assertNull(profile.optJSONArray("featured_creators"));
 
-        method.invoke(editor);
-        select(3);
-        latest().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
-        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        Bundle draft = editor.saveDraft();
+        editor.close();
+        editor.restoreDraft(draft);
+        showFeatured(favorites);
+        assertTrue(creatorCard(7).isSelected());
+        tapText(menu(), "Save featured creators");
+        assertEquals(6, profile.optJSONArray("featured_creators").length());
+
+        showFeatured(favorites);
+        search = (EditText) find(menu(), view -> view instanceof EditText);
+        search.setText("Creator 7");
+        assertTrue(creatorCard(7).isSelected());
+    }
+
+    @Test public void privacyAndSyncSaveOneSettingAndRetainFailedDraft() throws Exception {
+        tapRow(editor, "Profile privacy,");
+        tapRow(menu(), "Creators, Previously shared highlights");
+        tapRow(menu(), "Friends only,");
+        assertNull(privacyChanges);
+        failPrivacy = true;
+        tapText(menu(), "Save audience");
+        assertEquals("friends", privacyChanges.getString("creators"));
+        assertNotNull(findText(menu(), "Save audience"));
+        assertEquals(0, refreshes);
+        failPrivacy = false;
+        tapText(menu(), "Save audience");
+        assertEquals(1, privacyChanges.length());
+        assertNotNull(find(menu(), view -> descriptionStarts(view, "Creators, Friends only")));
+        assertEquals(1, refreshes);
+
+        ShadowDialog.getLatestDialog().onBackPressed();
+        tapRow(editor, "Bookmark sync, Off");
+        assertNotNull(findText(menu(),
+                "Existing device-only bookmarks, unsupported saves, downloads and watch history stay on this device."));
+        tapText(menu(), "Turn on bookmark sync");
+        assertTrue(privacyChanges.getBoolean("bookmark_sync"));
+        assertEquals(1, privacyChanges.length());
+        assertNotNull(find(editor, view -> descriptionStarts(view, "Bookmark sync, On")));
+    }
+
+    @Test public void visualPickersOpenAndSaveOnlyAfterApply() {
+        tapRow(editor, "Avatar,");
+        tapRow(menu(), "Lightning");
+        assertNull(styleChanges);
+        tapText(menu(), "Apply avatar");
+        assertEquals(Collections.singletonMap("avatar_preset", "lightning"), styleChanges);
+        tapRow(editor, "Banner,");
+        tapRow(menu(), "Aurora");
+        tapText(menu(), "Apply banner");
+        assertEquals(Collections.singletonMap("banner_preset", "aurora"), styleChanges);
+        tapRow(editor, "Accent,");
+        AppearanceTheme.Accent choice = AppearanceTheme.Accent.values()[1];
+        tapText(menu(), choice.label);
+        assertEquals(Collections.singletonMap("banner_preset", "aurora"), styleChanges);
+        tapText(menu(), "Apply accent");
+        assertEquals(Collections.singletonMap("accent_preset", choice.name().toLowerCase(java.util.Locale.ROOT)), styleChanges);
+    }
+
+    @Test public void visibilitySaveSendsOnlyExplicitlyChangedFields() {
+        tapRow(editor, "Activity and mutual creators,");
+        tapText(menu(), "Save activity");
+        assertNull(styleChanges);
+        tapRow(editor, "Activity and mutual creators,");
+        findText(menu(), "Mutual favorite creators").performClick();
+        tapText(menu(), "Save activity");
         assertEquals(Collections.singletonMap("share_mutual_creators", true), styleChanges);
     }
 
-    private void showChoices(List<MediaCollectionStore.Group> groups) throws Exception {
-        Method method = ProfileSharingEditor.class.getDeclaredMethod("showCollectionChoices", List.class);
-        method.setAccessible(true);
-        method.invoke(editor, groups);
+    private void showCollections(List<MediaCollectionStore.Preview> groups) {
+        ReflectionHelpers.callInstanceMethod(editor, "showCollectionChoices",
+                ReflectionHelpers.ClassParameter.from(List.class, groups));
     }
 
-    private static AlertDialog latest() { return (AlertDialog) ShadowDialog.getLatestDialog(); }
+    private void showFeatured(List<NativeContentItem> favorites) {
+        ReflectionHelpers.callInstanceMethod(editor, "showFeaturedChoices",
+                ReflectionHelpers.ClassParameter.from(List.class, favorites));
+    }
 
-    private static void select(int index) {
-        android.widget.ListView list = latest().getListView();
-        android.view.View row = list.getChildAt(index - list.getFirstVisiblePosition());
-        if (row == null) row = list.getAdapter().getView(index, null, list);
-        list.performItemClick(row, index, list.getItemIdAtPosition(index));
+    private View creatorCard(int number) {
+        View root = menu();
+        root.measure(View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, 360, 800);
+        RecyclerView grid = (RecyclerView) find(root, view -> view instanceof RecyclerView);
+        View card = find(grid, view -> descriptionStarts(view, "Creator " + number + ","));
+        assertNotNull(card);
+        return card;
+    }
+
+    private static View menu() { return ShadowDialog.getLatestDialog().getWindow().getDecorView(); }
+
+    private static void tapText(View root, String text) {
+        View found = findText(root, text);
+        assertNotNull(text, found);
+        assertTrue(found.performClick());
+    }
+
+    private static void tapRow(View root, String description) {
+        View found = find(root, view -> descriptionStarts(view, description));
+        assertNotNull(description, found);
+        assertTrue(found.performClick());
+    }
+
+    private static boolean descriptionStarts(View view, String prefix) {
+        return view.getContentDescription() != null && view.getContentDescription().toString().startsWith(prefix);
+    }
+
+    private static View findText(View root, String text) {
+        return find(root, view -> view instanceof TextView && text.contentEquals(((TextView) view).getText()));
+    }
+
+    private static View find(View root, java.util.function.Predicate<View> matches) {
+        if (matches.test(root)) return root;
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View match = find(group.getChildAt(i), matches);
+                if (match != null) return match;
+            }
+        }
+        return null;
+    }
+
+    private static void put(JSONObject json, String field, Object value) {
+        try { json.put(field, value); }
+        catch (org.json.JSONException error) { throw new AssertionError(error); }
     }
 }

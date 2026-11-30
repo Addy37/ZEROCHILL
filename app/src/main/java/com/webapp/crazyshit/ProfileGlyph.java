@@ -9,7 +9,10 @@ import android.graphics.drawable.Drawable;
 
 /** Small profile symbols, drawn as vectors so they follow the selected accent. */
 final class ProfileGlyph extends Drawable {
-    enum Kind { CREATORS, LIKED, SAVED, COLLECTIONS, FOUNDER, EARLY, OG, BUG, CONTRIBUTOR }
+    enum Kind {
+        CREATORS, LIKED, SAVED, COLLECTIONS, FOUNDER, EARLY, OG, BUG, CONTRIBUTOR,
+        PUBLIC, LOCK, RELATIONSHIPS, IDENTITY, BANNER, PALETTE
+    }
 
     private final Kind kind;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -50,6 +53,43 @@ final class ProfileGlyph extends Drawable {
                 canvas.drawRoundRect(3, 6, 21, 20, 3, 3, paint);
                 path.moveTo(6, 3.5f); path.lineTo(18, 3.5f);
                 path.moveTo(10, 10); path.lineTo(10, 16); path.lineTo(15, 13); path.close();
+                break;
+            case PUBLIC:
+                canvas.drawCircle(12, 12, 9, paint);
+                canvas.drawOval(8, 3, 16, 21, paint);
+                path.moveTo(3, 12); path.lineTo(21, 12);
+                break;
+            case LOCK:
+                canvas.drawRoundRect(5, 10, 19, 21, 2, 2, paint);
+                path.moveTo(8, 10); path.lineTo(8, 7);
+                path.cubicTo(8, 2, 16, 2, 16, 7); path.lineTo(16, 10);
+                path.moveTo(12, 14); path.lineTo(12, 17);
+                break;
+            case RELATIONSHIPS:
+                canvas.drawCircle(5, 7, 2.5f, paint);
+                canvas.drawCircle(19, 7, 2.5f, paint);
+                canvas.drawCircle(12, 19, 2.5f, paint);
+                path.moveTo(7.5f, 7); path.lineTo(16.5f, 7);
+                path.moveTo(6.5f, 9); path.lineTo(10.5f, 17);
+                path.moveTo(17.5f, 9); path.lineTo(13.5f, 17);
+                break;
+            case IDENTITY:
+                canvas.drawCircle(12, 12, 9, paint);
+                canvas.drawCircle(12, 9, 2.7f, paint);
+                path.moveTo(6, 18); path.quadTo(8, 12, 12, 14);
+                path.quadTo(16, 12, 18, 18);
+                break;
+            case BANNER:
+                canvas.drawRoundRect(3, 5, 21, 19, 2, 2, paint);
+                path.moveTo(3, 17); path.lineTo(9, 12); path.lineTo(14, 15);
+                path.lineTo(18, 10); path.lineTo(21, 13);
+                break;
+            case PALETTE:
+                canvas.drawCircle(12, 12, 9, paint);
+                canvas.drawCircle(10, 7, 1, paint);
+                canvas.drawCircle(7, 13, 1, paint);
+                canvas.drawCircle(12, 17, 1, paint);
+                canvas.drawCircle(16, 10, 1, paint);
                 break;
             case FOUNDER:
                 paint.setStyle(Paint.Style.FILL);

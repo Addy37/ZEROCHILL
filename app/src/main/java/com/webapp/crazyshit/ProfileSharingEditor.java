@@ -1,22 +1,33 @@
 package com.webapp.crazyshit;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.Context;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+
+import com.bumptech.glide.Glide;
+
+import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -25,197 +36,393 @@ import java.util.concurrent.Executors;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
-/** Edits only the profile data that the owner explicitly chooses to share. */
+/** Owner-only controls for profile appearance, disclosure and account sync. */
 final class ProfileSharingEditor extends LinearLayout {
-    private static final int MAX_FEATURED_CREATORS = 6;
     private static final ExecutorService LOCAL_READS = Executors.newSingleThreadExecutor();
+
+    private enum Section {
+        CREATORS("creators", "Creators", "Favorite creators, featured picks and mutual favorites", ProfileGlyph.Kind.CREATORS),
+        LIKED("liked", "Liked videos", "Videos shown in your Liked tab", ProfileGlyph.Kind.LIKED),
+        SAVED("saved", "Saved videos", "Synced Watch Later bookmarks", ProfileGlyph.Kind.SAVED),
+        COLLECTIONS("collections", "Collections", "Video collections you publish to your profile", ProfileGlyph.Kind.COLLECTIONS),
+        RELATIONSHIPS("relationships", "Relationships", "Your following, followers and friends", ProfileGlyph.Kind.RELATIONSHIPS);
+
+        final String key, title, description;
+        final ProfileGlyph.Kind icon;
+
+        Section(String key, String title, String description, ProfileGlyph.Kind icon) {
+            this.key = key;
+            this.title = title;
+            this.description = description;
+            this.icon = icon;
+        }
+    }
+
+    private enum Audience {
+        EVERYONE("everyone", "Everyone", "Signed-in ZEROCHILL members", ProfileGlyph.Kind.PUBLIC),
+        FRIENDS("friends", "Friends only", "People you follow who follow you back", ProfileGlyph.Kind.CREATORS),
+        PRIVATE("private", "Only me", "Only you can see this on your profile", ProfileGlyph.Kind.LOCK);
+
+        final String key, title, description;
+        final ProfileGlyph.Kind icon;
+
+        Audience(String key, String title, String description, ProfileGlyph.Kind icon) {
+            this.key = key;
+            this.title = title;
+            this.description = description;
+            this.icon = icon;
+        }
+
+        static Audience from(String key) {
+            for (Audience audience : values()) if (audience.key.equals(key)) return audience;
+            return PRIVATE;
+        }
+    }
 
     private final Activity host;
     private final String owner;
     private final BooleanSupplier current;
     private final Consumer<ZeroChillSocialRepository.PublicProfile> onProfile;
+    private final Runnable upload;
+    private final ArrayDeque<ProfileEditorPage> pages = new ArrayDeque<>();
     private ZeroChillSocialRepository.PublicProfile profile;
-    private boolean working;
-    private MemberProfileRepository.State member;
-    private Runnable onPrivacyChanged;
-    private AlertDialog activeDialog;
+    private JSONObject visibility;
+    private boolean legacyCreatorsShared, bookmarkSync;
+    private Runnable onPrivacyChanged, refreshPrivacyPage;
+    private Dialog dialog;
+    private FrameLayout menu;
+    private boolean working, editing;
+    private ProfileFeaturedPicker featuredPicker;
+    private Bundle featuredDraft;
 
     ProfileSharingEditor(Activity host, String owner, BooleanSupplier current,
-            Consumer<ZeroChillSocialRepository.PublicProfile> onProfile) {
+            Consumer<ZeroChillSocialRepository.PublicProfile> onProfile, Runnable upload) {
         super(host);
         this.host = host;
         this.owner = owner;
         this.current = current;
         this.onProfile = onProfile;
+        this.upload = upload;
         setOrientation(VERTICAL);
-        setVisibility(GONE);
+    }
+
+    void setEditing(boolean value) {
+        editing = value;
+        if (value) {
+            restoreFeatured();
+        } else {
+            featuredDraft = null;
+            close();
+        }
+    }
+
+    Bundle saveDraft() {
+        Bundle draft = featuredPicker == null ? featuredDraft : featuredPicker.draft();
+        if (draft != null) draft.putString("owner", owner);
+        return draft;
+    }
+
+    void restoreDraft(Bundle draft) {
+        if (draft != null && owner.equals(draft.getString("owner"))) featuredDraft = draft;
+    }
+
+    private void restoreFeatured() {
+        if (featuredDraft != null && profile != null && editing && !working) loadFeaturedChoices();
     }
 
     void setMemberState(MemberProfileRepository.State state, Runnable onChanged) {
-        member = state;
+        visibility = state == null ? null : state.visibility;
+        legacyCreatorsShared = state != null && state.legacyCreatorsShared;
+        bookmarkSync = state != null && state.bookmarkSync;
         onPrivacyChanged = onChanged;
         if (profile != null) render();
+        if (refreshPrivacyPage != null && visibility != null) refreshPrivacyPage.run();
     }
 
     void close() {
-        if (activeDialog != null) activeDialog.dismiss();
-        activeDialog = null;
+        if (dialog != null) dialog.dismiss();
+        clearMenu();
+    }
+
+    private void clearMenu() {
+        dialog = null;
+        menu = null;
+        pages.clear();
+        refreshPrivacyPage = null;
+        featuredPicker = null;
     }
 
     void load(boolean useProfilePhoto) {
         if (!current.getAsBoolean()) return;
         working = true;
+        if (profile == null && getChildCount() == 0) {
+            showPhotoFallback("Loading appearance and sharing settings…");
+        }
         ZeroChillSocialRepository.loadProfile(host, owner, (value, error) -> host.runOnUiThread(() -> {
             if (!current.getAsBoolean()) return;
             working = false;
-            setVisibility(VISIBLE);
             if (value == null || error != null) {
                 if (profile == null) {
                     removeAllViews();
-                    addRow("Profile appearance and sharing", "Retry loading settings", () -> load(useProfilePhoto));
-                } else if (useProfilePhoto) {
-                    showError(error, "Photo uploaded. Try selecting Profile photo in the editor.");
+                    showPhotoFallback("Couldn't load appearance and sharing settings.");
+                    addMenu("Retry profile settings", "Load appearance and sharing", ProfileGlyph.Kind.CREATORS,
+                            () -> load(useProfilePhoto));
                 } else {
-                    showError(error, "Couldn't refresh profile settings.");
+                    showError(error, useProfilePhoto ? "Photo uploaded. Select Profile photo to use it."
+                            : "Couldn't refresh profile settings.");
                 }
                 return;
             }
             profile = value;
-            if (useProfilePhoto && !value.avatarPreset.isEmpty()) {
-                saveStyle(Collections.singletonMap("avatar_preset", ""),
-                        "Photo uploaded. Try selecting Profile photo in the editor.");
-                return;
-            }
             onProfile.accept(value);
             render();
+            if (useProfilePhoto && !value.avatarPreset.isEmpty()) {
+                saveStyle(Collections.singletonMap("avatar_preset", ""), "Photo uploaded. Select Profile photo to use it.", false);
+            } else restoreFeatured();
         }));
     }
 
     private void render() {
         removeAllViews();
         if (!profile.socialUpdateAvailable) {
-            ProfilePresentation.add(this, ProfilePresentation.text(host, "Profile appearance and sharing are unavailable.",
-                    12, AppearanceTheme.secondaryText(host), false), 10);
+            showPhotoFallback("Profile appearance and sharing are unavailable.");
             return;
         }
-        TextView appearance = ProfilePresentation.text(host, "Appearance", 14, AppearanceTheme.primaryText(host), true);
-        ProfilePresentation.add(this, appearance, 18);
-        addRow("Mascot avatar", ProfilePresentation.Avatar.from(profile.avatarPreset).label, this::showAvatarChoices);
-        addRow("Banner", ProfilePresentation.Banner.from(profile.bannerPreset).label, this::showBannerChoices);
-        addRow("Profile accent", ProfilePresentation.accentLabel(profile.accentPreset), this::showAccentChoices);
+        heading("Appearance");
+        addMenu("Avatar", ProfilePresentation.Avatar.from(profile.avatarPreset).label, ProfileGlyph.Kind.IDENTITY,
+                this::showAvatarChoices);
+        addMenu("Banner", bannerLabel(banner()), ProfileGlyph.Kind.BANNER,
+                this::showBannerChoices);
+        addMenu("Accent", ProfilePresentation.accentLabel(profile.accentPreset), ProfileGlyph.Kind.PALETTE,
+                this::showAccentChoices);
 
-        TextView sharing = ProfilePresentation.text(host, "Public profile", 14, AppearanceTheme.primaryText(host), true);
-        ProfilePresentation.add(this, sharing, 18);
-        addRow("Activity and mutual creators", "Choose what members can see", this::showVisibilityChoices);
-        if (member != null) {
-            addRow("Profile privacy", "Set an audience for each tab and relationship list", this::showPrivacy);
-            addRow("Sync bookmarks", member.bookmarkSync ? "On" : "Off", this::showBookmarkSync);
+        heading("Sharing and privacy");
+        addMenu("Featured creators", profile.featuredCreators.size() + "/" + ProfileFeaturedPicker.LIMIT + " selected",
+                ProfileGlyph.Kind.CREATORS, this::loadFeaturedChoices);
+        int count = profile.sharedCollections.size();
+        addMenu("Shared collections", count == 0 ? "Preview and share Library collections" : count + " published",
+                ProfileGlyph.Kind.COLLECTIONS, this::loadCollectionChoices);
+        if (visibility != null) {
+            addMenu("Profile privacy", "Set who can see each tab and relationship list", ProfileGlyph.Kind.LOCK,
+                    this::showPrivacy);
+            addMenu("Bookmark sync", bookmarkSync ? "On · Watch Later syncs to your account" : "Off",
+                    ProfileGlyph.Kind.SAVED, this::showBookmarkSync);
         }
-        addRow("Featured creators", profile.featuredCreators.size() + " of " + MAX_FEATURED_CREATORS + " selected",
-                this::loadFeaturedChoices);
-        int published = profile.sharedCollections.size();
-        addRow("Shared collections", published == 0 ? "Choose a video collection to publish" : published + " published",
-                this::loadCollectionChoices);
+        addMenu("Activity and mutual creators", "Manage profile counts and mutual favorites", ProfileGlyph.Kind.PUBLIC,
+                this::showVisibilityChoices);
     }
 
-    private void addRow(String title, String value, Runnable action) {
+    private void showPhotoFallback(String message) {
+        addView(secondary(message));
+        TextView photo = ProfilePresentation.action(host, "Upload profile photo", accent(), false);
+        photo.setOnClickListener(v -> { if (canOpen()) upload.run(); });
+        ProfilePresentation.add(this, photo, 8);
+    }
+
+    private void heading(String title) {
+        TextView label = ProfilePresentation.text(host, title, 16, AppearanceTheme.primaryText(host), true);
+        ViewCompat.setAccessibilityHeading(label, true);
+        ProfilePresentation.add(this, label, getChildCount() == 0 ? 0 : 19);
+    }
+
+    private void addMenu(String title, String summary, ProfileGlyph.Kind icon, Runnable open) {
+        View row = row(title, summary, icon, "›", false, () -> {
+            if (canOpen() && !working) open.run();
+        });
+        ProfilePresentation.add(this, row, 7);
+    }
+
+    private LinearLayout row(String title, String detail, ProfileGlyph.Kind icon, String end,
+                             boolean selected, Runnable tap) {
         LinearLayout row = new LinearLayout(host);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(dp(48));
-        row.setPadding(dp(11), dp(6), dp(11), dp(6));
-        row.setBackground(ProfilePresentation.panel(host, AppearanceTheme.outline(host)));
-        LinearLayout labels = new LinearLayout(host);
-        labels.setOrientation(VERTICAL);
-        labels.addView(ProfilePresentation.text(host, title, 13, AppearanceTheme.primaryText(host), true));
-        labels.addView(ProfilePresentation.text(host, value, 12, AppearanceTheme.secondaryText(host), false));
-        row.addView(labels, new LayoutParams(0, -2, 1f));
-        row.addView(ProfilePresentation.text(host, "›", 22, AppearanceTheme.mutedText(host), false));
-        row.setOnClickListener(v -> { if (!working && current.getAsBoolean()) action.run(); });
+        row.setMinimumHeight(dp(60));
+        row.setPadding(dp(12), dp(9), dp(12), dp(9));
+        row.setBackground(ProfilePresentation.panel(host, selected ? accent() : AppearanceTheme.outline(host)));
+        ImageView glyph = new ImageView(host);
+        glyph.setImageDrawable(new ProfileGlyph(icon, accent()));
+        glyph.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.addView(glyph, new LayoutParams(dp(23), dp(23)));
+        LinearLayout copy = new LinearLayout(host);
+        copy.setOrientation(VERTICAL);
+        LayoutParams labels = new LayoutParams(0, -2, 1f);
+        labels.setMarginStart(dp(12));
+        labels.setMarginEnd(dp(8));
+        row.addView(copy, labels);
+        copy.addView(ProfilePresentation.text(host, title, 15, AppearanceTheme.primaryText(host), true));
+        copy.addView(secondary(detail));
+        TextView marker = ProfilePresentation.text(host, end, 21, ProfilePresentation.highlight(accent()), true);
+        marker.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.addView(marker);
+        row.setSelected(selected);
+        row.setFocusable(true);
+        row.setContentDescription(title + ", " + detail + (selected ? ", selected" : ""));
+        row.setOnClickListener(v -> tap.run());
         ZeroChillMotion.installPressFeedback(row);
-        ProfilePresentation.add(this, row, 6);
+        return row;
     }
 
     private void showAvatarChoices() {
-        ScrollView scroll = new ScrollView(host);
-        LinearLayout choices = choicesPanel(scroll);
-        int accent = ProfilePresentation.accent(host, profile.accentPreset);
-        for (ProfilePresentation.Avatar preset : ProfilePresentation.Avatar.values()) {
-            View art = ProfilePresentation.avatar(host, preset, accent, "", profile.avatarPath);
-            addChoice(choices, art, preset.label, 48, 48, preset.id.equals(profile.avatarPreset), () ->
-                    saveStyle(Collections.singletonMap("avatar_preset", preset.id), "Couldn't update the profile avatar."));
+        ProfileEditorPage page = page("Avatar");
+        ProfileEditorPage.Preview live = preview(page);
+        ProfilePresentation.Avatar[] choice = {ProfilePresentation.Avatar.from(profile.avatarPreset)};
+        updatePreview(live, choice[0], banner(), accent());
+
+        LinearLayout line = null;
+        List<LinearLayout> tiles = new ArrayList<>();
+        ProfilePresentation.Avatar[] presets = ProfilePresentation.Avatar.values();
+        for (int i = 0; i < presets.length; i++) {
+            if (i % 2 == 0) {
+                line = new LinearLayout(host);
+                ProfilePresentation.add(page.body, line, 8);
+            }
+            ProfilePresentation.Avatar preset = presets[i];
+            LinearLayout tile = visualChoice(preset.label,
+                    ProfilePresentation.avatar(host, preset, accent(), owner, profile.avatarPath), 88, 88);
+            LayoutParams params = new LayoutParams(0, -2, 1f);
+            if (i % 2 == 1) params.setMarginStart(dp(8));
+            line.addView(tile, params);
+            tiles.add(tile);
+            tile.setOnClickListener(v -> {
+                choice[0] = preset;
+                selectVisual(tiles, presets, preset);
+                updatePreview(live, preset, banner(), accent());
+            });
         }
-        showChoices("Mascot avatar", scroll);
+        selectVisual(tiles, presets, choice[0]);
+        TextView uploadPhoto = ProfilePresentation.action(host, "Upload profile photo", accent(), false);
+        ProfilePresentation.add(page.body, uploadPhoto, 12);
+        uploadPhoto.setOnClickListener(v -> {
+            if (!canOpen() || working) return;
+            close();
+            upload.run();
+        });
+        page.action("Apply avatar", accent(), true, () -> applyStyle("avatar_preset", choice[0].id, profile.avatarPreset));
+        push(page);
     }
 
     private void showBannerChoices() {
-        ScrollView scroll = new ScrollView(host);
-        LinearLayout choices = choicesPanel(scroll);
-        for (ProfilePresentation.Banner preset : ProfilePresentation.Banner.values()) {
+        ProfileEditorPage page = page("Banner");
+        ProfileEditorPage.Preview live = preview(page);
+        ProfilePresentation.Banner[] choice = {banner()};
+        updatePreview(live, avatar(), choice[0], accent());
+        List<LinearLayout> tiles = new ArrayList<>();
+        ProfilePresentation.Banner[] presets = ProfilePresentation.Banner.values();
+        for (ProfilePresentation.Banner preset : presets) {
             ProfilePresentation.BannerArt art = new ProfilePresentation.BannerArt(host);
-            art.setStyle(preset, ProfilePresentation.accent(host, profile.accentPreset));
-            addChoice(choices, art, preset.label, 76, 40, preset.id.equals(profile.bannerPreset), () ->
-                    saveStyle(Collections.singletonMap("banner_preset", preset.id), "Couldn't update the profile banner."));
+            art.setStyle(preset, accent());
+            if (preset == ProfilePresentation.Banner.DEFAULT) art.setVisibility(INVISIBLE);
+            LinearLayout tile = visualChoice(bannerLabel(preset), art, -1, 74);
+            tiles.add(tile);
+            ProfilePresentation.add(page.body, tile, 8);
+            tile.setOnClickListener(v -> {
+                choice[0] = preset;
+                selectVisual(tiles, presets, preset);
+                updatePreview(live, avatar(), preset, accent());
+            });
         }
-        showChoices("Profile banner", scroll);
+        selectVisual(tiles, presets, choice[0]);
+        page.action("Apply banner", accent(), true, () -> applyStyle("banner_preset", choice[0].id, profile.bannerPreset));
+        push(page);
     }
 
     private void showAccentChoices() {
-        ScrollView scroll = new ScrollView(host);
-        LinearLayout choices = choicesPanel(scroll);
-        addAccentChoice(choices, "", "Use Appearance", AppearanceTheme.accent(host));
-        for (AppearanceTheme.Accent accent : AppearanceTheme.Accent.values()) {
-            addAccentChoice(choices, accent.name().toLowerCase(Locale.ROOT), accent.label, accent.color);
+        ProfileEditorPage page = page("Accent");
+        ProfileEditorPage.Preview live = preview(page);
+        String[] choice = {profile.accentPreset};
+        updatePreview(live, avatar(), banner(), accent());
+        Map<String, TextView> swatches = new LinkedHashMap<>();
+        TextView apply = page.action("Apply accent", accent(), true,
+                () -> applyStyle("accent_preset", choice[0], profile.accentPreset));
+        LinearLayout line = null;
+        AppearanceTheme.Accent[] accents = AppearanceTheme.Accent.values();
+        for (int index = 0; index <= accents.length; index++) {
+            if (index % 2 == 0) {
+                line = new LinearLayout(host);
+                ProfilePresentation.add(page.body, line, 8);
+            }
+            AppearanceTheme.Accent option = index == 0 ? null : accents[index - 1];
+            String id = option == null ? "" : option.name().toLowerCase(Locale.ROOT);
+            String label = option == null ? "Use Appearance" : option.label;
+            int color = option == null ? AppearanceTheme.accent(host) : option.color;
+            TextView swatch = ProfilePresentation.action(host, label, color, false);
+            GradientDrawable dot = new GradientDrawable();
+            dot.setColor(color);
+            dot.setShape(GradientDrawable.OVAL);
+            dot.setBounds(0, 0, dp(21), dp(21));
+            swatch.setCompoundDrawablesRelative(dot, null, null, null);
+            swatch.setCompoundDrawablePadding(dp(6));
+            swatch.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            LayoutParams params = new LayoutParams(0, -1, 1f);
+            if (index % 2 == 1) params.setMarginStart(dp(8));
+            line.addView(swatch, params);
+            swatches.put(id, swatch);
+            swatch.setOnClickListener(v -> {
+                choice[0] = id;
+                styleSwatches(swatches, id, color);
+                updatePreview(live, avatar(), banner(), color);
+                ProfilePresentation.styleAction(host, apply, color, true);
+            });
         }
-        showChoices("Profile accent", scroll);
+        if (line.getChildCount() == 1) line.addView(new View(host), new LayoutParams(0, 1, 1f));
+        styleSwatches(swatches, choice[0], accent());
+        push(page);
     }
 
-    private void addAccentChoice(LinearLayout choices, String id, String label, int color) {
-        View swatch = new View(host);
-        GradientDrawable fill = new GradientDrawable();
-        fill.setShape(GradientDrawable.OVAL);
-        fill.setColor(color);
-        swatch.setBackground(fill);
-        addChoice(choices, swatch, label, 26, 26, id.equals(profile.accentPreset), () ->
-                saveStyle(Collections.singletonMap("accent_preset", id), "Couldn't update the profile accent."));
+    private void styleSwatches(Map<String, TextView> swatches, String selected, int color) {
+        for (Map.Entry<String, TextView> entry : swatches.entrySet()) {
+            TextView swatch = entry.getValue();
+            boolean checked = entry.getKey().equalsIgnoreCase(selected);
+            ProfilePresentation.styleAction(host, swatch, color, checked);
+            swatch.setSelected(checked);
+            swatch.setContentDescription(swatch.getText() + (checked ? ", selected" : ""));
+        }
     }
 
-    private LinearLayout choicesPanel(ScrollView scroll) {
-        LinearLayout choices = new LinearLayout(host);
-        choices.setOrientation(VERTICAL);
-        choices.setPadding(dp(16), 0, dp(16), dp(8));
-        scroll.addView(choices);
-        return choices;
+    private LinearLayout visualChoice(String label, View art, int width, int height) {
+        LinearLayout tile = new LinearLayout(host);
+        tile.setOrientation(VERTICAL);
+        tile.setPadding(dp(5), dp(5), dp(5), dp(6));
+        tile.setFocusable(true);
+        tile.addView(ProfileEditorPage.artwork(host, art, width, height), new LayoutParams(-1, -2));
+        TextView caption = ProfilePresentation.text(host, label, 14, AppearanceTheme.primaryText(host), true);
+        caption.setGravity(Gravity.CENTER);
+        ProfilePresentation.add(tile, caption, 4);
+        ZeroChillMotion.installPressFeedback(tile);
+        return tile;
     }
 
-    private void addChoice(LinearLayout choices, View art, String label, int width, int height,
-            boolean selected, Runnable choose) {
-        LinearLayout row = new LinearLayout(host);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(dp(52));
-        row.setPadding(dp(7), dp(3), dp(7), dp(3));
-        if (selected) row.setBackground(ProfilePresentation.panel(host, AppearanceTheme.accent(host)));
-        art.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        FrameLayout artwork = new FrameLayout(host);
-        artwork.addView(art, new FrameLayout.LayoutParams(dp(width), dp(height), Gravity.CENTER));
-        row.addView(artwork, new LayoutParams(dp(80), dp(Math.max(42, height))));
-        TextView name = ProfilePresentation.text(host, label, 14, AppearanceTheme.primaryText(host), true);
-        name.setPadding(dp(10), 0, 0, 0);
-        row.addView(name, new LayoutParams(0, -2, 1f));
-        row.setSelected(selected);
-        row.setOnClickListener(v -> {
-            close();
-            if (!selected && current.getAsBoolean()) choose.run();
-        });
-        ZeroChillMotion.installPressFeedback(row);
-        ProfilePresentation.add(choices, row, 3);
+    private <T extends Enum<T>> void selectVisual(List<LinearLayout> tiles, T[] options, T selected) {
+        for (int i = 0; i < options.length; i++) {
+            LinearLayout tile = tiles.get(i);
+            boolean checked = options[i] == selected;
+            TextView caption = (TextView) tile.getChildAt(1);
+            tile.setSelected(checked);
+            tile.setBackground(ProfilePresentation.panel(host, checked ? accent() : AppearanceTheme.outline(host)));
+            caption.setTextColor(checked ? ProfilePresentation.highlight(accent()) : AppearanceTheme.primaryText(host));
+            tile.setContentDescription(caption.getText() + (checked ? ", selected" : ""));
+        }
     }
 
-    private void showChoices(String title, ScrollView scroll) {
-        ZeroChillDialog.Builder builder = new ZeroChillDialog.Builder(host).bottom();
-        builder.setTitle(title);
-        builder.setView(scroll);
-        builder.setNegativeButton("Close", null);
-        activeDialog = builder.show();
+    private ProfileEditorPage.Preview preview(ProfileEditorPage page) {
+        page.describe("Profile preview");
+        ProfileEditorPage.Preview preview = new ProfileEditorPage.Preview(host,
+                SocialUi.name(profile.displayName, profile.username), profile.username);
+        ProfilePresentation.add(page.body, preview, 7);
+        return preview;
+    }
+
+    private void updatePreview(ProfileEditorPage.Preview view, ProfilePresentation.Avatar avatar,
+                               ProfilePresentation.Banner banner, int accent) {
+        view.style(avatar, banner, accent, owner, profile.avatarPath);
+    }
+
+    private void applyStyle(String field, String choice, String currentValue) {
+        if (working || !canOpen()) return;
+        close();
+        if (!choice.equalsIgnoreCase(currentValue)) {
+            saveStyle(Collections.singletonMap(field, choice), "Couldn't update the profile " + field.replace("_preset", "") + ".", false);
+        }
     }
 
     private void showVisibilityChoices() {
@@ -223,217 +430,374 @@ final class ProfileSharingEditor extends LinearLayout {
                 profile.favoriteCreatorCount != null, profile.shareMutualCreators};
         boolean[] checked = original.clone();
         String[] fields = {"show_comments", "show_reactions", "show_favorite_creators", "share_mutual_creators"};
-        ZeroChillDialog.Builder builder = new ZeroChillDialog.Builder(host).bottom();
-        builder.setTitle("Public profile visibility");
-        builder.setMultiChoiceItems(new String[]{"Show comment count", "Show reaction count", "Show favorite creator count",
-                "Show mutual favorite creators"}, checked, (dialog, which, value) -> checked[which] = value);
-        builder.setNegativeButton("Cancel", null);
-        builder.setPositiveButton("Save", (dialog, which) -> {
+        String[] titles = {"Comment count", "Reaction count", "Favorite creator count", "Mutual favorite creators"};
+        ProfileEditorPage page = page("Profile activity");
+        page.describe("Choose which counts and mutual creator highlights appear on your profile.");
+        for (int i = 0; i < fields.length; i++) {
+            final int index = i;
+            ZeroChillCheckBox box = new ZeroChillCheckBox(host);
+            box.setText(titles[i]);
+            box.setMinimumHeight(dp(52));
+            box.setTextColor(AppearanceTheme.primaryText(host));
+            box.setChecked(checked[i]);
+            box.setOnCheckedChangeListener((button, value) -> checked[index] = value);
+            ProfilePresentation.add(page.body, box, 6);
+        }
+        page.action("Save activity", accent(), true, () -> {
             Map<String, Object> changes = new LinkedHashMap<>();
             for (int i = 0; i < fields.length; i++) {
                 if (original[i] != checked[i]) changes.put(fields[i], checked[i]);
             }
-            saveStyle(changes, "Couldn't update profile visibility.");
+            close();
+            saveStyle(changes, "Couldn't update profile visibility.", true);
         });
-        activeDialog = builder.show();
+        push(page);
     }
 
     private void showPrivacy() {
-        String[] sections = {"creators", "liked", "saved", "collections", "relationships"};
-        String[] names = {"Creators", "Liked videos", "Saved videos", "Collections", "Relationships"};
-        String[] items = new String[names.length];
-        for (int i = 0; i < names.length; i++) {
-            String choice = member.visibility.optString(sections[i], "private");
-            items[i] = names[i] + "  ·  " + ("creators".equals(sections[i]) && member.legacyCreatorsShared
-                    ? "Previously shared highlights" : audienceLabel(choice));
+        ProfileEditorPage page = page("Profile privacy");
+        refreshPrivacyPage = () -> {
+            page.body.removeAllViews();
+            for (Section section : Section.values()) {
+                String audience = section == Section.CREATORS && legacyCreatorsShared
+                        ? "Previously shared highlights" : audience(section).title;
+                ProfilePresentation.add(page.body, row(section.title, audience + " · " + section.description,
+                        section.icon, "›", false, () -> {
+                            if (!working && canOpen() && visibility != null) showAudience(section);
+                        }), 8);
+            }
+        };
+        refreshPrivacyPage.run();
+        push(page);
+    }
+
+    private Audience audience(Section section) {
+        return Audience.from(visibility.optString(section.key, "private"));
+    }
+
+    private void showAudience(Section section) {
+        ProfileEditorPage page = page(section.title + " audience");
+        page.describe(section.description + ".");
+        if (section == Section.CREATORS && legacyCreatorsShared) {
+            page.describe("Your previously shared highlights keep their current visibility until you choose an audience.");
         }
-        ZeroChillDialog.Builder builder = new ZeroChillDialog.Builder(host).bottom();
-        builder.setTitle("Profile privacy");
-        builder.setItems(items, (dialog, which) -> showAudience(names[which], sections[which]));
-        builder.setNegativeButton("Close", null);
-        activeDialog = builder.show();
-    }
-
-    private String audienceLabel(String choice) {
-        if ("everyone".equals(choice)) return "Everyone";
-        if ("friends".equals(choice)) return "Friends only";
-        return "Private";
-    }
-
-    private void showAudience(String name, String section) {
-        if (!current.getAsBoolean()) return;
-        String[] choices = {"everyone", "friends", "private"};
-        String old = member.visibility.optString(section, "private");
-        int selected = "creators".equals(section) && member.legacyCreatorsShared ? -1
-                : "everyone".equals(old) ? 0 : "friends".equals(old) ? 1 : 2;
-        ZeroChillDialog.Builder builder = new ZeroChillDialog.Builder(host).bottom();
-        builder.setTitle(name);
-        builder.setSingleChoiceItems(new String[]{"Everyone on ZEROCHILL", "Friends only", "Private"}, selected, (dialog, index) -> {
-            dialog.dismiss();
-            if (index != selected) savePrivacy(section, choices[index]);
+        Audience original = section == Section.CREATORS && legacyCreatorsShared ? null : audience(section);
+        Audience[] selected = {original};
+        LinearLayout options = new LinearLayout(host);
+        options.setOrientation(VERTICAL);
+        page.body.addView(options);
+        TextView save = page.action("Save audience", accent(), true, () -> {
+            if (selected[0] == null || selected[0] == original) back();
+            else savePrivacy(section.key, selected[0].key, this::back);
         });
-        builder.setNegativeButton("Cancel", null);
-        activeDialog = builder.show();
+        renderAudiences(options, selected, save);
+        push(page);
+    }
+
+    private void renderAudiences(LinearLayout options, Audience[] selected, TextView save) {
+        options.removeAllViews();
+        save.setEnabled(selected[0] != null);
+        save.setAlpha(save.isEnabled() ? 1f : .55f);
+        for (Audience value : Audience.values()) {
+            boolean checked = value == selected[0];
+            ProfilePresentation.add(options, row(value.title, value.description, value.icon, checked ? "✓" : "○",
+                    checked, () -> {
+                        if (working) return;
+                        selected[0] = value;
+                        renderAudiences(options, selected, save);
+                        options.getChildAt(value.ordinal()).requestFocus();
+                    }), 8);
+        }
     }
 
     private void showBookmarkSync() {
-        boolean enable = !member.bookmarkSync;
-        ZeroChillDialog.Builder builder = new ZeroChillDialog.Builder(host).bottom();
-        builder.setTitle(enable ? "Turn on bookmark sync?" : "Turn off bookmark sync?");
-        builder.setMessage(enable
-                ? "Sync supported videos you save to Watch Later from now on. Existing device-only bookmarks stay local. Use Saved privacy to choose who can see synced bookmarks."
-                : "Your device's Watch Later list remains available in Library.");
-        builder.setNegativeButton("Cancel", null);
-        builder.setPositiveButton(enable ? "Turn on" : "Turn off", (dialog, which) -> savePrivacy("bookmark_sync", enable));
-        activeDialog = builder.show();
+        boolean enabled = bookmarkSync;
+        ProfileEditorPage page = page("Bookmark sync");
+        page.describe("Keep Watch Later in sync across devices signed in to your ZEROCHILL account.");
+        addSyncDetail(page, "Synced to your account",
+                "Supported video saves and removals sync while this setting is on. Your account stores bookmark titles, links and available thumbnails.",
+                ProfileGlyph.Kind.SAVED);
+        addSyncDetail(page, "On this device",
+                "Existing device-only bookmarks, unsupported saves, downloads and watch history stay on this device.",
+                ProfileGlyph.Kind.LOCK);
+        page.describe("Saved videos privacy controls who can see synced bookmarks on your profile. Your local Watch Later list stays in Library when sync is off.");
+        page.action(enabled ? "Turn off bookmark sync" : "Turn on bookmark sync", accent(), true,
+                () -> savePrivacy("bookmark_sync", !enabled, this::back));
+        push(page);
     }
 
-    private void savePrivacy(String field, Object value) {
+    private void addSyncDetail(ProfileEditorPage page, String title, String text, ProfileGlyph.Kind icon) {
+        LinearLayout detail = new LinearLayout(host);
+        detail.setOrientation(VERTICAL);
+        detail.setPadding(dp(14), dp(12), dp(14), dp(12));
+        detail.setBackground(ProfilePresentation.panel(host, AppearanceTheme.outline(host)));
+        TextView heading = page.label(title, 14, true);
+        ProfileGlyph glyph = new ProfileGlyph(icon, accent());
+        glyph.setBounds(0, 0, dp(19), dp(19));
+        heading.setCompoundDrawablesRelative(glyph, null, null, null);
+        heading.setCompoundDrawablePadding(dp(7));
+        detail.addView(heading);
+        ProfilePresentation.add(detail, page.secondary(text), 5);
+        ProfilePresentation.add(page.body, detail, 10);
+    }
+
+    private void savePrivacy(String field, Object value, Runnable done) {
         if (!beginWork()) return;
-        JSONObject changes = new JSONObject();
-        try {
-            changes.put(field, value);
-        } catch (org.json.JSONException error) {
-            working = false;
-            return;
-        }
+        JSONObject changes = new JSONObject(Collections.singletonMap(field, value));
         MemberProfileRepository.savePrivacy(host, changes, (ok, error) -> host.runOnUiThread(() -> {
             if (!current.getAsBoolean()) return;
             working = false;
             if (error == null && Boolean.TRUE.equals(ok)) {
+                if ("bookmark_sync".equals(field)) {
+                    bookmarkSync = Boolean.TRUE.equals(value);
+                } else if (visibility != null) {
+                    Map<String, Object> updated = new LinkedHashMap<>();
+                    for (Section section : Section.values()) updated.put(section.key, visibility.optString(section.key, "private"));
+                    updated.put(field, value);
+                    visibility = new JSONObject(updated);
+                    if ("creators".equals(field)) legacyCreatorsShared = false;
+                }
+                if (profile != null) render();
+                if (refreshPrivacyPage != null && visibility != null) refreshPrivacyPage.run();
+                done.run();
                 if (onPrivacyChanged != null) onPrivacyChanged.run();
             } else showError(error, "Couldn't update profile privacy.");
         }));
     }
 
     private void loadFeaturedChoices() {
-        working = true;
+        if (!beginWork()) return;
         Context app = host.getApplicationContext();
         LOCAL_READS.execute(() -> {
             List<NativeContentItem> favorites = CreatorCatalog.rawFavorites(app);
             host.runOnUiThread(() -> {
                 if (!current.getAsBoolean()) return;
                 working = false;
-                showFeaturedChoices(favorites);
+                if (editing) showFeaturedChoices(favorites);
             });
         });
     }
 
     private void showFeaturedChoices(List<NativeContentItem> favorites) {
-        LinkedHashMap<String, ZeroChillSocialRepository.SharedCreator> choices = new LinkedHashMap<>();
-        LinkedHashSet<String> selected = new LinkedHashSet<>();
-        for (ZeroChillSocialRepository.SharedCreator creator : profile.featuredCreators) {
-            choices.put(creator.key, creator);
-            selected.add(creator.key);
-        }
-        favorites.sort(java.util.Comparator.comparing(item -> item.title, String.CASE_INSENSITIVE_ORDER));
-        for (NativeContentItem favorite : favorites) {
-            String key = CreatorFavoriteStore.key(favorite);
-            if (key.isEmpty()) continue;
-            JSONObject value = new JSONObject();
-            try { value.put("creator_key", key).put("creator_name", favorite.title); }
-            catch (org.json.JSONException ignored) { continue; }
-            choices.putIfAbsent(key, new ZeroChillSocialRepository.SharedCreator(value, favorite));
-        }
-        ArrayList<ZeroChillSocialRepository.SharedCreator> rows = new ArrayList<>(choices.values());
-        if (rows.isEmpty()) {
-            ZeroChillToast.makeText(host, "Favorite a creator to feature their profile.", ZeroChillToast.LENGTH_SHORT).show();
-            return;
-        }
-        String[] labels = new String[rows.size()];
-        boolean[] checked = new boolean[rows.size()];
-        for (int i = 0; i < rows.size(); i++) {
-            ZeroChillSocialRepository.SharedCreator creator = rows.get(i);
-            labels[i] = creator.name.isEmpty() ? creator.key : creator.name;
-            checked[i] = selected.contains(creator.key);
-        }
-        ZeroChillDialog.Builder builder = new ZeroChillDialog.Builder(host).bottom();
-        builder.setTitle("Feature up to " + MAX_FEATURED_CREATORS + " creators");
-        builder.setMultiChoiceItems(labels, checked, (dialog, i, value) -> {
-            String key = rows.get(i).key;
-            if (!value) selected.remove(key);
-            else if (selected.size() < MAX_FEATURED_CREATORS) selected.add(key);
-            else {
-                checked[i] = false;
-                ((AlertDialog) dialog).getListView().setItemChecked(i, false);
-            }
-        });
-        builder.setNegativeButton("Cancel", null);
-        builder.setPositiveButton("Save", (dialog, which) -> {
+        ProfileFeaturedPicker picker = new ProfileFeaturedPicker(host, profile.featuredCreators, favorites,
+                accent(), this::back, featuredDraft);
+        featuredDraft = null;
+        featuredPicker = picker;
+        picker.page.action("Save featured creators", accent(), true, () -> {
             if (!beginWork()) return;
-            ArrayList<ZeroChillSocialRepository.SharedCreator> featured = new ArrayList<>();
-            for (String key : selected) featured.add(choices.get(key));
-            ZeroChillSocialRepository.saveFeaturedCreators(host, featured, result("Couldn't update featured creators."));
+            List<ZeroChillSocialRepository.SharedCreator> selection = picker.selection();
+            ZeroChillSocialRepository.saveFeaturedCreators(host, selection, result("Couldn't update featured creators.", this::close, true));
         });
-        activeDialog = builder.show();
+        push(picker.page);
     }
 
     private void loadCollectionChoices() {
-        working = true;
+        if (!beginWork()) return;
         Context app = host.getApplicationContext();
         LOCAL_READS.execute(() -> {
-            List<MediaCollectionStore.Group> local = MediaCollectionStore.load(app);
+            List<MediaCollectionStore.Preview> local = MediaCollectionStore.previews(app);
             host.runOnUiThread(() -> {
                 if (!current.getAsBoolean()) return;
                 working = false;
-                showCollectionChoices(local);
+                if (editing) showCollectionChoices(local);
             });
         });
     }
 
-    private void showCollectionChoices(List<MediaCollectionStore.Group> local) {
-        LinkedHashMap<String, MediaCollectionStore.Group> localById = new LinkedHashMap<>();
-        LinkedHashMap<String, String> names = new LinkedHashMap<>();
-        LinkedHashSet<String> published = new LinkedHashSet<>();
-        for (ZeroChillSocialRepository.SharedCollection collection : profile.sharedCollections) {
-            names.put(collection.id, collection.name);
-            published.add(collection.id);
+    private void showCollectionChoices(List<MediaCollectionStore.Preview> local) {
+        ProfileEditorPage page = page("Shared collections");
+        page.describe("Preview a collection before sharing it. Collections privacy controls who can see published copies.");
+        page.describe("If you haven't set a Collections audience, publishing makes shared collections visible to signed-in members.");
+        Map<String, ZeroChillSocialRepository.SharedCollection> shared = new LinkedHashMap<>();
+        for (ZeroChillSocialRepository.SharedCollection collection : profile.sharedCollections) shared.put(collection.id, collection);
+        for (MediaCollectionStore.Preview preview : local) {
+            ZeroChillSocialRepository.SharedCollection published = shared.remove(preview.group.id);
+            collectionCard(page, preview.group.name, preview.images, published,
+                    () -> loadCollectionPreview(preview.group, published));
         }
-        for (MediaCollectionStore.Group group : local) {
-            localById.put(group.id, group);
-            names.putIfAbsent(group.id, group.name);
+        for (ZeroChillSocialRepository.SharedCollection published : shared.values()) {
+            List<String> thumbnails = new ArrayList<>();
+            for (SocialVideoReference video : published.videos) {
+                if (thumbnails.size() == 3) break;
+                thumbnails.add(video.thumbnailUrl);
+            }
+            collectionCard(page, published.name, thumbnails, published,
+                    () -> showCollectionPreview(published.name, null, published, published.videos));
         }
-        if (names.isEmpty()) {
-            ZeroChillToast.makeText(host, "Create a video collection in Library first.", ZeroChillToast.LENGTH_SHORT).show();
-            return;
-        }
-        ArrayList<String> ids = new ArrayList<>(names.keySet());
-        String[] labels = new String[ids.size()];
-        for (int i = 0; i < ids.size(); i++) {
-            String id = ids.get(i);
-            labels[i] = names.get(id) + (published.contains(id) ? "  ·  Published" : "  ·  Private");
-        }
-        ZeroChillDialog.Builder builder = new ZeroChillDialog.Builder(host).bottom();
-        builder.setTitle("Share a video collection");
-        builder.setItems(labels, (dialog, i) -> {
-            String id = ids.get(i);
-            confirmCollection(id, names.get(id), localById.get(id), published.contains(id));
-        });
-        builder.setNegativeButton("Close", null);
-        activeDialog = builder.show();
+        if (local.isEmpty() && shared.isEmpty()) page.describe("Create a video collection in Library to share it here.");
+        push(page);
     }
 
-    private void confirmCollection(String id, String name, MediaCollectionStore.Group local, boolean published) {
-        if (!current.getAsBoolean()) return;
-        ZeroChillDialog.Builder builder = new ZeroChillDialog.Builder(host).bottom();
-        builder.setTitle(name);
-        builder.setMessage(local == null
-                ? "This collection is published on your profile. You can remove it here."
-                : "Publishing shares a copy of this collection with up to 20 supported videos. You can update or remove the copy anytime.");
-        builder.setNegativeButton("Cancel", null);
-        if (local != null) builder.setPositiveButton(published ? "Update copy" : "Publish", (dialog, which) -> {
-            if (beginWork()) ZeroChillSocialRepository.publishCollection(host, local, result("Couldn't publish this collection."));
-        });
-        if (published) builder.setNeutralButton("Remove from profile", (dialog, which) -> {
-            if (beginWork()) ZeroChillSocialRepository.unpublishCollection(host, id, result("Couldn't remove this collection."));
-        });
-        activeDialog = builder.show();
+    private void collectionCard(ProfileEditorPage page, String name, List<String> photos,
+                                ZeroChillSocialRepository.SharedCollection published, Runnable open) {
+        LinearLayout card = new LinearLayout(host);
+        card.setOrientation(VERTICAL);
+        card.setPadding(dp(8), dp(8), dp(8), dp(7));
+        card.setBackground(ProfilePresentation.panel(host, AppearanceTheme.outline(host)));
+        LinearLayout covers = new LinearLayout(host);
+        for (int i = 0; i < 3; i++) {
+            LayoutParams slot = new LayoutParams(0, dp(67), 1f);
+            if (i > 0) slot.setMarginStart(dp(3));
+            covers.addView(thumbnail(i < photos.size() ? photos.get(i) : "", ""), slot);
+        }
+        card.addView(covers);
+        String status = published == null ? "Private · On this device"
+                : "Published" + (visibility == null ? "" : " · " + audience(Section.COLLECTIONS).title);
+        LinearLayout summary = new LinearLayout(host);
+        summary.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout labels = new LinearLayout(host);
+        labels.setOrientation(VERTICAL);
+        labels.addView(page.label(name, 16, true));
+        labels.addView(secondary(status));
+        summary.addView(labels, new LayoutParams(0, -2, 1f));
+        TextView preview = page.label("Preview ›", 13, true);
+        preview.setTextColor(ProfilePresentation.highlight(accent()));
+        preview.setPadding(dp(6), 0, dp(3), 0);
+        summary.addView(preview);
+        ProfilePresentation.add(card, summary, 8);
+        card.setContentDescription("Preview " + name + ", " + status);
+        card.setFocusable(true);
+        card.setOnClickListener(v -> { if (!working && canOpen()) open.run(); });
+        ZeroChillMotion.installPressFeedback(card);
+        ProfilePresentation.add(page.body, card, 10);
     }
 
-    private void saveStyle(Map<String, Object> changes, String errorMessage) {
+    private ImageView thumbnail(String url, String pageUrl) {
+        ImageView image = new ImageView(host);
+        image.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        image.setBackground(ProfilePresentation.panel(host, AppearanceTheme.outline(host)));
+        image.setClipToOutline(true);
+        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        image.setImageResource(android.R.drawable.ic_media_play);
+        if (url.isEmpty()) {
+            image.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        } else {
+            Object model = url.startsWith("http") ? LibraryHubView.remoteImage(url, pageUrl) : url;
+            Glide.with(host).load(model).centerCrop().placeholder(android.R.drawable.ic_media_play)
+                    .error(android.R.drawable.ic_media_play).into(image);
+        }
+        return image;
+    }
+
+    private void loadCollectionPreview(MediaCollectionStore.Group group, ZeroChillSocialRepository.SharedCollection published) {
+        if (!beginWork()) return;
+        Dialog openedFrom = dialog;
+        Context app = host.getApplicationContext();
+        LOCAL_READS.execute(() -> {
+            List<SocialVideoReference> videos = new ArrayList<>();
+            try {
+                JSONArray rows = ZeroChillSocialRepository.collectionReferences(app, group.id, 21);
+                for (int i = 0; i < rows.length(); i++) {
+                    SocialVideoReference video = SocialVideoReference.fromJson(rows.optJSONObject(i));
+                    if (video != null) videos.add(video);
+                }
+            } catch (org.json.JSONException ignored) { }
+            host.runOnUiThread(() -> {
+                if (!current.getAsBoolean()) return;
+                working = false;
+                if (editing && dialog == openedFrom) showCollectionPreview(group.name, group, published, videos);
+            });
+        });
+    }
+
+    private void showCollectionPreview(String name, MediaCollectionStore.Group local,
+            ZeroChillSocialRepository.SharedCollection published, List<SocialVideoReference> videos) {
+        ProfileEditorPage page = page("Collection preview");
+        ProfilePresentation.add(page.body, page.label(name, 20, true), 0);
+        if (local != null && (videos.isEmpty() || videos.size() > 20)) {
+            page.describe("A shared collection needs 1 to 20 supported videos.");
+        } else if (local != null) {
+            page.describe(videos.size() + (videos.size() == 1 ? " video" : " videos")
+                    + " to share · Your Collections audience applies");
+        } else {
+            page.describe("Published copy · " + videos.size() + (videos.size() == 1 ? " video" : " videos"));
+        }
+        for (SocialVideoReference video : videos.subList(0, Math.min(videos.size(), 20))) {
+            LinearLayout row = new LinearLayout(host);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(6), dp(6), dp(12), dp(6));
+            row.setBackground(ProfilePresentation.panel(host, AppearanceTheme.outline(host)));
+            row.addView(thumbnail(video.thumbnailUrl, video.pageUrl), new LayoutParams(dp(92), dp(56)));
+            LayoutParams titles = new LayoutParams(0, -2, 1f);
+            titles.setMarginStart(dp(12));
+            row.addView(page.label(video.title, 14, true), titles);
+            ProfilePresentation.add(page.body, row, 6);
+        }
+        if (local != null && !videos.isEmpty() && videos.size() <= 20) {
+            page.action(published == null ? "Publish collection" : "Update published copy", accent(), true, () -> {
+                if (beginWork()) ZeroChillSocialRepository.publishCollection(host, local,
+                        result("Couldn't publish this collection.", this::close, true));
+            });
+        }
+        if (published != null) {
+            page.action("Remove from profile", accent(), false, () -> {
+                if (beginWork()) ZeroChillSocialRepository.unpublishCollection(host, published.id,
+                        result("Couldn't remove this collection.", this::close, true));
+            });
+        }
+        push(page);
+    }
+
+    private ProfileEditorPage page(String title) { return new ProfileEditorPage(host, title, this::back, true); }
+
+    private void push(ProfileEditorPage page) {
+        if (!canOpen()) return;
+        pages.push(page);
+        if (dialog == null) {
+            Dialog windowDialog = new Dialog(host, android.R.style.Theme_Material_NoActionBar) {
+                @Override public void onBackPressed() { back(); }
+            };
+            dialog = windowDialog;
+            windowDialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            menu = new FrameLayout(host);
+            Window window = windowDialog.getWindow();
+            window.setBackgroundDrawableResource(android.R.color.transparent);
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                    | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+            menu.setBackgroundColor(AppearanceTheme.background(host));
+            ViewCompat.setOnApplyWindowInsetsListener(menu, (view, insets) -> {
+                Insets safe = insets.getInsets(WindowInsetsCompat.Type.systemBars()
+                        | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime());
+                view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+                return WindowInsetsCompat.CONSUMED;
+            });
+            windowDialog.setContentView(menu);
+            WindowCompat.setDecorFitsSystemWindows(window, false);
+            androidx.core.view.WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(window, menu);
+            bars.setAppearanceLightStatusBars(AppearanceTheme.isLight(host));
+            bars.setAppearanceLightNavigationBars(AppearanceTheme.isLight(host));
+            windowDialog.setOnDismissListener(ignored -> {
+                if (dialog == windowDialog) clearMenu();
+            });
+            showTop();
+            windowDialog.show();
+            window.setLayout(-1, -1);
+            ViewCompat.requestApplyInsets(menu);
+        } else showTop();
+    }
+
+    private void back() {
+        if (pages.size() <= 1) {
+            close();
+        } else {
+            pages.pop();
+            showTop();
+        }
+    }
+
+    private void showTop() {
+        menu.removeAllViews();
+        ProfileEditorPage page = pages.peek();
+        menu.addView(page, new FrameLayout.LayoutParams(-1, -1));
+        page.requestFocus();
+    }
+
+    private void saveStyle(Map<String, Object> changes, String message, boolean refreshDisclosure) {
         if (changes.isEmpty() || !beginWork()) return;
-        ZeroChillSocialRepository.saveProfileStyle(host, changes, result(errorMessage));
+        ZeroChillSocialRepository.saveProfileStyle(host, changes, result(message, () -> {}, refreshDisclosure));
     }
+
+    private boolean canOpen() { return editing && current.getAsBoolean(); }
 
     private boolean beginWork() {
         if (working || !current.getAsBoolean()) return false;
@@ -441,17 +805,16 @@ final class ProfileSharingEditor extends LinearLayout {
         return true;
     }
 
-    private ZeroChillSocialRepository.Callback<Boolean> result(String message) {
+    private ZeroChillSocialRepository.Callback<Boolean> result(String message, Runnable onSuccess, boolean refreshDisclosure) {
         return (ok, error) -> host.runOnUiThread(() -> {
             if (!current.getAsBoolean()) return;
             working = false;
-            if (error != null || !Boolean.TRUE.equals(ok)) {
-                if (getChildCount() == 0 && profile != null) {
-                    render();
-                    onProfile.accept(profile);
-                }
-                showError(error, message);
-            } else load(false);
+            if (error != null || !Boolean.TRUE.equals(ok)) showError(error, message);
+            else {
+                onSuccess.run();
+                load(false);
+                if (refreshDisclosure && onPrivacyChanged != null) onPrivacyChanged.run();
+            }
         });
     }
 
@@ -460,6 +823,16 @@ final class ProfileSharingEditor extends LinearLayout {
         ZeroChillToast.makeText(host, message, ZeroChillToast.LENGTH_LONG).show();
     }
 
-    private int dp(int value) { return ProfilePresentation.dp(host, value); }
+    private TextView secondary(String text) {
+        return ProfilePresentation.text(host, text, 13, AppearanceTheme.secondaryText(host), false);
+    }
 
+    private String bannerLabel(ProfilePresentation.Banner banner) {
+        return banner == ProfilePresentation.Banner.DEFAULT ? "No banner" : banner.label;
+    }
+
+    private ProfilePresentation.Avatar avatar() { return ProfilePresentation.Avatar.from(profile.avatarPreset); }
+    private ProfilePresentation.Banner banner() { return ProfilePresentation.Banner.from(profile.bannerPreset); }
+    private int accent() { return profile == null ? AppearanceTheme.accent(host) : ProfilePresentation.accent(host, profile.accentPreset); }
+    private int dp(int value) { return ProfilePresentation.dp(host, value); }
 }

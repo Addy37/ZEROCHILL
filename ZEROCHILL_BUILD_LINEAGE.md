@@ -2,6 +2,18 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7 Beta 10 candidate
+
+Continue draft PR #516 from approved Beta 9 source
+`09ac973e2a0c2b28389abed5751055a564affe78` on `feature/social-update-7.7`.
+`7.7.0-beta.10` / `7006910` adds the dedicated profile editor, visual appearance
+pickers, searchable featured creators, collection previews, and audience controls.
+Profile browsing remains on the Beta 9 implementation. The candidate uses the
+production package and signer and checks in-place upgrades from stable 7.6.0 and
+the signed Beta 9 APK from run `46531916975`, artifact `15431517634`. Its APK
+SHA-256 is `befdb9870df7db4c5d689ce67c135eb136d106475a36c7c4244a38b733000648`.
+No backend, persisted-data format, signing, or package changes.
+
 ## ZEROCHILL 7.7 Beta 9 candidate
 
 Continue PR #516 from phone-tested Beta 8 source `d3efc44b`. Collection
