@@ -27,8 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 65
     env:
-      APP_VERSION_NAME: '7.7.0-beta.7'
-      APP_VERSION_CODE: '7006907'
+      APP_VERSION_NAME: '7.7.0-beta.8'
+      APP_VERSION_CODE: '7006908'
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
       ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref }}
       ZEROCHILL_V7_TRAFFIC: 'true'
@@ -136,16 +136,16 @@ jobs:
         if: matrix.variant == 'signed'
         with:
           repository: ${{ github.repository }}
-          run-id: '46490829697'
+          run-id: '46495003241'
           github-token: ${{ github.token }}
-          name: ZeroChill-7.7.0-beta.6-signed-6d6b451d6cf8048c51ca5533196130142343166c
-          path: beta6
-      - name: Verify the Beta 6 upgrade baseline
+          name: ZeroChill-7.7.0-beta.7-signed-587583240590cd27d08cf8d12ce5c6ee1b1a3269
+          path: beta7
+      - name: Verify the Beta 7 upgrade baseline
         if: matrix.variant == 'signed'
         run: |
-          (cd beta6 && sha256sum -c SHA256SUMS.txt)
-          test "$(sha256sum beta6/*.apk | cut -d ' ' -f 1)" = 598b7de418f065794261d80a06f6d7fb747d323ca1c81d84a2c8dc277c76161b
-          printf 'BETA6_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$(find beta6 -name '*.apk' -print -quit)" >> "$GITHUB_ENV"
+          (cd beta7 && sha256sum -c SHA256SUMS.txt)
+          test "$(sha256sum beta7/*.apk | cut -d ' ' -f 1)" = 67e23fd4b0b35c9ef17be0b5520e5eadd4e889dfb4820d1321d40a97deed3b1e
+          printf 'BETA7_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$(find beta7 -name '*.apk' -print -quit)" >> "$GITHUB_ENV"
       - name: Enable Android emulator acceleration
         if: matrix.variant == 'signed'
         run: |
@@ -153,7 +153,7 @@ jobs:
             sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Check installation over the signed 7.6.0 and Beta 6 APKs
+      - name: Check installation over the signed 7.6.0 and Beta 7 APKs
         if: matrix.variant == 'signed'
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
@@ -166,7 +166,7 @@ jobs:
           script: |
             python3 tools/verify_release_upgrade.py --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7006000 --disable-emulator-launcher --output upgrade-results/stable
             adb uninstall com.addy37.crazyshitunofficial
-            python3 tools/verify_release_upgrade.py --previous "$BETA6_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7006906 --disable-emulator-launcher --output upgrade-results/beta6
+            python3 tools/verify_release_upgrade.py --previous "$BETA7_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7006907 --disable-emulator-launcher --output upgrade-results/beta7
       - name: Upload test and upgrade evidence
         if: always()
         uses: actions/upload-artifact@v4

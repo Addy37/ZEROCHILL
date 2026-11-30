@@ -14,6 +14,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.ScrollView;
 
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.DataSource;
@@ -37,6 +38,7 @@ final class ProfileGrid extends LinearLayout {
     private static final ExecutorService CACHE = Executors.newSingleThreadExecutor();
     private static final int MAX_REPAIRS = 12;
     private static final int MAX_ARTWORK_READS = 4;
+    private static final int WARM_TARGETS = 6;
 
     static final class RepairBudget {
         private final Set<String> attempted = new HashSet<>();
@@ -51,8 +53,10 @@ final class ProfileGrid extends LinearLayout {
     private final Rect visible = new Rect();
     private final ViewTreeObserver.OnScrollChangedListener scrollListener = this::showVisible;
     private RenderedThumbnailResolver resolver;
-    private boolean active, closed;
-    private int loading;
+    private boolean active, preloading, closed;
+    private int loading, tileCount, columns;
+    private ScrollView viewport;
+    private final int[] location = new int[2], viewportLocation = new int[2];
 
     ProfileGrid(Activity host, boolean collections, RepairBudget budget) {
         this(host, collections, budget, false);
@@ -67,22 +71,40 @@ final class ProfileGrid extends LinearLayout {
         setOrientation(VERTICAL);
     }
 
+    void setViewport(ScrollView scroll) { viewport = scroll; }
+
+    int lastRowHeight() {
+        View row = getChildCount() == 0 ? null : getChildAt(getChildCount() - 1);
+        return row == null ? dp(160) : Math.max(dp(80), row.getHeight());
+    }
+
+    // Append without replacing existing ImageViews or their Glide requests.
     void build(List<ProfileContent.Tile> tiles, Consumer<ProfileContent.Tile> open) {
-        int width = getResources().getConfiguration().screenWidthDp;
-        int columns = collections ? (width >= 590 ? 4 : width >= 440 ? 3 : 2)
-                : (width >= 650 ? 5 : width >= 480 ? 4 : width >= 300 ? 3 : 2);
-        for (int offset = 0; offset < tiles.size(); offset += columns) {
-            LinearLayout row = new LinearLayout(host);
-            addView(row, new LayoutParams(-1, -2));
-            setRowMargins(row, offset == 0 ? 0 : edgeToEdge ? 1 : 7);
-            for (int column = 0; column < columns; column++) {
-                int index = offset + column;
-                View child = index < tiles.size() ? card(tiles.get(index), open) : new View(host);
-                LayoutParams params = new LayoutParams(0, -2, 1f);
-                if (column > 0) params.setMarginStart(dp(edgeToEdge ? 1 : 5));
-                row.addView(child, params);
-            }
+        if (columns == 0) {
+            int width = getResources().getConfiguration().screenWidthDp;
+            columns = collections ? (width >= 590 ? 4 : width >= 440 ? 3 : 2)
+                    : (width >= 650 ? 5 : width >= 480 ? 4 : width >= 300 ? 3 : 2);
         }
+        for (ProfileContent.Tile tile : tiles) {
+            int column = tileCount % columns;
+            LinearLayout row;
+            if (column == 0) {
+                row = new LinearLayout(host);
+                addView(row, new LayoutParams(-1, -2));
+                setRowMargins(row, tileCount == 0 ? 0 : edgeToEdge ? 1 : 7);
+                for (int c = 0; c < columns; c++) {
+                    LayoutParams params = new LayoutParams(0, -2, 1f);
+                    if (c > 0) params.setMarginStart(dp(edgeToEdge ? 1 : 5));
+                    row.addView(new View(host), params);
+                }
+            } else row = (LinearLayout) getChildAt(getChildCount() - 1);
+            View placeholder = row.getChildAt(column);
+            LayoutParams params = (LayoutParams) placeholder.getLayoutParams();
+            row.removeViewAt(column);
+            row.addView(card(tile, open), column, params);
+            tileCount++;
+        }
+        post(this::showVisible);
     }
 
     private void setRowMargins(LinearLayout row, int gap) {
@@ -97,6 +119,10 @@ final class ProfileGrid extends LinearLayout {
         if (!edgeToEdge) {
             card.setBackground(ProfilePresentation.panel(host, AppearanceTheme.outline(host)));
             card.setClipToOutline(true);
+        }
+        if (edgeToEdge && collections && tile.contents != null) {
+            buildAlbum(card, tile, open);
+            return card;
         }
         FrameLayout frame;
         if (edgeToEdge && !collections) {
@@ -150,6 +176,66 @@ final class ProfileGrid extends LinearLayout {
         return card;
     }
 
+    private void buildAlbum(LinearLayout card, ProfileContent.Tile tile, Consumer<ProfileContent.Tile> open) {
+        card.setPadding(dp(6), dp(6), dp(6), dp(8));
+        ProfileTileFrame stack = new ProfileTileFrame(host, 1f);
+        for (int layer = 0; layer < 2; layer++) {
+            View backing = new View(host);
+            GradientDrawable shape = new GradientDrawable();
+            shape.setColor(layer == 0 ? 0xff222931 : 0xff35404a);
+            shape.setCornerRadius(dp(7));
+            backing.setBackground(shape);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -1);
+            lp.setMargins(dp(12 - layer * 5), dp(layer * 5), dp(12 - layer * 5), dp(14 - layer * 5));
+            stack.addView(backing, lp);
+        }
+        LinearLayout mosaic = new LinearLayout(host);
+        mosaic.setOrientation(VERTICAL);
+        GradientDrawable face = new GradientDrawable();
+        face.setColor(0xff131a22);
+        face.setCornerRadius(dp(7));
+        mosaic.setBackground(face);
+        mosaic.setClipToOutline(true);
+        FrameLayout.LayoutParams coverParams = new FrameLayout.LayoutParams(-1, -1);
+        coverParams.topMargin = dp(12);
+        stack.addView(mosaic, coverParams);
+        for (int r = 0; r < 2; r++) {
+            LinearLayout row = new LinearLayout(host);
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, 0, 1f);
+            if (r > 0) rp.topMargin = dp(2);
+            mosaic.addView(row, rp);
+            for (int c = 0; c < 2; c++) {
+                int index = r * 2 + c;
+                ImageView image = new ImageView(host);
+                image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                image.setBackgroundColor(0xff131a22);
+                image.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+                LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(0, -1, 1f);
+                if (c > 0) ip.setMarginStart(dp(2));
+                row.addView(image, ip);
+                if (index < tile.contents.size()) {
+                    ProfileContent.Tile item = tile.contents.get(index);
+                    if (item.media != null) artwork.add(new Artwork(image, item));
+                    else placeholder(image, false, false);
+                } else placeholder(image, false, true);
+            }
+        }
+        card.addView(stack, new LayoutParams(-1, -2));
+        TextView name = ProfilePresentation.text(host, tile.title, 14, AppearanceTheme.primaryText(host), true);
+        name.setMaxLines(2);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        name.setPadding(dp(3), dp(6), dp(3), 0);
+        card.addView(name);
+        String count = tile.contents.size() + (tile.contents.size() == 1 ? " item" : " items");
+        TextView caption = ProfilePresentation.text(host, count, 12, AppearanceTheme.secondaryText(host), false);
+        caption.setPadding(dp(3), dp(2), dp(3), 0);
+        card.addView(caption);
+        card.setContentDescription(tile.title + ", " + count);
+        card.setFocusable(true);
+        card.setOnClickListener(v -> open.accept(tile));
+        ZeroChillMotion.installPressFeedback(card);
+    }
+
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         getViewTreeObserver().addOnScrollChangedListener(scrollListener);
@@ -172,6 +258,12 @@ final class ProfileGrid extends LinearLayout {
         if (value) post(this::showVisible);
     }
 
+    void setPreloading(boolean value) {
+        if (preloading == value) return;
+        preloading = value;
+        if (value) post(this::showVisible);
+    }
+
     void close() {
         if (closed) return;
         closed = true;
@@ -180,11 +272,41 @@ final class ProfileGrid extends LinearLayout {
         awaiting.clear();
     }
 
+    private boolean onscreen(Artwork target) {
+        return active && isShown() && target.image.getLocalVisibleRect(visible);
+    }
+
+    private boolean nearViewport(Artwork target) {
+        if (!active || !isShown() || viewport == null || !viewport.isAttachedToWindow()
+                || target.image.getHeight() == 0) return false;
+        target.image.getLocationInWindow(location);
+        viewport.getLocationInWindow(viewportLocation);
+        int bottom = viewportLocation[1] + viewport.getHeight();
+        return location[1] >= bottom && location[1] <= bottom + 2 * lastRowHeight()
+                && location[0] + target.image.getWidth() > viewportLocation[0]
+                && location[0] < viewportLocation[0] + viewport.getWidth();
+    }
+
+    private boolean eligible(Artwork target) {
+        return onscreen(target) || (!target.warmAttempted && (nearViewport(target)
+                || (preloading && target.warm)));
+    }
+
     private void showVisible() {
-        if (!active || closed || !isShown() || !isAttachedToWindow()) return;
-        for (Artwork target : artwork) {
-            if (loading >= MAX_ARTWORK_READS) return;
-            if (!target.started && target.image.getLocalVisibleRect(visible)) {
+        if ((!active && !preloading) || closed || !isAttachedToWindow()) return;
+        int cap = active ? MAX_ARTWORK_READS : 1;
+        // Visible artwork always wins over look-ahead work.
+        for (int pass = 0; pass < 2; pass++) {
+            for (int index = 0; index < artwork.size(); index++) {
+                if (loading >= cap) return;
+                Artwork target = artwork.get(index);
+                target.warm = index < WARM_TARGETS;
+                boolean visibleNow = onscreen(target);
+                if (target.started || (pass == 0 ? !visibleNow : visibleNow || !eligible(target))) continue;
+                if (!visibleNow && !active && preferredImage(target).isEmpty()) {
+                    target.warmAttempted = true;
+                    continue;
+                }
                 target.started = true;
                 loading++;
                 readArtwork(target);
@@ -229,9 +351,13 @@ final class ProfileGrid extends LinearLayout {
     private void queueRepair(Artwork target, String rejected) {
         if (closed) return;
         NativeContentItem media = target.tile.media;
+        if (!onscreen(target)) {
+            target.warmAttempted = true;
+            finish(target, false);
+            return;
+        }
         finish(target, true);
-        if (!active || !target.image.getLocalVisibleRect(visible)
-                || SocialVideoReference.fromItem(media) == null) return;
+        if (SocialVideoReference.fromItem(media) == null) return;
         List<Artwork> inFlight = awaiting.get(media.url);
         if (inFlight != null) {
             inFlight.add(target);
@@ -253,7 +379,7 @@ final class ProfileGrid extends LinearLayout {
 
     private void load(Artwork target, String poster, boolean cacheOnly, Runnable miss) {
         if (closed) return;
-        if (!active || !target.image.getLocalVisibleRect(visible)) {
+        if (!eligible(target)) {
             finish(target, false);
             return;
         }
@@ -266,6 +392,7 @@ final class ProfileGrid extends LinearLayout {
         target.image.setScaleType(ImageView.ScaleType.CENTER_CROP);
         Glide.with(target.image).load(model).onlyRetrieveFromCache(cacheOnly).dontTransform()
                 .downsample(DownsampleStrategy.AT_MOST).override(dp(256), dp(256))
+                .priority(onscreen(target) ? com.bumptech.glide.Priority.HIGH : com.bumptech.glide.Priority.LOW)
                 .listener(new RequestListener<Drawable>() {
                     @Override public boolean onLoadFailed(GlideException e, Object model, Target<Drawable> glide, boolean first) {
                         target.image.post(miss);
@@ -316,7 +443,7 @@ final class ProfileGrid extends LinearLayout {
     private static final class Artwork {
         final ImageView image;
         final ProfileContent.Tile tile;
-        boolean started, done;
+        boolean started, done, warm, warmAttempted;
         Artwork(ImageView image, ProfileContent.Tile tile) { this.image = image; this.tile = tile; }
     }
 }

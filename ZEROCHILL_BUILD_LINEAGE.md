@@ -2,6 +2,19 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7 Beta 8 candidate
+
+Continue PR #516 from phone-tested Beta 7 source `58758324`. Append profile
+pages automatically near the bottom, retaining existing artwork views. Prepare
+the first page of all authorized tabs and warm up to six artwork targets in
+hidden tabs with one outstanding read per hidden grid; source recovery remains
+visible-only. Collections have stacked four-image covers and full-screen
+browsing. No backend, provider, application ID, signing or persisted data
+changes. Version `7.7.0-beta.8` / `7006908` checks upgrades from stable 7.6.0
+and the exact signed Beta 7 APK. CI and phone acceptance remain pending.
+Beta 7 signed/upgrade and Debug jobs passed; Release failed on
+SocialMediaLifecycleTest (HTTP IOException during setup).
+
 ## ZEROCHILL 7.7 Beta 7 candidate
 
 Continue PR #516 from phone-tested Beta 6 source `6d6b451d`. Creator tiles

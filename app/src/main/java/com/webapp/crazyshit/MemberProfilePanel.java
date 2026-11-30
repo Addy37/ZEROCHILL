@@ -7,6 +7,10 @@ import android.app.Activity;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.app.AlertDialog;
+import android.app.Dialog;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.view.Window;
 import android.content.Intent;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -57,7 +61,8 @@ final class MemberProfilePanel extends LinearLayout {
     private final LinearLayout counts;
     private final TabStrip strip;
     private final PageHost pageHost;
-    private final ViewTreeObserver.OnScrollChangedListener stickyListener = this::updateStickyStrip;
+    private final ViewTreeObserver.OnScrollChangedListener stickyListener = this::onProfileScroll;
+    private boolean paginationPosted;
     private final ViewTreeObserver.OnPreDrawListener scrollRestoreListener = this::applyPendingScroll;
     private final int[] viewportPosition = new int[2], stripPosition = new int[2];
     private final TabState[] pages = new TabState[Tab.values().length];
@@ -75,6 +80,7 @@ final class MemberProfilePanel extends LinearLayout {
     private TextView followAction;
     private ProfileGrid dialogGrid;
     private AlertDialog dialog;
+    private Dialog collectionDialog;
 
     MemberProfilePanel(Activity host, ScrollView scroll, String target, boolean mine, int accent,
             Bundle saved, BooleanSupplier current, Consumer<MemberProfileRepository.State> onState) {
@@ -147,10 +153,12 @@ final class MemberProfilePanel extends LinearLayout {
         active = visible;
         updateGridActivity();
         if (dialogGrid != null) dialogGrid.setActive(visible);
+        if (visible) schedulePagination();
     }
 
     void setBlocked(boolean blocked) {
         followBlocked = blocked;
+        if (blocked && collectionDialog != null) collectionDialog.dismiss();
         updateFollow();
         updateVisibility();
     }
@@ -174,8 +182,12 @@ final class MemberProfilePanel extends LinearLayout {
                 LinearLayout body = pages[selected.ordinal()].body;
                 closeGrid(pages[selected.ordinal()]);
                 body.removeAllViews();
-                status(body, "Couldn't load profile activity.");
-                button(body, "Retry", this::load);
+                LinearLayout footer = new LinearLayout(host);
+                footer.setOrientation(VERTICAL);
+                pages[selected.ordinal()].footer = footer;
+                body.addView(footer);
+                status(footer, "Couldn't load profile activity.");
+                button(footer, "Retry", this::load);
                 pageHost.requestLayout();
                 return;
             }
@@ -202,9 +214,12 @@ final class MemberProfilePanel extends LinearLayout {
     private void resetPages() {
         storeScroll();
         cancelSettle();
+        if (collectionDialog != null) collectionDialog.dismiss();
         for (TabState page : pages) {
             closeGrid(page);
             page.body.removeAllViews();
+            page.footer = null;
+            page.rendered = 0;
             page.restorePages = page.fetched;
             page.restoreOnLoad = page == pages[selected.ordinal()] && page.scrollY > 0;
             page.loading = false;
@@ -236,6 +251,7 @@ final class MemberProfilePanel extends LinearLayout {
     void close() {
         closed = true;
         if (dialog != null) dialog.dismiss();
+        if (collectionDialog != null) collectionDialog.dismiss();
         cancelSettle();
         scrollRestoring = false;
         releaseVelocity();
@@ -405,6 +421,7 @@ final class MemberProfilePanel extends LinearLayout {
         }
         strip.invalidate();
         updateGridActivity();
+        if (offset == 0f) schedulePagination();
     }
 
     private void updateGridActivity() {
@@ -412,9 +429,12 @@ final class MemberProfilePanel extends LinearLayout {
         for (int i = 0; i < pages.length; i++) {
             TabState page = pages[i];
             if (page == null || page.grid == null) continue;
-            boolean enabled = active && !closed && isShown() && dialog == null
-                    && !followBlocked && state != null && !state.blocked
-                    && (i == selected.ordinal() || i == incoming);
+            boolean available = active && !closed && isShown() && dialog == null && collectionDialog == null
+                    && !followBlocked && state != null && !state.blocked && page.visible;
+            boolean enabled = available && (i == selected.ordinal() || i == incoming);
+            // Only the first six artwork targets of an authorized hidden tab
+            // may warm; expensive source recovery stays on the visible page.
+            page.grid.setPreloading(available && !enabled);
             if (enabled != page.artworkActive) {
                 page.artworkActive = enabled;
                 page.grid.setActive(enabled);
@@ -425,6 +445,7 @@ final class MemberProfilePanel extends LinearLayout {
     private void closeGrid(TabState page) {
         if (page.grid != null) page.grid.close();
         page.grid = null;
+        page.rendered = 0;
         page.artworkActive = false;
     }
 
@@ -555,7 +576,9 @@ final class MemberProfilePanel extends LinearLayout {
     private void ensurePage() {
         pages[selected.ordinal()].visited = true;
         prepare(selected);
-        if (pages[selected.ordinal()].fetched > 0) prepareNeighbors();
+        // Fetch the selected first page first, then the other three first pages.
+        // Each is filtered by the existing server-side audience checks.
+        prepareNeighbors();
     }
 
     private void prepare(Tab tab) {
@@ -564,9 +587,11 @@ final class MemberProfilePanel extends LinearLayout {
     }
 
     private void prepareNeighbors() {
-        int index = selected.ordinal();
-        if (index > 0) prepare(Tab.values()[index - 1]);
-        if (index + 1 < pages.length) prepare(Tab.values()[index + 1]);
+        for (int distance = 1; distance < pages.length; distance++) {
+            int before = selected.ordinal() - distance, after = selected.ordinal() + distance;
+            if (before >= 0) prepare(Tab.values()[before]);
+            if (after < pages.length) prepare(Tab.values()[after]);
+        }
     }
 
     @Override protected void onAttachedToWindow() {
@@ -588,6 +613,48 @@ final class MemberProfilePanel extends LinearLayout {
         super.onLayout(changed, l, t, r, b);
         updateStickyStrip();
         positionPages(dragOffset);
+        schedulePagination();
+    }
+
+    private void onProfileScroll() {
+        updateStickyStrip();
+        schedulePagination();
+    }
+
+    static boolean nearEnd(int remainingPixels, int rowHeight) {
+        return remainingPixels <= 2 * Math.max(1, rowHeight);
+    }
+
+    private void schedulePagination() {
+        if (paginationPosted || closed || !active) return;
+        paginationPosted = true;
+        post(() -> {
+            paginationPosted = false;
+            maybeLoadMore();
+        });
+    }
+
+    private void maybeLoadMore() {
+        if (!valid() || !active || state == null || state.blocked || followBlocked
+                || dialog != null || collectionDialog != null || swiping || settle != null || scrollRestoring
+                || !isShown() || !scroll.isAttachedToWindow()) return;
+        TabState page = pages[selected.ordinal()];
+        if (page.loading || !page.visible || !page.error.isEmpty() || page.fetched == 0) return;
+        boolean localMore = page.tiles.size() > page.displayLimit;
+        if (!localMore && page.next.isEmpty()) return;
+        if (page.grid != null && page.grid.getHeight() > 0) {
+            scroll.getLocationInWindow(viewportPosition);
+            int[] gridPosition = new int[2];
+            page.grid.getLocationInWindow(gridPosition);
+            int bottom = viewportPosition[1] + scroll.getHeight();
+            if (gridPosition[1] >= bottom || !nearEnd(gridPosition[1] + page.grid.getHeight() - bottom,
+                    page.grid.lastRowHeight())) return;
+        } else {
+            if (page.body.getHeight() == 0 || !page.body.getGlobalVisibleRect(new android.graphics.Rect())) return;
+        }
+        page.displayLimit += DISPLAY_PAGE;
+        if (localMore) renderPage(selected, false);
+        else fetch(selected);
     }
 
     private void updateStickyStrip() {
@@ -637,6 +704,7 @@ final class MemberProfilePanel extends LinearLayout {
     private void fetch(Tab tab) {
         TabState page = pages[tab.ordinal()];
         if (!valid() || state == null || page.loading || (page.fetched > 0 && page.next.isEmpty())) return;
+        if (followBlocked || state.blocked) return;
         if (page.fetched > 0 && tab == selected && page.fetched >= page.restorePages) storeScroll();
         int token = generation;
         boolean local = mine && (tab == Tab.COLLECTIONS || tab == Tab.SAVED);
@@ -670,11 +738,12 @@ final class MemberProfilePanel extends LinearLayout {
         if (error == null) {
             page.fetched++;
             page.visible = visible;
-            page.next = next;
+            // Prevent a malformed repeating cursor from creating an automatic request loop.
+            page.next = next.equals(page.next) ? "" : next;
             if (!visible) page.tiles.clear();
         } else page.error = "Couldn't load " + tab.label.toLowerCase(java.util.Locale.ROOT) + ".";
-        for (ProfileContent.Tile tile : rows) page.tiles.putIfAbsent(tile.key, tile);
-        if (tab == selected && error == null && !next.isEmpty() && page.fetched < page.restorePages) {
+        if (visible) for (ProfileContent.Tile tile : rows) page.tiles.putIfAbsent(tile.key, tile);
+        if (tab == selected && error == null && !page.next.isEmpty() && page.fetched < page.restorePages) {
             fetch(tab);
         } else {
             boolean restore = tab == selected && page.restoreOnLoad && !swiping && settle == null;
@@ -686,43 +755,45 @@ final class MemberProfilePanel extends LinearLayout {
 
     private void renderPage(Tab tab, boolean restore) {
         TabState page = pages[tab.ordinal()];
-        closeGrid(page);
         LinearLayout body = page.body;
-        body.removeAllViews();
-        if (!page.tiles.isEmpty()) {
-            page.grid = new ProfileGrid(host, tab == Tab.COLLECTIONS, artworkBudget, true);
-            List<ProfileContent.Tile> visible = new ArrayList<>(page.displayLimit);
-            for (ProfileContent.Tile tile : page.tiles.values()) {
-                if (visible.size() == page.displayLimit) break;
-                visible.add(tile);
+        if (page.footer != null) body.removeView(page.footer);
+        int limit = Math.min(page.displayLimit, page.tiles.size());
+        if (!page.visible || limit < page.rendered) {
+            closeGrid(page);
+            body.removeAllViews();
+        }
+        if (page.visible && limit > 0) {
+            if (page.grid == null) {
+                page.grid = new ProfileGrid(host, tab == Tab.COLLECTIONS, artworkBudget, true);
+                page.grid.setViewport(scroll);
+                body.addView(page.grid, 0);
             }
-            page.grid.build(visible, this::openTile);
-            body.addView(page.grid);
+            List<ProfileContent.Tile> added = new ArrayList<>();
+            int index = 0;
+            for (ProfileContent.Tile tile : page.tiles.values()) {
+                if (index >= limit) break;
+                if (index++ >= page.rendered) added.add(tile);
+            }
+            page.grid.build(added, this::openTile);
+            page.rendered = limit;
         }
+        page.footer = new LinearLayout(host);
+        page.footer.setOrientation(VERTICAL);
+        body.addView(page.footer);
         if (page.loading) {
-            status(body, "Loading " + tab.label.toLowerCase(java.util.Locale.ROOT) + "…");
+            status(page.footer, "Loading " + tab.label.toLowerCase(java.util.Locale.ROOT) + "…");
         } else if (!page.error.isEmpty()) {
-            status(body, page.error);
-            button(body, "Retry", () -> fetch(tab));
+            status(page.footer, page.error);
+            button(page.footer, "Retry", () -> fetch(tab));
         } else if (page.fetched > 0 && !page.visible) {
-            status(body, "This tab is private.");
+            status(page.footer, "This tab is private.");
         } else if (page.fetched > 0 && page.tiles.isEmpty()) {
-            status(body, "Nothing here yet.");
-        }
-        if (!page.loading && page.error.isEmpty()) {
-            if (page.tiles.size() > page.displayLimit) button(body, "Load more", () -> {
-                storeScroll();
-                page.displayLimit += DISPLAY_PAGE;
-                renderPage(tab, false);
-            });
-            else if (!page.next.isEmpty()) button(body, "Load more", () -> {
-                page.displayLimit += DISPLAY_PAGE;
-                fetch(tab);
-            });
+            status(page.footer, "Nothing here yet.");
         }
         pageHost.requestLayout();
         updateGridActivity();
         if (restore && !page.loading) restoreScroll(page);
+        schedulePagination();
     }
 
     private void restoreScroll(TabState page) {
@@ -742,20 +813,14 @@ final class MemberProfilePanel extends LinearLayout {
         pages[selected.ordinal()].scrollY = scroll.getScrollY();
         updateStickyStrip();
         positionPages(dragOffset);
+        schedulePagination();
         return true;
     }
 
     private void openTile(ProfileContent.Tile tile) {
         if (!valid()) return;
         if (tile.contents != null) {
-            ScrollView videos = new ScrollView(host);
-            videos.setPadding(dp(12), dp(8), dp(12), dp(8));
-            LinearLayout collection = new LinearLayout(host);
-            collection.setOrientation(VERTICAL);
-            videos.addView(collection);
-            buildCollection(collection, tile.contents, DISPLAY_PAGE);
-            present(tile.title, videos);
-            dialogGrid.setActive(active);
+            openCollection(tile);
             return;
         }
         if (dialog != null) dialog.dismiss();
@@ -773,15 +838,79 @@ final class MemberProfilePanel extends LinearLayout {
         }
     }
 
-    private void buildCollection(LinearLayout section, List<ProfileContent.Tile> tiles, int limit) {
-        if (dialogGrid != null) dialogGrid.close();
-        section.removeAllViews();
-        dialogGrid = new ProfileGrid(host, false, artworkBudget);
-        section.addView(dialogGrid);
-        dialogGrid.build(tiles.subList(0, Math.min(limit, tiles.size())), this::openTile);
-        if (tiles.isEmpty()) status(section, "No items in this collection.");
-        if (tiles.size() > limit) button(section, "Load more", () -> buildCollection(section, tiles, limit + DISPLAY_PAGE));
-        dialogGrid.setActive(active);
+    private void openCollection(ProfileContent.Tile tile) {
+        if (collectionDialog != null) collectionDialog.dismiss();
+        if (dialog != null) dialog.dismiss();
+        Dialog shown = new Dialog(host, android.R.style.Theme_Material_NoActionBar);
+        shown.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout shell = new LinearLayout(host);
+        shell.setOrientation(VERTICAL);
+        shell.setBackgroundColor(AppearanceTheme.background(host));
+        LinearLayout top = new LinearLayout(host);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(dp(8), dp(4), dp(12), dp(4));
+        TextView back = ProfilePresentation.text(host, "‹", 30, AppearanceTheme.primaryText(host), false);
+        back.setContentDescription("Back");
+        back.setGravity(Gravity.CENTER);
+        back.setOnClickListener(v -> shown.dismiss());
+        top.addView(back, new LayoutParams(dp(48), dp(48)));
+        LinearLayout title = new LinearLayout(host);
+        title.setOrientation(VERTICAL);
+        title.addView(ProfilePresentation.text(host, tile.title, 20, AppearanceTheme.primaryText(host), true));
+        title.addView(ProfilePresentation.text(host, tile.contents.size() + " items", 12,
+                AppearanceTheme.secondaryText(host), false));
+        top.addView(title, new LayoutParams(0, -2, 1f));
+        shell.addView(top, new LayoutParams(-1, -2));
+        ScrollView videos = new ScrollView(host);
+        videos.setFillViewport(true);
+        shell.addView(videos, new LayoutParams(-1, 0, 1f));
+        LinearLayout content = new LinearLayout(host);
+        content.setOrientation(VERTICAL);
+        videos.addView(content, new ScrollView.LayoutParams(-1, -2));
+        ProfileGrid gallery = new ProfileGrid(host, false, artworkBudget, true);
+        gallery.setViewport(videos);
+        content.addView(gallery);
+        final int[] displayed = {0};
+        Runnable append = () -> {
+            int end = Math.min(displayed[0] + DISPLAY_PAGE, tile.contents.size());
+            if (end > displayed[0]) {
+                gallery.build(tile.contents.subList(displayed[0], end), this::openTile);
+                displayed[0] = end;
+            }
+        };
+        append.run();
+        if (tile.contents.isEmpty()) status(content, "No items in this collection.");
+        videos.setOnScrollChangeListener((v, x, y, oldX, oldY) -> {
+            if (shown.isShowing() && valid() && active && displayed[0] < tile.contents.size()
+                    && nearEnd(content.getHeight() - y - videos.getHeight(), gallery.lastRowHeight())) append.run();
+        });
+        collectionDialog = shown;
+        dialogGrid = gallery;
+        shown.setContentView(shell);
+        shown.setOnDismissListener(ignored -> {
+            gallery.close();
+            if (collectionDialog == shown) {
+                collectionDialog = null;
+                if (dialogGrid == gallery) dialogGrid = null;
+            }
+            updateGridActivity();
+            schedulePagination();
+        });
+        shown.show();
+        Window window = shown.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(AppearanceTheme.background(host)));
+            window.setLayout(-1, -1);
+            window.setStatusBarColor(Color.BLACK);
+            window.setNavigationBarColor(Color.BLACK);
+        }
+        gallery.setActive(active);
+        updateGridActivity();
+        // Large windows may show more than a single batch without scrolling.
+        videos.post(() -> {
+            if (shown.isShowing() && valid() && active && displayed[0] < tile.contents.size()
+                    && nearEnd(content.getHeight() - videos.getScrollY() - videos.getHeight(), gallery.lastRowHeight())) append.run();
+        });
     }
 
     private void showPeople(String title, String section) {
@@ -878,7 +1007,8 @@ final class MemberProfilePanel extends LinearLayout {
 
     private static final class TabState {
         final LinkedHashMap<String, ProfileContent.Tile> tiles = new LinkedHashMap<>();
-        LinearLayout body;
+        LinearLayout body, footer;
+        int rendered;
         ProfileGrid grid;
         boolean artworkActive;
         String next = "", error = "";

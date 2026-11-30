@@ -190,6 +190,41 @@ public final class MemberProfilePanelTest {
         grid.close();
     }
 
+    @Test public void automaticPaginationThresholdIsTwoRows() {
+        assertTrue(MemberProfilePanel.nearEnd(320, 160));
+        assertTrue(MemberProfilePanel.nearEnd(-20, 160));
+        assertFalse(MemberProfilePanel.nearEnd(321, 160));
+    }
+
+    @Test public void appendingTilesRetainsExistingRowsAndFillsPartialRow() {
+        ProfileGrid grid = new ProfileGrid(activity, false, new ProfileGrid.RepairBudget(), true);
+        ProfileContent.Tile first = new ProfileContent.Tile("one", "First");
+        grid.build(java.util.Collections.singletonList(first), tile -> {});
+        LinearLayout row = (LinearLayout) grid.getChildAt(0);
+        View original = row.getChildAt(0);
+        grid.build(java.util.Collections.singletonList(new ProfileContent.Tile("two", "Second")), tile -> {});
+        assertSame(row, grid.getChildAt(0));
+        assertSame(original, row.getChildAt(0));
+        assertTrue(row.getChildAt(1) instanceof LinearLayout);
+        grid.close();
+    }
+
+    @Test public void collectionCardContainsFourPreviewSlotsAndCount() {
+        ProfileGrid grid = new ProfileGrid(activity, true, new ProfileGrid.RepairBudget(), true);
+        ProfileContent.Tile album = new ProfileContent.Tile("album", "Example collection");
+        album.contents = new ArrayList<>();
+        album.contents.add(new ProfileContent.Tile("one", "First"));
+        grid.build(java.util.Collections.singletonList(album), tile -> {});
+        LinearLayout card = (LinearLayout) ((LinearLayout) grid.getChildAt(0)).getChildAt(0);
+        FrameLayout stack = (FrameLayout) card.getChildAt(0);
+        LinearLayout mosaic = (LinearLayout) stack.getChildAt(2);
+        assertEquals(2, mosaic.getChildCount());
+        assertEquals(2, ((LinearLayout) mosaic.getChildAt(0)).getChildCount());
+        assertEquals(2, ((LinearLayout) mosaic.getChildAt(1)).getChildCount());
+        assertEquals("Example collection, 1 item", card.getContentDescription());
+        grid.close();
+    }
+
     private static boolean gesture(MemberProfilePanel panel, int action, float x, float y, long time, boolean intercept) {
         MotionEvent event = MotionEvent.obtain(0, time, action, x, y, 0);
         try { return intercept ? panel.onInterceptTouchEvent(event) : panel.onTouchEvent(event); }
