@@ -1,0 +1,159 @@
+package com.webapp.crazyshit;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.Application;
+import android.content.Context;
+import android.os.Bundle;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.Implementation;
+import org.robolectric.annotation.Implements;
+import org.robolectric.shadows.ShadowAlertDialog;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+import static org.junit.Assert.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(application = Application.class, sdk = 35, qualifiers = "w800dp-h400dp-land",
+        shadows = MemberProfilePanelTest.Profiles.class)
+public final class MemberProfilePanelTest {
+    private static final String TARGET = "00000000-0000-0000-0000-000000000003";
+    private static MemberProfileRepository.State state;
+    private static final List<String> relationshipCursors = new ArrayList<>();
+    private Activity activity;
+    private ScrollView scroll;
+    private LinearLayout body;
+
+    @Implements(value = MemberProfileRepository.class, isInAndroidSdk = false)
+    public static final class Profiles {
+        @Implementation protected static void loadState(Context context, String target,
+                ZeroChillSocialRepository.Callback<MemberProfileRepository.State> callback) {
+            callback.complete(state, null);
+        }
+
+        @Implementation protected static void setFollowing(Context context, String target, boolean enabled,
+                ZeroChillSocialRepository.Callback<MemberProfileRepository.State> callback) throws Exception {
+            callback.complete(new MemberProfileRepository.State(new JSONObject().put("following", enabled)
+                    .put("followers", enabled ? 5 : 4).put("following_count", 2).put("friends", 2)), null);
+        }
+
+        @Implementation protected static void loadPage(Context context, String target, String section, String cursor,
+                ZeroChillSocialRepository.Callback<MemberProfileRepository.Page> callback) throws Exception {
+            if (!"followers".equals(section)) {
+                callback.complete(new MemberProfileRepository.Page(new JSONObject().put("visible", false)), null);
+                return;
+            }
+            relationshipCursors.add(cursor);
+            JSONObject row = new JSONObject().put("user_id", cursor.isEmpty() ? "member-1" : "member-2")
+                    .put("display_name", cursor.isEmpty() ? "First member" : "Next member");
+            callback.complete(new MemberProfileRepository.Page(new JSONObject().put("visible", true)
+                    .put("rows", new JSONArray().put(row)).put("next_cursor", cursor.isEmpty() ? "next" : "")), null);
+        }
+    }
+
+    @Before public void setUp() throws Exception {
+        relationshipCursors.clear();
+        state = new MemberProfileRepository.State(new JSONObject().put("followers", 4)
+                .put("following_count", 2).put("friends", 1));
+        activity = Robolectric.buildActivity(Activity.class).setup().get();
+        activity.setTheme(R.style.Theme_CrazyShit);
+        scroll = new ScrollView(activity);
+        body = new LinearLayout(activity);
+        body.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(body);
+        activity.setContentView(scroll);
+    }
+
+    @Test public void followingAndRelationshipPagesUpdateFromServer() {
+        MemberProfilePanel panel = panel(null);
+        TextView follow = new TextView(activity);
+        panel.attachFollow(follow);
+        body.addView(follow);
+        panel.load();
+        assertEquals("Follow", follow.getText().toString());
+        assertNotNull(byDescription(body, "Friends · 1"));
+        follow.performClick();
+        assertEquals("Unfollow", follow.getText().toString());
+        byDescription(body, "Followers · 5").performClick();
+
+        AlertDialog shown = ShadowAlertDialog.getLatestAlertDialog();
+        View dialog = shown.getWindow().getDecorView();
+        assertNotNull(text(dialog, "First member"));
+        text(dialog, "Load more").performClick();
+        assertNotNull(text(dialog, "Next member"));
+        assertEquals(Arrays.asList("", "next"), relationshipCursors);
+        panel.close();
+    }
+
+    @Test public void selectedTabRestoresWithAnIconAndLabel() {
+        Bundle saved = new Bundle();
+        saved.putString("target", TARGET);
+        saved.putString("viewer", "");
+        saved.putInt("tab", MemberProfilePanel.Tab.COLLECTIONS.ordinal());
+        MemberProfilePanel panel = panel(saved);
+        panel.load();
+        TextView collections = text(body, "Collections");
+        assertTrue(collections.isSelected());
+        assertNotNull(collections.getCompoundDrawables()[1]);
+        text(body, "Liked").performClick();
+        assertEquals(MemberProfilePanel.Tab.LIKED.ordinal(), panel.saveState().getInt("tab"));
+        panel.close();
+    }
+
+    @Test public void missingSchemaHidesOnlyNewControls() {
+        state = null;
+        MemberProfilePanel panel = panel(null);
+        panel.load();
+        assertEquals(View.GONE, panel.getVisibility());
+        assertEquals(View.GONE, panel.counts().getVisibility());
+        panel.close();
+    }
+
+    private MemberProfilePanel panel(Bundle saved) {
+        MemberProfilePanel panel = new MemberProfilePanel(activity, scroll, TARGET, false,
+                AppearanceTheme.accent(activity), saved, () -> true, value -> {});
+        body.addView(panel.counts());
+        body.addView(panel);
+        return panel;
+    }
+
+    private static TextView text(View view, String value) {
+        if (view instanceof TextView && value.contentEquals(((TextView) view).getText())) return (TextView) view;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                TextView found = text(group.getChildAt(i), value);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static View byDescription(View view, String value) {
+        if (value.equals(view.getContentDescription())) return view;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View found = byDescription(group.getChildAt(i), value);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+}

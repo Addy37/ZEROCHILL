@@ -416,6 +416,8 @@ final class LibraryHubView extends ScrollView {
         if (active) {
             AppearanceTheme.prefs(activity).registerOnSharedPreferenceChangeListener(accentChange);
             recolorSectionActions();
+            MemberBookmarkSync.request(activity, false);
+            MemberCollectionSync.request(activity);
         } else {
             AppearanceTheme.prefs(activity).unregisterOnSharedPreferenceChangeListener(accentChange);
         }

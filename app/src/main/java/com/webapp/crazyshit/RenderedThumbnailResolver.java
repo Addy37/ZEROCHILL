@@ -180,6 +180,14 @@ final class RenderedThumbnailResolver {
     }
 
     private String cachedResult(String pageUrl) {
+        return cachedArtwork(context, cachePrefs, pageUrl);
+    }
+
+    static String cachedArtwork(Context context, String pageUrl) {
+        return cachedArtwork(context, context.getSharedPreferences("native_thumbnail_cache", Context.MODE_PRIVATE), pageUrl);
+    }
+
+    private static String cachedArtwork(Context context, SharedPreferences cachePrefs, String pageUrl) {
         try {
             File file = new File(new File(context.getCacheDir(), "native_thumbnails"), sha256(pageUrl) + ".jpg");
             if (file.exists() && file.length() > 1024) return Uri.fromFile(file).toString();
@@ -414,7 +422,7 @@ final class RenderedThumbnailResolver {
         return value == null ? "" : value.trim().replace("&amp;", "&");
     }
 
-    private String sha256(String value) throws Exception {
+    private static String sha256(String value) throws Exception {
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         byte[] bytes = digest.digest((value == null ? "" : value).getBytes("UTF-8"));
         StringBuilder out = new StringBuilder();

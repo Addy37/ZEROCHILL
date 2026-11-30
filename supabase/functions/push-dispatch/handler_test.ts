@@ -30,6 +30,16 @@ Deno.test("push requests accept only strict supported event shapes", () => {
     user_id: "8f14e45f-ea5a-4f1d-a2b3-c4d5e6f78901",
   });
   assertEquals(like.kind, "comment_like");
+  const follow = parseDispatchRequest({
+    event_type: "new_follower",
+    follow_id: "6ba7b810-9dad-41d1-80b4-00c04fd430c8",
+  });
+  assertEquals(follow.kind, "new_follower");
+  assertThrows(() => parseDispatchRequest({
+    event_type: "new_follower",
+    follow_id: "6ba7b810-9dad-41d1-80b4-00c04fd430c8",
+    recipient_id: "550e8400-e29b-41d4-a716-446655440000",
+  }));
   assertThrows(() => parseDispatchRequest({
     event_type: "comment_reply",
     reply_id: "6ba7b810-9dad-41d1-80b4-00c04fd430c8",

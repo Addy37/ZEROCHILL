@@ -33,6 +33,7 @@ import java.util.concurrent.Executors;
 final class ZeroChillSocialRepository {
     private static final ExecutorService NETWORK = Executors.newFixedThreadPool(2);
     private static volatile long retryRichMessagesAfter;
+    private static volatile long retryLikeReferencesAfter;
     private static final Object SUMMARY_LOCK = new Object();
     private static final long SUMMARY_TTL_MS = 120_000L;
     private static final int SUMMARY_MAX_ENTRIES = 120;
@@ -294,6 +295,7 @@ final class ZeroChillSocialRepository {
     static final class SocialActivity {
         static final String TYPE_LIKE = "like";
         static final String TYPE_REPLY = "reply";
+        static final String TYPE_FOLLOW = "follow";
 
         final String eventId;
         final String type;
@@ -791,7 +793,9 @@ final class ZeroChillSocialRepository {
                         JSONObject row = new JSONObject(result.body);
                         Map<String, NativeContentItem> art = featuredCreatorArt(context, row.optJSONArray("featured_creators"));
                         requireSameAccount(context, owner);
-                        callback.complete(new PublicProfile(row, id.equals(owner), art), null);
+                        PublicProfile profile = new PublicProfile(row, id.equals(owner), art);
+                        if (id.equals(owner)) MemberCollectionSync.observePublished(context, owner, profile.sharedCollections);
+                        callback.complete(profile, null);
                         return;
                     }
                     if (!missingSocialUpdate(result)) throw error(result, "Unable to load the profile.");
@@ -841,25 +845,39 @@ final class ZeroChillSocialRepository {
     }
 
     static void publishCollection(Context context, MediaCollectionStore.Group collection, Callback<Boolean> callback) {
+        String owner = ZeroChillSessionStore.currentUserId(context);
         profileWrite(context, "save_zerochill_shared_collection", () -> {
-            JSONArray videos = new JSONArray();
-            Set<String> urls = new HashSet<>();
-            for (FavoriteStore.Item item : MediaCollectionStore.items(context, collection.id)) {
-                SocialVideoReference reference = SocialVideoReference.fromItem(item.content);
-                if (reference != null && urls.add(reference.pageUrl)) videos.put(reference.toJson());
-            }
+            JSONArray videos = collectionReferences(context, collection.id, 21);
             if (videos.length() < 1 || videos.length() > 20) {
                 throw new IllegalArgumentException("A shared collection needs 1 to 20 supported videos.");
             }
             return new JSONObject().put("collection_id", collection.id).put("collection_name", collection.name)
                     .put("video_refs", videos);
-        }, callback);
+        }, (ok, error) -> {
+            if (Boolean.TRUE.equals(ok)) MemberCollectionSync.publicationChanged(context, owner, collection.id, true);
+            callback.complete(ok, error);
+        });
+    }
+
+    static JSONArray collectionReferences(Context context, String id, int limit) throws org.json.JSONException {
+        JSONArray videos = new JSONArray();
+        Set<String> urls = new HashSet<>();
+        for (FavoriteStore.Item item : MediaCollectionStore.items(context, id)) {
+            SocialVideoReference reference = SocialVideoReference.fromItem(item.content);
+            if (reference != null && urls.add(reference.pageUrl)) videos.put(reference.toJson());
+            if (videos.length() >= limit) break;
+        }
+        return videos;
     }
 
     static void unpublishCollection(Context context, String id, Callback<Boolean> callback) {
+        String owner = ZeroChillSessionStore.currentUserId(context);
         profileWrite(context, "save_zerochill_shared_collection", () -> new JSONObject()
                 .put("collection_id", id).put("collection_name", JSONObject.NULL).put("video_refs", JSONObject.NULL),
-                callback);
+                (ok, error) -> {
+                    if (Boolean.TRUE.equals(ok)) MemberCollectionSync.publicationChanged(context, owner, id, false);
+                    callback.complete(ok, error);
+                });
     }
 
     private interface RpcArgs { JSONObject get() throws Exception; }
@@ -940,6 +958,24 @@ final class ZeroChillSocialRepository {
                 callback.complete(null, error);
             }
         });
+    }
+
+    static JSONObject memberRpc(Context context, String owner, String function, JSONObject args) throws Exception {
+        if (!owner.equals(ZeroChillSessionStore.currentUserId(context))) {
+            throw new IllegalStateException("Account changed. Try again.");
+        }
+        String token = owner.isEmpty() ? "" : ZeroChillAccountRepository.accessTokenBlocking(context);
+        if (!owner.equals(ZeroChillSessionStore.currentUserId(context))) {
+            throw new IllegalStateException("Account changed. Try again.");
+        }
+        Response result = postRpc(function, token, args);
+        if (!owner.equals(ZeroChillSessionStore.currentUserId(context))) {
+            throw new IllegalStateException("Account changed. Try again.");
+        }
+        if (missingSocialUpdate(result)) return null;
+        if (!result.ok()) throw error(result, "Unable to complete the profile request.");
+        if (result.body.isEmpty()) return new JSONObject();
+        return "null".equals(result.body) ? null : new JSONObject(result.body);
     }
 
     private static Response postRpc(String function, String token, JSONObject body) throws Exception {
@@ -1791,14 +1827,18 @@ final class ZeroChillSocialRepository {
                     );
                 } else {
                     JSONObject row = new JSONObject().put("content_key", key);
-                    response = request(
-                            "POST",
-                            "/rest/v1/video_likes",
-                            token,
-                            row.toString().getBytes(StandardCharsets.UTF_8),
-                            "application/json",
-                            "return=minimal"
-                    );
+                    SocialVideoReference reference = SocialVideoReference.fromItem(metadata);
+                    long now = SystemClock.elapsedRealtime();
+                    if (reference != null && now >= retryLikeReferencesAfter) {
+                        row.put("video", reference.toJson());
+                    }
+                    response = insertVideoLike(token, row);
+                    if (row.has("video") && missingSocialUpdate(response)) {
+                        retryLikeReferencesAfter = now + 300_000L;
+                        row.remove("video");
+                        requireSameAccount(context, owner);
+                        response = insertVideoLike(token, row);
+                    }
                 }
                 if (!response.ok()) throw error(response, "Unable to update the video like.");
                 if (BuildConfig.ZEROCHILL_V7_TRAFFIC) invalidateVideoSummary();
@@ -1824,6 +1864,11 @@ final class ZeroChillSocialRepository {
     }
 
     /** Explicit Library action only. Existing table and account ownership, no new backend. */
+    private static Response insertVideoLike(String token, JSONObject row) throws Exception {
+        return request("POST", "/rest/v1/video_likes", token,
+                row.toString().getBytes(StandardCharsets.UTF_8), "application/json", "return=minimal");
+    }
+
     static void loadLikedVideoPage(Context context, int offset, Callback<SocialContentContextStore.LikedPage> callback) {
         final String owner = ZeroChillSessionStore.currentUserId(context);
         NETWORK.execute(() -> {

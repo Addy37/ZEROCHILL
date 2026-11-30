@@ -27,9 +27,10 @@ type DeviceRegistration = {
 type DispatchRequest =
   | { kind: "direct_message"; messageId: string }
   | { kind: "comment_reply"; replyId: string }
-  | { kind: "comment_like"; commentId: string; userId: string };
+  | { kind: "comment_like"; commentId: string; userId: string }
+  | { kind: "new_follower"; followId: string };
 
-type PreferenceField = "direct_messages" | "replies" | "likes";
+type PreferenceField = "direct_messages" | "replies" | "likes" | "new_followers";
 
 export function parseDispatchRequest(payload: unknown): DispatchRequest {
   if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
@@ -57,6 +58,12 @@ export function parseDispatchRequest(payload: unknown): DispatchRequest {
     if (hasOnly("event_type", "comment_id", "user_id")
       && UUID.test(commentId) && UUID.test(userId)) {
       return { kind: "comment_like", commentId, userId };
+    }
+  }
+  if (eventType === "new_follower") {
+    const followId = String(record.follow_id ?? "").trim();
+    if (hasOnly("event_type", "follow_id") && UUID.test(followId)) {
+      return { kind: "new_follower", followId };
     }
   }
   throw new Error("Invalid request");
@@ -162,7 +169,7 @@ export async function handlePushDispatch(request: Request): Promise<Response> {
       comment_id: String(reply.id ?? ""),
       page_url: pageUrl,
     };
-  } else {
+  } else if (dispatch.kind === "comment_like") {
     const { data: like, error: likeError } = await admin
       .from("comment_likes")
       .select("comment_id,user_id")
@@ -197,6 +204,24 @@ export async function handlePushDispatch(request: Request): Promise<Response> {
       comment_id: String(comment.id ?? ""),
       page_url: pageUrl,
     };
+  } else {
+    const { data: follow, error: followError } = await admin
+      .rpc("zerochill_follower_event", { follow_event: dispatch.followId }).maybeSingle();
+    if (followError) {
+      console.error("Follower push lookup failed", followError.message);
+      return json(500, { error: "Unable to prepare notification." });
+    }
+    if (!follow) return json(200, { sent: 0, skipped: "follow_unavailable" });
+    const edge = follow as { follower_id: string; followed_id: string };
+    recipientId = edge.followed_id;
+    actorId = edge.follower_id;
+    preferenceField = "new_followers";
+    pushData = {
+      type: "new_follower",
+      event_id: `follow:${dispatch.followId}`,
+      actor_id: actorId,
+      recipient_id: recipientId,
+    };
   }
 
   if (!UUID.test(recipientId) || !UUID.test(actorId)) {
@@ -204,11 +229,12 @@ export async function handlePushDispatch(request: Request): Promise<Response> {
   }
   if (recipientId === actorId) return json(200, { sent: 0, skipped: "self" });
 
-  const { data: preference, error: preferenceError } = await admin
-    .from("notification_preferences")
-    .select("direct_messages,replies,likes")
-    .eq("user_id", recipientId)
-    .maybeSingle();
+  const preferences = admin.from("notification_preferences");
+  const prefQuery = dispatch.kind === "new_follower"
+    ? preferences.select("new_followers")
+    : preferences.select("direct_messages,replies,likes");
+  const { data: preference, error: preferenceError } = await prefQuery
+    .eq("user_id", recipientId).maybeSingle();
   if (preferenceError) {
     console.error("Push preference lookup failed", preferenceError.message);
     return json(500, { error: "Unable to prepare notification." });

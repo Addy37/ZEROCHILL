@@ -2,6 +2,26 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7 Beta 5
+
+PR #516 continues on `feature/social-update-7.7` from `7617184a`, retaining
+Beta 4 app source `8e79cded` and remote `main` at `ac4f90c9`. Beta 5 uses
+`7.7.0-beta.5` and code `7006905`. Its workflow verifies the production
+certificate and tests in-place upgrades from both the published 7.6.0 APK
+and the exact signed Beta 4 artifact.
+
+The additive Beta 5 migration introduces follows, section audiences, and
+opt-in Watch Later sync. Everyone means signed-in members. Existing explicit
+Beta 4 creator highlights and collection publications survive until their
+owners change the audience. Private video-like rows remain accessible to
+their owner. The 7.6 aggregate API and popularity view retain their shapes.
+Device-only Watch Later bookmarks, history, downloads, and backups are kept
+out of cloud synchronization. Offline changes to a published collection
+capture the owning account's selected references before queueing the update.
+Production migrations and the follower push handler change remain pending
+owner approval. Physical and live Firebase verification are separate from
+the local fixtures and offline upgrade tests.
+
 ## ZEROCHILL 7.7 Social Update candidate
 
 `feature/social-update-7.7` starts from verified remote `main` at

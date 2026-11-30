@@ -43,6 +43,7 @@ public final class ZeroChillFirebaseMessagingService extends FirebaseMessagingSe
         String socialType;
         if ("comment_reply".equals(type)) socialType = ZeroChillSocialRepository.SocialActivity.TYPE_REPLY;
         else if ("comment_like".equals(type)) socialType = ZeroChillSocialRepository.SocialActivity.TYPE_LIKE;
+        else if ("new_follower".equals(type)) socialType = ZeroChillSocialRepository.SocialActivity.TYPE_FOLLOW;
         else return;
 
         String eventId = clean(data.get("event_id"));

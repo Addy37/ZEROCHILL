@@ -128,9 +128,14 @@ final class ProfilePresentation {
             for (String badge : profile.badges) {
                 String badgeName = badgeLabel(badge);
                 if (badgeName.isEmpty()) continue;
-                TextView label = text(context, badgeName, 11, highlight(accent), true);
+                int badgeAccent = badgeColor(badge);
+                TextView label = text(context, badgeName, 11, highlight(badgeAccent), true);
+                ProfileGlyph icon = new ProfileGlyph(badgeIcon(badge), badgeAccent);
+                icon.setBounds(0, 0, dp(context, 13), dp(context, 13));
+                label.setCompoundDrawablesRelative(icon, null, null, null);
+                label.setCompoundDrawablePadding(dp(context, 5));
                 label.setPadding(dp(context, 8), dp(context, 3), dp(context, 8), dp(context, 3));
-                label.setBackground(pill(context, accent, .14f));
+                label.setBackground(pill(context, badgeAccent, .14f));
                 LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
                 params.topMargin = dp(context, 7);
                 details.addView(label, params);
@@ -254,6 +259,26 @@ final class ProfilePresentation {
 
     static int dp(Context context, int value) {
         return Math.round(value * context.getResources().getDisplayMetrics().density);
+    }
+
+    private static int badgeColor(String badge) {
+        switch (badge) {
+            case "founder": return 0xffffcd5c;
+            case "early_supporter": return 0xff66d8ff;
+            case "og_member": return 0xffb69dff;
+            case "bug_hunter": return 0xff72d6a8;
+            default: return 0xfffc99b8;
+        }
+    }
+
+    private static ProfileGlyph.Kind badgeIcon(String badge) {
+        switch (badge) {
+            case "founder": return ProfileGlyph.Kind.FOUNDER;
+            case "early_supporter": return ProfileGlyph.Kind.EARLY;
+            case "og_member": return ProfileGlyph.Kind.OG;
+            case "bug_hunter": return ProfileGlyph.Kind.BUG;
+            default: return ProfileGlyph.Kind.CONTRIBUTOR;
+        }
     }
 
     private static String badgeLabel(String badge) {

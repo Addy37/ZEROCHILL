@@ -496,7 +496,8 @@ public final class UpdateInboxActivity extends Activity {
             return;
         }
         if (UpdateInboxStore.CATEGORY_SOCIAL.equals(entry.category)
-                && entry.pageUrl != null && !entry.pageUrl.trim().isEmpty()) {
+                && (ZeroChillSocialRepository.SocialActivity.TYPE_FOLLOW.equals(entry.socialType)
+                || (entry.pageUrl != null && !entry.pageUrl.trim().isEmpty()))) {
             openSocial(entry, false);
             return;
         }
@@ -1036,9 +1037,9 @@ public final class UpdateInboxActivity extends Activity {
             String time = relativeTime(entry.timestamp);
             if (UpdateInboxStore.CATEGORY_SOCIAL.equals(entry.category)) {
                 String actor = socialActor(entry);
-                String action = ZeroChillSocialRepository.SocialActivity.TYPE_REPLY.equals(entry.socialType)
-                        ? " replied to your comment"
-                        : " liked your comment";
+                String action = ZeroChillSocialRepository.SocialActivity.TYPE_FOLLOW.equals(entry.socialType)
+                        ? " followed you" : ZeroChillSocialRepository.SocialActivity.TYPE_REPLY.equals(entry.socialType)
+                        ? " replied to your comment" : " liked your comment";
                 int actorStart = text.length();
                 text.append(actor);
                 text.setSpan(

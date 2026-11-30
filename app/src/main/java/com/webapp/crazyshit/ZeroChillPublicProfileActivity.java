@@ -29,10 +29,15 @@ public final class ZeroChillPublicProfileActivity extends Activity {
     static final String EXTRA_FROM_ACCOUNT = "zerochill_profile_from_account";
 
     private LinearLayout content;
+    private ScrollView scroll;
+    private MemberProfilePanel memberPanel;
+    private Bundle memberState;
+    private boolean resumed;
     private ProgressBar progress;
     private String userId = "";
     private ZeroChillSocialRepository.PublicProfile currentProfile;
     private boolean blockedByMe;
+    private boolean relationshipBlocked;
     private TextView profileMenu;
     private TextView messageAction;
     private LinearLayout publishedSections;
@@ -48,6 +53,7 @@ public final class ZeroChillPublicProfileActivity extends Activity {
         super.onCreate(state);
         ZeroChillUi.applySystemBars(this);
         userId = clean(getIntent().getStringExtra(EXTRA_USER_ID));
+        if (state != null) memberState = state.getBundle("member_profile_panel");
         buildShell();
         ResponsiveFitmentController.applySoon(this);
         loadProfile();
@@ -56,6 +62,8 @@ public final class ZeroChillPublicProfileActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
+        if (memberPanel != null) memberPanel.setActive(true);
         String account = ZeroChillSessionStore.currentUserId(this);
         if (openedEdit || (currentProfile != null && !loadedForAccount.equals(account))) {
             openedEdit = false;
@@ -65,8 +73,21 @@ public final class ZeroChillPublicProfileActivity extends Activity {
         }
     }
 
+    @Override protected void onPause() {
+        resumed = false;
+        if (memberPanel != null) memberPanel.setActive(false);
+        super.onPause();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        if (memberPanel != null) memberState = memberPanel.saveState();
+        if (memberState != null) state.putBundle("member_profile_panel", memberState);
+        super.onSaveInstanceState(state);
+    }
+
     @Override
     protected void onDestroy() {
+        if (memberPanel != null) memberPanel.close();
         ResponsiveFitmentController.release(this);
         super.onDestroy();
     }
@@ -109,7 +130,7 @@ public final class ZeroChillPublicProfileActivity extends Activity {
         ZeroChillMotion.installPressFeedback(profileMenu);
         top.addView(profileMenu, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
-        ScrollView scroll = new ScrollView(this);
+        scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setClipToPadding(false);
         shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
@@ -131,6 +152,11 @@ public final class ZeroChillPublicProfileActivity extends Activity {
         int epoch = ++requestEpoch;
         blockEpoch++;
         profileMenu.setVisibility(View.GONE);
+        if (memberPanel != null) {
+            memberState = memberPanel.saveState();
+            memberPanel.close();
+            memberPanel = null;
+        }
         String account = ZeroChillSessionStore.currentUserId(this);
         showBusy(true);
         ZeroChillSocialRepository.loadProfile(this, userId, (profile, error) -> runOnUiThread(() -> {
@@ -151,7 +177,13 @@ public final class ZeroChillPublicProfileActivity extends Activity {
 
     private void render(ZeroChillSocialRepository.PublicProfile profile) {
         currentProfile = profile;
+        if (memberPanel != null) {
+            memberState = memberPanel.saveState();
+            memberPanel.close();
+            memberPanel = null;
+        }
         blockedByMe = false;
+        relationshipBlocked = false;
         blockEpoch++;
         profileAccent = ProfilePresentation.accent(this, profile.accentPreset);
         profileMenu.setVisibility(profile.currentUser ? View.GONE : View.VISIBLE);
@@ -161,11 +193,25 @@ public final class ZeroChillPublicProfileActivity extends Activity {
                 profile.displayName, profile.username, profile.bio, profile);
         content.addView(hero, new LinearLayout.LayoutParams(-1, -2));
 
+        String viewer = ZeroChillSessionStore.currentUserId(this);
+        if (!viewer.isEmpty()) {
+            memberPanel = new MemberProfilePanel(this, scroll, profile.userId, profile.currentUser, profileAccent,
+                    memberState, () -> sameRequest(viewer, profile.userId), state -> {
+                        if (publishedSections != null) publishedSections.setVisibility(
+                                state == null && !blockedByMe ? View.VISIBLE : View.GONE);
+                        relationshipBlocked = state != null && state.blocked;
+                        if (messageAction != null) ProfilePresentation.styleAction(this, messageAction, profileAccent, state == null);
+                        if (relationshipBlocked && sharedSection != null) sharedSection.removeAllViews();
+                        updateMessageVisibility();
+                    });
+            ProfilePresentation.add(content, memberPanel.counts(), 4);
+            memberPanel.setActive(resumed);
+        }
         TextView action = ProfilePresentation.action(this, profile.currentUser ? "Edit profile" : "Send message",
-                profileAccent, true);
-        ProfilePresentation.add(content, action, 12);
+                profileAccent, memberPanel == null || profile.currentUser);
         messageAction = profile.currentUser ? null : action;
         if (profile.currentUser) {
+            ProfilePresentation.add(content, action, 10);
             action.setOnClickListener(v -> {
                 if (getIntent().getBooleanExtra(EXTRA_FROM_ACCOUNT, false)) {
                     setResult(RESULT_OK);
@@ -178,9 +224,20 @@ public final class ZeroChillPublicProfileActivity extends Activity {
                 startActivity(intent);
             });
         } else {
+            LinearLayout actions = new LinearLayout(this);
+            if (memberPanel != null) {
+                TextView follow = ProfilePresentation.action(this, "Follow", profileAccent, true);
+                LinearLayout.LayoutParams followParams = new LinearLayout.LayoutParams(0, -2, 1f);
+                followParams.setMarginEnd(dp(8));
+                actions.addView(follow, followParams);
+                memberPanel.attachFollow(follow);
+            }
+            actions.addView(action, new LinearLayout.LayoutParams(0, -2, 1f));
+            ProfilePresentation.add(content, actions, 10);
             action.setOnClickListener(v -> openMessage(profile));
         }
 
+        if (memberPanel != null) ProfilePresentation.add(content, memberPanel, 12);
         sharedSection = new LinearLayout(this);
         sharedSection.setOrientation(LinearLayout.VERTICAL);
         content.addView(sharedSection);
@@ -191,6 +248,10 @@ public final class ZeroChillPublicProfileActivity extends Activity {
             addCreatorSection(publishedSections, "Featured creators", "", profile.featuredCreators);
         }
         if (!profile.sharedCollections.isEmpty()) addCollectionSection(profile.sharedCollections);
+        if (memberPanel != null) {
+            publishedSections.setVisibility(View.GONE);
+            memberPanel.load();
+        }
         if (!profile.currentUser) loadBlockState();
     }
 
@@ -345,14 +406,21 @@ public final class ZeroChillPublicProfileActivity extends Activity {
 
     private void updateBlockState(boolean blocked) {
         blockedByMe = blocked;
-        if (messageAction != null) messageAction.setVisibility(blocked ? View.GONE : View.VISIBLE);
-        if (publishedSections != null) publishedSections.setVisibility(blocked ? View.GONE : View.VISIBLE);
+        if (memberPanel != null) memberPanel.setBlocked(blocked);
+        updateMessageVisibility();
+        if (blocked && publishedSections != null) publishedSections.setVisibility(View.GONE);
         if (blocked && sharedSection != null) sharedSection.removeAllViews();
+    }
+
+    private void updateMessageVisibility() {
+        if (messageAction != null) messageAction.setVisibility(
+                blockedByMe || relationshipBlocked ? View.GONE : View.VISIBLE);
     }
 
     private void loadSharedCreators(String account, String target, int epoch) {
         ZeroChillSocialRepository.loadSharedCreators(this, target, (shared, error) -> runOnUiThread(() -> {
-            if (!sameRequest(account, target) || epoch != blockEpoch || blockedByMe || sharedSection == null) return;
+            if (!sameRequest(account, target) || epoch != blockEpoch || blockedByMe || relationshipBlocked
+                    || sharedSection == null) return;
             if (error != null || shared == null) return;
             sharedSection.removeAllViews();
             if (!shared.isEmpty()) addCreatorSection(sharedSection, "Shared creators", shared.size()

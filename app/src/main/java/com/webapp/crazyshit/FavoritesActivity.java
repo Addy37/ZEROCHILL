@@ -1050,10 +1050,13 @@ public class FavoritesActivity extends Activity {
 
     private void confirmClear() {
         boolean watchLater = tab == TAB_WATCH_LATER;
+        String clearSaved = MemberBookmarkSync.enabled(this)
+                ? "Clear device-only Watch Later saves. Synced bookmarks will still be available."
+                : "This removes every saved Watch Later item from this device.";
         new ZeroChillDialog.Builder(this).destructive()
                 .setTitle(watchLater ? (mediaFavorites ? "Clear Favorites?" : "Clear Watch Later?") : "Clear watch history?")
                 .setMessage(watchLater
-                        ? (mediaFavorites ? "This removes every media favorite from this device." : "This removes every saved Watch Later item from this device.")
+                        ? (mediaFavorites ? "This removes every media favorite from this device." : clearSaved)
                         : "This clears History and Continue Watching from this device.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Clear", (dialog, which) -> {

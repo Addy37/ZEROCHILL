@@ -36,6 +36,8 @@ final class ProfileSharingEditor extends LinearLayout {
     private final Consumer<ZeroChillSocialRepository.PublicProfile> onProfile;
     private ZeroChillSocialRepository.PublicProfile profile;
     private boolean working;
+    private MemberProfileRepository.State member;
+    private Runnable onPrivacyChanged;
     private AlertDialog activeDialog;
 
     ProfileSharingEditor(Activity host, String owner, BooleanSupplier current,
@@ -47,6 +49,12 @@ final class ProfileSharingEditor extends LinearLayout {
         this.onProfile = onProfile;
         setOrientation(VERTICAL);
         setVisibility(GONE);
+    }
+
+    void setMemberState(MemberProfileRepository.State state, Runnable onChanged) {
+        member = state;
+        onPrivacyChanged = onChanged;
+        if (profile != null) render();
     }
 
     void close() {
@@ -99,6 +107,10 @@ final class ProfileSharingEditor extends LinearLayout {
         TextView sharing = ProfilePresentation.text(host, "Public profile", 14, AppearanceTheme.primaryText(host), true);
         ProfilePresentation.add(this, sharing, 18);
         addRow("Activity and mutual creators", "Choose what members can see", this::showVisibilityChoices);
+        if (member != null) {
+            addRow("Profile privacy", "Set an audience for each tab and relationship list", this::showPrivacy);
+            addRow("Sync bookmarks", member.bookmarkSync ? "On" : "Off", this::showBookmarkSync);
+        }
         addRow("Featured creators", profile.featuredCreators.size() + " of " + MAX_FEATURED_CREATORS + " selected",
                 this::loadFeaturedChoices);
         int published = profile.sharedCollections.size();
@@ -224,6 +236,74 @@ final class ProfileSharingEditor extends LinearLayout {
             saveStyle(changes, "Couldn't update profile visibility.");
         });
         activeDialog = builder.show();
+    }
+
+    private void showPrivacy() {
+        String[] sections = {"creators", "liked", "saved", "collections", "relationships"};
+        String[] names = {"Creators", "Liked videos", "Saved videos", "Collections", "Relationships"};
+        String[] items = new String[names.length];
+        for (int i = 0; i < names.length; i++) {
+            String choice = member.visibility.optString(sections[i], "private");
+            items[i] = names[i] + "  ·  " + ("creators".equals(sections[i]) && member.legacyCreatorsShared
+                    ? "Previously shared highlights" : audienceLabel(choice));
+        }
+        ZeroChillDialog.Builder builder = new ZeroChillDialog.Builder(host).bottom();
+        builder.setTitle("Profile privacy");
+        builder.setItems(items, (dialog, which) -> showAudience(names[which], sections[which]));
+        builder.setNegativeButton("Close", null);
+        activeDialog = builder.show();
+    }
+
+    private String audienceLabel(String choice) {
+        if ("everyone".equals(choice)) return "Everyone";
+        if ("friends".equals(choice)) return "Friends only";
+        return "Private";
+    }
+
+    private void showAudience(String name, String section) {
+        if (!current.getAsBoolean()) return;
+        String[] choices = {"everyone", "friends", "private"};
+        String old = member.visibility.optString(section, "private");
+        int selected = "creators".equals(section) && member.legacyCreatorsShared ? -1
+                : "everyone".equals(old) ? 0 : "friends".equals(old) ? 1 : 2;
+        ZeroChillDialog.Builder builder = new ZeroChillDialog.Builder(host).bottom();
+        builder.setTitle(name);
+        builder.setSingleChoiceItems(new String[]{"Everyone on ZEROCHILL", "Friends only", "Private"}, selected, (dialog, index) -> {
+            dialog.dismiss();
+            if (index != selected) savePrivacy(section, choices[index]);
+        });
+        builder.setNegativeButton("Cancel", null);
+        activeDialog = builder.show();
+    }
+
+    private void showBookmarkSync() {
+        boolean enable = !member.bookmarkSync;
+        ZeroChillDialog.Builder builder = new ZeroChillDialog.Builder(host).bottom();
+        builder.setTitle(enable ? "Turn on bookmark sync?" : "Turn off bookmark sync?");
+        builder.setMessage(enable
+                ? "Sync supported videos you save to Watch Later from now on. Existing device-only bookmarks stay local. Use Saved privacy to choose who can see synced bookmarks."
+                : "Your device's Watch Later list remains available in Library.");
+        builder.setNegativeButton("Cancel", null);
+        builder.setPositiveButton(enable ? "Turn on" : "Turn off", (dialog, which) -> savePrivacy("bookmark_sync", enable));
+        activeDialog = builder.show();
+    }
+
+    private void savePrivacy(String field, Object value) {
+        if (!beginWork()) return;
+        JSONObject changes = new JSONObject();
+        try {
+            changes.put(field, value);
+        } catch (org.json.JSONException error) {
+            working = false;
+            return;
+        }
+        MemberProfileRepository.savePrivacy(host, changes, (ok, error) -> host.runOnUiThread(() -> {
+            if (!current.getAsBoolean()) return;
+            working = false;
+            if (error == null && Boolean.TRUE.equals(ok)) {
+                if (onPrivacyChanged != null) onPrivacyChanged.run();
+            } else showError(error, "Couldn't update profile privacy.");
+        }));
     }
 
     private void loadFeaturedChoices() {

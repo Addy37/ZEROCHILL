@@ -36,6 +36,9 @@ public final class ZeroChillAccountActivity extends Activity {
     private static final String DRAFT_BIO = "draft_bio";
 
     private LinearLayout content;
+    private ScrollView profileScroll;
+    private MemberProfilePanel memberPanel;
+    private Bundle memberState;
     private ProgressBar progress;
     private boolean createMode;
     private ZeroChillAccountRepository.AccountState account;
@@ -61,11 +64,13 @@ public final class ZeroChillAccountActivity extends Activity {
         ZeroChillSessionStore.preferences(this).registerOnSharedPreferenceChangeListener(sessionListener);
         refreshAccountIfChanged();
         if (socialHub != null) socialHub.setActive(true);
+        if (memberPanel != null) memberPanel.setActive(true);
     }
 
     @Override protected void onPause() {
         resumed = false;
         if (socialHub != null) socialHub.setActive(false);
+        if (memberPanel != null) memberPanel.setActive(false);
         ZeroChillSessionStore.preferences(this).unregisterOnSharedPreferenceChangeListener(sessionListener);
         super.onPause();
     }
@@ -104,6 +109,7 @@ public final class ZeroChillAccountActivity extends Activity {
         }
         if (state != null) {
             editingProfile = state.getBoolean("editing_profile", false);
+            memberState = state.getBundle("member_profile_panel");
             avatarOwner = state.getString("avatar_owner", "");
             draftUser = state.getString(DRAFT_USER, "");
             draftName = state.getString(DRAFT_NAME, "");
@@ -127,6 +133,8 @@ public final class ZeroChillAccountActivity extends Activity {
     protected void onSaveInstanceState(Bundle out) {
         captureDraft();
         out.putBoolean("editing_profile", editingProfile);
+        if (memberPanel != null) memberState = memberPanel.saveState();
+        if (memberState != null) out.putBundle("member_profile_panel", memberState);
         out.putString("avatar_owner", avatarOwner);
         out.putBoolean(STATE_CREATE_MODE, createMode);
         if (hasDraft) {
@@ -158,6 +166,11 @@ public final class ZeroChillAccountActivity extends Activity {
     }
 
     private void closeSharingEditor() {
+        if (memberPanel != null) {
+            memberState = memberPanel.saveState();
+            memberPanel.close();
+            memberPanel = null;
+        }
         if (sharingEditor != null) sharingEditor.close();
         sharingEditor = null;
         profileHero = null;
@@ -239,16 +252,16 @@ public final class ZeroChillAccountActivity extends Activity {
         titles.addView(screenTitle);
         SecondaryScreenChrome.header(top, screenTitle, false);
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.setClipToPadding(false);
-        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+        profileScroll = new ScrollView(this);
+        profileScroll.setFillViewport(true);
+        profileScroll.setClipToPadding(false);
+        profileScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        shell.addView(profileScroll, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(16), dp(14), dp(16), dp(28));
-        scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
+        profileScroll.addView(content, new ScrollView.LayoutParams(-1, -2));
 
         progress = new ZeroChillProgressBar(this);
         ZeroChillUi.styleProgress(progress);
@@ -538,6 +551,14 @@ public final class ZeroChillAccountActivity extends Activity {
         content.addView(hero, new LinearLayout.LayoutParams(-1, -2));
 
         int accent = AppearanceTheme.accent(this);
+        MemberProfilePanel panel = new MemberProfilePanel(this, profileScroll, state.userId, true, accent,
+                memberState, () -> profileHero == hero && sameAccount(state.userId), value -> {
+            if (sharingEditor != null) sharingEditor.setMemberState(value, () -> {
+                if (profileHero == hero && memberPanel != null) memberPanel.refresh();
+            });
+        });
+        memberPanel = panel;
+        ProfilePresentation.add(content, panel.counts(), 4);
         TextView editProfile = ProfilePresentation.action(this, "Edit profile", accent, true);
         ProfilePresentation.add(content, editProfile, 10);
         LinearLayout actions = new LinearLayout(this);
@@ -658,9 +679,13 @@ public final class ZeroChillAccountActivity extends Activity {
                     hero.setStyle(profile);
                     int profileAccent = ProfilePresentation.accent(this, profile.accentPreset);
                     ProfilePresentation.styleAction(this, editProfile, profileAccent, true);
+                    panel.setAccent(profileAccent);
                 });
         editor.addView(sharingEditor, new LinearLayout.LayoutParams(-1, -2));
         sharingEditor.load(photoUploaded);
+        ProfilePresentation.add(content, panel, 12);
+        panel.setActive(resumed);
+        panel.load();
 
         socialHub = new LibrarySocialHubView(this, "SOCIAL");
         LinearLayout.LayoutParams socialParams = new LinearLayout.LayoutParams(-1, -2);

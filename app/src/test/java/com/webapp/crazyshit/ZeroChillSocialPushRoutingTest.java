@@ -59,6 +59,24 @@ public class ZeroChillSocialPushRoutingTest {
         assertEquals(entry.id, intent.getStringExtra(UpdateInboxActivity.EXTRA_SOCIAL_PUSH_ENTRY_ID));
     }
 
+    @Test public void followerPushDeduplicatesAndOpensTheMemberProfile() {
+        String event = "follow:7d444840-9dc0-4c2d-bccf-1de3b50ac4d5";
+        String type = ZeroChillSocialRepository.SocialActivity.TYPE_FOLLOW;
+        UpdateInboxStore.Entry entry = UpdateInboxStore.recordSocialPush(
+                app, ACCOUNT, event, type, OTHER, "Other User", "", "");
+        assertNotNull(entry);
+        assertEquals("Other User followed you", entry.title);
+        assertNull(UpdateInboxStore.recordSocialPush(app, ACCOUNT, event, type, OTHER, "Other User", "", ""));
+        assertNull(UpdateInboxStore.findVisibleById(app, entry.id, OTHER));
+
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        SocialContentNavigator.open(activity, entry, false);
+        Intent intent = org.robolectric.Shadows.shadowOf(activity).getNextStartedActivity();
+        assertNotNull(intent);
+        assertEquals(ZeroChillPublicProfileActivity.class.getName(), intent.getComponent().getClassName());
+        assertEquals(OTHER, intent.getStringExtra(ZeroChillPublicProfileActivity.EXTRA_USER_ID));
+    }
+
     @Test public void socialPushCannotLeakAcrossAccounts() {
         assertNull(UpdateInboxStore.recordSocialPush(
                 app,

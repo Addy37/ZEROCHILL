@@ -274,7 +274,8 @@ final class ZeroChillPushNotificationPresenter {
         createSocialChannel(app);
         String name = cleanSenderName(actorName);
         boolean reply = ZeroChillSocialRepository.SocialActivity.TYPE_REPLY.equals(socialType);
-        String action = reply ? "Replied to your comment" : "Liked your comment";
+        String action = ZeroChillSocialRepository.SocialActivity.TYPE_FOLLOW.equals(socialType)
+                ? "Followed you" : reply ? "Replied to your comment" : "Liked your comment";
         PendingIntent open = socialPendingIntent(app, entryId, eventId);
 
         Notification publicVersion = new NotificationCompat.Builder(app, CHANNEL_SOCIAL)
@@ -512,7 +513,8 @@ final class ZeroChillPushNotificationPresenter {
 
     private static boolean isSocialType(String value) {
         return ZeroChillSocialRepository.SocialActivity.TYPE_REPLY.equals(value)
-                || ZeroChillSocialRepository.SocialActivity.TYPE_LIKE.equals(value);
+                || ZeroChillSocialRepository.SocialActivity.TYPE_LIKE.equals(value)
+                || ZeroChillSocialRepository.SocialActivity.TYPE_FOLLOW.equals(value);
     }
 
     private static String clean(String value) {

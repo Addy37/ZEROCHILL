@@ -20,7 +20,7 @@ final class AppBackupStore {
         document.put("creators", ContentItemCodec.encodeList(
                 CreatorCatalog.rawFavorites(context), BackupDocument.MAX_ITEMS + 1));
         JSONArray later = new JSONArray();
-        for (FavoriteStore.Item item : FavoriteStore.load(context)) later.put(watchLaterItem(item, item.content));
+        for (FavoriteStore.Item item : FavoriteStore.loadLocal(context)) later.put(watchLaterItem(item, item.content));
         document.put("watchLater", later);
         document.put("collections", MediaCollectionStore.encode(MediaCollectionStore.load(context)));
         JSONObject settings = new JSONObject();
@@ -65,7 +65,7 @@ final class AppBackupStore {
             JSONObject item = incoming.getJSONObject(i);
             watchLater.put(item.getString("url"), item);
         }
-        for (FavoriteStore.Item item : FavoriteStore.load(context)) {
+        for (FavoriteStore.Item item : FavoriteStore.loadLocal(context)) {
             JSONObject incomingItem = watchLater.get(item.url);
             NativeContentItem imported = incomingItem == null ? null
                     : OnlyFapVideoMetadata.decode(incomingItem.optJSONObject("content"), item.url);

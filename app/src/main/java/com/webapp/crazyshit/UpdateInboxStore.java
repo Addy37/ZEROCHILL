@@ -197,10 +197,14 @@ final class UpdateInboxStore {
         String actor = clean(actorId);
         String page = clean(pageUrl);
         String comment = clean(commentId);
-        if (account.isEmpty() || event.isEmpty() || actor.isEmpty() || page.isEmpty() || comment.isEmpty()) return null;
+        boolean follow = ZeroChillSocialRepository.SocialActivity.TYPE_FOLLOW.equals(type);
+        if (account.isEmpty() || event.isEmpty() || actor.isEmpty()
+                || (!follow && (page.isEmpty() || comment.isEmpty()))) return null;
+        if (follow && (!event.matches("follow:[a-fA-F0-9-]{36}")
+                || !actor.matches("[a-fA-F0-9-]{36}") || actor.equals(account))) return null;
         if (!account.equals(ZeroChillSessionStore.currentUserId(context))) return null;
         if (!ZeroChillSocialRepository.SocialActivity.TYPE_REPLY.equals(type)
-                && !ZeroChillSocialRepository.SocialActivity.TYPE_LIKE.equals(type)) return null;
+                && !ZeroChillSocialRepository.SocialActivity.TYPE_LIKE.equals(type) && !follow) return null;
 
         Entry entry = new Entry();
         entry.timestamp = System.currentTimeMillis();
@@ -213,10 +217,9 @@ final class UpdateInboxStore {
         entry.commentId = comment;
         entry.actorId = actor;
         entry.actorName = clean(actorName).isEmpty() ? "Someone on ZEROCHILL" : clean(actorName);
-        entry.title = entry.actorName + (ZeroChillSocialRepository.SocialActivity.TYPE_REPLY.equals(type)
-                ? " replied to your comment" : " liked your comment");
-        entry.subtitle = ZeroChillSocialRepository.SocialActivity.TYPE_REPLY.equals(type)
-                ? "Open to view the reply." : "Open to view your comment.";
+        boolean reply = ZeroChillSocialRepository.SocialActivity.TYPE_REPLY.equals(type);
+        entry.title = entry.actorName + (follow ? " followed you" : reply ? " replied to your comment" : " liked your comment");
+        entry.subtitle = follow ? "Open their profile." : reply ? "Open to view the reply." : "Open to view your comment.";
         entry.count = 1;
         entry.fingerprint = fingerprint(CATEGORY_SOCIAL, account + "|" + event, Collections.emptyList());
         entry.id = entry.fingerprint + ":" + entry.timestamp;
@@ -228,6 +231,7 @@ final class UpdateInboxStore {
             if (cleanup.contains(entry)) return null;
             for (Entry current : existing) {
                 if (!account.equals(current.accountId) || !entry.fingerprint.equals(current.fingerprint)) continue;
+                if (follow) return null;
                 boolean changed = false;
                 if (current.pageUrl.isEmpty()) { current.pageUrl = entry.pageUrl; changed = true; }
                 if (current.commentId.isEmpty()) { current.commentId = entry.commentId; changed = true; }

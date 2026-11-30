@@ -17,6 +17,10 @@ public final class FavoriteStore {
     }
 
     public static List<Item> load(Context context) {
+        return MemberBookmarkSync.merge(context, loadLocal(context));
+    }
+
+    static List<Item> loadLocal(Context context) {
         List<Item> items = new ArrayList<>();
         String raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getString(KEY_ITEMS, "[]");
@@ -60,7 +64,7 @@ public final class FavoriteStore {
     public static synchronized void add(Context context, NativeContentItem content) {
         if (content == null || content.url.trim().isEmpty()) return;
         String title = content.title, url = content.url;
-        List<Item> items = load(context);
+        List<Item> items = loadLocal(context);
         NativeContentItem saved = null;
         boolean favorite = false;
         String galleryKey = "";
@@ -74,10 +78,11 @@ public final class FavoriteStore {
                 favorite || OnlyFapVideoMetadata.applies(content) || LibraryPlayback.keepStored(content) ? content : null, favorite, true, galleryKey
         ));
         save(context, items);
+        MemberBookmarkSync.localAdd(context, content);
     }
 
     public static synchronized void remove(Context context, String url) {
-        List<Item> items = load(context);
+        List<Item> items = loadLocal(context);
         for (int i = items.size() - 1; i >= 0; i--) {
             Item item = items.get(i);
             if (!item.url.equals(url)) continue;
@@ -85,10 +90,11 @@ public final class FavoriteStore {
             else items.remove(i);
         }
         save(context, items);
+        MemberBookmarkSync.localRemove(context, java.util.Collections.singletonList(url));
     }
 
     static synchronized void enrich(Context context, NativeContentItem content) {
-        List<Item> items = load(context);
+        List<Item> items = loadLocal(context);
         for (int i = 0; i < items.size(); i++) {
             Item item = items.get(i);
             if (!item.url.equals(content.url)) continue;
@@ -109,14 +115,14 @@ public final class FavoriteStore {
 
     public static synchronized void clear(Context context) {
         List<Item> remaining = new ArrayList<>();
-        for (Item item : load(context)) if (item.mediaFavorite)
+        for (Item item : loadLocal(context)) if (item.mediaFavorite)
             remaining.add(new Item(item.title, item.url, item.savedAt, item.content, true, false, item.galleryKey));
         save(context, remaining);
     }
 
     static synchronized void clearMediaFavorites(Context context) {
         List<Item> remaining = new ArrayList<>();
-        for (Item item : load(context)) if (item.watchLater)
+        for (Item item : loadLocal(context)) if (item.watchLater)
             remaining.add(new Item(item.title, item.url, item.savedAt, item.content, false, true, item.galleryKey));
         save(context, remaining);
     }
@@ -128,7 +134,7 @@ public final class FavoriteStore {
     }
 
     public static List<Item> mediaFavorites(Context context) {
-        List<Item> items = load(context);
+        List<Item> items = loadLocal(context);
         items.removeIf(item -> !item.mediaFavorite);
         return items;
     }
@@ -139,7 +145,7 @@ public final class FavoriteStore {
 
     static synchronized void setMediaFavorite(Context context, NativeContentItem content, boolean favorite, String galleryKey) {
         if (content == null || content.url.isEmpty()) return;
-        List<Item> items = load(context);
+        List<Item> items = loadLocal(context);
         Item previous = null;
         for (Item item : items) if (item.url.equals(content.url)) previous = item;
         items.removeIf(item -> item.url.equals(content.url));
@@ -171,8 +177,9 @@ public final class FavoriteStore {
         }
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         SharedPreferences.Editor editor = prefs.edit().putString(KEY_ITEMS, array.toString());
-        MediaCollectionStore.prune(context, editor, items);
+        java.util.Set<String> changedCollections = MediaCollectionStore.prune(context, editor, items);
         editor.apply();
+        MemberCollectionSync.localChanges(context, changedCollections);
     }
 
     public static final class Item {
