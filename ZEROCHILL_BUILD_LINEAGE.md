@@ -2,6 +2,18 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7 Beta 9 candidate
+
+Continue PR #516 from phone-tested Beta 8 source `d3efc44b`. Collection
+galleries explicitly apply system bar and display cutout insets. Both profile
+scroll containers use a shared directional gesture classifier to prevent
+vertical scrolling from turning into a tab swipe. Sticky tabs pin using
+untranslated panel coordinates on scroll and before draw. Infinite pagination,
+album previews and bounded thumbnail preparation are retained. No backend,
+provider, package, signing or persisted-data changes. Version
+`7.7.0-beta.9` / `7006909` verifies upgrades from stable 7.6.0 and signed Beta 8.
+CI and physical acceptance remain pending.
+
 ## ZEROCHILL 7.7 Beta 8 candidate
 
 Continue PR #516 from phone-tested Beta 7 source `58758324`. Append profile

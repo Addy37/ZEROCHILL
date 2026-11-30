@@ -225,6 +225,34 @@ public final class MemberProfilePanelTest {
         grid.close();
     }
 
+    @Test public void profileGestureAxisDoesNotTreatDiagonalScrollingAsPaging() {
+        assertEquals(ProfileScrollView.Axis.HORIZONTAL, ProfileScrollView.classify(100, 15, 8));
+        assertEquals(ProfileScrollView.Axis.VERTICAL, ProfileScrollView.classify(15, 100, 8));
+        assertEquals(ProfileScrollView.Axis.VERTICAL, ProfileScrollView.classify(25, 24, 8));
+        assertEquals(ProfileScrollView.Axis.UNDECIDED, ProfileScrollView.classify(4, 3, 8));
+        assertEquals(ProfileScrollView.Axis.HORIZONTAL, ProfileScrollView.classify(-100, -15, 8));
+    }
+
+    @Test public void stickyTabsPinToViewportAndLeaveWithEndOfPanel() {
+        assertEquals(0, MemberProfilePanel.pinnedOffset(400, 100, 1000, 50));
+        assertEquals(50, MemberProfilePanel.pinnedOffset(50, 100, 1000, 50));
+        assertEquals(950, MemberProfilePanel.pinnedOffset(-1000, 100, 1000, 50));
+        assertEquals(0, MemberProfilePanel.pinnedOffset(-1000, 100, 20, 50));
+    }
+
+    @Test public void collectionSystemBarPaddingIsNotAccumulated() {
+        View view = new View(activity);
+        androidx.core.view.WindowInsetsCompat insets = new androidx.core.view.WindowInsetsCompat.Builder()
+                .setInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars(),
+                        androidx.core.graphics.Insets.of(5, 32, 7, 24)).build();
+        MemberProfilePanel.applyCollectionInsets(view, insets);
+        MemberProfilePanel.applyCollectionInsets(view, insets);
+        assertEquals(32, view.getPaddingTop());
+        assertEquals(24, view.getPaddingBottom());
+        assertEquals(5, view.getPaddingLeft());
+        assertEquals(7, view.getPaddingRight());
+    }
+
     private static boolean gesture(MemberProfilePanel panel, int action, float x, float y, long time, boolean intercept) {
         MotionEvent event = MotionEvent.obtain(0, time, action, x, y, 0);
         try { return intercept ? panel.onInterceptTouchEvent(event) : panel.onTouchEvent(event); }

@@ -11,6 +11,11 @@ import android.app.Dialog;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.view.Window;
+
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import android.content.Intent;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -64,7 +69,7 @@ final class MemberProfilePanel extends LinearLayout {
     private final ViewTreeObserver.OnScrollChangedListener stickyListener = this::onProfileScroll;
     private boolean paginationPosted;
     private final ViewTreeObserver.OnPreDrawListener scrollRestoreListener = this::applyPendingScroll;
-    private final int[] viewportPosition = new int[2], stripPosition = new int[2];
+    private final int[] viewportPosition = new int[2], panelPosition = new int[2];
     private final TabState[] pages = new TabState[Tab.values().length];
     private final TextView[] controls = new TextView[pages.length];
     private final int slop;
@@ -100,7 +105,7 @@ final class MemberProfilePanel extends LinearLayout {
         counts.setVisibility(GONE);
         strip = new TabStrip();
         strip.setGravity(Gravity.CENTER);
-        strip.setBackgroundColor(AppearanceTheme.background(host));
+        strip.setBackgroundColor(androidx.core.graphics.ColorUtils.setAlphaComponent(AppearanceTheme.background(host), 255));
         strip.setElevation(dp(4));
         addView(strip, new LayoutParams(-1, -2));
         pageHost = new PageHost();
@@ -139,6 +144,7 @@ final class MemberProfilePanel extends LinearLayout {
         }
         updateStrip();
         positionPages(0f);
+        if (scroll instanceof ProfileScrollView) ((ProfileScrollView) scroll).setPager(this);
     }
 
     View counts() { return counts; }
@@ -250,6 +256,7 @@ final class MemberProfilePanel extends LinearLayout {
 
     void close() {
         closed = true;
+        if (scroll instanceof ProfileScrollView) ((ProfileScrollView) scroll).clearPager(this);
         if (dialog != null) dialog.dismiss();
         if (collectionDialog != null) collectionDialog.dismiss();
         cancelSettle();
@@ -371,9 +378,9 @@ final class MemberProfilePanel extends LinearLayout {
 
     private int headerOffset() {
         scroll.getLocationInWindow(viewportPosition);
-        strip.getLocationInWindow(stripPosition);
-        return Math.max(0, Math.round(scroll.getScrollY() + stripPosition[1]
-                - viewportPosition[1] - strip.getTranslationY()));
+        getLocationInWindow(panelPosition);
+        return Math.max(0, scroll.getScrollY() + panelPosition[1]
+                + strip.getTop() - viewportPosition[1]);
     }
 
     // The shared header is one continuous scroll surface: keep its current
@@ -455,8 +462,9 @@ final class MemberProfilePanel extends LinearLayout {
         releaseVelocity();
         velocity = VelocityTracker.obtain();
         velocity.addMovement(event);
-        touchX = event.getX();
-        touchY = event.getY();
+        // Raw coordinates do not change underneath a finger as the parent scrolls.
+        touchX = event.getRawX();
+        touchY = event.getRawY();
         swiping = false;
         verticalGesture = false;
     }
@@ -468,20 +476,20 @@ final class MemberProfilePanel extends LinearLayout {
 
     private boolean startSwipe(MotionEvent event) {
         if (verticalGesture || state == null || state.blocked || followBlocked) return false;
-        float x = Math.abs(event.getX() - touchX);
-        float y = Math.abs(event.getY() - touchY);
-        if (y > slop && y >= x) {
+        ProfileScrollView.Axis axis = ProfileScrollView.classify(
+                event.getRawX() - touchX, event.getRawY() - touchY, slop);
+        if (axis == ProfileScrollView.Axis.VERTICAL) {
             verticalGesture = true;
             scrollRestoring = false;
         }
-        if (verticalGesture || x <= slop || x <= y * 1.2f) return false;
-        getParent().requestDisallowInterceptTouchEvent(true);
+        if (verticalGesture || axis != ProfileScrollView.Axis.HORIZONTAL) return false;
+        if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
         swiping = true;
         return true;
     }
 
     private void drag(MotionEvent event) {
-        float offset = Math.max(-pageWidth(), Math.min(pageWidth(), event.getX() - touchX));
+        float offset = Math.max(-pageWidth(), Math.min(pageWidth(), event.getRawX() - touchX));
         int incoming = neighbor(offset);
         if (incoming < 0) offset *= .18f;
         else prepare(Tab.values()[incoming]);
@@ -616,7 +624,7 @@ final class MemberProfilePanel extends LinearLayout {
         schedulePagination();
     }
 
-    private void onProfileScroll() {
+    void onProfileScroll() {
         updateStickyStrip();
         schedulePagination();
     }
@@ -660,10 +668,16 @@ final class MemberProfilePanel extends LinearLayout {
     private void updateStickyStrip() {
         if (!isShown() || strip.getHeight() == 0 || strip.getVisibility() != VISIBLE) return;
         scroll.getLocationInWindow(viewportPosition);
-        strip.getLocationInWindow(stripPosition);
-        float naturalTop = stripPosition[1] - strip.getTranslationY();
-        float offset = Math.max(0f, Math.min(getHeight() - strip.getHeight(), viewportPosition[1] - naturalTop));
+        // Derive the natural location from the untranslated panel, not from a
+        // previously translated/rounded strip. This is stable across flings.
+        getLocationInWindow(panelPosition);
+        int offset = pinnedOffset(panelPosition[1] + strip.getTop(), viewportPosition[1],
+                getHeight(), strip.getHeight());
         if (strip.getTranslationY() != offset) strip.setTranslationY(offset);
+    }
+
+    static int pinnedOffset(int naturalTop, int viewportTop, int panelHeight, int stripHeight) {
+        return Math.max(0, Math.min(Math.max(0, panelHeight - stripHeight), viewportTop - naturalTop));
     }
 
     private final class TabStrip extends LinearLayout {
@@ -806,6 +820,8 @@ final class MemberProfilePanel extends LinearLayout {
     }
 
     private boolean applyPendingScroll() {
+        // Recompute before every draw as a fallback for scroll and layout changes.
+        updateStickyStrip();
         if (!scrollRestoring) return true;
         scrollRestoring = false;
         if (!valid() || !isShown()) return true;
@@ -846,6 +862,7 @@ final class MemberProfilePanel extends LinearLayout {
         LinearLayout shell = new LinearLayout(host);
         shell.setOrientation(VERTICAL);
         shell.setBackgroundColor(AppearanceTheme.background(host));
+        ViewCompat.setOnApplyWindowInsetsListener(shell, MemberProfilePanel::applyCollectionInsets);
         LinearLayout top = new LinearLayout(host);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(dp(8), dp(4), dp(12), dp(4));
@@ -896,14 +913,20 @@ final class MemberProfilePanel extends LinearLayout {
             updateGridActivity();
             schedulePagination();
         });
-        shown.show();
         Window window = shown.getWindow();
         if (window != null) {
+            // Dialog windows do not inherit the activity's inset handling.
+            // Own the edge-to-edge insets exactly once, including cutouts.
+            WindowCompat.setDecorFitsSystemWindows(window, false);
             window.setBackgroundDrawable(new ColorDrawable(AppearanceTheme.background(host)));
-            window.setLayout(-1, -1);
             window.setStatusBarColor(Color.BLACK);
             window.setNavigationBarColor(Color.BLACK);
+            WindowCompat.getInsetsController(window, shell).setAppearanceLightStatusBars(false);
+            WindowCompat.getInsetsController(window, shell).setAppearanceLightNavigationBars(false);
         }
+        shown.show();
+        if (window != null) window.setLayout(-1, -1);
+        ViewCompat.requestApplyInsets(shell);
         gallery.setActive(active);
         updateGridActivity();
         // Large windows may show more than a single batch without scrolling.
@@ -911,6 +934,12 @@ final class MemberProfilePanel extends LinearLayout {
             if (shown.isShowing() && valid() && active && displayed[0] < tile.contents.size()
                     && nearEnd(content.getHeight() - videos.getScrollY() - videos.getHeight(), gallery.lastRowHeight())) append.run();
         });
+    }
+
+    static WindowInsetsCompat applyCollectionInsets(View view, WindowInsetsCompat insets) {
+        Insets safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+        view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+        return WindowInsetsCompat.CONSUMED;
     }
 
     private void showPeople(String title, String section) {

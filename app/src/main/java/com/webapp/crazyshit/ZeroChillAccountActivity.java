@@ -252,7 +252,7 @@ public final class ZeroChillAccountActivity extends Activity {
         titles.addView(screenTitle);
         SecondaryScreenChrome.header(top, screenTitle, false);
 
-        profileScroll = new ScrollView(this);
+        profileScroll = new ProfileScrollView(this);
         profileScroll.setFillViewport(true);
         profileScroll.setClipToPadding(false);
         profileScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);

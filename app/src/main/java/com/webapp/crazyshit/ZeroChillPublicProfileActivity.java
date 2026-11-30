@@ -130,7 +130,7 @@ public final class ZeroChillPublicProfileActivity extends Activity {
         ZeroChillMotion.installPressFeedback(profileMenu);
         top.addView(profileMenu, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
-        scroll = new ScrollView(this);
+        scroll = new ProfileScrollView(this);
         scroll.setFillViewport(true);
         scroll.setClipToPadding(false);
         shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
