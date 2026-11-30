@@ -79,10 +79,13 @@ public class ZeroChillAccountUiTest {
         ZeroChillAccountActivity activity = create(null);
         render(activity);
         View root = activity.getWindow().getDecorView();
-        assertNotNull(find(root, "YOUR IDENTITY"));
+        assertNotNull(find(root, "Addy37"));
+        assertNotNull(find(root, "@addy37test"));
+        assertNotNull(find(root, "Here for creators."));
+        assertNull(find(root, "YOUR IDENTITY"));
         assertNotNull(find(root, "ACCOUNT & SECURITY"));
         assertNotNull(find(root, "SOCIAL"));
-        assertNotNull(find(root, "View public profile  ›"));
+        assertNotNull(find(root, "View public profile"));
         assertNotNull(findType(root, ScrollView.class));
         assertEquals(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
                 activity.getWindow().getAttributes().softInputMode
@@ -97,7 +100,7 @@ public class ZeroChillAccountUiTest {
         assertEquals(160, bio.length());
         assertNotNull(find(root, "160/160"));
 
-        find(root, "View public profile  ›").performClick();
+        find(root, "View public profile").performClick();
         Intent launched = Shadows.shadowOf(activity).getNextStartedActivity();
         assertEquals(ZeroChillPublicProfileActivity.class.getName(),
                 launched.getComponent().getClassName());
@@ -120,7 +123,9 @@ public class ZeroChillAccountUiTest {
         assertTrue(notifications.getContentDescription().toString().contains("Recent update"));
         android.widget.LinearLayout content = org.robolectric.util.ReflectionHelpers.getField(activity, "content");
         LibrarySocialHubView hub = org.robolectric.util.ReflectionHelpers.getField(activity, "socialHub");
-        assertTrue(content.indexOfChild(hub) > content.indexOfChild(find(root, "YOUR IDENTITY")));
+        View hero = findType(root, ProfilePresentation.Hero.class);
+        assertTrue(content.indexOfChild(hero) >= 0);
+        assertTrue(content.indexOfChild(hub) > content.indexOfChild(hero));
         assertTrue(content.indexOfChild(hub) < content.indexOfChild(find(root, "ACCOUNT & SECURITY")));
         assertTrue(content.indexOfChild(find(root, "SIGN OUT")) > content.indexOfChild(hub));
         View editor = (View) findDescription(root, "Display name").getParent();

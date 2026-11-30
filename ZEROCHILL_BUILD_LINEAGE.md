@@ -6,8 +6,9 @@
 
 `feature/social-update-7.7` starts from verified remote `main` at
 `ac4f90c9944a60772eef6b1920f026547289a2fc`, the source of the published 7.6.0
-APK. The phone candidate uses `7.7.0-beta.2` and version code `7006902`. It supersedes
-Beta 1 with stricter share timestamp checks and recipient selection refinements.
+APK. The phone candidate uses `7.7.0-beta.3` and version code `7006903`. It includes
+stricter share timestamp checks, recipient selection refinements, and updated
+account navigation assertions.
 The branch-scoped candidate workflow checks the exact PR head against current
 `main`, verifies the original production package and certificate against the
 published 7.6.0 APK, and tests in-place installation on an Android 15 emulator.
