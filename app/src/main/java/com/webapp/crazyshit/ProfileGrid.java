@@ -5,6 +5,7 @@ import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -99,7 +100,7 @@ final class ProfileGrid extends LinearLayout {
         }
         FrameLayout frame;
         if (edgeToEdge && !collections) {
-            frame = new ProfileTileFrame(host, tile.creator == null ? 4f / 3f : 1f);
+            frame = new ProfileTileFrame(host, 4f / 3f);
             frame.setBackgroundColor(0xff131a22);
         } else {
             LibraryAspectMediaCard mediaFrame = new LibraryAspectMediaCard(host);
@@ -123,7 +124,15 @@ final class ProfileGrid extends LinearLayout {
         title.setMaxLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
         title.setPadding(dp(7), dp(5), dp(7), dp(tile.contents == null ? 7 : 3));
-        if (!edgeToEdge || tile.creator != null || tile.contents != null) {
+        if (edgeToEdge && tile.creator != null) {
+            title.setTextColor(Color.WHITE);
+            title.setShadowLayer(dp(2), 0f, dp(1), Color.BLACK);
+            title.setPadding(dp(7), dp(16), dp(7), dp(7));
+            title.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{0x00000000, 0x99000000, 0xee000000}));
+            title.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            frame.addView(title, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        } else if (!edgeToEdge || tile.contents != null) {
             card.addView(title, new LayoutParams(-1, -2));
         }
         if (tile.contents != null) {

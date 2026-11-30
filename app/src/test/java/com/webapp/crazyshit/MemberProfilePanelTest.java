@@ -9,6 +9,8 @@ import android.view.View;
 import android.view.MotionEvent;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
+import android.widget.FrameLayout;
+import android.graphics.Color;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -156,6 +158,36 @@ public final class MemberProfilePanelTest {
         gesture(panel, MotionEvent.ACTION_CANCEL, 250, 161, 220, true);
         assertEquals(MemberProfilePanel.Tab.CREATORS.ordinal(), panel.saveState().getInt("tab"));
         panel.close();
+    }
+
+    @Test public void tabSwitchPreservesHeaderAndClampsShortPages() {
+        assertEquals(120, MemberProfilePanel.alignedScroll(120, 300, true, 1200, 2000));
+        assertEquals(300, MemberProfilePanel.alignedScroll(900, 300, false, 0, 2000));
+        assertEquals(300, MemberProfilePanel.alignedScroll(900, 300, true, 0, 2000));
+        assertEquals(650, MemberProfilePanel.alignedScroll(900, 300, true, 650, 2000));
+        assertEquals(350, MemberProfilePanel.alignedScroll(900, 300, true, 650, 50));
+        assertEquals(300, MemberProfilePanel.alignedScroll(900, 300, true, 650, 0));
+    }
+
+    @Test public void creatorTileUsesPortraitArtworkAndOverlaidName() throws Exception {
+        ProfileContent.Tile tile = new ProfileContent.Tile("creator-key", "Example creator");
+        tile.creator = new ZeroChillSocialRepository.SharedCreator(
+                new JSONObject().put("creator_key", tile.key).put("creator_name", tile.title));
+        ProfileGrid grid = new ProfileGrid(activity, false, new ProfileGrid.RepairBudget(), true);
+        grid.build(java.util.Collections.singletonList(tile), item -> {});
+        LinearLayout row = (LinearLayout) grid.getChildAt(0);
+        LinearLayout card = (LinearLayout) row.getChildAt(0);
+        assertEquals(1, card.getChildCount());
+        FrameLayout artwork = (FrameLayout) card.getChildAt(0);
+        TextView name = (TextView) artwork.getChildAt(1);
+        assertEquals(tile.title, name.getText().toString());
+        assertEquals(Color.WHITE, name.getCurrentTextColor());
+        assertEquals(android.view.Gravity.BOTTOM, ((FrameLayout.LayoutParams) name.getLayoutParams()).gravity);
+        artwork.measure(View.MeasureSpec.makeMeasureSpec(120, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        assertEquals(160, artwork.getMeasuredHeight());
+        assertEquals(tile.title, card.getContentDescription());
+        grid.close();
     }
 
     private static boolean gesture(MemberProfilePanel panel, int action, float x, float y, long time, boolean intercept) {

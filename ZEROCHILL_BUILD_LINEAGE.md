@@ -2,6 +2,17 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7 Beta 7 candidate
+
+Continue PR #516 from phone-tested Beta 6 source `6d6b451d`. Creator tiles
+use 3:4 portrait artwork and readable in-image name overlays. The shared
+profile header preserves its collapse position when paging; incoming content
+aligns vertically, committed transitions survive rapid consecutive swipes,
+and scroll restoration runs after layout rather than on each data response.
+No backend, provider, package, signing, or persisted data changes.
+Version `7.7.0-beta.7` / `7006907` checks in-place upgrades from stable 7.6.0
+and the exact signed Beta 6 artifact. CI and phone acceptance are pending.
+
 ## ZEROCHILL 7.7 Beta 6 candidate
 
 Continue PR #516 from approved Beta 5 source `d99bed344` on the existing
