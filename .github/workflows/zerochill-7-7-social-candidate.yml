@@ -13,7 +13,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  signed-beta:
+  candidate:
+    name: Social beta (${{ matrix.variant }})
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [debug, release, signed]
     if: >-
       github.repository == 'Addy37/ZEROCHILL' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
@@ -21,8 +26,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 65
     env:
-      APP_VERSION_NAME: '7.7.0-beta.3'
-      APP_VERSION_CODE: '7006903'
+      APP_VERSION_NAME: '7.7.0-beta.4'
+      APP_VERSION_CODE: '7006904'
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
       ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref }}
       ZEROCHILL_V7_TRAFFIC: 'true'
@@ -55,7 +60,19 @@ jobs:
         with:
           gradle-version: '8.11.1'
           cache-provider: basic
+      - name: Run full Android unit tests
+        if: matrix.variant != 'signed'
+        env:
+          TEST_VARIANT: ${{ matrix.variant }}
+        run: |
+          case "$TEST_VARIANT" in
+            debug) task=:app:testDebugUnitTest ;;
+            release) task=:app:testReleaseUnitTest ;;
+            *) exit 1 ;;
+          esac
+          gradle --no-daemon --console=plain --max-workers=3 "$task"
       - name: Restore existing production signing identity
+        if: matrix.variant == 'signed'
         env:
           SIGNING_BUNDLE: ${{ secrets.ANDROID_SIGNING_BUNDLE }}
         run: |
@@ -82,11 +99,11 @@ jobs:
               }.items():
                   output.write(key + '=' + value + '\n')
           PY
-      - name: Run debug and release tests and assemble the signed beta
-        run: |
-          gradle --no-daemon --console=plain --max-workers=3 \
-            :app:testDebugUnitTest :app:testReleaseUnitTest :app:assembleRelease
+      - name: Assemble the signed beta
+        if: matrix.variant == 'signed'
+        run: gradle --no-daemon --console=plain --max-workers=3 :app:assembleRelease
       - name: Verify the APK against the published 7.6.0 package and signer
+        if: matrix.variant == 'signed'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -107,6 +124,7 @@ jobs:
           (cd candidate && sha256sum *.apk > SHA256SUMS.txt)
           printf 'CANDIDATE_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$apk" >> "$GITHUB_ENV"
       - name: Upload the signed phone-test beta
+        if: matrix.variant == 'signed'
         uses: actions/upload-artifact@v4
         with:
           name: ZeroChill-${{ env.APP_VERSION_NAME }}-signed-${{ github.event.pull_request.head.sha }}
@@ -114,12 +132,14 @@ jobs:
           retention-days: 14
           if-no-files-found: error
       - name: Enable Android emulator acceleration
+        if: matrix.variant == 'signed'
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
             sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Check installation over the signed 7.6.0 release
+        if: matrix.variant == 'signed'
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -137,7 +157,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ZeroChill-${{ env.APP_VERSION_NAME }}-evidence-${{ github.event.pull_request.head.sha }}
+          name: ZeroChill-${{ env.APP_VERSION_NAME }}-${{ matrix.variant }}-evidence-${{ github.event.pull_request.head.sha }}
           if-no-files-found: warn
           retention-days: 14
           path: |
