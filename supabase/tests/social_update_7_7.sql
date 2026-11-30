@@ -84,6 +84,13 @@ begin
         raise exception 'Mismatched fallback accepted';
     exception when check_violation then null;
     end;
+    begin
+        insert into public.direct_messages(recipient_id, body, shared_video, shared_note, created_at)
+        values ('77000000-0000-4000-8000-000000000002',
+            E'Shared a video\nhttps://crazyshit.com/cnt/medias/123', video, '', now() - interval '1 day');
+        raise exception 'Caller timestamp could bypass share rate limits';
+    exception when insufficient_privilege then null;
+    end;
 
     profile := public.zerochill_public_profile(target);
     if profile->'badges' <> '["founder"]' or profile->'comment_count' <> 'null'

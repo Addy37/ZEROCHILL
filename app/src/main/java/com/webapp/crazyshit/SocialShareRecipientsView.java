@@ -40,10 +40,10 @@ final class SocialShareRecipientsView extends LinearLayout {
     private final TextView searchButton, status, send;
     private final LinearLayout people, selectedPeople;
     private final View selectedScroll;
+    private final Map<String, LinearLayout> tiles = new LinkedHashMap<>();
     private final Map<String, ZeroChillSocialRepository.PublicProfile> selected = new LinkedHashMap<>();
     private final Map<String, String> messageIds = new LinkedHashMap<>();
     private List<ZeroChillSocialRepository.PublicProfile> recents = new ArrayList<>();
-    private List<ZeroChillSocialRepository.PublicProfile> displayed = new ArrayList<>();
     private String retryNote = "";
     private boolean started, searching, sending, showingResults;
 
@@ -128,14 +128,13 @@ final class SocialShareRecipientsView extends LinearLayout {
     private void showRecents() {
         showingResults = false;
         searchButton.setText("Search");
-        displayed = recents;
         status.setText(recents.isEmpty() ? "No recent conversations. Search by username." : "Recent conversations");
-        render();
+        showPeople(recents);
     }
 
     private void searchMembers() {
         if (!active() || searching || sending) return;
-        String query = search.getText().toString().trim().replaceFirst("^@", "").toLowerCase(Locale.ROOT);
+        String query = searchTerm();
         if (!query.matches("[a-z0-9_]{2,20}")) {
             status.setText("Enter at least 2 username characters.");
             return;
@@ -148,29 +147,34 @@ final class SocialShareRecipientsView extends LinearLayout {
             if (!active()) return;
             searching = false;
             searchButton.setEnabled(!sending);
+            if (!query.equals(searchTerm())) {
+                status.setText("Search again for the new username.");
+                return;
+            }
             if (error != null || profiles == null) {
                 status.setText("Couldn't search for members. Try again.");
                 return;
             }
             showingResults = true;
             searchButton.setText("Recents");
-            displayed = profiles;
             status.setText(profiles.isEmpty() ? "No matching members." : "Search results for @" + query);
-            render();
+            showPeople(profiles);
         }));
     }
 
-    private void render() {
+    private String searchTerm() {
+        return search.getText().toString().trim().replaceFirst("^@", "").toLowerCase(Locale.ROOT);
+    }
+
+    private void showPeople(List<ZeroChillSocialRepository.PublicProfile> profiles) {
         people.removeAllViews();
-        for (ZeroChillSocialRepository.PublicProfile profile : displayed) {
-            boolean checked = selected.containsKey(profile.userId);
+        tiles.clear();
+        for (ZeroChillSocialRepository.PublicProfile profile : profiles) {
             LinearLayout tile = new LinearLayout(activity);
             tile.setOrientation(VERTICAL);
             tile.setGravity(Gravity.CENTER_HORIZONTAL);
             tile.setPadding(dp(4), dp(5), dp(4), dp(5));
             tile.setMinimumHeight(dp(72));
-            if (checked) tile.setBackground(ZeroChillUi.rounded(activity, AppearanceTheme.selectionSurface(activity),
-                    AppearanceTheme.accent(activity), R.dimen.zc_radius_medium));
             ImageView image = new ImageView(activity);
             AccountAvatarImages.bind(image, profile.userId, profile.avatarPath);
             tile.addView(image, new LayoutParams(dp(42), dp(42)));
@@ -183,17 +187,29 @@ final class SocialShareRecipientsView extends LinearLayout {
             tile.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
             image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            tile.setSelected(checked);
-            ViewCompat.setStateDescription(tile, checked ? "Selected" : "Available");
             tile.setFocusable(true);
-            tile.setEnabled(!sending);
             tile.setOnClickListener(v -> toggle(profile));
             ZeroChillMotion.installPressFeedback(tile);
             LayoutParams tileParams = new LayoutParams(dp(88), -2);
             tileParams.setMarginEnd(dp(4));
             people.addView(tile, tileParams);
+            tiles.put(profile.userId, tile);
         }
+        render();
+    }
 
+    private void render() {
+        for (Map.Entry<String, LinearLayout> entry : tiles.entrySet()) {
+            LinearLayout tile = entry.getValue();
+            boolean checked = selected.containsKey(entry.getKey());
+            if (tile.isSelected() != checked) {
+                tile.setSelected(checked);
+                tile.setBackground(checked ? ZeroChillUi.rounded(activity, AppearanceTheme.selectionSurface(activity),
+                        AppearanceTheme.accent(activity), R.dimen.zc_radius_medium) : null);
+            }
+            ViewCompat.setStateDescription(tile, checked ? "Selected" : "Available");
+            tile.setEnabled(!sending);
+        }
         selectedPeople.removeAllViews();
         for (ZeroChillSocialRepository.PublicProfile profile : selected.values()) {
             TextView remove = button("@" + profile.username + "  ×", false);

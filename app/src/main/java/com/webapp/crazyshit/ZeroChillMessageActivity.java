@@ -630,6 +630,10 @@ public final class ZeroChillMessageActivity extends Activity {
             view.setMovementMethod(null);
             return;
         }
+        linkMessageText(view, body, accent);
+    }
+
+    private static void linkMessageText(TextView view, String body, int accent) {
         SpannableString linked = new SpannableString(body);
         Matcher matcher = MESSAGE_URL.matcher(body);
         boolean hasLinks = false;
@@ -1107,9 +1111,14 @@ public final class ZeroChillMessageActivity extends Activity {
             GradientDrawable background=messageBubble(!incoming,joinsPrevious,joinsNext);
             if(selectedMessage!=null&&selectedMessage.id.equals(item.id)){background.setColor(AppearanceTheme.selectionSurface(ZeroChillMessageActivity.this));background.setStroke(dp(2),AppearanceTheme.accent(ZeroChillMessageActivity.this));}
             holder.bubble.setBackground(background);
-            String text = item.sharedVideo == null ? item.body : item.sharedNote;
-            ZeroChillVideoCard.bind(ZeroChillMessageActivity.this, holder.body, text);
-            bindMessageLinks(holder.body, text, AppearanceTheme.accent(ZeroChillMessageActivity.this));
+            int accent = AppearanceTheme.accent(ZeroChillMessageActivity.this);
+            if (item.sharedVideo == null) {
+                ZeroChillVideoCard.bind(ZeroChillMessageActivity.this, holder.body, item.body);
+                bindMessageLinks(holder.body, item.body, accent);
+            } else {
+                ZeroChillVideoCard.bind(ZeroChillMessageActivity.this, holder.body, "");
+                linkMessageText(holder.body, item.sharedNote, accent);
+            }
             holder.sharedVideo.bind(item.sharedVideo, bodyWidth);
             if (item.sharedVideo != null) holder.sharedVideo.setOnLongClickListener(v -> {
                 showReactions(holder.bubble, item);
@@ -1143,8 +1152,9 @@ public final class ZeroChillMessageActivity extends Activity {
             holder.boundId = item.id;
             holder.wasPending = item.pending;
             holder.time.setTextColor(incoming ? AppearanceTheme.mutedText(ZeroChillMessageActivity.this) : AppearanceTheme.secondaryText(ZeroChillMessageActivity.this));
-            holder.itemView.setContentDescription((incoming ? "From " : "You: ") + (item.sharedVideo == null
-                    ? ZeroChillVideoCard.preview(item.body) : "Shared video · " + item.sharedVideo.title));
+            String description = item.sharedVideo == null ? ZeroChillVideoCard.preview(item.body)
+                    : "Shared video · " + item.sharedVideo.title + (item.sharedNote.isEmpty() ? "" : ". " + item.sharedNote);
+            holder.itemView.setContentDescription((incoming ? "From " : "You: ") + description);
             holder.bubble.setOnLongClickListener(v -> {
                 showReactions(holder.bubble,item);
                 return true;

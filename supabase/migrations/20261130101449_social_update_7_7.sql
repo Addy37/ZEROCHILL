@@ -64,7 +64,13 @@ alter table public.direct_messages
 
 create policy "video shares require a current session" on public.direct_messages
 as restrictive for insert to authenticated
-with check (shared_video is null or (select private.current_zerochill_session()));
+with check (
+    shared_video is null or (
+        (select private.current_zerochill_session())
+        and created_at = (select now())
+        and read_at is null
+    )
+);
 
 -- Existing RLS, message write limits and push triggers run on each row.
 -- A denied recipient does not prevent delivery to the other selected members.

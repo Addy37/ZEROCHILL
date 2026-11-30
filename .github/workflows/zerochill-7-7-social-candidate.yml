@@ -21,8 +21,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 65
     env:
-      APP_VERSION_NAME: '7.7.0-beta.1'
-      APP_VERSION_CODE: '7006901'
+      APP_VERSION_NAME: '7.7.0-beta.2'
+      APP_VERSION_CODE: '7006902'
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
       ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref }}
       ZEROCHILL_V7_TRAFFIC: 'true'
@@ -109,7 +109,7 @@ jobs:
       - name: Upload the signed phone-test beta
         uses: actions/upload-artifact@v4
         with:
-          name: ZeroChill-7.7.0-beta.1-signed-${{ github.event.pull_request.head.sha }}
+          name: ZeroChill-${{ env.APP_VERSION_NAME }}-signed-${{ github.event.pull_request.head.sha }}
           path: candidate/
           retention-days: 14
           if-no-files-found: error
@@ -137,7 +137,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ZeroChill-7.7.0-beta.1-evidence-${{ github.event.pull_request.head.sha }}
+          name: ZeroChill-${{ env.APP_VERSION_NAME }}-evidence-${{ github.event.pull_request.head.sha }}
           if-no-files-found: warn
           retention-days: 14
           path: |
