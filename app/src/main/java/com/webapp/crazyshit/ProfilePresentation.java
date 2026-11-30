@@ -68,44 +68,53 @@ final class ProfilePresentation {
             this.userId = userId;
             this.avatarPath = avatarPath;
             setOrientation(VERTICAL);
-            setBackground(panel(context, AppearanceTheme.outline(context)));
-            setClipToOutline(true);
+            setPadding(0, 0, 0, dp(context, 2));
 
-            FrameLayout artwork = new FrameLayout(context);
-            addView(artwork, new LayoutParams(-1, dp(context, 105)));
             banner = new BannerArt(context);
-            artwork.addView(banner, new FrameLayout.LayoutParams(-1, dp(context, 79)));
-            halo = new FrameLayout(context);
-            halo.setPadding(dp(context, 3), dp(context, 3), dp(context, 3), dp(context, 3));
-            FrameLayout.LayoutParams avatarLayout = new FrameLayout.LayoutParams(dp(context, 76), dp(context, 76),
-                    Gravity.BOTTOM | Gravity.START);
-            avatarLayout.setMarginStart(dp(context, 14));
-            artwork.addView(halo, avatarLayout);
+            banner.setAlpha(.55f);
+            addView(banner, new LayoutParams(-1, dp(context, 28)));
+
+            LinearLayout row = new LinearLayout(context);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(context, 8), 0, 0);
+            addView(row, new LayoutParams(-1, -2));
 
             LinearLayout identity = new LinearLayout(context);
             identity.setOrientation(VERTICAL);
-            identity.setPadding(dp(context, 15), dp(context, 6), dp(context, 15), dp(context, 14));
-            addView(identity);
-            name = text(context, "", 22, AppearanceTheme.primaryText(context), true);
+            row.addView(identity, new LayoutParams(0, -2, 1f));
+            name = text(context, "", 26, AppearanceTheme.primaryText(context), true);
             name.setMaxLines(2);
             name.setEllipsize(TextUtils.TruncateAt.END);
             identity.addView(name);
             handle = text(context, "", 13, AppearanceTheme.secondaryText(context), false);
             identity.addView(handle);
-            bio = text(context, "", 13, AppearanceTheme.secondaryText(context), false);
-            bio.setLineSpacing(dp(context, 2), 1f);
-            add(identity, bio, 8);
             details = new LinearLayout(context);
             details.setOrientation(VERTICAL);
             identity.addView(details);
+
+            halo = new FrameLayout(context);
+            halo.setPadding(dp(context, 3), dp(context, 3), dp(context, 3), dp(context, 3));
+            LayoutParams avatarLayout = new LayoutParams(dp(context, 76), dp(context, 76));
+            avatarLayout.setMarginStart(dp(context, 10));
+            row.addView(halo, avatarLayout);
+
+            bio = text(context, "", 13, AppearanceTheme.primaryText(context), false);
+            bio.setLineSpacing(dp(context, 2), 1f);
+            add(this, bio, 8);
             setIdentity(displayName, username, bioText);
             setStyle(profile);
+        }
+
+        void attachCounts(View counts) {
+            LayoutParams params = new LayoutParams(-1, -2);
+            params.topMargin = dp(getContext(), 4);
+            addView(counts, indexOfChild(bio), params);
         }
 
         void setIdentity(String displayName, String username, String bioText) {
             name.setText(SocialUi.name(displayName, username));
             handle.setText("@" + SocialUi.cleanName(username));
-            handle.setVisibility(displayName.trim().isEmpty() || username.trim().isEmpty() ? GONE : VISIBLE);
+            handle.setVisibility(username.trim().isEmpty() ? GONE : VISIBLE);
             bio.setText(bioText);
             bio.setVisibility(bioText.trim().isEmpty() ? GONE : VISIBLE);
         }
@@ -116,7 +125,9 @@ final class ProfilePresentation {
             Context context = getContext();
             int accent = accent(context, profile == null ? "" : profile.accentPreset);
             Avatar avatar = Avatar.from(profile == null ? "" : profile.avatarPreset);
-            banner.setStyle(Banner.from(profile == null ? "" : profile.bannerPreset), accent);
+            Banner choice = Banner.from(profile == null ? "" : profile.bannerPreset);
+            banner.setStyle(choice, accent);
+            banner.setVisibility(choice == Banner.DEFAULT ? GONE : VISIBLE);
             halo.setBackground(circle(0xff0b1015, accent, dp(context, 2)));
             halo.removeAllViews();
             halo.addView(avatar(context, avatar, accent, userId, avatarPath), new FrameLayout.LayoutParams(-1, -1));
@@ -252,6 +263,15 @@ final class ProfilePresentation {
     static void add(LinearLayout parent, View child, int margin) {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
         params.topMargin = dp(parent.getContext(), margin);
+        parent.addView(child, params);
+    }
+
+    static void addFullWidth(LinearLayout parent, View child, int margin) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = dp(parent.getContext(), margin);
+        params.leftMargin = -parent.getPaddingLeft();
+        params.rightMargin = -parent.getPaddingRight();
+        parent.setClipToPadding(false);
         parent.addView(child, params);
     }
 

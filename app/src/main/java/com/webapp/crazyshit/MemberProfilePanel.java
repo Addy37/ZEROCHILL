@@ -1,6 +1,11 @@
 package com.webapp.crazyshit;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.app.Activity;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.os.Bundle;
@@ -8,6 +13,9 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.view.VelocityTracker;
+import android.view.ViewTreeObserver;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -46,18 +54,24 @@ final class MemberProfilePanel extends LinearLayout {
     private final BooleanSupplier current;
     private final Consumer<MemberProfileRepository.State> onState;
     private final ProfileGrid.RepairBudget artworkBudget = new ProfileGrid.RepairBudget();
-    private final LinearLayout counts, strip, body;
+    private final LinearLayout counts;
+    private final TabStrip strip;
+    private final PageHost pageHost;
+    private final ViewTreeObserver.OnScrollChangedListener stickyListener = this::updateStickyStrip;
     private final TabState[] pages = new TabState[Tab.values().length];
     private final TextView[] controls = new TextView[pages.length];
     private final int slop;
     private int accent, generation;
     private boolean active, closed, followWorking, followBlocked, scrollRestoring;
     private float touchX, touchY;
-    private boolean swiping;
+    private boolean swiping, verticalGesture;
+    private float dragOffset;
+    private VelocityTracker velocity;
+    private ValueAnimator settle;
     private Tab selected = Tab.CREATORS;
     private MemberProfileRepository.State state;
     private TextView followAction;
-    private ProfileGrid grid, dialogGrid;
+    private ProfileGrid dialogGrid;
     private AlertDialog dialog;
 
     MemberProfilePanel(Activity host, ScrollView scroll, String target, boolean mine, int accent,
@@ -76,12 +90,13 @@ final class MemberProfilePanel extends LinearLayout {
         counts = new LinearLayout(host);
         counts.setGravity(Gravity.CENTER);
         counts.setVisibility(GONE);
-        strip = new LinearLayout(host);
+        strip = new TabStrip();
         strip.setGravity(Gravity.CENTER);
-        addView(strip);
-        body = new LinearLayout(host);
-        body.setOrientation(VERTICAL);
-        ProfilePresentation.add(this, body, 8);
+        strip.setBackgroundColor(AppearanceTheme.background(host));
+        strip.setElevation(dp(4));
+        addView(strip, new LayoutParams(-1, -2));
+        pageHost = new PageHost();
+        addView(pageHost, new LayoutParams(-1, -2));
         setVisibility(GONE);
         if (saved != null && target.equals(saved.getString("target")) && viewer.equals(saved.getString("viewer"))) {
             int index = saved.getInt("tab");
@@ -89,11 +104,15 @@ final class MemberProfilePanel extends LinearLayout {
         } else saved = null;
         for (Tab tab : Tab.values()) {
             TabState page = new TabState();
+            page.body = new LinearLayout(host);
+            page.body.setOrientation(VERTICAL);
+            page.body.setVisibility(INVISIBLE);
+            pageHost.addView(page.body, new FrameLayout.LayoutParams(-1, -2));
             if (saved != null) {
                 page.scrollY = saved.getInt(tab.key + "_scroll");
                 page.restorePages = saved.getInt(tab.key + "_pages");
                 page.displayLimit = saved.getInt(tab.key + "_limit", DISPLAY_PAGE);
-                page.visited = page.restorePages > 0;
+                page.visited = saved.getBoolean(tab.key + "_visited", page.restorePages > 0);
             }
             pages[tab.ordinal()] = page;
             TextView label = ProfilePresentation.text(host, tab.label, 12, AppearanceTheme.secondaryText(host), true);
@@ -101,12 +120,16 @@ final class MemberProfilePanel extends LinearLayout {
             label.setCompoundDrawablePadding(dp(2));
             label.setPadding(dp(2), dp(8), dp(2), dp(7));
             label.setMinHeight(dp(55));
-            label.setOnClickListener(v -> select(tab));
+            label.setOnClickListener(v -> {
+                cancelSettle();
+                select(tab);
+            });
             ZeroChillMotion.installPressFeedback(label);
             strip.addView(label, new LayoutParams(0, -2, 1f));
             controls[tab.ordinal()] = label;
         }
         updateStrip();
+        positionPages(0f);
     }
 
     View counts() { return counts; }
@@ -119,7 +142,7 @@ final class MemberProfilePanel extends LinearLayout {
 
     void setActive(boolean visible) {
         active = visible;
-        if (grid != null) grid.setActive(visible && dialog == null);
+        updateGridActivity();
         if (dialogGrid != null) dialogGrid.setActive(visible);
     }
 
@@ -145,9 +168,12 @@ final class MemberProfilePanel extends LinearLayout {
             if (error != null) {
                 setVisibility(VISIBLE);
                 strip.setVisibility(GONE);
+                LinearLayout body = pages[selected.ordinal()].body;
+                closeGrid(pages[selected.ordinal()]);
                 body.removeAllViews();
                 status(body, "Couldn't load profile activity.");
                 button(body, "Retry", this::load);
+                pageHost.requestLayout();
                 return;
             }
             strip.setVisibility(VISIBLE);
@@ -158,7 +184,7 @@ final class MemberProfilePanel extends LinearLayout {
             updateFollow();
             updateVisibility();
             if (value != null && !value.blocked && !followBlocked) {
-                renderPage(false);
+                renderPage(selected, false);
                 ensurePage();
             }
         }));
@@ -172,9 +198,10 @@ final class MemberProfilePanel extends LinearLayout {
 
     private void resetPages() {
         storeScroll();
-        if (grid != null) grid.close();
-        grid = null;
+        cancelSettle();
         for (TabState page : pages) {
+            closeGrid(page);
+            page.body.removeAllViews();
             page.restorePages = page.fetched;
             page.loading = false;
             page.fetched = 0;
@@ -183,7 +210,7 @@ final class MemberProfilePanel extends LinearLayout {
             page.error = "";
             page.visible = true;
         }
-        body.removeAllViews();
+        pageHost.requestLayout();
     }
 
     Bundle saveState() {
@@ -197,6 +224,7 @@ final class MemberProfilePanel extends LinearLayout {
             saved.putInt(tab.key + "_scroll", page.scrollY);
             saved.putInt(tab.key + "_pages", Math.max(page.fetched, page.restorePages));
             saved.putInt(tab.key + "_limit", page.displayLimit);
+            saved.putBoolean(tab.key + "_visited", page.visited);
         }
         return saved;
     }
@@ -204,7 +232,9 @@ final class MemberProfilePanel extends LinearLayout {
     void close() {
         closed = true;
         if (dialog != null) dialog.dismiss();
-        if (grid != null) grid.close();
+        cancelSettle();
+        releaseVelocity();
+        for (TabState page : pages) closeGrid(page);
         if (dialogGrid != null) dialogGrid.close();
     }
 
@@ -214,7 +244,7 @@ final class MemberProfilePanel extends LinearLayout {
         boolean show = state != null && !followBlocked && !state.blocked;
         setVisibility(show ? VISIBLE : GONE);
         counts.setVisibility(show ? VISIBLE : GONE);
-        if (grid != null) grid.setActive(active && show && dialog == null);
+        updateGridActivity();
     }
 
     private void renderCounts() {
@@ -229,7 +259,7 @@ final class MemberProfilePanel extends LinearLayout {
         LinearLayout button = new LinearLayout(host);
         button.setOrientation(VERTICAL);
         button.setGravity(Gravity.CENTER);
-        button.setMinimumHeight(dp(58));
+        button.setMinimumHeight(dp(48));
         String value = count == null ? "—" : NumberFormat.getIntegerInstance().format(count);
         button.addView(ProfilePresentation.text(host, value, 19, AppearanceTheme.primaryText(host), true));
         button.addView(ProfilePresentation.text(host, title, 12, AppearanceTheme.secondaryText(host), false));
@@ -286,24 +316,28 @@ final class MemberProfilePanel extends LinearLayout {
             control.setCompoundDrawables(null, icon, null, null);
             control.setTextColor(color);
             control.setSelected(chosen);
-            control.setBackground(chosen ? ProfilePresentation.panel(host, accent) : null);
+            control.setBackground(null);
         }
+        strip.invalidate();
     }
 
     private void select(Tab tab) {
-        if (selected == tab || state == null) return;
+        if (selected == tab || state == null || followBlocked || state.blocked) return;
         storeScroll();
         TabState next = pages[tab.ordinal()];
         if (!next.visited) {
             int[] pos = new int[2], stripPos = new int[2];
             scroll.getLocationInWindow(pos);
             strip.getLocationInWindow(stripPos);
-            next.scrollY = Math.max(0, Math.min(scroll.getScrollY(), scroll.getScrollY() + stripPos[1] - pos[1]));
+            int header = Math.round(scroll.getScrollY() + stripPos[1] - pos[1] - strip.getTranslationY());
+            next.scrollY = Math.max(0, Math.min(scroll.getScrollY(), header));
             next.visited = true;
         }
         selected = tab;
+        positionPages(0f);
         updateStrip();
-        renderPage(true);
+        pageHost.requestLayout();
+        restoreScroll(next);
         ensurePage();
     }
 
@@ -311,15 +345,105 @@ final class MemberProfilePanel extends LinearLayout {
         if (isShown() && !scrollRestoring) pages[selected.ordinal()].scrollY = scroll.getScrollY();
     }
 
+    private int directionSign() { return getLayoutDirection() == LAYOUT_DIRECTION_RTL ? -1 : 1; }
+
+    private int neighbor(float offset) {
+        if (offset == 0f) return -1;
+        int index = selected.ordinal() + (offset < 0 ? directionSign() : -directionSign());
+        return index >= 0 && index < pages.length ? index : -1;
+    }
+
+    private int pageWidth() { return Math.max(1, pageHost.getWidth() > 0 ? pageHost.getWidth() : getWidth()); }
+
+    private void positionPages(float offset) {
+        dragOffset = offset;
+        int incoming = neighbor(offset);
+        for (int i = 0; i < pages.length; i++) {
+            TabState page = pages[i];
+            if (page == null) continue;
+            boolean shown = i == selected.ordinal() || i == incoming;
+            int visibility = shown ? VISIBLE : INVISIBLE;
+            if (page.body.getVisibility() != visibility) page.body.setVisibility(visibility);
+            page.body.setTranslationX(i == selected.ordinal() ? offset
+                    : offset + (i - selected.ordinal()) * directionSign() * pageWidth());
+            page.body.setImportantForAccessibility(i == selected.ordinal()
+                    ? IMPORTANT_FOR_ACCESSIBILITY_AUTO : IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        }
+        strip.invalidate();
+        updateGridActivity();
+    }
+
+    private void updateGridActivity() {
+        int incoming = neighbor(dragOffset);
+        for (int i = 0; i < pages.length; i++) {
+            TabState page = pages[i];
+            if (page == null || page.grid == null) continue;
+            boolean enabled = active && !closed && isShown() && dialog == null
+                    && !followBlocked && state != null && !state.blocked
+                    && (i == selected.ordinal() || i == incoming);
+            if (enabled != page.artworkActive) {
+                page.artworkActive = enabled;
+                page.grid.setActive(enabled);
+            }
+        }
+    }
+
+    private void closeGrid(TabState page) {
+        if (page.grid != null) page.grid.close();
+        page.grid = null;
+        page.artworkActive = false;
+    }
+
+    private void beginGesture(MotionEvent event) {
+        cancelSettle();
+        releaseVelocity();
+        velocity = VelocityTracker.obtain();
+        velocity.addMovement(event);
+        touchX = event.getX();
+        touchY = event.getY();
+        swiping = false;
+        verticalGesture = false;
+    }
+
+    private void releaseVelocity() {
+        if (velocity != null) velocity.recycle();
+        velocity = null;
+    }
+
+    private boolean startSwipe(MotionEvent event) {
+        if (verticalGesture || state == null || state.blocked || followBlocked) return false;
+        float x = Math.abs(event.getX() - touchX);
+        float y = Math.abs(event.getY() - touchY);
+        if (y > slop && y >= x) verticalGesture = true;
+        if (verticalGesture || x <= slop || x <= y * 1.2f) return false;
+        getParent().requestDisallowInterceptTouchEvent(true);
+        swiping = true;
+        return true;
+    }
+
+    private void drag(MotionEvent event) {
+        float offset = Math.max(-pageWidth(), Math.min(pageWidth(), event.getX() - touchX));
+        int incoming = neighbor(offset);
+        if (incoming < 0) offset *= .18f;
+        else prepare(Tab.values()[incoming]);
+        positionPages(offset);
+    }
+
     @Override public boolean onInterceptTouchEvent(MotionEvent event) {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                touchX = event.getX();
-                touchY = event.getY();
-                swiping = false;
+                beginGesture(event);
                 break;
             case MotionEvent.ACTION_MOVE:
-                if (startSwipe(event)) return true;
+                if (startSwipe(event)) {
+                    if (velocity != null) velocity.addMovement(event);
+                    drag(event);
+                    return true;
+                }
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                if (!swiping) releaseVelocity();
                 break;
             default:
                 break;
@@ -327,31 +451,141 @@ final class MemberProfilePanel extends LinearLayout {
         return super.onInterceptTouchEvent(event);
     }
 
-    private boolean startSwipe(MotionEvent event) {
-        float x = Math.abs(event.getX() - touchX);
-        float y = Math.abs(event.getY() - touchY);
-        if (x <= slop * 2 || x <= y * 1.5f) return false;
-        getParent().requestDisallowInterceptTouchEvent(true);
-        swiping = true;
+    @Override public boolean onTouchEvent(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN && velocity == null) beginGesture(event);
+        if (velocity != null) velocity.addMovement(event);
+        if (action == MotionEvent.ACTION_MOVE) {
+            if (!swiping) startSwipe(event);
+            if (swiping) drag(event);
+        } else if (action == MotionEvent.ACTION_POINTER_DOWN && swiping) {
+            finishGesture(false, 0f);
+        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            float speed = 0f;
+            if (velocity != null) {
+                velocity.computeCurrentVelocity(1000);
+                speed = velocity.getXVelocity();
+            }
+            if (swiping) finishGesture(action == MotionEvent.ACTION_UP, speed);
+            else releaseVelocity();
+        }
         return true;
     }
 
-    @Override public boolean onTouchEvent(MotionEvent event) {
-        if (event.getActionMasked() == MotionEvent.ACTION_MOVE && !swiping) startSwipe(event);
-        if (event.getActionMasked() == MotionEvent.ACTION_UP && swiping) {
-            float distance = event.getX() - touchX;
-            int direction = distance > 0f ? -1 : 1;
-            if (getLayoutDirection() == LAYOUT_DIRECTION_RTL) direction = -direction;
-            int next = selected.ordinal() + direction;
-            if (Math.abs(distance) > dp(36) && next >= 0 && next < pages.length) select(Tab.values()[next]);
-            swiping = false;
-        } else if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) swiping = false;
-        return true;
+    private void finishGesture(boolean commit, float speed) {
+        int incoming = neighbor(dragOffset);
+        boolean far = Math.abs(dragOffset) >= pageWidth() * .25f;
+        boolean flick = Math.abs(dragOffset) > slop && Math.abs(speed) > dp(600)
+                && Math.signum(speed) == Math.signum(dragOffset);
+        final Tab destination = commit && incoming >= 0 && (far || flick) ? Tab.values()[incoming] : selected;
+        swiping = false;
+        releaseVelocity();
+        if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+        float end = destination == selected ? 0f : Math.copySign(pageWidth(), dragOffset);
+        if (!ZeroChillMotion.animationsEnabled(host) || Math.abs(end - dragOffset) < 1f) {
+            if (destination != selected) select(destination); else positionPages(0f);
+            return;
+        }
+        settle = ValueAnimator.ofFloat(dragOffset, end);
+        settle.setDuration(ZeroChillMotion.STANDARD_MS);
+        settle.setInterpolator(ZeroChillMotion.EASE_OUT);
+        settle.addUpdateListener(animation -> positionPages((float) animation.getAnimatedValue()));
+        settle.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                if (settle != animation) return;
+                settle = null;
+                if (destination != selected) select(destination); else positionPages(0f);
+            }
+        });
+        settle.start();
+    }
+
+    private void cancelSettle() {
+        ValueAnimator old = settle;
+        settle = null;
+        if (old != null) old.cancel();
+        swiping = false;
+        positionPages(0f);
     }
 
     private void ensurePage() {
-        TabState page = pages[selected.ordinal()];
-        if (!page.loading && page.fetched == 0 && page.error.isEmpty()) fetch(selected);
+        pages[selected.ordinal()].visited = true;
+        prepare(selected);
+        if (pages[selected.ordinal()].fetched > 0) prepareNeighbors();
+    }
+
+    private void prepare(Tab tab) {
+        TabState page = pages[tab.ordinal()];
+        if (!page.loading && page.fetched == 0 && page.error.isEmpty()) fetch(tab);
+    }
+
+    private void prepareNeighbors() {
+        int index = selected.ordinal();
+        if (index > 0) prepare(Tab.values()[index - 1]);
+        if (index + 1 < pages.length) prepare(Tab.values()[index + 1]);
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        getViewTreeObserver().addOnScrollChangedListener(stickyListener);
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        getViewTreeObserver().removeOnScrollChangedListener(stickyListener);
+        cancelSettle();
+        releaseVelocity();
+        super.onDetachedFromWindow();
+    }
+
+    @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        super.onLayout(changed, l, t, r, b);
+        updateStickyStrip();
+        positionPages(dragOffset);
+    }
+
+    private void updateStickyStrip() {
+        if (!isShown() || strip.getHeight() == 0 || strip.getVisibility() != VISIBLE) return;
+        int[] viewport = new int[2], bar = new int[2];
+        scroll.getLocationInWindow(viewport);
+        strip.getLocationInWindow(bar);
+        float naturalTop = bar[1] - strip.getTranslationY();
+        float offset = Math.max(0f, Math.min(getHeight() - strip.getHeight(), viewport[1] - naturalTop));
+        if (strip.getTranslationY() != offset) strip.setTranslationY(offset);
+    }
+
+    private final class TabStrip extends LinearLayout {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        TabStrip() { super(host); }
+        @Override protected void dispatchDraw(Canvas canvas) {
+            super.dispatchDraw(canvas);
+            float width = getWidth() / (float) pages.length;
+            float index = selected.ordinal() - dragOffset / pageWidth() * directionSign();
+            if (directionSign() < 0) index = pages.length - 1 - index;
+            index = Math.max(0f, Math.min(pages.length - 1, index));
+            paint.setColor(AppearanceTheme.outline(host));
+            canvas.drawRect(0f, getHeight() - dp(1), getWidth(), getHeight(), paint);
+            paint.setColor(accent);
+            canvas.drawRect(index * width, getHeight() - dp(2), (index + 1f) * width, getHeight(), paint);
+        }
+    }
+
+    // A single vertical scroll host keeps the header and tabs in the same scroll
+    // stream. The four measured page roots stay attached; only the selected page
+    // controls height and accessibility. Horizontal motion never rebuilds tiles.
+    private final class PageHost extends FrameLayout {
+        PageHost() { super(host); setClipChildren(true); }
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            int width = MeasureSpec.getSize(widthSpec);
+            int childWidth = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY);
+            int childHeight = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+            for (int i = 0; i < getChildCount(); i++) getChildAt(i).measure(childWidth, childHeight);
+            View chosen = getChildAt(selected.ordinal());
+            int height = chosen == null ? 0 : chosen.getMeasuredHeight();
+            if (host instanceof ZeroChillPublicProfileActivity) {
+                height = Math.max(height, Math.max(0, scroll.getMeasuredHeight() - strip.getMeasuredHeight()));
+            }
+            setMeasuredDimension(width, resolveSize(Math.max(dp(120), height), heightSpec));
+        }
     }
 
     private void fetch(Tab tab) {
@@ -363,8 +597,8 @@ final class MemberProfilePanel extends LinearLayout {
         boolean localOnly = local && tab == Tab.SAVED && !state.bookmarkSync;
         page.error = "";
         page.loading = true;
-        page.visited = true;
-        if (selected == tab) renderPage(false);
+        if (selected == tab) page.visited = true;
+        renderPage(tab, false);
         if (localOnly) {
             LIBRARY.execute(() -> {
                 List<ProfileContent.Tile> rows = ProfileContent.local(host.getApplicationContext(), tab.key);
@@ -394,33 +628,34 @@ final class MemberProfilePanel extends LinearLayout {
             if (!visible) page.tiles.clear();
         } else page.error = "Couldn't load " + tab.label.toLowerCase(java.util.Locale.ROOT) + ".";
         for (ProfileContent.Tile tile : rows) page.tiles.putIfAbsent(tile.key, tile);
-        if (tab == selected) {
-            if (error == null && !next.isEmpty() && page.fetched < page.restorePages) fetch(tab);
-            else renderPage(true);
+        if (tab == selected && error == null && !next.isEmpty() && page.fetched < page.restorePages) {
+            fetch(tab);
+        } else {
+            renderPage(tab, tab == selected);
+            if (tab == selected && error == null) prepareNeighbors();
         }
     }
 
-    private void renderPage(boolean restore) {
-        if (grid != null) grid.close();
-        grid = null;
+    private void renderPage(Tab tab, boolean restore) {
+        TabState page = pages[tab.ordinal()];
+        closeGrid(page);
+        LinearLayout body = page.body;
         body.removeAllViews();
-        TabState page = pages[selected.ordinal()];
         if (!page.tiles.isEmpty()) {
-            grid = new ProfileGrid(host, selected == Tab.COLLECTIONS, artworkBudget);
+            page.grid = new ProfileGrid(host, tab == Tab.COLLECTIONS, artworkBudget, true);
             List<ProfileContent.Tile> visible = new ArrayList<>(page.displayLimit);
             for (ProfileContent.Tile tile : page.tiles.values()) {
                 if (visible.size() == page.displayLimit) break;
                 visible.add(tile);
             }
-            grid.build(visible, this::openTile);
-            body.addView(grid);
-            grid.setActive(active && dialog == null);
+            page.grid.build(visible, this::openTile);
+            body.addView(page.grid);
         }
         if (page.loading) {
-            status(body, "Loading " + selected.label.toLowerCase(java.util.Locale.ROOT) + "…");
+            status(body, "Loading " + tab.label.toLowerCase(java.util.Locale.ROOT) + "…");
         } else if (!page.error.isEmpty()) {
             status(body, page.error);
-            button(body, "Retry", () -> fetch(selected));
+            button(body, "Retry", () -> fetch(tab));
         } else if (page.fetched > 0 && !page.visible) {
             status(body, "This tab is private.");
         } else if (page.fetched > 0 && page.tiles.isEmpty()) {
@@ -430,13 +665,15 @@ final class MemberProfilePanel extends LinearLayout {
             if (page.tiles.size() > page.displayLimit) button(body, "Load more", () -> {
                 storeScroll();
                 page.displayLimit += DISPLAY_PAGE;
-                renderPage(true);
+                renderPage(tab, true);
             });
             else if (!page.next.isEmpty()) button(body, "Load more", () -> {
                 page.displayLimit += DISPLAY_PAGE;
-                fetch(selected);
+                fetch(tab);
             });
         }
+        pageHost.requestLayout();
+        updateGridActivity();
         if (restore && !page.loading) restoreScroll(page);
     }
 
@@ -444,7 +681,7 @@ final class MemberProfilePanel extends LinearLayout {
         int wanted = page.scrollY;
         if (wanted <= 0 && scroll.getScrollY() <= 0) return;
         scrollRestoring = true;
-        body.post(() -> {
+        pageHost.post(() -> {
             if (valid() && pages[selected.ordinal()] == page) scroll.scrollTo(0, wanted);
             scrollRestoring = false;
         });
@@ -552,12 +789,12 @@ final class MemberProfilePanel extends LinearLayout {
         builder.setNegativeButton("Close", null);
         AlertDialog shown = builder.show();
         dialog = shown;
-        if (grid != null) grid.setActive(false);
+        updateGridActivity();
         shown.setOnDismissListener(ignored -> {
             if (dialog == shown) dialog = null;
             if (dialogGrid != null) dialogGrid.close();
             dialogGrid = null;
-            if (grid != null) grid.setActive(active && !closed);
+            updateGridActivity();
         });
         return shown;
     }
@@ -583,6 +820,9 @@ final class MemberProfilePanel extends LinearLayout {
 
     private static final class TabState {
         final LinkedHashMap<String, ProfileContent.Tile> tiles = new LinkedHashMap<>();
+        LinearLayout body;
+        ProfileGrid grid;
+        boolean artworkActive;
         String next = "", error = "";
         int fetched, scrollY, restorePages;
         int displayLimit = DISPLAY_PAGE;

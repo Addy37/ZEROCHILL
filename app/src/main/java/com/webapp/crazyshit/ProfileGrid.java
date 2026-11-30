@@ -43,7 +43,7 @@ final class ProfileGrid extends LinearLayout {
     }
 
     private final Activity host;
-    private final boolean collections;
+    private final boolean collections, edgeToEdge;
     private final RepairBudget budget;
     private final List<Artwork> artwork = new ArrayList<>();
     private final Map<String, List<Artwork>> awaiting = new HashMap<>();
@@ -54,9 +54,14 @@ final class ProfileGrid extends LinearLayout {
     private int loading;
 
     ProfileGrid(Activity host, boolean collections, RepairBudget budget) {
+        this(host, collections, budget, false);
+    }
+
+    ProfileGrid(Activity host, boolean collections, RepairBudget budget, boolean edgeToEdge) {
         super(host);
         this.host = host;
         this.collections = collections;
+        this.edgeToEdge = edgeToEdge;
         this.budget = budget;
         setOrientation(VERTICAL);
     }
@@ -68,12 +73,12 @@ final class ProfileGrid extends LinearLayout {
         for (int offset = 0; offset < tiles.size(); offset += columns) {
             LinearLayout row = new LinearLayout(host);
             addView(row, new LayoutParams(-1, -2));
-            setRowMargins(row, offset == 0 ? 0 : 7);
+            setRowMargins(row, offset == 0 ? 0 : edgeToEdge ? 1 : 7);
             for (int column = 0; column < columns; column++) {
                 int index = offset + column;
                 View child = index < tiles.size() ? card(tiles.get(index), open) : new View(host);
                 LayoutParams params = new LayoutParams(0, -2, 1f);
-                if (column > 0) params.setMarginStart(dp(5));
+                if (column > 0) params.setMarginStart(dp(edgeToEdge ? 1 : 5));
                 row.addView(child, params);
             }
         }
@@ -88,14 +93,23 @@ final class ProfileGrid extends LinearLayout {
     private View card(ProfileContent.Tile tile, Consumer<ProfileContent.Tile> open) {
         LinearLayout card = new LinearLayout(host);
         card.setOrientation(VERTICAL);
-        card.setBackground(ProfilePresentation.panel(host, AppearanceTheme.outline(host)));
-        card.setClipToOutline(true);
-        LibraryAspectMediaCard frame = new LibraryAspectMediaCard(host);
-        frame.setCardBackgroundColor(0xff131a22);
-        frame.setCardElevation(0f);
-        frame.setRadius(0f);
-        frame.setStrokeWidth(0);
-        frame.setUniform(!collections);
+        if (!edgeToEdge) {
+            card.setBackground(ProfilePresentation.panel(host, AppearanceTheme.outline(host)));
+            card.setClipToOutline(true);
+        }
+        FrameLayout frame;
+        if (edgeToEdge && !collections) {
+            frame = new ProfileTileFrame(host, tile.creator == null ? 4f / 3f : 1f);
+            frame.setBackgroundColor(0xff131a22);
+        } else {
+            LibraryAspectMediaCard mediaFrame = new LibraryAspectMediaCard(host);
+            mediaFrame.setCardBackgroundColor(0xff131a22);
+            mediaFrame.setCardElevation(0f);
+            mediaFrame.setRadius(0f);
+            mediaFrame.setStrokeWidth(0);
+            mediaFrame.setUniform(!collections);
+            frame = mediaFrame;
+        }
         ImageView image = new ImageView(host);
         image.setScaleType(ImageView.ScaleType.CENTER_CROP);
         image.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -109,7 +123,9 @@ final class ProfileGrid extends LinearLayout {
         title.setMaxLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
         title.setPadding(dp(7), dp(5), dp(7), dp(tile.contents == null ? 7 : 3));
-        card.addView(title, new LayoutParams(-1, -2));
+        if (!edgeToEdge || tile.creator != null || tile.contents != null) {
+            card.addView(title, new LayoutParams(-1, -2));
+        }
         if (tile.contents != null) {
             TextView count = ProfilePresentation.text(host, tile.contents.size()
                     + (tile.contents.size() == 1 ? " item" : " items"), 11, AppearanceTheme.secondaryText(host), false);
@@ -236,6 +252,7 @@ final class ProfileGrid extends LinearLayout {
         String referer = item.isCreator() && !item.uploader.isEmpty() ? item.uploader : item.url;
         Object model = poster.startsWith("file:") || !poster.startsWith("http")
                 ? poster : LibraryHubView.remoteImage(poster, referer);
+        target.image.setPadding(0, 0, 0, 0);
         target.image.clearColorFilter();
         target.image.setScaleType(ImageView.ScaleType.CENTER_CROP);
         Glide.with(target.image).load(model).onlyRetrieveFromCache(cacheOnly).dontTransform()
@@ -264,12 +281,28 @@ final class ProfileGrid extends LinearLayout {
 
     private void placeholder(ImageView image, boolean creator, boolean collection) {
         image.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        if (edgeToEdge) image.setPadding(dp(22), dp(22), dp(22), dp(22));
         image.setImageResource(creator ? R.drawable.ic_more_account
                 : collection ? android.R.drawable.ic_menu_slideshow : android.R.drawable.ic_media_play);
         image.setColorFilter(Color.rgb(101, 126, 146));
     }
 
     private int dp(int value) { return ProfilePresentation.dp(host, value); }
+
+    private static final class ProfileTileFrame extends FrameLayout {
+        private final float heightRatio;
+        ProfileTileFrame(Context context, float heightRatio) {
+            super(context);
+            this.heightRatio = heightRatio;
+        }
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            int width = MeasureSpec.getSize(widthSpec);
+            if (width > 0 && MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED) {
+                heightSpec = MeasureSpec.makeMeasureSpec(Math.round(width * heightRatio), MeasureSpec.EXACTLY);
+            }
+            super.onMeasure(widthSpec, heightSpec);
+        }
+    }
 
     private static final class Artwork {
         final ImageView image;

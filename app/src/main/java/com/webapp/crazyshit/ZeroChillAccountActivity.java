@@ -558,7 +558,7 @@ public final class ZeroChillAccountActivity extends Activity {
             });
         });
         memberPanel = panel;
-        ProfilePresentation.add(content, panel.counts(), 4);
+        hero.attachCounts(panel.counts());
         TextView editProfile = ProfilePresentation.action(this, "Edit profile", accent, true);
         ProfilePresentation.add(content, editProfile, 10);
         LinearLayout actions = new LinearLayout(this);
@@ -683,7 +683,7 @@ public final class ZeroChillAccountActivity extends Activity {
                 });
         editor.addView(sharingEditor, new LinearLayout.LayoutParams(-1, -2));
         sharingEditor.load(photoUploaded);
-        ProfilePresentation.add(content, panel, 12);
+        ProfilePresentation.addFullWidth(content, panel, 12);
         panel.setActive(resumed);
         panel.load();
 

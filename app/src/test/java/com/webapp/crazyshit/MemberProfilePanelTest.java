@@ -6,6 +6,7 @@ import android.app.Application;
 import android.content.Context;
 import android.os.Bundle;
 import android.view.View;
+import android.view.MotionEvent;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -123,6 +124,44 @@ public final class MemberProfilePanelTest {
         assertEquals(View.GONE, panel.getVisibility());
         assertEquals(View.GONE, panel.counts().getVisibility());
         panel.close();
+    }
+
+    @Test public void horizontalDragTracksFingerAndCancelKeepsTab() {
+        MemberProfilePanel panel = panel(null);
+        activity.getSharedPreferences("app_prefs", Context.MODE_PRIVATE).edit()
+                .putBoolean("immersive_motion_enabled", false).commit();
+        panel.load();
+        panel.measure(View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        panel.layout(0, 0, 600, panel.getMeasuredHeight());
+        gesture(panel, MotionEvent.ACTION_DOWN, 500, 60, 0, true);
+        assertTrue(gesture(panel, MotionEvent.ACTION_MOVE, 300, 62, 100, true));
+        assertEquals(-200f, (Float) org.robolectric.util.ReflectionHelpers.getField(panel, "dragOffset"), .5f);
+        gesture(panel, MotionEvent.ACTION_CANCEL, 300, 62, 110, false);
+        assertEquals(MemberProfilePanel.Tab.CREATORS.ordinal(), panel.saveState().getInt("tab"));
+        assertEquals(0f, (Float) org.robolectric.util.ReflectionHelpers.getField(panel, "dragOffset"), .5f);
+        gesture(panel, MotionEvent.ACTION_DOWN, 500, 60, 0, true);
+        assertTrue(gesture(panel, MotionEvent.ACTION_MOVE, 250, 61, 100, true));
+        gesture(panel, MotionEvent.ACTION_UP, 250, 61, 120, false);
+        assertEquals(MemberProfilePanel.Tab.LIKED.ordinal(), panel.saveState().getInt("tab"));
+        panel.close();
+    }
+
+    @Test public void verticalGestureDoesNotSwitchTabs() {
+        MemberProfilePanel panel = panel(null);
+        panel.load();
+        gesture(panel, MotionEvent.ACTION_DOWN, 500, 60, 0, true);
+        assertFalse(gesture(panel, MotionEvent.ACTION_MOVE, 493, 160, 100, true));
+        assertFalse(gesture(panel, MotionEvent.ACTION_MOVE, 250, 161, 200, true));
+        gesture(panel, MotionEvent.ACTION_CANCEL, 250, 161, 220, true);
+        assertEquals(MemberProfilePanel.Tab.CREATORS.ordinal(), panel.saveState().getInt("tab"));
+        panel.close();
+    }
+
+    private static boolean gesture(MemberProfilePanel panel, int action, float x, float y, long time, boolean intercept) {
+        MotionEvent event = MotionEvent.obtain(0, time, action, x, y, 0);
+        try { return intercept ? panel.onInterceptTouchEvent(event) : panel.onTouchEvent(event); }
+        finally { event.recycle(); }
     }
 
     private MemberProfilePanel panel(Bundle saved) {

@@ -2,6 +2,17 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7 Beta 6 candidate
+
+Continue PR #516 from approved Beta 5 source `d99bed344` on the existing
+social-update feature branch. Beta 6 is a profile presentation and gesture-only
+iteration, with compact right-aligned avatars, edge-to-edge grids, retained
+page roots, finger-tracked swipes, animated indicator and sticky tab controls.
+The existing Beta 5 production schema and push function are unchanged.
+Candidate version `7.7.0-beta.6` / `7006906` uses the same production signing
+identity and checks upgrades from stable 7.6.0 and the exact signed Beta 5 APK.
+CI and physical acceptance remain pending until evidence is available.
+
 ## ZEROCHILL 7.7 Beta 5
 
 PR #516 continues on `feature/social-update-7.7` from `7617184a`, retaining

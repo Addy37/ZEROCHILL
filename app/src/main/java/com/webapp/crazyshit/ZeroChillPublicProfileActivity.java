@@ -204,7 +204,7 @@ public final class ZeroChillPublicProfileActivity extends Activity {
                         if (relationshipBlocked && sharedSection != null) sharedSection.removeAllViews();
                         updateMessageVisibility();
                     });
-            ProfilePresentation.add(content, memberPanel.counts(), 4);
+            hero.attachCounts(memberPanel.counts());
             memberPanel.setActive(resumed);
         }
         TextView action = ProfilePresentation.action(this, profile.currentUser ? "Edit profile" : "Send message",
@@ -237,7 +237,7 @@ public final class ZeroChillPublicProfileActivity extends Activity {
             action.setOnClickListener(v -> openMessage(profile));
         }
 
-        if (memberPanel != null) ProfilePresentation.add(content, memberPanel, 12);
+        if (memberPanel != null) ProfilePresentation.addFullWidth(content, memberPanel, 12);
         sharedSection = new LinearLayout(this);
         sharedSection.setOrientation(LinearLayout.VERTICAL);
         content.addView(sharedSection);
