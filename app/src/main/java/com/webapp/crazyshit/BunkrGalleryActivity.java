@@ -1563,11 +1563,11 @@ public final class BunkrGalleryActivity extends Activity {
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         applyViewerOrientation(newConfig.orientation);
-        if (adapter != null) adapter.setVideoFullscreen(newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE);
     }
 
     private void applyViewerOrientation(int orientation) {
         boolean landscape = orientation == Configuration.ORIENTATION_LANDSCAPE;
+        if (adapter != null) adapter.setVideoFullscreen(landscape);
         if (viewerChrome == null) {
             setSystemBars(true);
             return;

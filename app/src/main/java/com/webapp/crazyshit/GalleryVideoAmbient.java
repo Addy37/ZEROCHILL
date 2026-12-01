@@ -16,6 +16,7 @@ import androidx.media3.common.Player;
 import androidx.media3.common.VideoSize;
 
 import com.bumptech.glide.Glide;
+import com.bumptech.glide.RequestManager;
 import com.bumptech.glide.load.Key;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.bumptech.glide.load.engine.bitmap_recycle.BitmapPool;
@@ -30,6 +31,7 @@ final class GalleryVideoAmbient extends FrameLayout {
     private static final int POSTER_EDGE = 96;
     private static final PosterBlur POSTER_BLUR = new PosterBlur();
     private final ImageView poster;
+    private final RequestManager posterRequests;
     private final ShitTokGpuAmbientView live;
     private String posterUrl = "";
 
@@ -39,6 +41,7 @@ final class GalleryVideoAmbient extends FrameLayout {
         setForeground(new ColorDrawable(0x99000000));
         setVisibility(GONE);
         poster = new ImageView(context);
+        posterRequests = Glide.with(poster);
         poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
         addView(poster, new LayoutParams(-1, -1));
         live = new ShitTokGpuAmbientView(context);
@@ -61,9 +64,9 @@ final class GalleryVideoAmbient extends FrameLayout {
         if (!posterUrl.equals(artworkUrl)) {
             posterUrl = artworkUrl;
             if (posterUrl.isEmpty()) {
-                Glide.with(poster).clear(poster);
+                posterRequests.clear(poster);
             } else {
-                Glide.with(poster).asBitmap().load(artwork.get())
+                posterRequests.asBitmap().load(artwork.get())
                         .override(POSTER_EDGE, POSTER_EDGE)
                         .downsample(DownsampleStrategy.FIT_CENTER).disallowHardwareConfig()
                         .transform(POSTER_BLUR).diskCacheStrategy(DiskCacheStrategy.ALL)
@@ -89,7 +92,7 @@ final class GalleryVideoAmbient extends FrameLayout {
         hide();
         live.reset();
         if (!posterUrl.isEmpty()) {
-            Glide.with(poster).clear(poster);
+            posterRequests.clear(poster);
             posterUrl = "";
         }
     }
