@@ -95,7 +95,15 @@ public class OnlyFapViewerChromeTest {
         View timeline = (View) scrubber.getParent();
         assertTrue(group.indexOfChild(timeline) < group.indexOfChild((View) play.getParent()));
         assertEquals(0, ((android.widget.LinearLayout.LayoutParams) timeline.getLayoutParams()).bottomMargin);
-        assertTrue(timeline.getBackground() instanceof android.graphics.drawable.GradientDrawable);
+        assertNull(timeline.getBackground());
+        assertNull(group.getBackground());
+        View capsule = (View) play.getParent();
+        assertTrue(capsule.getBackground() instanceof android.graphics.drawable.LayerDrawable);
+        assertEquals(56, capsule.getLayoutParams().height);
+        android.widget.TextView elapsed = (android.widget.TextView) ((ViewGroup) timeline).getChildAt(0);
+        android.widget.TextView total = (android.widget.TextView) ((ViewGroup) timeline).getChildAt(2);
+        assertEquals(2f, elapsed.getShadowRadius(), 0.01f);
+        assertEquals(2f, total.getShadowRadius(), 0.01f);
         assertEquals(36, scrubber.getLayoutParams().height);
         assertEquals(11, scrubber.getThumb().getIntrinsicHeight());
         assertEquals(AppearanceTheme.accent(host),

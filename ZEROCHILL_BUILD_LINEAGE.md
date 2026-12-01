@@ -2,6 +2,10 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7 Beta 21 floating timeline candidate
+
+Continues phone-approved Beta 20 (`695ba22dca31f1a3c3a8033711877dc7845ad597`) on draft PR #516. Version `7.7.0-beta.21` / `7006921` removes the independent timeline background from the shared gallery viewer and adds subtle shadows to the time labels. The 36dp seek target, 2dp accent track, 11dp thumb, 56dp glass capsule and 52dp play button are unchanged. The existing viewer lifecycle, Library playback recovery and ambient blur are unchanged. The signed workflow checks upgrades from stable 7.6.0 and exact signed Beta 20 run `46646091225`, artifact `15487463516`, APK SHA-256 `d60288f5cfb560bbb747d65165e285de5c572fc3a058c072b6659f27db574abe`. CI and phone appearance checks pending; no backend, remote-config, signing or data migration change. Borderless gallery and favorites redesign deferred.
+
 ## ZEROCHILL 7.7 Beta 20 Library playback candidate
 
 Continues approved Beta 19 (`551b072c3d2d70c82634d17ebfbedc69204fe30c`) on draft PR #516. Version `7.7.0-beta.20` / `7006920` shares first-frame recovery across gallery playback, including a clip reindexed when its album expands. Saved gallery videos apply a URL-bound start position before prepare and restore the selected video's play or pause state on return. Provider routes, account checks, profile queue storage, dock and GPU ambient presentation follow Beta 19. The signing workflow checks upgrades from stable 7.6.0 and exact signed Beta 19 run `46639961617`, artifact `15484103383`, APK SHA-256 `3b4fe37f9ec8ff8123614417bea3d9d351fc093ffee4718fb365a03e0e2da602`. Phone playback acceptance is pending.

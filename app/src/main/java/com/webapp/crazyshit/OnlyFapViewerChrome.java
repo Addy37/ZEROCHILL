@@ -90,11 +90,14 @@ final class OnlyFapViewerChrome extends FrameLayout {
         LinearLayout timeline = new LinearLayout(context);
         timeline.setPadding(dp(8), 0, dp(8), 0);
         timeline.setGravity(Gravity.CENTER_VERTICAL);
-        timeline.setBackground(timelineBackground(context));
+        // Float the timeline above the unchanged glass capsule without a second surface.
         elapsed = label(11, 0xCCFFFFFF);
         total = label(11, 0xB0FFFFFF);
         elapsed.setTypeface(android.graphics.Typeface.MONOSPACE);
         total.setTypeface(android.graphics.Typeface.MONOSPACE);
+        // Keep time labels readable over bright video without a timeline-sized scrim.
+        elapsed.setShadowLayer(dp(2), 0, dp(1), 0xD9000000);
+        total.setShadowLayer(dp(2), 0, dp(1), 0xD9000000);
         timeline.addView(elapsed, new LinearLayout.LayoutParams(-2, dp(36)));
         seek = new SeekBar(context);
         seek.setMax(1000); seek.setMinimumHeight(0);
@@ -313,17 +316,6 @@ final class OnlyFapViewerChrome extends FrameLayout {
         sheen.setCornerRadius(Math.round(radius * c.getResources().getDisplayMetrics().density));
         return new LayerDrawable(new android.graphics.drawable.Drawable[]{base, sheen});
     }
-    private GradientDrawable timelineBackground(Context context) {
-        boolean off = AppearanceTheme.glassPreset(context) == AppearanceTheme.GlassPreset.OFF;
-        int opacity = off ? 250 : Math.round(180 - AppearanceTheme.glassTransparency(context) * 70
-                + AppearanceTheme.menuTint(context) * 10);
-        GradientDrawable fill = new GradientDrawable();
-        fill.setColor(Color.argb(opacity, 4, 6, 9));
-        float radius = dp(14);
-        fill.setCornerRadii(new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
-        return fill;
-    }
-
     private static android.graphics.drawable.Drawable dockGlass(Context context, int radius) {
         if (AppearanceTheme.glassPreset(context) == AppearanceTheme.GlassPreset.OFF)
             return watchGlass(context, radius);
