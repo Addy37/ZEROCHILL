@@ -85,6 +85,14 @@ public class OnlyFapGalleryLayoutTest {
         bounds.offset(child.getLeft(), child.getTop());
         return bounds;
     }
+    @Test public void artworkHasOnlyNarrowGuttersAndNoRoundedCardMask() {
+        BunkrGalleryAdapter.Holder tile = adapter.onCreateViewHolder(list, 0);
+        RecyclerView.LayoutParams params = (RecyclerView.LayoutParams) tile.itemView.getLayoutParams();
+        assertEquals(1, params.leftMargin);
+        assertEquals(1, params.rightMargin);
+        assertFalse(tile.itemView.getClipToOutline());
+        assertTrue(tile.itemView.getBackground() instanceof ColorDrawable);
+    }
     @Test public void mixedRatiosScrollDownAndBackWithoutStaleDimensions() {
         assertGeometry();
         for (int i = 0; i < 18; i++) { list.scrollBy(0, 650); layout(); assertGeometry(); }

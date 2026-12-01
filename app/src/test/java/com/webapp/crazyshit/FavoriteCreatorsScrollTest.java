@@ -256,7 +256,7 @@ public class FavoriteCreatorsScrollTest {
         }
     }
 
-    @Test public void customAvatarUsesZoomSizedOriginalAndCircularContainer() throws Exception {
+    @Test public void customAvatarUsesZoomSizedOriginalAndBorderlessContainer() throws Exception {
         seedFavorites(1);
         assertTrue(CreatorAvatarOverrideStore.save(context, Collections.singleton("testcreator000"),
                 "https://cdn.example.com/custom.jpg", "https://fapello.com/testcreator000/", 0.27f, 0.72f, 2.4f));
@@ -268,7 +268,7 @@ public class FavoriteCreatorsScrollTest {
             java.lang.reflect.Method requestMethod = adapter.getClass().getDeclaredMethod("avatarRequest", card.getClass());
             requestMethod.setAccessible(true);
             com.bumptech.glide.RequestBuilder<?> request = (com.bumptech.glide.RequestBuilder<?>) requestMethod.invoke(adapter, card);
-            int expected = Math.round(BrowseUi.dp(controller.get(), 86) * 2.4f);
+            int expected = Math.round(BrowseUi.dp(controller.get(), 128) * 2.4f);
             assertEquals(expected, request.getOverrideWidth());
             assertEquals(expected, request.getOverrideHeight());
             assertFalse(request.isTransformationAllowed());
@@ -278,6 +278,19 @@ public class FavoriteCreatorsScrollTest {
             RecyclerView.ViewHolder holder = grid.getAdapter().createViewHolder(grid, 0);
             CreatorAvatarImageView avatar = ReflectionHelpers.getField(holder, "avatar");
             assertTrue(((View) avatar.getParent()).getClipToOutline());
+            com.google.android.material.card.MaterialCardView artwork = ReflectionHelpers.getField(holder, "avatarCard");
+            assertEquals(0f, artwork.getRadius(), 0.01f);
+            assertEquals(0, artwork.getStrokeWidth());
+        }
+    }
+
+    @Test public void artworkFillsFixedPortraitFrameWithoutWaitingForImage() {
+        CreatorsActivity.CreatorArtworkFrame frame = new CreatorsActivity.CreatorArtworkFrame(context);
+        for (int width : new int[]{80, 120, 200}) {
+            frame.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            assertEquals(width, frame.getMeasuredWidth());
+            assertEquals(Math.round(width * 4f / 3f), frame.getMeasuredHeight());
         }
     }
 

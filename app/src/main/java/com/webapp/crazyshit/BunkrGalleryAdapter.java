@@ -750,9 +750,9 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         AspectRatioFrameLayout tile = new AspectRatioFrameLayout(parent.getContext());
         tile.setBackgroundColor(Color.rgb(20, 20, 23));
         RecyclerView.LayoutParams tileParams = new RecyclerView.LayoutParams(-1, -2);
-        int gap = dp(parent, 3);
-        tile.setBackground(BrowseUi.rounded(parent.getContext(), BrowseUi.SURFACE, 10));
-        tile.setClipToOutline(true);
+        int gap = dp(parent, 1);
+        // Artwork fills the tile; the narrow gutter is the only separator.
+        tile.setClipToOutline(false);
         tile.setHapticFeedbackEnabled(false);
         tileParams.setMargins(gap, gap, gap, gap);
         tile.setLayoutParams(tileParams);

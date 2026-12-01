@@ -876,11 +876,23 @@ public final class CreatorsActivity extends Activity {
         return aliases;
     }
 
+    /** Fixed portrait geometry: decoded artwork never changes the row height. */
+    static final class CreatorArtworkFrame extends FrameLayout {
+        CreatorArtworkFrame(android.content.Context context) { super(context); }
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            int width = View.MeasureSpec.getSize(widthSpec);
+            if (width > 0 && View.MeasureSpec.getMode(widthSpec) != View.MeasureSpec.UNSPECIFIED)
+                super.onMeasure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(Math.round(width * 4f / 3f), View.MeasureSpec.EXACTLY));
+            else super.onMeasure(widthSpec, heightSpec);
+        }
+    }
+
     private final class CreatorGridAdapter
             extends RecyclerView.Adapter<CreatorGridAdapter.Holder> {
         private final List<Card> cards = new ArrayList<>();
         private final Map<Integer, CustomTarget<Drawable>> prefetchTargets = new HashMap<>();
-        private final int avatarSide = dp(86);
+        private final int avatarSide = dp(128);
 
         final class Card {
             final CreatorCatalog.FavoriteGroup group;
@@ -948,8 +960,8 @@ public final class CreatorsActivity extends Activity {
         }
         void bindSelection(Holder holder,Card card){
             boolean selected=mergeMode&&selectedGroups.contains(selectionKey(card.group));
-            holder.avatarCard.setStrokeWidth(dp(selected?3:1));
-            holder.avatarCard.setStrokeColor(androidx.core.graphics.ColorUtils.setAlphaComponent(AppearanceTheme.accent(CreatorsActivity.this),selected?255:72));
+            holder.avatarCard.setStrokeWidth(dp(selected ? 3 : 0));
+            holder.avatarCard.setStrokeColor(androidx.core.graphics.ColorUtils.setAlphaComponent(AppearanceTheme.accent(CreatorsActivity.this),selected ? 255 : 0));
             holder.selection.setVisibility(mergeMode?View.VISIBLE:View.GONE);
             holder.selection.setText(selected?"✓":"");
             holder.selection.setTextColor(AppearanceTheme.onAccent(CreatorsActivity.this));
@@ -1036,24 +1048,26 @@ public final class CreatorsActivity extends Activity {
             LinearLayout wrapper = new LinearLayout(CreatorsActivity.this);
             wrapper.setOrientation(LinearLayout.VERTICAL);
             wrapper.setGravity(Gravity.CENTER_HORIZONTAL);
-            wrapper.setPadding(dp(4), dp(7), dp(4), dp(8));
+            wrapper.setPadding(0, 0, 0, 0);
             RecyclerView.LayoutParams params =
                     new RecyclerView.LayoutParams(-1, -2);
-            params.setMargins(dp(2), dp(2), dp(2), dp(4));
+            params.setMargins(dp(1), dp(1), dp(1), dp(1));
             wrapper.setLayoutParams(params);
             wrapper.setFocusable(true);
             wrapper.setClickable(true);
             ZeroChillMotion.installPressFeedback(wrapper);
 
-            FrameLayout avatarFrame = new FrameLayout(CreatorsActivity.this);
-            wrapper.addView(avatarFrame, new LinearLayout.LayoutParams(dp(86), dp(86)));
+            FrameLayout avatarFrame = new CreatorArtworkFrame(CreatorsActivity.this);
+            wrapper.addView(avatarFrame, new LinearLayout.LayoutParams(-1, -2));
 
             MaterialCardView avatarCard = new MaterialCardView(CreatorsActivity.this);
-            avatarCard.setRadius(dp(43));
+            avatarCard.setRadius(0f);
+            avatarCard.setUseCompatPadding(false);
+            avatarCard.setPreventCornerOverlap(false);
             avatarCard.setCardElevation(0f);
-            avatarCard.setStrokeWidth(dp(1));
+            avatarCard.setStrokeWidth(0);
             avatarCard.setStrokeColor(androidx.core.graphics.ColorUtils.setAlphaComponent(
-                    AppearanceTheme.accent(CreatorsActivity.this), 72));
+                    AppearanceTheme.accent(CreatorsActivity.this), 0));
             avatarCard.setCardBackgroundColor(Color.rgb(19, 23, 27));
             avatarCard.setClipToOutline(true);
             avatarFrame.addView(avatarCard, new FrameLayout.LayoutParams(-1, -1));
@@ -1080,31 +1094,36 @@ public final class CreatorsActivity extends Activity {
 
             TextView mergeBadge = CreatorMergeUi.badge(CreatorsActivity.this);
             FrameLayout.LayoutParams mergeBadgeParams =
-                    new FrameLayout.LayoutParams(-2, dp(22), Gravity.BOTTOM | Gravity.END);
-            mergeBadgeParams.setMargins(0, 0, dp(1), dp(1));
+                    new FrameLayout.LayoutParams(-2, dp(22), Gravity.TOP | Gravity.END);
+            mergeBadgeParams.setMargins(0, dp(30), dp(2), 0);
             avatarFrame.addView(mergeBadge, mergeBadgeParams);
 
             TextView more = BrowseUi.text(CreatorsActivity.this, "⋮", 23, Color.WHITE);
             more.setGravity(Gravity.CENTER);
             more.setTextSize(18);
-            more.setTextColor(AppearanceTheme.secondaryText(CreatorsActivity.this));
+            more.setTextColor(Color.WHITE);
             more.setBackgroundColor(Color.TRANSPARENT);
 
             TextView name = BrowseUi.text(CreatorsActivity.this, "", 13, Color.WHITE);
-            name.setGravity(Gravity.CENTER);
+            name.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            name.setTypeface(null, Typeface.BOLD);
             name.setMaxLines(2);
             name.setEllipsize(TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams nameParams =
-                    new LinearLayout.LayoutParams(-1, -2);
-            nameParams.setMargins(dp(2), dp(3), dp(2), 0);
             LinearLayout captionRow = new LinearLayout(CreatorsActivity.this);
             captionRow.setGravity(Gravity.CENTER_VERTICAL);
+            captionRow.setPadding(dp(5), 0, 0, 0);
+            captionRow.setBackground(new android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{Color.TRANSPARENT, 0xE6000000}));
             captionRow.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
             captionRow.addView(more, new LinearLayout.LayoutParams(dp(32), dp(48)));
-            wrapper.addView(captionRow, nameParams);
+            avatarFrame.addView(captionRow, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
 
             SmartCacheIndicator indicator = new SmartCacheIndicator(CreatorsActivity.this,true);
-            avatarFrame.addView(indicator,1,new FrameLayout.LayoutParams(-1,-1));
+            indicator.setBackground(BrowseUi.rounded(CreatorsActivity.this, 0xB0000000, 24));
+            FrameLayout.LayoutParams cacheParams = new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP | Gravity.START);
+            cacheParams.setMargins(dp(2), dp(2), 0, 0);
+            avatarFrame.addView(indicator, 1, cacheParams);
             TextView selection=BrowseUi.text(CreatorsActivity.this,"",15,AppearanceTheme.onAccent(CreatorsActivity.this));
             selection.setGravity(Gravity.CENTER);selection.setTypeface(null,Typeface.BOLD);selection.setVisibility(View.GONE);
             selection.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -1157,7 +1176,7 @@ public final class CreatorsActivity extends Activity {
                 holder.avatar.clearAvatarCrop();
             }
             if (card.avatarUrl != null) {
-                // MaterialCardView clips the original drawable to a circle. No bitmap circle/crop copy.
+                // Retain the original drawable and custom focus; the artwork frame crops on screen.
                 RequestBuilder<Drawable> request = avatarRequest(card);
                 if (avatarOverride == null) {
                     request.listener(CreatorAvatarFallback.listener(holder.avatar, item, group.members.values(),
