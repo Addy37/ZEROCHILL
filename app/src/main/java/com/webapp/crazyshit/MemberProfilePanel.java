@@ -33,7 +33,6 @@ import org.json.JSONObject;
 
 import java.text.NumberFormat;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -68,8 +67,12 @@ final class MemberProfilePanel extends LinearLayout {
     private final PageHost pageHost;
     private final ViewTreeObserver.OnScrollChangedListener stickyListener = this::onProfileScroll;
     private boolean paginationPosted;
+    private final Runnable paginationCheck = () -> {
+        paginationPosted = false;
+        maybeLoadMore();
+    };
     private final ViewTreeObserver.OnPreDrawListener scrollRestoreListener = this::applyPendingScroll;
-    private final int[] viewportPosition = new int[2], panelPosition = new int[2];
+    private final int[] viewportPosition = new int[2], panelPosition = new int[2], gridPosition = new int[2];
     private final TabState[] pages = new TabState[Tab.values().length];
     private final TextView[] controls = new TextView[pages.length];
     private final int slop;
@@ -159,6 +162,10 @@ final class MemberProfilePanel extends LinearLayout {
         active = visible;
         updateGridActivity();
         if (dialogGrid != null) dialogGrid.setActive(visible);
+        if (collectionDialog != null) {
+            if (visible) AppPerformance.startProfileWindow(collectionDialog.getWindow());
+            else AppPerformance.stopProfileWindow(collectionDialog.getWindow());
+        }
         if (visible) schedulePagination();
     }
 
@@ -231,6 +238,7 @@ final class MemberProfilePanel extends LinearLayout {
             page.loading = false;
             page.fetched = 0;
             page.tiles.clear();
+            page.tileKeys.clear();
             page.next = "";
             page.error = "";
             page.visible = true;
@@ -256,6 +264,8 @@ final class MemberProfilePanel extends LinearLayout {
 
     void close() {
         closed = true;
+        removeCallbacks(paginationCheck);
+        paginationPosted = false;
         if (scroll instanceof ProfileScrollView) ((ProfileScrollView) scroll).clearPager(this);
         if (dialog != null) dialog.dismiss();
         if (collectionDialog != null) collectionDialog.dismiss();
@@ -387,13 +397,14 @@ final class MemberProfilePanel extends LinearLayout {
     // collapse position while it is visible, and never re-expand it merely
     // because another tab has less content or has not been visited before.
     static int alignedScroll(int current, int header, boolean visited, int remembered, int contentRange) {
-        if (current <= header) return Math.max(0, current);
+        if (current < header) return Math.max(0, current);
         int wanted = visited ? Math.max(header, remembered) : header;
         return Math.min(wanted, header + Math.max(0, contentRange));
     }
 
     private int destinationScroll(TabState page, int currentScroll) {
         int viewport = Math.max(0, scroll.getHeight() - strip.getHeight());
+        pageHost.measurePage(page.body, pageHost.getWidth());
         int range = Math.max(0, page.body.getMeasuredHeight() - viewport);
         return alignedScroll(currentScroll, headerOffset(), page.visited, page.scrollY, range);
     }
@@ -418,13 +429,21 @@ final class MemberProfilePanel extends LinearLayout {
             boolean shown = i == selected.ordinal() || i == incoming;
             int visibility = shown ? VISIBLE : INVISIBLE;
             if (page.body.getVisibility() != visibility) page.body.setVisibility(visibility);
-            page.body.setTranslationX(i == selected.ordinal() ? offset
+            if (shown) page.body.setTranslationX(i == selected.ordinal() ? offset
                     : offset + (i - selected.ordinal()) * directionSign() * pageWidth());
             // Incoming content follows its own vertical position without moving
             // the common header. The offset is cleared atomically on selection.
-            page.body.setTranslationY(i == incoming ? currentScroll - destinationScroll(page, currentScroll) : 0f);
+            if (i == incoming) {
+                int destination = destinationScroll(page, currentScroll);
+                page.body.setTranslationY(currentScroll - destination);
+                pageHost.layoutPage(page.body);
+            } else if (page.body.getTranslationY() != 0f) page.body.setTranslationY(0f);
             page.body.setImportantForAccessibility(i == selected.ordinal()
                     ? IMPORTANT_FOR_ACCESSIBILITY_AUTO : IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            if (page.grid != null) {
+                page.grid.setDisplayed(shown);
+                if (shown) page.grid.onViewportChanged();
+            }
         }
         strip.invalidate();
         updateGridActivity();
@@ -604,13 +623,15 @@ final class MemberProfilePanel extends LinearLayout {
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        getViewTreeObserver().addOnScrollChangedListener(stickyListener);
+        if (!(scroll instanceof ProfileScrollView)) getViewTreeObserver().addOnScrollChangedListener(stickyListener);
         getViewTreeObserver().addOnPreDrawListener(scrollRestoreListener);
     }
 
     @Override protected void onDetachedFromWindow() {
-        getViewTreeObserver().removeOnScrollChangedListener(stickyListener);
+        if (!(scroll instanceof ProfileScrollView)) getViewTreeObserver().removeOnScrollChangedListener(stickyListener);
         getViewTreeObserver().removeOnPreDrawListener(scrollRestoreListener);
+        removeCallbacks(paginationCheck);
+        paginationPosted = false;
         scrollRestoring = false;
         cancelSettle();
         releaseVelocity();
@@ -625,7 +646,13 @@ final class MemberProfilePanel extends LinearLayout {
     }
 
     void onProfileScroll() {
+        if (closed || !isShown()) return;
+        if (active) AppPerformance.profileScrolled(host.getWindow());
         updateStickyStrip();
+        TabState page = pages[selected.ordinal()];
+        if (page.grid != null) page.grid.onViewportChanged();
+        int incoming = neighbor(dragOffset);
+        if (incoming >= 0 && pages[incoming].grid != null) pages[incoming].grid.onViewportChanged();
         schedulePagination();
     }
 
@@ -636,10 +663,7 @@ final class MemberProfilePanel extends LinearLayout {
     private void schedulePagination() {
         if (paginationPosted || closed || !active) return;
         paginationPosted = true;
-        post(() -> {
-            paginationPosted = false;
-            maybeLoadMore();
-        });
+        postOnAnimation(paginationCheck);
     }
 
     private void maybeLoadMore() {
@@ -652,7 +676,6 @@ final class MemberProfilePanel extends LinearLayout {
         if (!localMore && page.next.isEmpty()) return;
         if (page.grid != null && page.grid.getHeight() > 0) {
             scroll.getLocationInWindow(viewportPosition);
-            int[] gridPosition = new int[2];
             page.grid.getLocationInWindow(gridPosition);
             int bottom = viewportPosition[1] + scroll.getHeight();
             if (gridPosition[1] >= bottom || !nearEnd(gridPosition[1] + page.grid.getHeight() - bottom,
@@ -696,22 +719,37 @@ final class MemberProfilePanel extends LinearLayout {
         }
     }
 
-    // A single vertical scroll host keeps the header and tabs in the same scroll
-    // stream. The four measured page roots stay attached; only the selected page
-    // controls height and accessibility. Horizontal motion never rebuilds tiles.
+    // Only the selected tab owns the scroll extent. An incoming page is
+    // measured on demand so a swipe can align its remembered content position.
     private final class PageHost extends FrameLayout {
         PageHost() { super(host); setClipChildren(true); }
+
+        void measurePage(View page, int width) {
+            if (width > 0) page.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+        }
+
         @Override protected void onMeasure(int widthSpec, int heightSpec) {
             int width = MeasureSpec.getSize(widthSpec);
-            int childWidth = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY);
-            int childHeight = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
-            for (int i = 0; i < getChildCount(); i++) getChildAt(i).measure(childWidth, childHeight);
-            View chosen = getChildAt(selected.ordinal());
-            int height = chosen == null ? 0 : chosen.getMeasuredHeight();
+            View chosen = pages[selected.ordinal()].body;
+            measurePage(chosen, width);
+            int incoming = neighbor(dragOffset);
+            if (incoming >= 0) measurePage(pages[incoming].body, width);
+            int height = chosen.getMeasuredHeight();
             if (host instanceof ZeroChillPublicProfileActivity) {
                 height = Math.max(height, Math.max(0, scroll.getMeasuredHeight() - strip.getMeasuredHeight()));
             }
             setMeasuredDimension(width, resolveSize(Math.max(dp(120), height), heightSpec));
+        }
+
+        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            layoutPage(pages[selected.ordinal()].body);
+            int incoming = neighbor(dragOffset);
+            if (incoming >= 0) layoutPage(pages[incoming].body);
+        }
+
+        private void layoutPage(View page) {
+            page.layout(0, 0, page.getMeasuredWidth(), page.getMeasuredHeight());
         }
     }
 
@@ -754,9 +792,14 @@ final class MemberProfilePanel extends LinearLayout {
             page.visible = visible;
             // Prevent a malformed repeating cursor from creating an automatic request loop.
             page.next = next.equals(page.next) ? "" : next;
-            if (!visible) page.tiles.clear();
+            if (!visible) {
+                page.tiles.clear();
+                page.tileKeys.clear();
+            }
         } else page.error = "Couldn't load " + tab.label.toLowerCase(java.util.Locale.ROOT) + ".";
-        if (visible) for (ProfileContent.Tile tile : rows) page.tiles.putIfAbsent(tile.key, tile);
+        if (visible) for (ProfileContent.Tile tile : rows) {
+            if (page.tileKeys.add(tile.key)) page.tiles.add(tile);
+        }
         if (tab == selected && error == null && !page.next.isEmpty() && page.fetched < page.restorePages) {
             fetch(tab);
         } else {
@@ -778,17 +821,12 @@ final class MemberProfilePanel extends LinearLayout {
         }
         if (page.visible && limit > 0) {
             if (page.grid == null) {
-                page.grid = new ProfileGrid(host, tab == Tab.COLLECTIONS, artworkBudget, true);
+                page.grid = new ProfileGrid(host, tab == Tab.COLLECTIONS, artworkBudget);
                 page.grid.setViewport(scroll);
+                page.grid.setDisplayed(body.getVisibility() == VISIBLE);
                 body.addView(page.grid, 0);
             }
-            List<ProfileContent.Tile> added = new ArrayList<>();
-            int index = 0;
-            for (ProfileContent.Tile tile : page.tiles.values()) {
-                if (index >= limit) break;
-                if (index++ >= page.rendered) added.add(tile);
-            }
-            page.grid.build(added, this::openTile);
+            page.grid.build(page.tiles.subList(page.rendered, limit), this::openTile);
             page.rendered = limit;
         }
         page.footer = new LinearLayout(host);
@@ -820,14 +858,11 @@ final class MemberProfilePanel extends LinearLayout {
     }
 
     private boolean applyPendingScroll() {
-        // Recompute before every draw as a fallback for scroll and layout changes.
-        updateStickyStrip();
         if (!scrollRestoring) return true;
         scrollRestoring = false;
         if (!valid() || !isShown()) return true;
         scroll.scrollTo(0, pendingScrollY);
         pages[selected.ordinal()].scrollY = scroll.getScrollY();
-        updateStickyStrip();
         positionPages(dragOffset);
         schedulePagination();
         return true;
@@ -884,7 +919,7 @@ final class MemberProfilePanel extends LinearLayout {
         LinearLayout content = new LinearLayout(host);
         content.setOrientation(VERTICAL);
         videos.addView(content, new ScrollView.LayoutParams(-1, -2));
-        ProfileGrid gallery = new ProfileGrid(host, false, artworkBudget, true);
+        ProfileGrid gallery = new ProfileGrid(host, false, artworkBudget);
         gallery.setViewport(videos);
         content.addView(gallery);
         final int[] displayed = {0};
@@ -898,6 +933,8 @@ final class MemberProfilePanel extends LinearLayout {
         append.run();
         if (tile.contents.isEmpty()) status(content, "No items in this collection.");
         videos.setOnScrollChangeListener((v, x, y, oldX, oldY) -> {
+            gallery.onViewportChanged();
+            if (active) AppPerformance.profileScrolled(shown.getWindow());
             if (shown.isShowing() && valid() && active && displayed[0] < tile.contents.size()
                     && nearEnd(content.getHeight() - y - videos.getHeight(), gallery.lastRowHeight())) append.run();
         });
@@ -905,6 +942,8 @@ final class MemberProfilePanel extends LinearLayout {
         dialogGrid = gallery;
         shown.setContentView(shell);
         shown.setOnDismissListener(ignored -> {
+            videos.setOnScrollChangeListener(null);
+            AppPerformance.stopProfileWindow(shown.getWindow());
             gallery.close();
             if (collectionDialog == shown) {
                 collectionDialog = null;
@@ -925,7 +964,10 @@ final class MemberProfilePanel extends LinearLayout {
             WindowCompat.getInsetsController(window, shell).setAppearanceLightNavigationBars(false);
         }
         shown.show();
-        if (window != null) window.setLayout(-1, -1);
+        if (window != null) {
+            window.setLayout(-1, -1);
+            if (active) AppPerformance.startProfileWindow(window);
+        }
         ViewCompat.requestApplyInsets(shell);
         gallery.setActive(active);
         updateGridActivity();
@@ -1035,7 +1077,8 @@ final class MemberProfilePanel extends LinearLayout {
     private int dp(int value) { return ProfilePresentation.dp(host, value); }
 
     private static final class TabState {
-        final LinkedHashMap<String, ProfileContent.Tile> tiles = new LinkedHashMap<>();
+        final List<ProfileContent.Tile> tiles = new ArrayList<>();
+        final java.util.Set<String> tileKeys = new java.util.HashSet<>();
         LinearLayout body, footer;
         int rendered;
         ProfileGrid grid;

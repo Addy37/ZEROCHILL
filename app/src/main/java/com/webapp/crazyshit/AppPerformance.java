@@ -1,12 +1,16 @@
 package com.webapp.crazyshit;
 
 import android.app.Activity;
+import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.SystemClock;
+import android.view.Display;
 import android.view.FrameMetrics;
 import android.view.Window;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.WeakHashMap;
 
@@ -16,6 +20,11 @@ final class AppPerformance {
     private static final long STARTED = SystemClock.elapsedRealtime();
     private static final Map<String, long[]> TIMINGS = new LinkedHashMap<>();
     private static final WeakHashMap<Activity, Window.OnFrameMetricsAvailableListener> LISTENERS = new WeakHashMap<>();
+    private static final WeakHashMap<Window, ProfileWindow> PROFILE_WINDOWS = new WeakHashMap<>();
+    private static final ProfileFrames PROFILE_FRAMES = new ProfileFrames();
+    private static final ProfileFrames PROFILE_SCROLL_FRAMES = new ProfileFrames();
+    private static int profileAttached, profileLoaded, profilePeakAttached;
+    private static long profileLayouts, profileLayoutTotal, profileLayoutWorst;
     private static Handler frameHandler;
     private static long frames, slowFrames;
     private static boolean firstDraw;
@@ -75,11 +84,12 @@ final class AppPerformance {
     }
 
     static void started(Activity activity) {
+        if (activity instanceof ZeroChillAccountActivity || activity instanceof ZeroChillPublicProfileActivity) {
+            startProfileWindow(activity.getWindow());
+            return;
+        }
         if (!(activity instanceof NativeMainActivity || activity instanceof SearchActivity
                 || activity instanceof NativeFeedBrowserActivity || activity instanceof DownloadedActivity)) return;
-        if (frameHandler == null) {
-            HandlerThread thread = new HandlerThread("app-frame-timings"); thread.start(); frameHandler = new Handler(thread.getLooper());
-        }
         if (activity instanceof NativeMainActivity && !firstDraw) {
             firstDraw = true;
             android.view.View decor = activity.getWindow().getDecorView();
@@ -103,13 +113,131 @@ final class AppPerformance {
             }
         };
         LISTENERS.put(activity, listener);
-        activity.getWindow().addOnFrameMetricsAvailableListener(listener, frameHandler);
+        activity.getWindow().addOnFrameMetricsAvailableListener(listener, frameHandler());
     }
 
     static void stopped(Activity activity) {
+        stopProfileWindow(activity.getWindow());
         Window.OnFrameMetricsAvailableListener listener = LISTENERS.remove(activity);
         if (listener != null) activity.getWindow().removeOnFrameMetricsAvailableListener(listener);
     }
+
+    private static Handler frameHandler() {
+        if (frameHandler == null) {
+            HandlerThread thread = new HandlerThread("app-frame-timings");
+            thread.start();
+            frameHandler = new Handler(thread.getLooper());
+        }
+        return frameHandler;
+    }
+
+    static void startProfileWindow(Window window) {
+        if (window == null || PROFILE_WINDOWS.containsKey(window)) return;
+        Display display = window.getDecorView().getDisplay();
+        if (display == null) display = window.getWindowManager().getDefaultDisplay();
+        ProfileWindow listener = new ProfileWindow(display);
+        PROFILE_WINDOWS.put(window, listener);
+        window.addOnFrameMetricsAvailableListener(listener, frameHandler());
+    }
+
+    static void stopProfileWindow(Window window) {
+        ProfileWindow listener = PROFILE_WINDOWS.remove(window);
+        if (listener == null) return;
+        listener.closed = true;
+        window.removeOnFrameMetricsAvailableListener(listener);
+    }
+
+    static void profileScrolled(Window window) {
+        ProfileWindow listener = PROFILE_WINDOWS.get(window);
+        if (listener != null) listener.scrollingUntil = SystemClock.elapsedRealtime() + 150;
+    }
+
+    static synchronized void profileGrid(int attached, int loaded, long elapsedNanos) {
+        profileAttached = attached;
+        profileLoaded = loaded;
+        profilePeakAttached = Math.max(profilePeakAttached, attached);
+        if (elapsedNanos > 0) {
+            profileLayouts++;
+            profileLayoutTotal += elapsedNanos;
+            profileLayoutWorst = Math.max(profileLayoutWorst, elapsedNanos);
+        }
+    }
+
+    private static final class ProfileWindow implements Window.OnFrameMetricsAvailableListener {
+        final Display display;
+        volatile boolean closed;
+        volatile long scrollingUntil;
+        long refreshSampleAt;
+        float refreshRate, modeRate;
+
+        ProfileWindow(Display display) { this.display = display; }
+
+        @Override public void onFrameMetricsAvailable(Window window, FrameMetrics metrics, int dropped) {
+            if (closed || metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1) return;
+            long duration = metrics.getMetric(FrameMetrics.TOTAL_DURATION);
+            if (duration <= 0) return;
+            long now = SystemClock.elapsedRealtime();
+            if (refreshRate <= 0 || now - refreshSampleAt >= 500) {
+                refreshSampleAt = now;
+                refreshRate = display.getRefreshRate();
+                modeRate = display.getMode().getRefreshRate();
+            }
+            long deadline = Build.VERSION.SDK_INT >= 31 ? metrics.getMetric(FrameMetrics.DEADLINE) : 0;
+            long budget = deadline > 0 ? deadline : (long) (1_000_000_000d / Math.max(1, refreshRate));
+            synchronized (AppPerformance.class) {
+                if (closed) return;
+                PROFILE_FRAMES.add(duration, budget, refreshRate, modeRate, dropped);
+                if (now <= scrollingUntil) PROFILE_SCROLL_FRAMES.add(duration, budget, refreshRate, modeRate, dropped);
+            }
+        }
+    }
+
+    static final class ProfileFrames {
+        private final long[] durations = new long[2048];
+        private final long[] budgets = new long[durations.length];
+        private final int[] droppedReports = new int[durations.length];
+        private final float[] refreshRates = new float[durations.length];
+        private int count, next;
+        private float latestRate, modeRate;
+
+        void add(long duration, long budget, float rate, float mode, int dropped) {
+            durations[next] = duration;
+            budgets[next] = budget;
+            droppedReports[next] = dropped;
+            refreshRates[next] = rate;
+            next = (next + 1) % durations.length;
+            count = Math.min(count + 1, durations.length);
+            latestRate = rate;
+            modeRate = mode;
+        }
+
+        String summary() {
+            if (count == 0) return "No profile frames recorded yet.";
+            int missed = 0, dropped = 0;
+            float minRate = Float.POSITIVE_INFINITY, maxRate = 0;
+            for (int i = 0; i < count; i++) {
+                if (durations[i] > budgets[i]) missed++;
+                dropped += droppedReports[i];
+                minRate = Math.min(minRate, refreshRates[i]);
+                maxRate = Math.max(maxRate, refreshRates[i]);
+            }
+            long[] sorted = Arrays.copyOf(durations, count);
+            Arrays.sort(sorted);
+            return String.format(Locale.ROOT,
+                    "App-reported refresh %.1f Hz (sampled %.1f–%.1f Hz), display mode %.1f Hz\n"
+                    + "Frame duration p50 %.2f ms, p95 %.2f ms, p99 %.2f ms, worst %.2f ms\n"
+                    + "Over each frame's deadline %d / %d, last deadline %.2f ms, dropped metric reports %d",
+                    latestRate, minRate, maxRate, modeRate, percentile(sorted, 50), percentile(sorted, 95),
+                    percentile(sorted, 99), ms(sorted[count - 1]), missed, count,
+                    ms(budgets[(next + budgets.length - 1) % budgets.length]), dropped);
+        }
+
+        private static double percentile(long[] sorted, int percentile) {
+            return ms(sorted[(sorted.length * percentile + 99) / 100 - 1]);
+        }
+    }
+
+    private static double ms(long nanos) { return nanos / 1_000_000d; }
 
     static synchronized String summary() {
         StringBuilder text = new StringBuilder("This app session\n\n");
@@ -119,6 +247,18 @@ final class AppPerformance {
                     .append(totals[1] / Math.max(1, totals[0])).append(" ms average\n");
         }
         text.append("\nFrames over the display's timing budget: ").append(slowFrames).append(" / ").append(frames);
+        text.append("\n\nProfile and collection performance (latest 2,048 frames)\n")
+                .append(PROFILE_FRAMES.summary());
+        if (PROFILE_SCROLL_FRAMES.count > 0) {
+            text.append("\n\nProfile scrolling frames\n").append(PROFILE_SCROLL_FRAMES.summary());
+        }
+        if (profileLoaded > 0) {
+            text.append(String.format(Locale.ROOT,
+                    "\nLast grid: %d attached tiles / %d loaded items, peak attached %d"
+                    + "\nGrid binding and layout: %.2f ms average, %.2f ms worst (%d updates)",
+                    profileAttached, profileLoaded, profilePeakAttached,
+                    ms(profileLayoutTotal) / Math.max(1, profileLayouts), ms(profileLayoutWorst), profileLayouts));
+        }
         if (!HERO_EVENTS.isEmpty()) {
             text.append("\n\nOnlyFap hero pipeline (recent events)\n");
             for (String line : HERO_EVENTS) text.append(line).append('\n');

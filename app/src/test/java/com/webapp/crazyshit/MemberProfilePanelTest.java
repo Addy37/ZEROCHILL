@@ -173,8 +173,9 @@ public final class MemberProfilePanelTest {
         ProfileContent.Tile tile = new ProfileContent.Tile("creator-key", "Example creator");
         tile.creator = new ZeroChillSocialRepository.SharedCreator(
                 new JSONObject().put("creator_key", tile.key).put("creator_name", tile.title));
-        ProfileGrid grid = new ProfileGrid(activity, false, new ProfileGrid.RepairBudget(), true);
+        ProfileGrid grid = new ProfileGrid(activity, false, new ProfileGrid.RepairBudget());
         grid.build(java.util.Collections.singletonList(tile), item -> {});
+        layout(grid, 800, 0);
         LinearLayout row = (LinearLayout) grid.getChildAt(0);
         LinearLayout card = (LinearLayout) row.getChildAt(0);
         assertEquals(1, card.getChildCount());
@@ -197,12 +198,14 @@ public final class MemberProfilePanelTest {
     }
 
     @Test public void appendingTilesRetainsExistingRowsAndFillsPartialRow() {
-        ProfileGrid grid = new ProfileGrid(activity, false, new ProfileGrid.RepairBudget(), true);
+        ProfileGrid grid = new ProfileGrid(activity, false, new ProfileGrid.RepairBudget());
         ProfileContent.Tile first = new ProfileContent.Tile("one", "First");
         grid.build(java.util.Collections.singletonList(first), tile -> {});
+        layout(grid, 800, 0);
         LinearLayout row = (LinearLayout) grid.getChildAt(0);
         View original = row.getChildAt(0);
         grid.build(java.util.Collections.singletonList(new ProfileContent.Tile("two", "Second")), tile -> {});
+        layout(grid, 800, 0);
         assertSame(row, grid.getChildAt(0));
         assertSame(original, row.getChildAt(0));
         assertTrue(row.getChildAt(1) instanceof LinearLayout);
@@ -210,11 +213,12 @@ public final class MemberProfilePanelTest {
     }
 
     @Test public void collectionCardContainsFourPreviewSlotsAndCount() {
-        ProfileGrid grid = new ProfileGrid(activity, true, new ProfileGrid.RepairBudget(), true);
+        ProfileGrid grid = new ProfileGrid(activity, true, new ProfileGrid.RepairBudget());
         ProfileContent.Tile album = new ProfileContent.Tile("album", "Example collection");
         album.contents = new ArrayList<>();
         album.contents.add(new ProfileContent.Tile("one", "First"));
         grid.build(java.util.Collections.singletonList(album), tile -> {});
+        layout(grid, 800, 0);
         LinearLayout card = (LinearLayout) ((LinearLayout) grid.getChildAt(0)).getChildAt(0);
         FrameLayout stack = (FrameLayout) card.getChildAt(0);
         LinearLayout mosaic = (LinearLayout) stack.getChildAt(2);
@@ -223,6 +227,116 @@ public final class MemberProfilePanelTest {
         assertEquals(2, ((LinearLayout) mosaic.getChildAt(1)).getChildCount());
         assertEquals("Example collection, 1 item", card.getContentDescription());
         grid.close();
+    }
+
+    @Test public void largeProfileContinuesAppendingWithinABoundedWindow() {
+        MemberProfilePanel panel = panel(null);
+        body.addView(new View(activity), 0, new LinearLayout.LayoutParams(-1, 180));
+        View followingContent = new View(activity);
+        body.addView(followingContent, new LinearLayout.LayoutParams(-1, 350));
+        org.robolectric.util.ReflectionHelpers.setField(panel, "state", state);
+        panel.setVisibility(View.VISIBLE);
+        panel.setActive(true);
+        Object[] pages = org.robolectric.util.ReflectionHelpers.getField(panel, "pages");
+        Object creators = pages[MemberProfilePanel.Tab.CREATORS.ordinal()];
+        List<ProfileContent.Tile> tiles = org.robolectric.util.ReflectionHelpers.getField(creators, "tiles");
+        for (int i = 0; i < 500; i++) tiles.add(new ProfileContent.Tile("key-" + i, "Item " + i));
+        org.robolectric.util.ReflectionHelpers.setField(creators, "fetched", 1);
+        org.robolectric.util.ReflectionHelpers.setField(creators, "visited", true);
+        org.robolectric.util.ReflectionHelpers.callInstanceMethod(panel, "renderPage",
+                org.robolectric.util.ReflectionHelpers.ClassParameter.from(MemberProfilePanel.Tab.class, MemberProfilePanel.Tab.CREATORS),
+                org.robolectric.util.ReflectionHelpers.ClassParameter.from(boolean.class, false));
+        ProfileGrid grid = org.robolectric.util.ReflectionHelpers.getField(creators, "grid");
+
+        int peakAttached = 0;
+        for (int loaded = 24; loaded <= 504; loaded += 24) {
+            layout(scroll, 800, 400);
+            scroll.scrollTo(0, followingContent.getTop() - scroll.getHeight());
+            panel.onProfileScroll();
+            assertTrue(grid.attachedTileCount() > 0);
+            peakAttached = Math.max(peakAttached, grid.attachedTileCount());
+            assertTrue("Loaded " + loaded + ", attached " + grid.attachedTileCount(), grid.attachedTileCount() <= 40);
+            org.robolectric.util.ReflectionHelpers.callInstanceMethod(panel, "maybeLoadMore");
+        }
+        assertEquals(500, (int) org.robolectric.util.ReflectionHelpers.getField(creators, "rendered"));
+        System.out.println("Profile viewport (800 x 400 px): " + peakAttached + " peak attached / 500 loaded");
+        int remembered = scroll.getScrollY();
+        assertTrue(remembered > 400);
+        text(body, "Liked").performClick();
+        layout(scroll, 800, 400);
+        org.robolectric.util.ReflectionHelpers.callInstanceMethod(panel, "applyPendingScroll");
+        assertEquals(0, grid.attachedTileCount());
+        assertTrue(scroll.getScrollY() < remembered);
+        text(body, "Creators").performClick();
+        layout(scroll, 800, 400);
+        org.robolectric.util.ReflectionHelpers.callInstanceMethod(panel, "applyPendingScroll");
+        assertEquals(remembered, scroll.getScrollY());
+        assertEquals(remembered, panel.saveState().getInt("creators_scroll"));
+        panel.close();
+        assertEquals(0, grid.attachedTileCount());
+    }
+
+    @Test public void jumpingAcrossLargeCollectionRebindsTileNavigationAndPreview() {
+        ProfileGrid grid = new ProfileGrid(activity, true, new ProfileGrid.RepairBudget());
+        grid.setViewport(scroll);
+        body.addView(grid);
+        List<ProfileContent.Tile> albums = new ArrayList<>();
+        List<ProfileContent.Tile> opened = new ArrayList<>();
+        for (int i = 0; i < 200; i++) {
+            ProfileContent.Tile album = new ProfileContent.Tile("album-" + i, "Collection " + i);
+            album.contents = new ArrayList<>();
+            if (i % 2 != 0) album.contents.add(new ProfileContent.Tile("item-" + i, "First"));
+            albums.add(album);
+        }
+        grid.build(albums, opened::add);
+        layout(scroll, 800, 400);
+        View initial = byDescription(grid, "Collection 0, 0 items");
+        assertNotNull(initial);
+        initial.performClick();
+        FrameLayout firstStack = (FrameLayout) ((LinearLayout) initial).getChildAt(0);
+        LinearLayout firstMosaic = (LinearLayout) firstStack.getChildAt(2);
+        android.widget.ImageView thumbnail = (android.widget.ImageView) ((LinearLayout) firstMosaic.getChildAt(0)).getChildAt(0);
+        android.graphics.drawable.Drawable oldArtwork = new android.graphics.drawable.ColorDrawable(Color.RED);
+        thumbnail.setImageDrawable(oldArtwork);
+        List<View> initialRows = new ArrayList<>();
+        for (int i = 0; i < grid.getChildCount(); i++) initialRows.add(grid.getChildAt(i));
+        scroll.scrollTo(0, grid.getHeight() - scroll.getHeight());
+        grid.onViewportChanged();
+        assertNull(byDescription(grid, "Collection 0, 0 items"));
+        assertNotSame(oldArtwork, thumbnail.getDrawable());
+        View last = byDescription(grid, "Collection 199, 1 item");
+        assertNotNull(last);
+        last.performClick();
+        assertEquals(Arrays.asList(albums.get(0), albums.get(199)), opened);
+        assertTrue(grid.attachedTileCount() <= 32);
+        boolean reused = false;
+        for (int i = 0; i < grid.getChildCount(); i++) reused |= initialRows.contains(grid.getChildAt(i));
+        assertTrue("At least one row should be reused after jumping to the end", reused);
+        scroll.scrollTo(0, 0);
+        grid.onViewportChanged();
+        assertNotNull(byDescription(grid, "Collection 0, 0 items"));
+        grid.close();
+        assertEquals(0, grid.getChildCount());
+    }
+
+    @Test public void profileFrameReportUsesEachSamplesDeadlineAndBoundedHistory() {
+        AppPerformance.ProfileFrames frames = new AppPerformance.ProfileFrames();
+        frames.add(50_000_000, 8_333_333, 120, 120, 2);
+        for (int i = 0; i < 1024; i++) {
+            frames.add(7_000_000, 8_333_333, 120, 120, 0);
+            frames.add(10_000_000, 8_333_333, 120, 120, 0);
+        }
+        frames.add(10_000_000, 16_666_666, 60, 120, 0);
+        String report = frames.summary();
+        assertTrue(report.contains("60.0 Hz (sampled 60.0–120.0 Hz), display mode 120.0 Hz"));
+        assertTrue(report.contains("p50 10.00 ms, p95 10.00 ms, p99 10.00 ms, worst 10.00 ms"));
+        assertTrue(report.contains("1024 / 2048"));
+    }
+
+    private static void layout(View view, int width, int height) {
+        view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, height == 0 ? View.MeasureSpec.UNSPECIFIED : View.MeasureSpec.EXACTLY));
+        view.layout(0, 0, width, view.getMeasuredHeight());
     }
 
     @Test public void profileGestureAxisDoesNotTreatDiagonalScrollingAsPaging() {

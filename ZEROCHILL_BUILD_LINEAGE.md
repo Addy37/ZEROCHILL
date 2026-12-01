@@ -2,6 +2,19 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7 Beta 11 candidate
+
+Draft PR #516 continues approved Beta 10 source
+`06e2c565cc9b79135b722a611fd8966bc66508ac` on `feature/social-update-7.7`.
+Version `7.7.0-beta.11` / `7006911` recycles profile and collection rows,
+limits tab measurement to pages in use, and records profile frame and grid
+timing in Settings under Performance details. The production package, signer,
+data formats and backend routing are retained. The workflow checks in-place
+upgrades from stable 7.6.0 and exact signed Beta 10 run `46537792923`, artifact
+`15435008892`, APK SHA-256
+`3f477cebafaf8ba0383bf969c3b8a90c6863c1a3a5edc48ffdfb02409b2d7071`.
+Physical OnePlus CPH2655 measurements are pending.
+
 ## ZEROCHILL 7.7 Beta 10 candidate
 
 Continue draft PR #516 from approved Beta 9 source
