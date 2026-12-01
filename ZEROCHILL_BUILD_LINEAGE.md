@@ -2,6 +2,10 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7 Beta 16 motion and failed Smart Cache candidate
+
+Continues phone-approved Beta 15 (`764d2fd54a92b692a25e0df4e0db88d557516ca1`) on draft PR #516, with version `7.7.0-beta.16` / `7006916`. Beta 15 focused Debug, Release and signed upgrade jobs passed. Beta 16 adds bounded staggered entrance motion to the shared anchored menus, More, Settings subpage rows, initial profile controls and Smart Cache settings/sheets, retaining existing dismissal/navigation behavior and motion preferences. It also adds individual/bulk dismissal and manual bulk retry for empty terminal preparation jobs, marks missing-token queue records terminal, and prevents dismissed jobs from being automatically recreated by a stale scheduler decision. Prepared files, favorites, history and downloads stay; real cache removal retains its safety guards. No app ID, signing, backend or data format change. CI and phone testing pending. Upgrade baseline exact signed Beta 15 run `46559969853`, artifact `15445217631`, APK SHA-256 `72ee6a629510cbc71bcb31530e27a50c8e49413e6f89ca1d20e4f8e12746eca4`, alongside stable 7.6.0.
+
 ## ZEROCHILL 7.7 Beta 15 liked profile candidate
 
 Continues phone-approved Beta 14 (`69e5b594dbc0e452de114f25757a456092c5f8ed`) on draft PR #516; version `7.7.0-beta.15` / `7006915`. Beta 14 focused Debug, Release and signed/upgrade jobs passed. Beta 15 hides unresolved legacy liked-video rows from the profile grid, preserves metadata-based recovery and clickable videos with missing posters, retains the original server rows, and keeps cursor pagination available on filtered-empty pages. Other profile tabs, backend, signing and stored data are unchanged. Beta 12/13 work is not included. CI and device acceptance pending. Upgrade baseline is exact signed Beta 14 run `46555525564`, artifact `15442208482`, APK SHA-256 `8ab2aac60702a824a41903a8efa412681c508ebc7d4cd02451d8e6cc62f9c308`, alongside stable 7.6.0.

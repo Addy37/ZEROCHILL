@@ -198,6 +198,7 @@ final class LandscapeMoreDialog {
                     .setDuration(ZeroChillMotion.duration(activity, ZeroChillMotion.QUICK_MS))
                     .setInterpolator(ZeroChillMotion.EASE_OUT).start();
         }
+        ZeroChillMotion.staggerChildren(content, 0);
         if (activeBadge != null) loadDownloadBadge(activity, dialog, activeBadge);
     }
 

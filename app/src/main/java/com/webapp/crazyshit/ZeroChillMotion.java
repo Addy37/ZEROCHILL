@@ -6,6 +6,7 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.animation.PathInterpolator;
 
 /** Bounded motion that preserves content state and respects Android's animator setting. */
@@ -16,7 +17,67 @@ final class ZeroChillMotion {
     static final long MEDIA_MS = 250L;
     static final PathInterpolator EASE_OUT = new PathInterpolator(0.2f, 0f, 0f, 1f);
 
+    static final int STAGGER_MAX = 8;
+    static final int STAGGER_STEP_MS = 24;
+    static final int STAGGER_ROW_MS = 180;
+
     private ZeroChillMotion() {}
+
+    static int staggerDuration(int count) {
+        return STAGGER_ROW_MS + Math.max(0, Math.min(STAGGER_MAX, count) - 1) * STAGGER_STEP_MS;
+    }
+
+    static float staggerProgress(float elapsed, int index) {
+        if (index < 0 || index >= STAGGER_MAX) return 1f;
+        float t = Math.max(0f, Math.min(1f, (elapsed - index * STAGGER_STEP_MS) / STAGGER_ROW_MS));
+        float remaining = 1f - t;
+        return 1f - remaining * remaining * remaining;
+    }
+
+    /** Only animate a bounded number of static controls, never recycled media tiles. */
+    static void staggerChildren(ViewGroup group, int first) {
+        if (group == null || !animationsEnabled(group.getContext())) return;
+        java.util.ArrayList<View> views = new java.util.ArrayList<>();
+        for (int i = Math.max(0, first); i < group.getChildCount() && views.size() < STAGGER_MAX; i++) {
+            View child = group.getChildAt(i);
+            if (child.getVisibility() == View.VISIBLE) views.add(child);
+        }
+        staggerEntrance(views.toArray(new View[0]));
+    }
+
+    static void staggerEntrance(View... views) {
+        int index = 0;
+        for (View view : views) {
+            if (view == null || view.getVisibility() != View.VISIBLE || !animationsEnabled(view.getContext())) continue;
+            if (index == STAGGER_MAX) break;
+            final float alpha = view.getAlpha(), y = view.getTranslationY();
+            final float distance = 8f * view.getResources().getDisplayMetrics().density;
+            final ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+            animator.setDuration(STAGGER_ROW_MS);
+            animator.setStartDelay(index++ * STAGGER_STEP_MS);
+            animator.setInterpolator(EASE_OUT);
+            View.OnAttachStateChangeListener attachment = new View.OnAttachStateChangeListener() {
+                @Override public void onViewAttachedToWindow(View v) {}
+                @Override public void onViewDetachedFromWindow(View v) { animator.cancel(); }
+            };
+            animator.addListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(Animator animation) {
+                    view.removeOnAttachStateChangeListener(attachment);
+                    view.setAlpha(alpha);
+                    view.setTranslationY(y);
+                }
+            });
+            view.addOnAttachStateChangeListener(attachment);
+            view.setAlpha(0f);
+            view.setTranslationY(y + distance);
+            animator.addUpdateListener(frame -> {
+                float progress = (float) frame.getAnimatedValue();
+                view.setAlpha(alpha * progress);
+                view.setTranslationY(y + distance * (1f - progress));
+            });
+            animator.start();
+        }
+    }
 
     static boolean animationsEnabled(Context context) {
         return ValueAnimator.areAnimatorsEnabled()

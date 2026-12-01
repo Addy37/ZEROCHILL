@@ -176,6 +176,7 @@ public final class ZeroChillPublicProfileActivity extends Activity {
     }
 
     private void render(ZeroChillSocialRepository.PublicProfile profile) {
+        boolean firstOpen = currentProfile == null || !profile.userId.equals(currentProfile.userId);
         currentProfile = profile;
         if (memberPanel != null) {
             memberState = memberPanel.saveState();
@@ -252,6 +253,7 @@ public final class ZeroChillPublicProfileActivity extends Activity {
             publishedSections.setVisibility(View.GONE);
             memberPanel.load();
         }
+        if (firstOpen) ZeroChillMotion.staggerEntrance(hero, content.getChildAt(1));
         if (!profile.currentUser) loadBlockState();
     }
 

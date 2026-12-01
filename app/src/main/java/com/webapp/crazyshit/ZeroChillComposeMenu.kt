@@ -32,6 +32,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -91,6 +97,7 @@ internal object ZeroChillComposeMenu {
                     maxHeightDp = maxHeight / resources.displayMetrics.density,
                     colorSplitting = AppearanceTheme.glassColorSplitting(activity),
                     edgeStrength = PreferenceGlassPanel.edgeStrength(activity),
+                    motionEnabled = ZeroChillMotion.animationsEnabled(activity),
                     onChoose = { item ->
                         popup.dismiss()
                         onSelected.accept(item)
@@ -163,6 +170,7 @@ internal object ZeroChillComposeMenu {
         maxHeightDp: Float,
         colorSplitting: Boolean,
         edgeStrength: Float,
+        motionEnabled: Boolean,
         onChoose: (MenuItem) -> Unit,
     ) {
         val rim: Brush = if (colorSplitting && android.os.Build.VERSION.SDK_INT >= 33) {
@@ -176,6 +184,7 @@ internal object ZeroChillComposeMenu {
                     Color.White.copy(alpha = (.16f * edgeStrength).coerceAtMost(1f))),
             )
         }
+        val entrance = rememberSubmenuEntrance(motionEnabled, items.size)
         val shape = remember { RoundedCornerShape(22.dp) }
         val surfaceOpacity = (.68f + menuTint * .16f).coerceIn(0f, 1f)
 
@@ -199,6 +208,7 @@ internal object ZeroChillComposeMenu {
                     val enabled = item.isEnabled
                     Row(
                         modifier = Modifier.fillMaxWidth()
+                            .submenuEntrance(entrance, index, motionEnabled)
                             .clickable(enabled = enabled) { onChoose(item) }
                             .semantics { contentDescription = item.title?.toString().orEmpty() }
                             .padding(horizontal = 14.dp, vertical = 13.dp),
@@ -227,3 +237,25 @@ internal object ZeroChillComposeMenu {
     private fun dp(context: Context, value: Int): Int =
         (value * context.resources.displayMetrics.density).toInt()
 }
+
+/** Single bounded animation clock per menu, with draw-only row transforms. */
+@Composable
+internal fun rememberSubmenuEntrance(enabled: Boolean, count: Int): State<Float> {
+    val duration = ZeroChillMotion.staggerDuration(count)
+    val clock = remember { Animatable(if (enabled) 0f else duration.toFloat()) }
+    LaunchedEffect(enabled) {
+        if (enabled) {
+            clock.snapTo(0f)
+            clock.animateTo(duration.toFloat(), tween(duration, easing = LinearEasing))
+        } else clock.snapTo(duration.toFloat())
+    }
+    return clock.asState()
+}
+
+internal fun Modifier.submenuEntrance(clock: State<Float>, index: Int, enabled: Boolean): Modifier =
+    if (!enabled || index >= ZeroChillMotion.STAGGER_MAX) this
+    else graphicsLayer {
+        val progress = ZeroChillMotion.staggerProgress(clock.value, index)
+        alpha = progress
+        translationY = 8.dp.toPx() * (1f - progress)
+    }

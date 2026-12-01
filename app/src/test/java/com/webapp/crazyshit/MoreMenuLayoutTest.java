@@ -85,6 +85,27 @@ public final class MoreMenuLayoutTest {
         }
     }
 
+    @Test public void staggerIsBoundedAndRespectsDisabledMotion() {
+        assertEquals(0f, ZeroChillMotion.staggerProgress(0f, 0), 0f);
+        assertEquals(0f, ZeroChillMotion.staggerProgress(24f, 1), 0f);
+        assertTrue(ZeroChillMotion.staggerProgress(24f, 0) > 0f);
+        assertEquals(348, ZeroChillMotion.staggerDuration(100));
+        assertEquals(1f, ZeroChillMotion.staggerProgress(348f, 7), 0f);
+        assertEquals(1f, ZeroChillMotion.staggerProgress(0f, 8), 0f);
+        try (var host = Robolectric.buildActivity(Activity.class).setup()) {
+            Activity activity = host.get();
+            activity.getSharedPreferences("app_prefs", 0).edit().putBoolean("immersive_motion_enabled", false).commit();
+            LinearLayout parent = new LinearLayout(activity);
+            View row = new View(activity);
+            row.setAlpha(.6f);
+            row.setTranslationY(3f);
+            parent.addView(row);
+            ZeroChillMotion.staggerChildren(parent, 0);
+            assertEquals(.6f, row.getAlpha(), 0f);
+            assertEquals(3f, row.getTranslationY(), 0f);
+        }
+    }
+
     private static LandscapeMoreDialog.Action action(String title, int badge, AtomicInteger invoked) {
         return new LandscapeMoreDialog.Action(R.drawable.ic_action_download, title,
                 "Accessible description", badge, invoked::incrementAndGet);

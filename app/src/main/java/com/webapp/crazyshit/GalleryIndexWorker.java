@@ -187,7 +187,11 @@ public final class GalleryIndexWorker extends Worker {
         Context app = context.getApplicationContext();
         synchronized (LOCK) {
             JSONObject previous = read(app, key);
-            if (active(previous) || !SmartCacheAutomation.allowed(app, automation, account)) return false;
+            if (active(previous) || (previous != null && LIVE_TOKENS.containsKey(previous.optString("token")))
+                    || !SmartCacheAutomation.allowed(app, automation, account)) return false;
+            // Recheck under the queue lock: automation may have selected a job just
+            // before the user dismissed it.
+            if (!automation.isEmpty() && SmartCacheAutomation.suppressed(app, key, System.currentTimeMillis())) return false;
             if(!automation.isEmpty()){
                 int queued=0;
                 for(JSONObject record:records(app))if(active(record)){
@@ -254,6 +258,10 @@ public final class GalleryIndexWorker extends Worker {
                 if (STOPPING.equals(task.optString("status"))) {
                     status = CANCELLED;
                     detail = "Stopped";
+                } else if (token.isEmpty()) {
+                    // A corrupt or migrated record without a worker token can never be dispatched.
+                    status = task.optInt("items") > 0 ? PARTIAL : FAILED;
+                    detail = "Preparation record incomplete; retry or dismiss";
                 } else if (!automaticAllowed(context, task)) {
                     status = task.optInt("items") > 0 ? PARTIAL : CANCELLED;
                     detail = "Automatic preparation disabled";
@@ -858,6 +866,35 @@ public final class GalleryIndexWorker extends Worker {
         return true;
     }
 
+    /** Empty terminal jobs are disposable records, not prepared gallery files. */
+    static boolean failedEntry(JSONObject task) {
+        if (task == null || task.optInt("items") > 0 || task.optInt("ready") > 0) return false;
+        String status = task.optString("status");
+        return FAILED.equals(status) || CANCELLED.equals(status) || PARTIAL.equals(status);
+    }
+
+    static boolean dismissFailed(Context context, String key) {
+        synchronized (LOCK) {
+            JSONObject current = read(context, key);
+            if (!failedEntry(current) || LIVE_TOKENS.containsKey(current.optString("token"))) return false;
+            // Do not remove gallery snapshots or shared previews. Other creators
+            // can continue preparing while this failed record is dismissed.
+            if (!prefs(context).edit().remove(key).commit()) return false;
+            SmartCacheAutomation.suppress(context, key, true);
+            GalleryIndexNotifications.update(context, null, records(context));
+            return true;
+        }
+    }
+
+    static int manageFailed(Context context, boolean retryJobs) {
+        int changed = 0;
+        for (JSONObject task : records(context)) {
+            if (!failedEntry(task)) continue;
+            if (retryJobs ? retry(context, task) : dismissFailed(context, task.optString("key"))) changed++;
+        }
+        return changed;
+    }
+
     static boolean remove(Context context, String key) { return remove(context,key,true); }
 
     private static boolean remove(Context context, String key, boolean manual) {
@@ -960,9 +997,19 @@ public final class GalleryIndexWorker extends Worker {
     }
 
     static boolean retry(Context context, JSONObject task) {
-        return enqueue(context, task.optString("key"), task.optString("session"),
-                task.optString("title"), task.optString("query"), task.optString("profile"),
-                task.optString("favorite"), list(task, "names"), list(task, "urls"),
-                list(task, "images"), list(task, "aliases"));
+        String session;
+        boolean queued;
+        synchronized (LOCK) {
+            JSONObject current = read(context, task.optString("key"));
+            if (current == null || !current.optString("token").equals(task.optString("token"))
+                    || active(current) || LIVE_TOKENS.containsKey(current.optString("token"))) return false;
+            session = current.optString("session");
+            queued = enqueueInternal(context, current.optString("key"), session,
+                    current.optString("title"), current.optString("query"), current.optString("profile"),
+                    current.optString("favorite"), list(current, "names"), list(current, "urls"),
+                    list(current, "images"), list(current, "aliases"), false, "", "");
+        }
+        if (queued) BunkrGallerySessionStore.enqueueIndexCheckpoint(context, session);
+        return queued;
     }
 }

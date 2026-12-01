@@ -132,7 +132,7 @@ final class ZeroChillMenu {
         if (!AnchoredMenuPopup.show(popup, anchor, above)) {
             popup.dismiss();
             cleanup.run();
-        }
+        } else ZeroChillMotion.staggerChildren(rows, 0);
     }
 
     private int dp(int value) {

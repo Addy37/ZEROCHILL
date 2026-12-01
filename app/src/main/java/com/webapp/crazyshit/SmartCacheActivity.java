@@ -224,6 +224,7 @@ public final class SmartCacheActivity extends Activity {
             prefs.edit().putBoolean("automatic_cleanup",v).apply();if(v)io.execute(()->GalleryIndexWorker.cleanupIfIdle(getApplicationContext()));
         });
         setContentView(root);ViewCompat.requestApplyInsets(root);
+        ZeroChillMotion.staggerChildren(body, 0);
     }
 
     private void updateBatteryStatus(){
@@ -410,7 +411,10 @@ public final class SmartCacheActivity extends Activity {
             if (shown < ready.size()) cards.addView(action("Show more", () -> { showReady += 12; refresh(); }), new LinearLayout.LayoutParams(-1, dp(44)));
         }
         if (!other.isEmpty()) {
-            section("Try again");
+            boolean hasFailed = false;
+            for (JSONObject task : other) if (GalleryIndexWorker.failedEntry(task)) { hasFailed = true; break; }
+            if (hasFailed) section("Try again", "Manage", this::manageFailed);
+            else section("Try again");
             for (JSONObject task : other) addActive(task);
         }
     }
@@ -546,7 +550,9 @@ public final class SmartCacheActivity extends Activity {
                 if (!queued) Toast.makeText(this, "Could not prepare gallery", Toast.LENGTH_SHORT).show();
                 refresh();
             });
-            if (!task.optBoolean("pinned")) {
+            if (GalleryIndexWorker.failedEntry(task)) {
+                labels.add("Dismiss failed job"); actions.add(() -> confirmDismiss(key));
+            } else if (!task.optBoolean("pinned")) {
                 labels.add("Remove cache"); actions.add(() -> confirmRemove(key));
             }
         }
@@ -556,10 +562,46 @@ public final class SmartCacheActivity extends Activity {
         for(int x=0;x<labels.size();x++){
             final int index=x;
             TextView row=action(labels.get(x),()->{sheet.dismiss();actions.get(index).run();});
-            row.setGravity(Gravity.CENTER_VERTICAL);row.setTextColor(labels.get(x).equals("Remove cache")?0xfff87171:ink);
+            row.setGravity(Gravity.CENTER_VERTICAL);row.setTextColor(labels.get(x).equals("Remove cache") || labels.get(x).equals("Dismiss failed job") ? 0xfff87171 : ink);
             panel.addView(row,new LinearLayout.LayoutParams(-1,dp(48)));
         }
         showSheet(sheet,panel);
+    }
+
+    private void manageFailed() {
+        com.google.android.material.bottomsheet.BottomSheetDialog sheet = new com.google.android.material.bottomsheet.BottomSheetDialog(this);
+        LinearLayout panel = sheetPanel(sheet, "Failed preparations");
+        panel.addView(text("Retry or dismiss jobs with no prepared items. Ready galleries, favorites, history and downloads stay.", 14, muted, false));
+        panel.addView(action("Retry all", () -> { sheet.dismiss(); runFailedAction(null, true); }), new LinearLayout.LayoutParams(-1, dp(48)));
+        TextView clear = action("Clear failed", () -> { sheet.dismiss(); confirmDismiss(null); });
+        clear.setTextColor(0xfff87171);
+        panel.addView(clear, new LinearLayout.LayoutParams(-1, dp(48)));
+        showSheet(sheet, panel);
+    }
+
+    private void confirmDismiss(String key) {
+        com.google.android.material.bottomsheet.BottomSheetDialog sheet = new com.google.android.material.bottomsheet.BottomSheetDialog(this);
+        LinearLayout panel = sheetPanel(sheet, key == null ? "Clear failed jobs?" : "Dismiss failed job?");
+        panel.addView(text("Prepared files stay. Automatic preparation will not immediately recreate dismissed jobs. You can prepare them manually again.", 14, muted, false));
+        TextView confirm = action(key == null ? "Clear failed" : "Dismiss", () -> { sheet.dismiss(); runFailedAction(key, false); });
+        confirm.setTextColor(0xfff87171);
+        panel.addView(confirm, new LinearLayout.LayoutParams(-1, dp(48)));
+        panel.addView(action("Cancel", sheet::dismiss), new LinearLayout.LayoutParams(-1, dp(48)));
+        showSheet(sheet, panel);
+    }
+
+    private void runFailedAction(String key, boolean retry) {
+        if (io.isShutdown()) return;
+        io.execute(() -> {
+            int changed = key == null ? GalleryIndexWorker.manageFailed(getApplicationContext(), retry)
+                    : GalleryIndexWorker.dismissFailed(getApplicationContext(), key) ? 1 : 0;
+            runOnUiThread(() -> {
+                if (isDestroyed() || isFinishing()) return;
+                Toast.makeText(this, changed == 0 ? "No eligible jobs changed; try again after stopping"
+                        : changed + (retry ? " queued" : " dismissed"), Toast.LENGTH_SHORT).show();
+                refresh();
+            });
+        });
     }
 
     private void confirmRemove(String key) {
@@ -596,6 +638,7 @@ public final class SmartCacheActivity extends Activity {
         if(bottom!=null)bottom.setBackgroundColor(Color.TRANSPARENT);
         sheet.getBehavior().setSkipCollapsed(true);
         sheet.getBehavior().setState(com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED);
+        ZeroChillMotion.staggerChildren(panel, 2);
     }
 
     private LinearLayout vertical() { LinearLayout view = new LinearLayout(this); view.setOrientation(LinearLayout.VERTICAL); return view; }

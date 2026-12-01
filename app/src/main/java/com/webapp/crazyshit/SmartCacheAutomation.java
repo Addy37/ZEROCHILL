@@ -110,7 +110,7 @@ public final class SmartCacheAutomation extends Worker {
     static void allowAgain(Context c,String key) {
         c.getSharedPreferences(SUPPRESS,0).edit().remove(scoped(c,key)).apply();
     }
-    private static boolean suppressed(Context c,String key,long now) {
+    static boolean suppressed(Context c,String key,long now) {
         return c.getSharedPreferences(SUPPRESS,0).getLong(scoped(c,key),0)>now;
     }
     static void schedule(Context c,boolean immediate) {

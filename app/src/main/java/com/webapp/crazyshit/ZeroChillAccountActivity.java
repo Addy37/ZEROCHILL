@@ -555,6 +555,7 @@ public final class ZeroChillAccountActivity extends Activity {
     }
 
     private void showProfile(ZeroChillAccountRepository.AccountState state) {
+        boolean firstOpen = !renderedUserId.equals(state.userId);
         if (renderedUserId.equals(state.userId)) captureDraft();
         else if (hasDraft && !draftUser.equals(state.userId)) clearDraft();
         boolean showEditor = editingProfile;
@@ -636,6 +637,7 @@ public final class ZeroChillAccountActivity extends Activity {
         LinearLayout.LayoutParams signOutParams = new LinearLayout.LayoutParams(-1, dp(48));
         signOutParams.topMargin = dp(16);
         content.addView(signOut, signOutParams);
+        if (firstOpen && !showEditor) ZeroChillMotion.staggerEntrance(hero, editProfile, publicLink);
     }
 
     private void buildProfileEditor(ZeroChillAccountRepository.AccountState state, ProfilePresentation.Hero hero,

@@ -149,6 +149,40 @@ public class GalleryIndexRecoveryTest {
         assertCheckpoint(record(app, 2));
     }
 
+    @Test public void malformedQueueTokenBecomesDismissibleWithoutStoppingOtherCreators() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        seedLegacyQueue(app);
+        JSONObject orphan = record(app, 0).put("token", "").put("pinned", true);
+        assertTrue(GalleryIndexWorker.preferences(app).edit().putString("creator-0", orphan.toString()).commit());
+        GalleryIndexWorker.reconcileQueue(app, Map.of(), "Preparation paused", 4, NOW);
+        assertEquals("Failed", record(app, 0).optString("status"));
+        assertTrue(GalleryIndexWorker.failedEntry(record(app, 0)));
+        assertTrue(GalleryIndexWorker.dismissFailed(app, "creator-0"));
+        assertNull(record(app, 0));
+        assertTrue(SmartCacheAutomation.suppressed(app, "creator-0", System.currentTimeMillis()));
+        assertTrue(GalleryIndexWorker.active(record(app, 1)));
+        assertFalse(GalleryIndexWorker.dismissFailed(app, "creator-1"));
+        assertFalse(GalleryIndexWorker.dismissFailed(app, "creator-2"));
+        assertCheckpoint(record(app, 2));
+    }
+
+    @Test public void clearingFailedRecordsPreservesReadyAndPartialGalleries() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        seedLegacyQueue(app);
+        SharedPreferences.Editor edit = GalleryIndexWorker.preferences(app).edit();
+        edit.putString("creator-0", record(app, 0).put("status", "Failed").toString());
+        edit.putString("creator-1", record(app, 1).put("status", "Ready").put("items", 5).toString());
+        edit.putString("creator-2", record(app, 2).put("status", "Partial").toString());
+        edit.putString("creator-3", record(app, 3).put("status", "Cancelled").toString());
+        assertTrue(edit.commit());
+        assertEquals(2, GalleryIndexWorker.manageFailed(app, false));
+        assertNull(record(app, 0));
+        assertNull(record(app, 3));
+        assertEquals(5, record(app, 1).optInt("items"));
+        assertCheckpoint(record(app, 2));
+        assertTrue(GalleryIndexWorker.active(record(app, 4)));
+    }
+
     private static JSONObject record(Context app, int index) {
         return GalleryIndexWorker.record(app, "creator-" + index);
     }
