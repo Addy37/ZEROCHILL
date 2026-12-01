@@ -2,6 +2,10 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7 Beta 14 profile performance candidate
+
+Continues exact signed Beta 11 (`bf724255dd662981bb6e43f6146f937620535703`) on draft PR #516. Version `7.7.0-beta.14` / `7006914` leaves reserved Beta 12 and 13 labels alone; their work is not included in this candidate. Moves authoritative account validation after cheap pagination eligibility checks in the shared profile and collection scroll paths. Session storage, encryption, privacy, backend and package are unchanged. Focused regression checks count identity validations far from the end, at an unauthorized append and when exhausted. CI and physical acceptance pending. The workflow verifies in-place upgrades from stable 7.6.0 and exact signed Beta 11 run `46547817852`, artifact `15438889129`, SHA-256 `81fffb6a805b2579abdf95fd0e42d78451e337cd49b02b0f7914c8ad66f40582`.
+
 ## ZEROCHILL 7.7 Beta 11 candidate
 
 Draft PR #516 continues approved Beta 10 source

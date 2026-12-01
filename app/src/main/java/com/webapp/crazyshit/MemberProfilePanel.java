@@ -667,7 +667,7 @@ final class MemberProfilePanel extends LinearLayout {
     }
 
     private void maybeLoadMore() {
-        if (!valid() || !active || state == null || state.blocked || followBlocked
+        if (closed || !active || state == null || state.blocked || followBlocked
                 || dialog != null || collectionDialog != null || swiping || settle != null || scrollRestoring
                 || !isShown() || !scroll.isAttachedToWindow()) return;
         TabState page = pages[selected.ordinal()];
@@ -683,6 +683,9 @@ final class MemberProfilePanel extends LinearLayout {
         } else {
             if (page.body.getHeight() == 0 || !page.body.getGlobalVisibleRect(new android.graphics.Rect())) return;
         }
+        // Session validation may synchronously decrypt via Android Keystore.
+        // Only validate when about to append or fetch, never on idle scroll ticks.
+        if (!valid()) return;
         page.displayLimit += DISPLAY_PAGE;
         if (localMore) renderPage(selected, false);
         else fetch(selected);
@@ -935,8 +938,9 @@ final class MemberProfilePanel extends LinearLayout {
         videos.setOnScrollChangeListener((v, x, y, oldX, oldY) -> {
             gallery.onViewportChanged();
             if (active) AppPerformance.profileScrolled(shown.getWindow());
-            if (shown.isShowing() && valid() && active && displayed[0] < tile.contents.size()
-                    && nearEnd(content.getHeight() - y - videos.getHeight(), gallery.lastRowHeight())) append.run();
+            if (shown.isShowing() && active && displayed[0] < tile.contents.size()
+                    && nearEnd(content.getHeight() - y - videos.getHeight(), gallery.lastRowHeight())
+                    && valid()) append.run();
         });
         collectionDialog = shown;
         dialogGrid = gallery;
@@ -973,8 +977,9 @@ final class MemberProfilePanel extends LinearLayout {
         updateGridActivity();
         // Large windows may show more than a single batch without scrolling.
         videos.post(() -> {
-            if (shown.isShowing() && valid() && active && displayed[0] < tile.contents.size()
-                    && nearEnd(content.getHeight() - videos.getScrollY() - videos.getHeight(), gallery.lastRowHeight())) append.run();
+            if (shown.isShowing() && active && displayed[0] < tile.contents.size()
+                    && nearEnd(content.getHeight() - videos.getScrollY() - videos.getHeight(), gallery.lastRowHeight())
+                    && valid()) append.run();
         });
     }
 

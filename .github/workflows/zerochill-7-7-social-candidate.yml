@@ -27,8 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 65
     env:
-      APP_VERSION_NAME: '7.7.0-beta.11'
-      APP_VERSION_CODE: '7006911'
+      APP_VERSION_NAME: '7.7.0-beta.14'
+      APP_VERSION_CODE: '7006914'
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
       ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref }}
       ZEROCHILL_V7_TRAFFIC: 'true'
@@ -128,7 +128,7 @@ jobs:
             --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
             --source-sha "$ZEROCHILL_SOURCE_SHA" --source-branch "$ZEROCHILL_SOURCE_BRANCH" \
             --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" \
-            --previous-version 7.6.0 --previous-code 7006000 --approved-code 7006910 --output candidate/VALIDATION.json
+            --previous-version 7.6.0 --previous-code 7006000 --approved-code 7006911 --output candidate/VALIDATION.json
           cp "$RUNNER_TEMP/BUILD_LINEAGE.txt" candidate/
           (cd candidate && sha256sum *.apk > SHA256SUMS.txt)
           printf 'CANDIDATE_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$apk" >> "$GITHUB_ENV"
@@ -140,28 +140,28 @@ jobs:
           path: candidate/
           retention-days: 14
           if-no-files-found: error
-      - name: Confirm the exact Beta 10 artifact
+      - name: Confirm the exact Beta 11 artifact
         if: matrix.variant == 'signed'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/Addy37/ZEROCHILL/actions/artifacts/15435008892 \
-            --jq '.workflow_run.id == 46537792923 and .workflow_run.head_sha == "06e2c565cc9b79135b722a611fd8966bc66508ac" and (.expired | not)' |
+          gh api repos/Addy37/ZEROCHILL/actions/artifacts/15438889129 \
+            --jq '.workflow_run.id == 46547817852 and .workflow_run.head_sha == "bf724255dd662981bb6e43f6146f937620535703" and (.expired | not)' |
             grep -Fx true
       - uses: actions/download-artifact@v4
         if: matrix.variant == 'signed'
         with:
           repository: ${{ github.repository }}
-          run-id: '46537792923'
+          run-id: '46547817852'
           github-token: ${{ github.token }}
-          name: ZeroChill-7.7.0-beta.10-signed-06e2c565cc9b79135b722a611fd8966bc66508ac
-          path: beta10
-      - name: Verify the Beta 10 upgrade baseline
+          name: ZeroChill-7.7.0-beta.11-signed-bf724255dd662981bb6e43f6146f937620535703
+          path: beta11
+      - name: Verify the Beta 11 upgrade baseline
         if: matrix.variant == 'signed'
         run: |
-          (cd beta10 && sha256sum -c SHA256SUMS.txt)
-          test "$(sha256sum beta10/*.apk | cut -d ' ' -f 1)" = 3f477cebafaf8ba0383bf969c3b8a90c6863c1a3a5edc48ffdfb02409b2d7071
-          printf 'BETA10_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$(find beta10 -name '*.apk' -print -quit)" >> "$GITHUB_ENV"
+          (cd beta11 && sha256sum -c SHA256SUMS.txt)
+          test "$(sha256sum beta11/*.apk | cut -d ' ' -f 1)" = 81fffb6a805b2579abdf95fd0e42d78451e337cd49b02b0f7914c8ad66f40582
+          printf 'BETA11_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$(find beta11 -name '*.apk' -print -quit)" >> "$GITHUB_ENV"
       - name: Enable Android emulator acceleration
         if: matrix.variant == 'signed'
         run: |
@@ -169,7 +169,7 @@ jobs:
             sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Check installation over the signed 7.6.0 and Beta 10 APKs
+      - name: Check installation over the signed 7.6.0 and Beta 11 APKs
         if: matrix.variant == 'signed'
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
@@ -182,7 +182,7 @@ jobs:
           script: |
             python3 tools/verify_release_upgrade.py --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7006000 --disable-emulator-launcher --output upgrade-results/stable
             adb uninstall com.addy37.crazyshitunofficial
-            python3 tools/verify_release_upgrade.py --previous "$BETA10_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7006910 --disable-emulator-launcher --output upgrade-results/beta10
+            python3 tools/verify_release_upgrade.py --previous "$BETA11_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7006911 --disable-emulator-launcher --output upgrade-results/beta11
       - name: Upload test and upgrade evidence
         if: always()
         uses: actions/upload-artifact@v4

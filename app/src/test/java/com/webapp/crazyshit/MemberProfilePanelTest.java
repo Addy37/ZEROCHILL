@@ -230,7 +230,15 @@ public final class MemberProfilePanelTest {
     }
 
     @Test public void largeProfileContinuesAppendingWithinABoundedWindow() {
-        MemberProfilePanel panel = panel(null);
+        java.util.concurrent.atomic.AtomicInteger validations = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicBoolean current = new java.util.concurrent.atomic.AtomicBoolean(true);
+        MemberProfilePanel panel = new MemberProfilePanel(activity, scroll, TARGET, false,
+                AppearanceTheme.accent(activity), null, () -> {
+                    validations.incrementAndGet();
+                    return current.get();
+                }, value -> {});
+        body.addView(panel.counts());
+        body.addView(panel);
         body.addView(new View(activity), 0, new LinearLayout.LayoutParams(-1, 180));
         View followingContent = new View(activity);
         body.addView(followingContent, new LinearLayout.LayoutParams(-1, 350));
@@ -248,6 +256,21 @@ public final class MemberProfilePanelTest {
                 org.robolectric.util.ReflectionHelpers.ClassParameter.from(boolean.class, false));
         ProfileGrid grid = org.robolectric.util.ReflectionHelpers.getField(creators, "grid");
 
+        layout(scroll, 800, 400);
+        scroll.scrollTo(0, 0);
+        validations.set(0);
+        for (int i = 0; i < 30; i++) {
+            org.robolectric.util.ReflectionHelpers.callInstanceMethod(panel, "maybeLoadMore");
+        }
+        assertEquals("Far from the end: no session validation", 0, validations.get());
+        scroll.scrollTo(0, followingContent.getTop() - scroll.getHeight());
+        current.set(false);
+        validations.set(0);
+        org.robolectric.util.ReflectionHelpers.callInstanceMethod(panel, "maybeLoadMore");
+        assertTrue("An actual append must validate the account", validations.get() > 0);
+        assertEquals(24, (int) org.robolectric.util.ReflectionHelpers.getField(creators, "rendered"));
+        current.set(true);
+
         int peakAttached = 0;
         for (int loaded = 24; loaded <= 504; loaded += 24) {
             layout(scroll, 800, 400);
@@ -259,6 +282,11 @@ public final class MemberProfilePanelTest {
             org.robolectric.util.ReflectionHelpers.callInstanceMethod(panel, "maybeLoadMore");
         }
         assertEquals(500, (int) org.robolectric.util.ReflectionHelpers.getField(creators, "rendered"));
+        validations.set(0);
+        for (int i = 0; i < 30; i++) {
+            org.robolectric.util.ReflectionHelpers.callInstanceMethod(panel, "maybeLoadMore");
+        }
+        assertEquals("Exhausted list: no session validation", 0, validations.get());
         System.out.println("Profile viewport (800 x 400 px): " + peakAttached + " peak attached / 500 loaded");
         int remembered = scroll.getScrollY();
         assertTrue(remembered > 400);
