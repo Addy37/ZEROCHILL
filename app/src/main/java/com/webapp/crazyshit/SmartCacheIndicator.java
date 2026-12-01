@@ -53,6 +53,7 @@ final class SmartCacheIndicator extends LinearLayout {
         key=next;
         render();
     }
+    void setCompactRing() { progress.setCompactRing(); }
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         GalleryIndexWorker.preferences(getContext()).registerOnSharedPreferenceChangeListener(listener);

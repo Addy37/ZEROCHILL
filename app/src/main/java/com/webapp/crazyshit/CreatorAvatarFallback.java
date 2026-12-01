@@ -106,6 +106,62 @@ final class CreatorAvatarFallback {
         return new GlideUrl(url, headers.build());
     }
 
+    /** Official artwork from the displayed profile and explicit members, in display order. */
+    static List<GlideUrl> favoriteOfficialArtwork(CreatorCatalog.FavoriteGroup group) {
+        List<NativeContentItem> members = new ArrayList<>(group.members.values());
+        if (!group.customAvatar) members.add(0, group.item);
+        Map<String, GlideUrl> models = new LinkedHashMap<>();
+        for (NativeContentItem member : members) {
+            if (!remoteImage(member.imageUrl) || WikiFeetRepository.isRetiredItem(member)) continue;
+            models.computeIfAbsent(member.imageUrl, url ->
+                    model(url, member.uploader.isEmpty() ? member.url : member.uploader));
+        }
+        return new ArrayList<>(models.values());
+    }
+
+    static Set<String> favoriteSessionKeys(CreatorGallerySpec spec) {
+        Set<String> keys = new LinkedHashSet<>();
+        keys.add(spec.sessionKey);
+        keys.addAll(spec.memberSessionKeys);
+        return keys;
+    }
+
+    /**
+     * Worker-thread lookup. Exact session keys tie accepted gallery items to this group,
+     * including explicitly merged profiles. Prepared-file lookups never fetch or generate media.
+     * A poster URL is only offered for a separate Glide cache-only probe.
+     */
+    static List<Object> favoriteGalleryArtwork(Context context, Set<String> sessionKeys) {
+        Set<File> files = new LinkedHashSet<>();
+        Map<String, GlideUrl> posters = new LinkedHashMap<>();
+        for (String key : sessionKeys) {
+            org.json.JSONObject task = GalleryIndexWorker.record(context, key);
+            String smartSession = task == null ? "" : task.optString("session");
+            String recentSession = BunkrGallerySessionStore.recentCreatorId(context, key);
+            for (String id : new LinkedHashSet<>(Arrays.asList(smartSession, recentSession))) {
+                if (id == null || id.isEmpty()) continue;
+                BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.restore(context, id);
+                if (snapshot == null || !key.equals(snapshot.creatorQuery)) continue;
+                for (NativeContentItem media : snapshot.items) {
+                    if (Thread.currentThread().isInterrupted()) return Collections.emptyList();
+                    if (WikiFeetRepository.isRetiredItem(media)) continue;
+                    File file = PreparedGalleryThumbnails.cached(context, media);
+                    if (file != null) {
+                        files.add(file);
+                        if (files.size() >= MAX_ART) return new ArrayList<>(files);
+                    }
+                    if (posters.size() < MAX_ART && eligibleThumbnail(media)) {
+                        posters.computeIfAbsent(media.imageUrl, url ->
+                                BunkrGalleryAdapter.withHeaders(url, BunkrGalleryAdapter.imageReferer(media)));
+                    }
+                }
+            }
+        }
+        List<Object> results = new ArrayList<>(files);
+        results.addAll(posters.values());
+        return results;
+    }
+
     static RequestListener<Drawable> listener(ImageView image, NativeContentItem item,
             Collection<NativeContentItem> linked, BooleanSupplier current, int size, boolean circle) {
         return new RequestListener<Drawable>() {

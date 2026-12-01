@@ -12,6 +12,7 @@ import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
 import android.os.Parcelable;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
@@ -34,13 +35,22 @@ import com.bumptech.glide.load.resource.bitmap.DownsampleStrategy;
 import com.bumptech.glide.request.target.CustomTarget;
 import com.bumptech.glide.request.transition.Transition;
 import com.bumptech.glide.load.model.GlideUrl;
-import com.bumptech.glide.load.model.LazyHeaders;
-import com.google.android.material.card.MaterialCardView;
+import com.bumptech.glide.load.DataSource;
+import com.bumptech.glide.load.engine.GlideException;
+import com.bumptech.glide.request.RequestListener;
+import com.bumptech.glide.request.target.Target;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /** All starred creators, including favorites saved before the creator catalog existed. */
 public final class CreatorsActivity extends Activity {
@@ -50,6 +60,32 @@ public final class CreatorsActivity extends Activity {
 
     private static final java.util.concurrent.ExecutorService ARTWORK_IO = java.util.concurrent.Executors.newSingleThreadExecutor();
     private java.util.concurrent.Future<?> artworkTask;
+    private static final ThreadPoolExecutor GALLERY_ARTWORK_IO = new ThreadPoolExecutor(
+            2, 2, 20, TimeUnit.SECONDS, new LinkedBlockingQueue<>());
+    static { GALLERY_ARTWORK_IO.allowCoreThreadTimeOut(true); }
+
+    private final Set<String> changedCacheSessions = new LinkedHashSet<>();
+    private boolean cacheArtworkRefreshPosted;
+    private boolean allCacheSessionsChanged;
+    private final Runnable cacheArtworkRefresh = this::refreshCacheArtwork;
+    private final SharedPreferences.OnSharedPreferenceChangeListener cacheArtworkListener = (prefs, key) -> {
+        if (key != null) changedCacheSessions.add(key);
+        else allCacheSessionsChanged = true;
+        if (!cacheArtworkRefreshPosted) {
+            cacheArtworkRefreshPosted = true;
+            this.recycler.postDelayed(cacheArtworkRefresh, 250);
+        }
+    };
+
+    private void refreshCacheArtwork() {
+        cacheArtworkRefreshPosted = false;
+        if (!stopped && adapter != null) {
+            adapter.refreshCacheArtwork(changedCacheSessions, allCacheSessionsChanged);
+        }
+        allCacheSessionsChanged = false;
+        changedCacheSessions.clear();
+    }
+
     private LinearLayout artworkPanel,mergeBar;
     private TextView artworkStatus,artworkPercent,mergeCount,mergeAction;
     private SmartCacheProgressView artworkProgress;
@@ -893,12 +929,20 @@ public final class CreatorsActivity extends Activity {
         private final List<Card> cards = new ArrayList<>();
         private final Map<Integer, CustomTarget<Drawable>> prefetchTargets = new HashMap<>();
         private final int avatarSide = dp(128);
+        private final Map<GlideUrl, Long> unavailableArtwork = new LinkedHashMap<GlideUrl, Long>(32, .75f, true) {
+            @Override protected boolean removeEldestEntry(Map.Entry<GlideUrl, Long> entry) {
+                return size() > 128;
+            }
+        };
 
         final class Card {
             final CreatorCatalog.FavoriteGroup group;
             final List<String> aliases;
             final CreatorAvatarOverrideStore.Override avatarOverride;
             final GlideUrl avatarUrl;
+            final List<GlideUrl> officialArtwork;
+            final CreatorGallerySpec gallery;
+            final Set<String> sessionKeys;
             final int decodeSide;
             int unread;
 
@@ -910,14 +954,12 @@ public final class CreatorsActivity extends Activity {
                         ? CreatorAvatarOverrideStore.find(overrides, group.relationshipKeys) : null;
                 // Retain the full aspect ratio for focus/zoom. Decode only the pixels the crop needs.
                 decodeSide = Math.round(avatarSide * (avatarOverride == null ? 1f : avatarOverride.zoom));
-                NativeContentItem item = group.item;
-                avatarUrl = item.imageUrl.isEmpty() || (avatarOverride == null && WikiFeetRepository.isRetiredItem(item))
-                        ? null : new GlideUrl(item.imageUrl,
-                        new LazyHeaders.Builder()
-                                .addHeader("Referer", item.uploader.isEmpty() ? item.url : item.uploader)
-                                .addHeader("User-Agent",
-                                        "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/139.0 Mobile Safari/537.36")
-                                .build());
+                officialArtwork = CreatorAvatarFallback.favoriteOfficialArtwork(group);
+                avatarUrl = avatarOverride != null
+                        ? CreatorAvatarFallback.model(avatarOverride.imageUrl, avatarOverride.referer)
+                        : officialArtwork.isEmpty() ? null : officialArtwork.get(0);
+                gallery = CreatorGallerySpec.from(group);
+                sessionKeys = CreatorAvatarFallback.favoriteSessionKeys(gallery);
                 unread = UpdateInboxStore.unreadCreatorContentCount(counts, aliases);
             }
         }
@@ -960,15 +1002,15 @@ public final class CreatorsActivity extends Activity {
         }
         void bindSelection(Holder holder,Card card){
             boolean selected=mergeMode&&selectedGroups.contains(selectionKey(card.group));
-            holder.avatarCard.setStrokeWidth(dp(selected ? 3 : 0));
-            holder.avatarCard.setStrokeColor(androidx.core.graphics.ColorUtils.setAlphaComponent(AppearanceTheme.accent(CreatorsActivity.this),selected ? 255 : 0));
+            holder.artworkFrame.setForeground(selected ? holder.selectionOutline : null);
             holder.selection.setVisibility(mergeMode?View.VISIBLE:View.GONE);
             holder.selection.setText(selected?"✓":"");
             holder.selection.setTextColor(AppearanceTheme.onAccent(CreatorsActivity.this));
             holder.selection.setBackground(BrowseUi.rounded(CreatorsActivity.this,selected?AppearanceTheme.accent(CreatorsActivity.this):AppearanceTheme.outline(CreatorsActivity.this),13));
-            holder.more.setVisibility(mergeMode?View.INVISIBLE:View.VISIBLE);
+            holder.more.setVisibility(mergeMode ? View.GONE : View.VISIBLE);
             if(mergeMode){
-                holder.mergeBadge.setVisibility(View.GONE);holder.updateBadge.setVisibility(View.GONE);
+                holder.mergeBadge.setVisibility(View.GONE);
+                holder.updateBadge.setVisibility(View.GONE);
                 holder.itemView.setContentDescription((selected?"Deselect ":"Select ")+card.group.item.title);
             }
         }
@@ -985,11 +1027,148 @@ public final class CreatorsActivity extends Activity {
         }
 
         private RequestBuilder<Drawable> avatarRequest(Card card) {
-            return Glide.with(CreatorsActivity.this).load(card.avatarUrl)
-                    .override(card.decodeSide, card.decodeSide)
+            return artworkRequest(card.avatarUrl, card.decodeSide);
+        }
+
+        private RequestBuilder<Drawable> artworkRequest(Object source, int size) {
+            return Glide.with(CreatorsActivity.this).asDrawable().load(source)
+                    .override(size, size)
                     .downsample(AVATAR_DOWNSAMPLE)
                     .dontTransform()
                     .dontAnimate();
+        }
+
+        private boolean artworkNetworkAvailable() {
+            android.net.ConnectivityManager manager = getSystemService(android.net.ConnectivityManager.class);
+            return manager != null && manager.getActiveNetwork() != null;
+        }
+
+        private void bindArtwork(Holder holder, Card card) {
+            cancelArtwork(holder);
+            SharedArtworkReveal.finishNow(holder.avatar);
+            Glide.with(holder.avatar).clear(holder.avatar);
+            holder.avatar.clearAvatarCrop();
+            if (holder.itemView.isAttachedToWindow()) startArtwork(holder, card);
+        }
+
+        private void startArtwork(Holder holder, Card card) {
+            if (stopped) return;
+            Object binding = new Object();
+            holder.artworkBinding = binding;
+
+            // Chain misses without displaying the default icon while another tier can still load.
+            RequestBuilder<Drawable> request = artworkRequest(null, avatarSide)
+                    .listener(artworkListener(() -> holder.avatar.post(() -> {
+                        if (holder.artworkBinding != binding || stopped) return;
+                        holder.needsGalleryArtwork = true;
+                        if (holder.itemView.isAttachedToWindow()) loadGalleryArtwork(holder, card);
+                    }), null));
+            boolean online = artworkNetworkAvailable();
+            List<GlideUrl> official = card.officialArtwork;
+            if (online) {
+                for (int i = official.size() - 1; i >= 0; i--) {
+                    GlideUrl source = official.get(i);
+                    if (card.avatarOverride != null && source.toStringUrl().equals(card.avatarOverride.imageUrl)) continue;
+                    if (unavailableArtwork.getOrDefault(source, 0L) > SystemClock.elapsedRealtime()) continue;
+                    request = artworkRequest(source, avatarSide)
+                            .listener(artworkListener(() ->
+                                    unavailableArtwork.put(source, SystemClock.elapsedRealtime() + 30_000L), null))
+                            .error(request);
+                }
+            }
+            // A merge's preferred image stays first within each tier. All local candidates
+            // run before an official image request can reach the network.
+            for (int i = official.size() - 1; i >= 0; i--) {
+                request = artworkRequest(official.get(i), avatarSide)
+                        .onlyRetrieveFromCache(true)
+                        .error(request);
+            }
+            if (card.avatarOverride != null) {
+                CreatorAvatarOverrideStore.Override crop = card.avatarOverride;
+                holder.avatar.setAvatarCrop(crop.focusX, crop.focusY, crop.zoom);
+                request = avatarRequest(card).onlyRetrieveFromCache(!online)
+                        .listener(artworkListener(holder.avatar::clearAvatarCrop, null))
+                        .error(request);
+            }
+            request.priority(Priority.HIGH)
+                    .transition(SharedArtworkReveal.artwork("favorite-creators", card.group.item.url, false))
+                    .placeholder(holder.placeholder)
+                    .into(holder.avatar);
+        }
+
+        private RequestListener<Drawable> artworkListener(Runnable failed, Runnable loaded) {
+            return new RequestListener<Drawable>() {
+                @Override public boolean onLoadFailed(GlideException error, Object model,
+                        Target<Drawable> target, boolean first) {
+                    if (failed != null) failed.run();
+                    return false;
+                }
+
+                @Override public boolean onResourceReady(Drawable drawable, Object model,
+                        Target<Drawable> target, DataSource source, boolean first) {
+                    if (loaded != null) loaded.run();
+                    return false;
+                }
+            };
+        }
+
+        private void refreshCacheArtwork(Set<String> changed, boolean allChanged) {
+            for (int i = 0; i < recycler.getChildCount(); i++) {
+                Holder holder = (Holder) recycler.getChildViewHolder(recycler.getChildAt(i));
+                int position = holder.getBindingAdapterPosition();
+                if (position == RecyclerView.NO_POSITION || position >= cards.size()
+                        || !holder.needsGalleryArtwork) continue;
+                Card card = cards.get(position);
+                if (holder.bound == card.group && (allChanged
+                        || !java.util.Collections.disjoint(card.sessionKeys, changed))) {
+                    holder.galleryRevision++;
+                    loadGalleryArtwork(holder, card);
+                }
+            }
+        }
+
+        private void loadGalleryArtwork(Holder holder, Card card) {
+            if (stopped || !holder.needsGalleryArtwork || holder.galleryLoading) return;
+            Object binding = holder.artworkBinding;
+            int revision = holder.galleryRevision;
+            holder.galleryLoading = true;
+            android.content.Context app = getApplicationContext();
+            holder.galleryLookup = GALLERY_ARTWORK_IO.submit(() -> {
+                List<Object> candidates = CreatorAvatarFallback.favoriteGalleryArtwork(app, card.sessionKeys);
+                runOnUiThread(() -> {
+                    if (stopped || holder.artworkBinding != binding) return;
+                    holder.galleryLookup = null;
+                    RequestBuilder<Drawable> request = artworkRequest(null, avatarSide)
+                            .error(R.drawable.ic_more_account)
+                            .listener(artworkListener(() -> holder.avatar.post(() -> {
+                                if (holder.artworkBinding != binding || stopped) return;
+                                holder.galleryLoading = false;
+                                if (holder.galleryRevision != revision) loadGalleryArtwork(holder, card);
+                            }), null));
+                    for (int i = candidates.size() - 1; i >= 0; i--) {
+                        request = artworkRequest(candidates.get(i), avatarSide)
+                                .onlyRetrieveFromCache(candidates.get(i) instanceof GlideUrl)
+                                .listener(artworkListener(null, () -> {
+                                    if (holder.artworkBinding != binding) return;
+                                    holder.galleryLoading = false;
+                                    holder.needsGalleryArtwork = false;
+                                }))
+                                .error(request);
+                    }
+                    request.into(holder.avatar);
+                });
+            });
+        }
+
+        private void cancelArtwork(Holder holder) {
+            holder.artworkBinding = null;
+            if (holder.galleryLookup != null) {
+                holder.galleryLookup.cancel(true);
+                GALLERY_ARTWORK_IO.remove((Runnable) holder.galleryLookup);
+                holder.galleryLookup = null;
+            }
+            holder.galleryLoading = false;
+            holder.needsGalleryArtwork = false;
         }
 
         void prefetchAvatars(int direction) {
@@ -1013,7 +1192,7 @@ public final class CreatorsActivity extends Activity {
                     @Override public void onLoadCleared(Drawable placeholder) { }
                 };
                 prefetchTargets.put(position, target);
-                avatarRequest(card).priority(Priority.LOW).into(target);
+                avatarRequest(card).onlyRetrieveFromCache(true).priority(Priority.LOW).into(target);
             }
         }
 
@@ -1060,49 +1239,36 @@ public final class CreatorsActivity extends Activity {
             FrameLayout avatarFrame = new CreatorArtworkFrame(CreatorsActivity.this);
             wrapper.addView(avatarFrame, new LinearLayout.LayoutParams(-1, -2));
 
-            MaterialCardView avatarCard = new MaterialCardView(CreatorsActivity.this);
-            avatarCard.setRadius(0f);
-            avatarCard.setUseCompatPadding(false);
-            avatarCard.setPreventCornerOverlap(false);
-            avatarCard.setCardElevation(0f);
-            avatarCard.setStrokeWidth(0);
-            avatarCard.setStrokeColor(androidx.core.graphics.ColorUtils.setAlphaComponent(
-                    AppearanceTheme.accent(CreatorsActivity.this), 0));
-            avatarCard.setCardBackgroundColor(Color.rgb(19, 23, 27));
-            avatarCard.setClipToOutline(true);
-            avatarFrame.addView(avatarCard, new FrameLayout.LayoutParams(-1, -1));
-
             CreatorAvatarImageView avatar = new CreatorAvatarImageView(CreatorsActivity.this);
             avatar.setBackgroundColor(Color.rgb(19, 23, 27));
-            avatarCard.addView(avatar, new MaterialCardView.LayoutParams(-1, -1));
+            avatar.setClipToOutline(true);
+            avatarFrame.addView(avatar, new FrameLayout.LayoutParams(-1, -1));
 
-            TextView updateBadge = BrowseUi.text(CreatorsActivity.this, "", 11, Color.BLACK);
-            updateBadge.setTypeface(null, android.graphics.Typeface.BOLD);
+            TextView updateBadge = BrowseUi.text(CreatorsActivity.this, "", 11,
+                    AppearanceTheme.onAccent(CreatorsActivity.this));
+            updateBadge.setTypeface(null, Typeface.BOLD);
             updateBadge.setGravity(Gravity.CENTER);
-            updateBadge.setMinWidth(dp(26));
-            updateBadge.setPadding(dp(7), 0, dp(7), 0);
+            updateBadge.setMinWidth(dp(22));
+            updateBadge.setPadding(dp(5), 0, dp(5), 0);
             updateBadge.setBackground(BrowseUi.rounded(
-                    CreatorsActivity.this,
-                    AppearanceTheme.accent(CreatorsActivity.this),
-                    13
-            ));
+                    CreatorsActivity.this, AppearanceTheme.accent(CreatorsActivity.this), 5));
             updateBadge.setVisibility(View.GONE);
-            FrameLayout.LayoutParams updateBadgeParams =
-                    new FrameLayout.LayoutParams(-2, dp(26), Gravity.TOP | Gravity.END);
-            updateBadgeParams.setMargins(0, dp(2), dp(2), 0);
-            avatarFrame.addView(updateBadge, updateBadgeParams);
-
             TextView mergeBadge = CreatorMergeUi.badge(CreatorsActivity.this);
-            FrameLayout.LayoutParams mergeBadgeParams =
-                    new FrameLayout.LayoutParams(-2, dp(22), Gravity.TOP | Gravity.END);
-            mergeBadgeParams.setMargins(0, dp(30), dp(2), 0);
-            avatarFrame.addView(mergeBadge, mergeBadgeParams);
+            mergeBadge.setBackground(BrowseUi.rounded(CreatorsActivity.this, 0xD91B2025, 5));
+            LinearLayout badges = new LinearLayout(CreatorsActivity.this);
+            badges.setOrientation(LinearLayout.VERTICAL);
+            badges.setGravity(Gravity.END);
+            badges.addView(updateBadge, new LinearLayout.LayoutParams(-2, dp(22)));
+            LinearLayout.LayoutParams mergeParams = new LinearLayout.LayoutParams(-2, dp(22));
+            mergeParams.topMargin = dp(3);
+            badges.addView(mergeBadge, mergeParams);
+            FrameLayout.LayoutParams badgeParams = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+            badgeParams.setMargins(0, dp(3), dp(4), 0);
+            avatarFrame.addView(badges, badgeParams);
 
-            TextView more = BrowseUi.text(CreatorsActivity.this, "⋮", 23, Color.WHITE);
+            TextView more = BrowseUi.text(CreatorsActivity.this, "⋮", 20, Color.WHITE);
             more.setGravity(Gravity.CENTER);
-            more.setTextSize(18);
-            more.setTextColor(Color.WHITE);
-            more.setBackgroundColor(Color.TRANSPARENT);
+            more.setFocusable(true);
 
             TextView name = BrowseUi.text(CreatorsActivity.this, "", 13, Color.WHITE);
             name.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
@@ -1111,25 +1277,28 @@ public final class CreatorsActivity extends Activity {
             name.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout captionRow = new LinearLayout(CreatorsActivity.this);
             captionRow.setGravity(Gravity.CENTER_VERTICAL);
-            captionRow.setPadding(dp(5), 0, 0, 0);
+            captionRow.setPaddingRelative(dp(7), dp(8), 0, 0);
             captionRow.setBackground(new android.graphics.drawable.GradientDrawable(
                     android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
                     new int[]{Color.TRANSPARENT, 0xE6000000}));
+            name.setPadding(0, dp(6), 0, dp(6));
             captionRow.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
-            captionRow.addView(more, new LinearLayout.LayoutParams(dp(32), dp(48)));
+            captionRow.addView(more, new LinearLayout.LayoutParams(dp(36), dp(48)));
             avatarFrame.addView(captionRow, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
 
             SmartCacheIndicator indicator = new SmartCacheIndicator(CreatorsActivity.this,true);
-            indicator.setBackground(BrowseUi.rounded(CreatorsActivity.this, 0xB0000000, 24));
-            FrameLayout.LayoutParams cacheParams = new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP | Gravity.START);
-            cacheParams.setMargins(dp(2), dp(2), 0, 0);
-            avatarFrame.addView(indicator, 1, cacheParams);
+            indicator.setCompactRing();
+            indicator.setBackground(BrowseUi.rounded(CreatorsActivity.this, 0xD91B2025, 6));
+            FrameLayout.LayoutParams cacheParams = new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP | Gravity.START);
+            cacheParams.setMargins(dp(4), dp(4), dp(4), 0);
+            avatarFrame.addView(indicator, cacheParams);
             TextView selection=BrowseUi.text(CreatorsActivity.this,"",15,AppearanceTheme.onAccent(CreatorsActivity.this));
             selection.setGravity(Gravity.CENTER);selection.setTypeface(null,Typeface.BOLD);selection.setVisibility(View.GONE);
             selection.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             avatarFrame.addView(selection,new FrameLayout.LayoutParams(dp(24),dp(24),Gravity.TOP|Gravity.END));
             Holder holder = new Holder(wrapper, avatar, name, updateBadge, mergeBadge, more);
-            holder.avatarCard=avatarCard;holder.selection=selection;
+            holder.artworkFrame = avatarFrame;
+            holder.selection = selection;
             holder.cacheIndicator = indicator;
             return holder;
         }
@@ -1140,7 +1309,7 @@ public final class CreatorsActivity extends Activity {
             CreatorCatalog.FavoriteGroup group = card.group;
             NativeContentItem item = group.item;
             holder.bound = group;
-            holder.cacheIndicator.bind(CreatorGallerySpec.from(group).sessionKey);
+            holder.cacheIndicator.bind(card.gallery.sessionKey);
             holder.name.setText(item.title);
             CreatorMergeUi.bind(
                     holder.mergeBadge,
@@ -1168,30 +1337,17 @@ public final class CreatorsActivity extends Activity {
                 return true;
             });
 
-            Glide.with(holder.avatar).clear(holder.avatar);
-            CreatorAvatarOverrideStore.Override avatarOverride = card.avatarOverride;
-            if (avatarOverride != null) {
-                holder.avatar.setAvatarCrop(avatarOverride.focusX, avatarOverride.focusY, avatarOverride.zoom);
-            } else {
-                holder.avatar.clearAvatarCrop();
-            }
-            if (card.avatarUrl != null) {
-                // Retain the original drawable and custom focus; the artwork frame crops on screen.
-                RequestBuilder<Drawable> request = avatarRequest(card);
-                if (avatarOverride == null) {
-                    request.listener(CreatorAvatarFallback.listener(holder.avatar, item, group.members.values(),
-                            () -> !stopped && holder.bound == group, card.decodeSide, false));
-                }
-                request.priority(Priority.HIGH)
-                        .transition(SharedArtworkReveal.artwork("favorite-creators", item.url, true))
-                        .placeholder(holder.placeholder)
-                        .error(R.drawable.ic_more_account)
-                        .into(holder.avatar);
-            } else {
-                holder.avatar.setImageResource(R.drawable.ic_more_account);
-                if (avatarOverride == null) holder.avatar.post(() ->
-                        CreatorAvatarFallback.start(holder.avatar, item, group.members.values(),
-                                () -> !stopped && holder.bound == group, card.decodeSide, false));
+            bindArtwork(holder, card);
+        }
+
+        @Override public void onViewAttachedToWindow(Holder holder) {
+            super.onViewAttachedToWindow(holder);
+            int position = holder.getBindingAdapterPosition();
+            if (position != RecyclerView.NO_POSITION && position < cards.size()) {
+                Card card = cards.get(position);
+                if (holder.bound != card.group) return;
+                if (holder.artworkBinding == null) startArtwork(holder, card);
+                else loadGalleryArtwork(holder, card);
             }
         }
 
@@ -1229,6 +1385,8 @@ public final class CreatorsActivity extends Activity {
             dismissMenu();
             holder.bound = null;
             holder.cacheIndicator.bind("");
+            cancelArtwork(holder);
+            SharedArtworkReveal.finishNow(holder.avatar);
             Glide.with(holder.avatar).clear(holder.avatar);
             super.onViewRecycled(holder);
         }
@@ -1242,7 +1400,14 @@ public final class CreatorsActivity extends Activity {
             final ColorDrawable placeholder = new ColorDrawable(Color.rgb(19, 23, 27));
             CreatorCatalog.FavoriteGroup bound;
             SmartCacheIndicator cacheIndicator;
-            MaterialCardView avatarCard;
+            Object artworkBinding;
+            Future<?> galleryLookup;
+            int galleryRevision;
+            boolean galleryLoading;
+            boolean needsGalleryArtwork;
+            FrameLayout artworkFrame;
+            final android.graphics.drawable.GradientDrawable selectionOutline =
+                    new android.graphics.drawable.GradientDrawable();
             TextView selection;
 
             Holder(
@@ -1258,6 +1423,8 @@ public final class CreatorsActivity extends Activity {
                 this.name = name;
                 this.updateBadge = updateBadge;
                 this.mergeBadge = mergeBadge;
+                selectionOutline.setColor(Color.TRANSPARENT);
+                selectionOutline.setStroke(dp(2), AppearanceTheme.accent(CreatorsActivity.this));
                 this.more = more;
             }
         }
@@ -1303,6 +1470,7 @@ public final class CreatorsActivity extends Activity {
         super.onResume();
         stopped = false;
         UpdateInboxStore.registerChangeListener(this, inboxListener);
+        GalleryIndexWorker.preferences(this).registerOnSharedPreferenceChangeListener(cacheArtworkListener);
         render();
     }
     @Override protected void onStop() {
@@ -1311,6 +1479,11 @@ public final class CreatorsActivity extends Activity {
         cancelArtwork();
         endIndexDrag(false);
         UpdateInboxStore.unregisterChangeListener(this, inboxListener);
+        GalleryIndexWorker.preferences(this).unregisterOnSharedPreferenceChangeListener(cacheArtworkListener);
+        recycler.removeCallbacks(cacheArtworkRefresh);
+        cacheArtworkRefreshPosted = false;
+        allCacheSessionsChanged = false;
+        changedCacheSessions.clear();
         recycler.removeCallbacks(avatarPrefetch);
         recycler.removeCallbacks(badgeRefresh);
         prefetchPosted = false;
@@ -1333,8 +1506,11 @@ public final class CreatorsActivity extends Activity {
 
     static final DownsampleStrategy AVATAR_DOWNSAMPLE = new DownsampleStrategy() {
         @Override public float getScaleFactor(int sourceWidth, int sourceHeight, int width, int height) {
-            return Math.min(1f, DownsampleStrategy.CENTER_OUTSIDE
-                    .getScaleFactor(sourceWidth, sourceHeight, width, height));
+            float cover = DownsampleStrategy.CENTER_OUTSIDE
+                    .getScaleFactor(sourceWidth, sourceHeight, width, height);
+            // Keep the original proportions, with a decode ceiling for extreme panoramas.
+            float longEdgeLimit = 3f * Math.max(width, height) / Math.max(sourceWidth, sourceHeight);
+            return Math.min(1f, Math.min(cover, longEdgeLimit));
         }
         @Override public SampleSizeRounding getSampleSizeRounding(
                 int sourceWidth, int sourceHeight, int width, int height) {

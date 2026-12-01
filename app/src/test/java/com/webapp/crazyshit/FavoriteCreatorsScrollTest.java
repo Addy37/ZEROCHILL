@@ -194,6 +194,7 @@ public class FavoriteCreatorsScrollTest {
 
     @Test public void avatarDecodeRetainsAspectRatioAndDoesNotUpscaleSmallSources() {
         assertEquals(0.086f, CreatorsActivity.AVATAR_DOWNSAMPLE.getScaleFactor(2000, 1000, 86, 86), 0.001f);
+        assertEquals(0.0258f, CreatorsActivity.AVATAR_DOWNSAMPLE.getScaleFactor(10000, 100, 86, 86), 0.001f);
         assertEquals(1f, CreatorsActivity.AVATAR_DOWNSAMPLE.getScaleFactor(40, 60, 86, 86), 0.001f);
     }
 
@@ -250,7 +251,7 @@ public class FavoriteCreatorsScrollTest {
             assertTrue(CreatorGalleryTransition.isScoped(launched));
             assertEquals(OnlyFapGalleryActivity.class.getName(), launched.getComponent().getClassName());
             assertEquals(id, launched.getStringExtra(NativeFeedBrowserActivity.EXTRA_CREATOR_GALLERY_SESSION));
-            assertNull(BunkrGallerySessionStore.snapshot(id));
+            // Artwork may already have restored this snapshot on its worker thread.
             assertEquals(0, Preloads.warmCalls);
             assertNotNull(BunkrGallerySessionStore.restore(context, id));
         }
@@ -277,10 +278,10 @@ public class FavoriteCreatorsScrollTest {
             assertEquals(0.72f, crop.focusY, 0.001f);
             RecyclerView.ViewHolder holder = grid.getAdapter().createViewHolder(grid, 0);
             CreatorAvatarImageView avatar = ReflectionHelpers.getField(holder, "avatar");
-            assertTrue(((View) avatar.getParent()).getClipToOutline());
-            com.google.android.material.card.MaterialCardView artwork = ReflectionHelpers.getField(holder, "avatarCard");
-            assertEquals(0f, artwork.getRadius(), 0.01f);
-            assertEquals(0, artwork.getStrokeWidth());
+            assertTrue(avatar.getClipToOutline());
+            CreatorsActivity.CreatorArtworkFrame artwork = ReflectionHelpers.getField(holder, "artworkFrame");
+            assertSame(artwork, avatar.getParent());
+            assertNull(artwork.getForeground());
         }
     }
 

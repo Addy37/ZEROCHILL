@@ -27,8 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 65
     env:
-      APP_VERSION_NAME: '7.7.0-beta.23'
-      APP_VERSION_CODE: '7006923'
+      APP_VERSION_NAME: '7.7.0-beta.24'
+      APP_VERSION_CODE: '7006924'
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
       ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref }}
       ZEROCHILL_V7_TRAFFIC: 'true'
@@ -61,11 +61,27 @@ jobs:
         with:
           gradle-version: '8.11.1'
           cache-provider: basic
+      - name: Prepare the Robolectric Android fixtures
+        if: matrix.variant != 'signed'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/robolectric-sdk-jars"
+          cd "$RUNNER_TEMP/robolectric-sdk-jars"
+          # Robolectric 4.16 fixtures for API 28, 29, 35 and 36.
+          # Resolve them before the test workers start, with bounded retries and checksum verification.
+          for version in 9-robolectric-4913185-2-i7 10-robolectric-5803371-i7 15-robolectric-13954326-i7 16-robolectric-13921718-i7; do
+            jar="android-all-instrumented-$version.jar"
+            path="https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented/$version/$jar"
+            curl -fsSL --retry 4 --retry-all-errors --retry-max-time 120 --max-time 120 "$path.sha512" -o "$jar.sha512"
+            curl -fsSL --retry 4 --retry-all-errors --retry-max-time 120 --max-time 120 "$path" -o "$jar"
+            printf '%s  %s\n' "$(cat "$jar.sha512")" "$jar" | sha512sum --check
+          done
       - name: Run focused gallery, profile and collection regressions
         if: matrix.variant != 'signed'
         env:
           TEST_VARIANT: ${{ matrix.variant }}
         run: |
+          export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Drobolectric.offline=true -Drobolectric.dependency.dir=$RUNNER_TEMP/robolectric-sdk-jars"
           case "$TEST_VARIANT" in
             debug) task=:app:testDebugUnitTest ;;
             release) task=:app:testReleaseUnitTest ;;
@@ -99,6 +115,8 @@ jobs:
             --tests '*CreatorGalleryTransitionTest' \
             --tests '*GalleryViewerLifecycleTest' \
             --tests '*FavoriteCreatorsScrollTest' \
+            --tests '*CreatorAvatar*Test' \
+            --tests '*CreatorMergedGallery*Test' \
             --tests '*OnlyFapGalleryLayoutTest' \
             --tests '*LibraryMixedMediaGridTest' \
             --tests '*LibraryOverlayActionCardTest' \
@@ -152,7 +170,7 @@ jobs:
             --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
             --source-sha "$ZEROCHILL_SOURCE_SHA" --source-branch "$ZEROCHILL_SOURCE_BRANCH" \
             --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" \
-            --previous-version 7.6.0 --previous-code 7006000 --approved-code 7006922 --output candidate/VALIDATION.json
+            --previous-version 7.6.0 --previous-code 7006000 --approved-code 7006923 --output candidate/VALIDATION.json
           cp "$RUNNER_TEMP/BUILD_LINEAGE.txt" candidate/
           (cd candidate && sha256sum *.apk > SHA256SUMS.txt)
           printf 'CANDIDATE_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$apk" >> "$GITHUB_ENV"
@@ -164,28 +182,28 @@ jobs:
           path: candidate/
           retention-days: 14
           if-no-files-found: error
-      - name: Confirm the exact Beta 22 artifact
+      - name: Confirm the exact Beta 23 artifact
         if: matrix.variant == 'signed'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/Addy37/ZEROCHILL/actions/artifacts/15491736261 \
-            --jq '.workflow_run.id == 46653118183 and .workflow_run.head_sha == "91cffa1808b1d2f7fd7cad0caa1eb11d3259b843" and (.expired | not)' |
+          gh api repos/Addy37/ZEROCHILL/actions/artifacts/15495672246 \
+            --jq '.workflow_run.id == 46662765798 and .workflow_run.head_sha == "7ff7f7f5524ed977a5bf4ac0bbdec5a804a067c4" and (.expired | not)' |
             grep -Fx true
       - uses: actions/download-artifact@v4
         if: matrix.variant == 'signed'
         with:
           repository: ${{ github.repository }}
-          run-id: '46653118183'
+          run-id: '46662765798'
           github-token: ${{ github.token }}
-          name: ZeroChill-7.7.0-beta.22-signed-91cffa1808b1d2f7fd7cad0caa1eb11d3259b843
-          path: beta22
-      - name: Verify the Beta 22 upgrade baseline
+          name: ZeroChill-7.7.0-beta.23-signed-7ff7f7f5524ed977a5bf4ac0bbdec5a804a067c4
+          path: beta23
+      - name: Verify the Beta 23 upgrade baseline
         if: matrix.variant == 'signed'
         run: |
-          (cd beta22 && sha256sum -c SHA256SUMS.txt)
-          test "$(sha256sum beta22/*.apk | cut -d ' ' -f 1)" = 967632a2bdb523842382f12dae16b94b45dd88fa6ce76baee358f534fc0f0505
-          printf 'BETA22_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$(find beta22 -name '*.apk' -print -quit)" >> "$GITHUB_ENV"
+          (cd beta23 && sha256sum -c SHA256SUMS.txt)
+          test "$(sha256sum beta23/*.apk | cut -d ' ' -f 1)" = e493cb797e2bfb9f219c3f48f2e5909e4b6132cd8fa4a4ab546909d506b55b21
+          printf 'BETA23_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$(find beta23 -name '*.apk' -print -quit)" >> "$GITHUB_ENV"
       - name: Enable Android emulator acceleration
         if: matrix.variant == 'signed'
         run: |
@@ -193,7 +211,7 @@ jobs:
             sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Check installation over the signed 7.6.0 and Beta 22 APKs
+      - name: Check installation over the signed 7.6.0 and Beta 23 APKs
         if: matrix.variant == 'signed'
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
@@ -206,7 +224,7 @@ jobs:
           script: |
             python3 tools/verify_release_upgrade.py --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7006000 --disable-emulator-launcher --output upgrade-results/stable
             adb uninstall com.addy37.crazyshitunofficial
-            python3 tools/verify_release_upgrade.py --previous "$BETA22_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7006922 --disable-emulator-launcher --output upgrade-results/beta22
+            python3 tools/verify_release_upgrade.py --previous "$BETA23_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7006923 --disable-emulator-launcher --output upgrade-results/beta23
       - name: Upload test and upgrade evidence
         if: always()
         uses: actions/upload-artifact@v4
