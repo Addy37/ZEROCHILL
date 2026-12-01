@@ -187,8 +187,7 @@ final class LibraryPlayback {
                 .putExtra(BunkrGalleryActivity.EXTRA_ALBUM_URL, album)
                 .putExtra(BunkrGalleryActivity.EXTRA_INITIAL_URL, item.url)
                 .putExtra(EXTRA_ENRICH_ALBUM, enrich);
-        if (startPositionMs > 0L) intent.putExtra(PlayerActivity.EXTRA_START_POSITION, startPositionMs);
-        activity.startActivity(intent);
+        activity.startActivity(SavedGalleryMedia.withPlaybackStart(intent, item, startPositionMs));
     }
 
     private static void openGallery(Activity activity, NativeContentItem item, long start) {

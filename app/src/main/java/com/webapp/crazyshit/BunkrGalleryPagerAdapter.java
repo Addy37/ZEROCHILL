@@ -180,9 +180,7 @@ final class BunkrGalleryPagerAdapter
         if (raw instanceof Holder) ((Holder) raw).controls.onVideoTap();
     }
 
-    private boolean unifiedVideoChrome, profileViewer;
-
-    void setProfileViewer(boolean enabled) { profileViewer = enabled; }
+    private boolean unifiedVideoChrome;
 
     void setUnifiedVideoChrome(boolean enabled) {
         unifiedVideoChrome = enabled;
@@ -364,15 +362,18 @@ final class BunkrGalleryPagerAdapter
         if (position >= 0 && position < items.size()) notifyItemChanged(position, STATE_PAYLOAD);
     }
 
-    void onVideoFirstFrame(int position, Player player) {
-        if (revealsStopped || player == null || player != activePlayer || position != activeVideoPosition) return;
+    private boolean acceptsVideoEvent(String url, Player player) {
+        NativeContentItem active = itemAt(activeVideoPosition);
+        return !revealsStopped && player != null && player == activePlayer
+                && active != null && active.url.equals(url);
+    }
+
+    void onVideoFirstFrame(String url, Player player) {
+        if (!acceptsVideoEvent(url, player)) return;
         activeVideoFrameRendered = true;
-        if (profileViewer) {
-            Holder holder = attachedHolder(position);
-            if (holder != null) updateState(holder, position);
-        } else {
-            refreshVideoAmbient(player);
-        }
+        int position = activeVideoPosition;
+        Holder holder = attachedHolder(position);
+        if (holder != null) updateState(holder, position);
         notifyItemChanged(position, STATE_PAYLOAD);
         NativeContentItem item = itemAt(position);
         if (item != null && PawchiveRepository.isDirectMedia(item.url) && attachedList != null) {
@@ -412,11 +413,10 @@ final class BunkrGalleryPagerAdapter
         else PawchiveMediaRequests.trace(item.url, "capture returned null");
     }
 
-    void onVideoBuffering(int position, Player player, boolean buffering) {
-        if (revealsStopped || player == null || player != activePlayer || position != activeVideoPosition) return;
-        if (activeVideoBuffering == buffering) return;
+    void onVideoBuffering(String url, Player player, boolean buffering) {
+        if (!acceptsVideoEvent(url, player) || activeVideoBuffering == buffering) return;
         activeVideoBuffering = buffering;
-        notifyItemChanged(position, STATE_PAYLOAD);
+        notifyItemChanged(activeVideoPosition, STATE_PAYLOAD);
     }
 
     void clearActiveVideo() {
@@ -772,7 +772,7 @@ final class BunkrGalleryPagerAdapter
         if (item == null || !item.url.equals(holder.boundUrl)) return;
         boolean active = item.isVideo() && position == activeVideoPosition && activePlayer != null;
         holder.maintenance.bind(active ? null : item);
-        if (profileViewer && active) holder.playerView.setVisibility(View.VISIBLE);
+        if (active) holder.playerView.setVisibility(View.VISIBLE);
         if (holder.playerView.getPlayer() != (active ? activePlayer : null)) {
             holder.controls.release();
             holder.gestures.cancel();
@@ -787,11 +787,8 @@ final class BunkrGalleryPagerAdapter
         fullscreen.setVisibility(landscapeVideo ? View.VISIBLE : View.GONE);
         fullscreen.setImageResource(videoFullscreen ? R.drawable.ic_action_fullscreen_exit : R.drawable.ic_action_fullscreen);
         fullscreen.setContentDescription(videoFullscreen ? "Exit fullscreen" : "Fullscreen");
-        if (active && activeVideoFrameRendered) {
-            if (profileViewer || !activeVideoBuffering || holder.reveal.isVideoRevealed()) {
-                holder.reveal.revealVideo(!revealsStopped);
-            }
-        } else holder.reveal.showPoster();
+        if (active && activeVideoFrameRendered) holder.reveal.revealVideo(!revealsStopped);
+        else holder.reveal.showPoster();
         updateVideoAmbient(holder);
         boolean failedItem = failed.contains(item.url) && !active;
         boolean previewOnly = failedItem && item.isImage() && holder.hasUsableImage

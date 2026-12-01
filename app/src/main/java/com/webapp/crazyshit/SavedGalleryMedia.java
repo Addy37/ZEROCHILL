@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 
 /** Reopens saved media and preserves its native creator-gallery destination. */
 final class SavedGalleryMedia {
+    static final String EXTRA_RESUME_PLAYBACK = "saved_gallery_resume_playback";
     static final String EXTRA_FAVORITE = "saved_media_favorite";
     static final String EXTRA_CREATOR_GALLERY = "saved_media_creator_gallery";
 
@@ -21,7 +22,7 @@ final class SavedGalleryMedia {
             showUnavailable(activity);
             return;
         }
-        activity.startActivity(withStart(viewer(activity, item), startPositionMs));
+        activity.startActivity(withPlaybackStart(viewer(activity, item), item, startPositionMs));
     }
 
     static void open(Activity activity, FavoriteStore.Item saved) {
@@ -40,11 +41,14 @@ final class SavedGalleryMedia {
             Intent gallery = creatorGallery(activity, saved);
             if (gallery != null) intent.putExtra(EXTRA_CREATOR_GALLERY, gallery);
         }
-        activity.startActivity(withStart(intent, startPositionMs));
+        activity.startActivity(withPlaybackStart(intent, saved.content, startPositionMs));
     }
 
-    private static Intent withStart(Intent intent, long startPositionMs) {
-        if (startPositionMs > 0L) intent.putExtra(PlayerActivity.EXTRA_START_POSITION, startPositionMs);
+    static Intent withPlaybackStart(Intent intent, NativeContentItem item, long startPositionMs) {
+        if (item.isVideo()) {
+            intent.putExtra(EXTRA_RESUME_PLAYBACK, true);
+            if (startPositionMs >= 0L) intent.putExtra(PlayerActivity.EXTRA_START_POSITION, startPositionMs);
+        }
         return intent;
     }
 

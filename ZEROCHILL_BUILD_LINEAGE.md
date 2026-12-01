@@ -2,6 +2,10 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7 Beta 20 Library playback candidate
+
+Continues approved Beta 19 (`551b072c3d2d70c82634d17ebfbedc69204fe30c`) on draft PR #516. Version `7.7.0-beta.20` / `7006920` shares first-frame recovery across gallery playback, including a clip reindexed when its album expands. Saved gallery videos apply a URL-bound start position before prepare and restore the selected video's play or pause state on return. Provider routes, account checks, profile queue storage, dock and GPU ambient presentation follow Beta 19. The signing workflow checks upgrades from stable 7.6.0 and exact signed Beta 19 run `46639961617`, artifact `15484103383`, APK SHA-256 `3b4fe37f9ec8ff8123614417bea3d9d351fc093ffee4718fb365a03e0e2da602`. Phone playback acceptance is pending.
+
 ## ZEROCHILL 7.7 Beta 19 gallery viewer candidate
 
 Continues phone-approved Beta 18 (`66e3b4e0d3a37233548a3b6dba09c0916da154b1`) on draft PR #516. Version `7.7.0-beta.19` / `7006919` adopts the Beta 18 dock across native gallery image and video viewers and refines the timeline. The gallery's FIT video surface supplies an optional GPU ambient backdrop using ShitTok's sampling limits. Fullscreen, reduced-motion and unsupported-device paths use a bounded blurred still when the viewport has unused space. Profile queue ownership, resume positions, poster reveal, scrolling, submenu motion and Smart Cache behavior are retained. The workflow uses the production package and signer and checks upgrades from stable 7.6.0 and exact signed Beta 18 run `46573798686`, artifact `15451392661`, APK SHA-256 `38ac1532b0043ff64cc1dc023924c06af904fa805dab47725a51ba5968c64d59`. Physical playback and appearance acceptance are pending.
