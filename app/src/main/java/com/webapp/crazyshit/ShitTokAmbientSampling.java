@@ -14,10 +14,10 @@ final class ShitTokAmbientSampling {
     private ShitTokAmbientSampling() { }
 
     static boolean shouldSample(boolean selected, boolean active, boolean resumed,
-            boolean playing, boolean horizontal, boolean fullscreen,
+            boolean playing, boolean hasBackdropSpace, boolean fullscreen,
             boolean interactionBlocked, boolean textureAvailable, boolean supported,
             boolean failed) {
-        return selected && active && resumed && playing && horizontal && !fullscreen
+        return selected && active && resumed && playing && hasBackdropSpace && !fullscreen
                 && !interactionBlocked && textureAvailable && supported && !failed;
     }
 

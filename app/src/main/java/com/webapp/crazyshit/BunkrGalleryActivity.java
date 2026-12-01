@@ -354,7 +354,7 @@ public final class BunkrGalleryActivity extends Activity {
             @Override public void fullscreen() { toggleVideoFullscreen(); }
             @Override public void more(View anchor) { showMenu(anchor); }
             @Override public void hide() { setChromeVisible(false); }
-        }, isProfileViewer());
+        });
         if (enrichEromeAlbum || savedCreatorGallery() != null) viewerChrome.reserveContextLine();
         root.addView(viewerChrome, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
         creatorTitleView = itemTitleView = viewerChrome.creatorLabel();
@@ -387,6 +387,10 @@ public final class BunkrGalleryActivity extends Activity {
         }
 
         pager.registerOnPageChangeCallback(new ViewPager2.OnPageChangeCallback() {
+            @Override public void onPageScrollStateChanged(int state) {
+                adapter.setPagerMoving(state != ViewPager2.SCROLL_STATE_IDLE);
+            }
+
             @Override
             public void onPageSelected(int position) {
                 if (position != requestedPhotoPosition) retriedBunkrPhoto = "";
@@ -1214,6 +1218,11 @@ public final class BunkrGalleryActivity extends Activity {
             @Override public void onVideoSizeChanged(androidx.media3.common.VideoSize size) {
                 if (player != startedPlayer || size.width <= 0 || size.height <= 0) return;
                 onVideoDimensions(size);
+                adapter.refreshVideoAmbient(startedPlayer);
+            }
+
+            @Override public void onIsPlayingChanged(boolean isPlaying) {
+                adapter.refreshVideoAmbient(startedPlayer);
             }
 
             @Override
@@ -1227,6 +1236,7 @@ public final class BunkrGalleryActivity extends Activity {
                 if (player != startedPlayer || returningToGallery || isFinishing()) return;
                 adapter.onVideoBuffering(position, startedPlayer,
                         startedPlayer.getPlaybackState() == Player.STATE_BUFFERING && playWhenReady);
+                adapter.refreshVideoAmbient(startedPlayer);
             }
 
             @Override
@@ -1858,6 +1868,7 @@ public final class BunkrGalleryActivity extends Activity {
         super.onResume();
         if (isProfileViewer() && !profileViewerAccount.equals(ZeroChillSessionStore.currentUserId(this))) { finish(); return; }
         recoveryResumed = true;
+        if (adapter != null) adapter.setViewerActive(hasWindowFocus());
         contextNavigationOpen = false;
         if (viewerChrome != null) { viewerChrome.setVisible(chromeVisible && !sharedElementPending); refreshCurrentFavorite(); }
         if (videoOrientationListener != null) videoOrientationListener.enable();
@@ -1910,6 +1921,11 @@ public final class BunkrGalleryActivity extends Activity {
         super.onSaveInstanceState(state);
     }
 
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (adapter != null) adapter.setViewerActive(hasFocus && recoveryResumed);
+    }
+
     @Override
     protected void onPause() {
         favoriteReadGeneration++;
@@ -1917,6 +1933,7 @@ public final class BunkrGalleryActivity extends Activity {
         if (mediaContextMenu != null) mediaContextMenu.dismiss();
         if (videoOrientationListener != null) videoOrientationListener.disable();
         recoveryResumed = false;
+        if (adapter != null) adapter.setViewerActive(false);
         if (isProfileViewer()) {
             profileResumeOnReturn = player != null;
             profileWasPlaying = player != null && player.getPlayWhenReady();

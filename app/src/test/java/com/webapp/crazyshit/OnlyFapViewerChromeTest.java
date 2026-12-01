@@ -80,19 +80,31 @@ public class OnlyFapViewerChromeTest {
         dock.updatePlayer(null); assertEquals(0, listeners[0]); assertFalse(bar.isEnabled());
         dock.dispose(); host.finish();
     }
-    @Test public void profileDockKeepsScrubberAndActionsInOneBottomControlGroup() {
+    @Test public void sharedDockKeepsScrubberAndActionsInOneBottomControlGroup() {
         Activity host = Robolectric.buildActivity(Activity.class).setup().get();
         Actions actions = new Actions();
-        OnlyFapViewerChrome dock = new OnlyFapViewerChrome(host, actions, true);
+        OnlyFapViewerChrome dock = new OnlyFapViewerChrome(host, actions);
         host.setContentView(dock);
         dock.updateMedia("video", "Example video", 2, 5, true);
-        View scrubber = find(dock, "Video position");
+        SeekBar scrubber = (SeekBar) find(dock, "Video position");
         View play = find(dock, "Play video");
         assertNotNull(scrubber);
         assertNotNull(play);
         assertSame(scrubber.getParent().getParent(), play.getParent().getParent());
         ViewGroup group = (ViewGroup) play.getParent().getParent();
-        assertTrue(group.indexOfChild((View) scrubber.getParent()) < group.indexOfChild((View) play.getParent()));
+        View timeline = (View) scrubber.getParent();
+        assertTrue(group.indexOfChild(timeline) < group.indexOfChild((View) play.getParent()));
+        assertEquals(0, ((android.widget.LinearLayout.LayoutParams) timeline.getLayoutParams()).bottomMargin);
+        assertTrue(timeline.getBackground() instanceof android.graphics.drawable.GradientDrawable);
+        assertEquals(36, scrubber.getLayoutParams().height);
+        assertEquals(11, scrubber.getThumb().getIntrinsicHeight());
+        assertEquals(AppearanceTheme.accent(host),
+                ((android.graphics.drawable.GradientDrawable) scrubber.getThumb()).getColor().getDefaultColor());
+        android.graphics.drawable.LayerDrawable track =
+                (android.graphics.drawable.LayerDrawable) scrubber.getProgressDrawable();
+        assertEquals(2, track.getLayerHeight(0));
+        assertEquals(2, track.getLayerHeight(1));
+        assertEquals(52, play.getLayoutParams().height);
         play.performClick();
         assertEquals(1, actions.playback);
         dock.updateMedia("photo", "Example photo", 3, 5, false);

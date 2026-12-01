@@ -19,7 +19,7 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.media3.common.Player;
 import java.util.Locale;
 
-/** V2-sized photo pills and video dock over the existing native gallery/player. */
+/** Shared photo and video controls for native gallery viewers. */
 final class OnlyFapViewerChrome extends FrameLayout {
     interface Actions {
         void close(); void favorite(); void playback(); void fullscreen();
@@ -27,7 +27,6 @@ final class OnlyFapViewerChrome extends FrameLayout {
         void more(View anchor); void hide();
     }
     private final Actions actions;
-    private final boolean profileDock;
     private final LinearLayout photoRow, videoDock;
     private final TextView photoName, photoPosition, videoTitle, videoPosition, elapsed, total;
     private final ImageButton photoFavorite, videoFavorite, play, fullscreen;
@@ -54,20 +53,15 @@ final class OnlyFapViewerChrome extends FrameLayout {
         }
     };
 
-    OnlyFapViewerChrome(Context context, Actions actions) { this(context, actions, false); }
-
-    OnlyFapViewerChrome(Context context, Actions actions, boolean profileDock) {
+    OnlyFapViewerChrome(Context context, Actions actions) {
         super(context);
         this.actions = actions;
-        this.profileDock = profileDock;
         setTag("galleryViewerGlassControls");
         setPadding(dp(14), dp(4), dp(14), dp(14));
         photoRow = new LinearLayout(context);
         photoRow.setGravity(Gravity.CENTER_VERTICAL);
-        if (profileDock) {
-            photoRow.setBackground(profileGlass(context, 26, true));
-            photoRow.setPadding(dp(3), dp(2), dp(3), dp(2));
-        }
+        photoRow.setBackground(dockGlass(context, 26));
+        photoRow.setPadding(dp(3), dp(2), dp(3), dp(2));
         addView(photoRow, new LayoutParams(-1, -2));
         photoRow.addView(button(R.drawable.ic_more_close, "Close viewer", actions::close, true), cell());
         photoPosition = label(14, Color.WHITE);
@@ -91,38 +85,37 @@ final class OnlyFapViewerChrome extends FrameLayout {
 
         videoDock = new LinearLayout(context);
         videoDock.setOrientation(LinearLayout.VERTICAL);
-        videoDock.setPadding(dp(profileDock ? 0 : 4), dp(2), dp(profileDock ? 0 : 4), dp(2));
-        if (!profileDock) videoDock.setBackground(glass(20));
+        videoDock.setPadding(0, dp(2), 0, dp(2));
         addView(videoDock, new LayoutParams(-1, -2));
         LinearLayout timeline = new LinearLayout(context);
         timeline.setPadding(dp(8), 0, dp(8), 0);
         timeline.setGravity(Gravity.CENTER_VERTICAL);
-        if (profileDock) timeline.setBackground(profileGlass(context, 16, false));
-        elapsed = label(profileDock ? 11 : 10, 0xCCFFFFFF); total = label(profileDock ? 11 : 10, profileDock ? 0xB0FFFFFF : 0x90FFFFFF);
+        timeline.setBackground(timelineBackground(context));
+        elapsed = label(11, 0xCCFFFFFF);
+        total = label(11, 0xB0FFFFFF);
         elapsed.setTypeface(android.graphics.Typeface.MONOSPACE);
         total.setTypeface(android.graphics.Typeface.MONOSPACE);
-        timeline.addView(elapsed, new LinearLayout.LayoutParams(-2, dp(profileDock ? 36 : 28)));
+        timeline.addView(elapsed, new LinearLayout.LayoutParams(-2, dp(36)));
         seek = new SeekBar(context);
         seek.setMax(1000); seek.setMinimumHeight(0);
         seek.setContentDescription("Video position");
         int accent = AppearanceTheme.accent(context);
         GradientDrawable thumb = new GradientDrawable(); thumb.setShape(GradientDrawable.OVAL);
-        thumb.setColor(accent); thumb.setSize(dp(profileDock ? 11 : 8), dp(profileDock ? 11 : 8)); seek.setThumb(thumb);
-        GradientDrawable track = new GradientDrawable(); track.setColor(0x38FFFFFF); track.setSize(dp(1), dp(3));
-        GradientDrawable active = new GradientDrawable(); active.setColor(accent); active.setSize(dp(1), dp(3));
+        thumb.setColor(accent); thumb.setSize(dp(11), dp(11)); seek.setThumb(thumb);
+        int trackHeight = dp(2);
+        GradientDrawable track = new GradientDrawable(); track.setColor(0x38FFFFFF); track.setSize(dp(1), trackHeight);
+        GradientDrawable active = new GradientDrawable(); active.setColor(accent); active.setSize(dp(1), trackHeight);
         android.graphics.drawable.ClipDrawable progress = new android.graphics.drawable.ClipDrawable(active,
                 Gravity.LEFT, android.graphics.drawable.ClipDrawable.HORIZONTAL);
         LayerDrawable layers = new LayerDrawable(new android.graphics.drawable.Drawable[]{track, progress});
         layers.setId(0, android.R.id.background); layers.setId(1, android.R.id.progress);
-        layers.setLayerGravity(0, Gravity.CENTER_VERTICAL); layers.setLayerHeight(0, dp(3));
-        layers.setLayerGravity(1, Gravity.CENTER_VERTICAL); layers.setLayerHeight(1, dp(3));
+        layers.setLayerGravity(0, Gravity.FILL_HORIZONTAL | Gravity.CENTER_VERTICAL); layers.setLayerHeight(0, trackHeight);
+        layers.setLayerGravity(1, Gravity.FILL_HORIZONTAL | Gravity.CENTER_VERTICAL); layers.setLayerHeight(1, trackHeight);
         seek.setProgressDrawable(layers); seek.setSplitTrack(false);
-        LinearLayout.LayoutParams trackParams = new LinearLayout.LayoutParams(0, dp(profileDock ? 36 : 28), 1f);
+        LinearLayout.LayoutParams trackParams = new LinearLayout.LayoutParams(0, dp(36), 1f);
         trackParams.setMargins(dp(5), 0, dp(5), 0); timeline.addView(seek, trackParams);
-        timeline.addView(total, new LinearLayout.LayoutParams(-2, dp(profileDock ? 36 : 28)));
-        LinearLayout.LayoutParams timelinePlacement = new LinearLayout.LayoutParams(-1, -2);
-        if (profileDock) timelinePlacement.bottomMargin = dp(3);
-        videoDock.addView(timeline, timelinePlacement);
+        timeline.addView(total, new LinearLayout.LayoutParams(-2, dp(36)));
+        videoDock.addView(timeline, new LinearLayout.LayoutParams(-1, -2));
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onStartTrackingTouch(SeekBar bar) { scrubbing = true; hold(); }
             @Override public void onStopTrackingTouch(SeekBar bar) {
@@ -138,36 +131,25 @@ final class OnlyFapViewerChrome extends FrameLayout {
             }
         });
         LinearLayout row = new LinearLayout(context); row.setGravity(Gravity.CENTER_VERTICAL);
-        if (profileDock) {
-            row.setBackground(profileGlass(context, 26, true));
-            row.setPadding(dp(3), 0, dp(3), 0);
-        }
+        row.setBackground(dockGlass(context, 26));
+        row.setPadding(dp(3), 0, dp(3), 0);
         row.addView(button(R.drawable.ic_more_close, "Close viewer", actions::close, false), cell());
         LinearLayout text = new LinearLayout(context); text.setOrientation(LinearLayout.VERTICAL);
         text.setGravity(Gravity.CENTER_VERTICAL); text.setMinimumWidth(0);
-        videoTitle = label(profileDock ? 14 : 13, Color.WHITE); videoTitle.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        videoTitle = label(14, Color.WHITE); videoTitle.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         videoTitle.setTypeface(null, android.graphics.Typeface.BOLD);
         videoPosition = label(10, 0xA3FFFFFF); videoPosition.setGravity(Gravity.START);
         text.addView(videoTitle, new LinearLayout.LayoutParams(-1, -2));
         text.addView(videoPosition, new LinearLayout.LayoutParams(-1, -2));
         row.addView(text, new LinearLayout.LayoutParams(0, -2, 1f));
         play = button(R.drawable.ic_player_play, "Play video", actions::playback, false);
-        play.setColorFilter(accent);
-        GradientDrawable prominent = new GradientDrawable(); prominent.setShape(GradientDrawable.OVAL);
-        prominent.setColor((accent & 0xFFFFFF) | 0x29000000);
-        if (profileDock) {
-            GradientDrawable hero = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                    new int[]{(accent & 0xffffff) | 0x54000000, (accent & 0xffffff) | 0x1e000000});
-            hero.setShape(GradientDrawable.OVAL);
-            hero.setStroke(dp(1), accent);
-            play.setBackground(new android.graphics.drawable.InsetDrawable(hero, dp(3)));
-            play.setColorFilter(Color.WHITE);
-            play.setPadding(dp(14), dp(14), dp(14), dp(14));
-            row.addView(play, new LinearLayout.LayoutParams(dp(52), dp(52)));
-        } else {
-            play.setBackground(new android.graphics.drawable.InsetDrawable(prominent, dp(7)));
-            play.setPadding(dp(14), dp(14), dp(14), dp(14)); row.addView(play, cell());
-        }
+        GradientDrawable hero = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{(accent & 0xffffff) | 0x54000000, (accent & 0xffffff) | 0x1e000000});
+        hero.setShape(GradientDrawable.OVAL);
+        hero.setStroke(dp(1), accent);
+        play.setBackground(new android.graphics.drawable.InsetDrawable(hero, dp(3)));
+        play.setPadding(dp(14), dp(14), dp(14), dp(14));
+        row.addView(play, new LinearLayout.LayoutParams(dp(52), dp(52)));
         videoFavorite = button(R.drawable.ic_action_heart_outline, "Favorite media", actions::favorite, false);
         videoFavorite.setOnLongClickListener(v -> { actions.collections(); return true; });
         row.addView(videoFavorite, cell());
@@ -175,7 +157,7 @@ final class OnlyFapViewerChrome extends FrameLayout {
         row.addView(fullscreen, cell());
         ImageButton more = button(R.drawable.ic_more_overflow, "More options", null, false);
         more.setOnClickListener(v -> { setMenuOpen(true); actions.more(v); }); row.addView(more, cell());
-        videoDock.addView(row, new LinearLayout.LayoutParams(-1, dp(profileDock ? 56 : 48)));
+        videoDock.addView(row, new LinearLayout.LayoutParams(-1, dp(56)));
         ViewCompat.setOnApplyWindowInsetsListener(this, (view, insets) -> {
             Insets safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
             setPadding(dp(14) + safe.left, dp(4), dp(14) + safe.right, dp(14) + safe.bottom);
@@ -309,8 +291,7 @@ final class OnlyFapViewerChrome extends FrameLayout {
         button.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
         int padding = dp(glass ? 13 : 15);
         button.setPadding(padding, padding, padding, padding); button.setColorFilter(Color.WHITE);
-        button.setContentDescription(description); button.setBackground(glass && !profileDock ? glass(24)
-                : new android.graphics.drawable.InsetDrawable(circle(), dp(profileDock ? 5 : 9)));
+        button.setContentDescription(description); button.setBackground(new android.graphics.drawable.InsetDrawable(circle(), dp(5)));
         if (action != null) button.setOnClickListener(v -> { interact(); action.run(); });
         ZeroChillMotion.installPressFeedback(button); return button;
     }
@@ -332,8 +313,18 @@ final class OnlyFapViewerChrome extends FrameLayout {
         sheen.setCornerRadius(Math.round(radius * c.getResources().getDisplayMetrics().density));
         return new LayerDrawable(new android.graphics.drawable.Drawable[]{base, sheen});
     }
-    /** Static glass layers: no video capture, blur readback or per-frame allocations. */
-    static android.graphics.drawable.Drawable profileGlass(Context context, int radius, boolean rim) {
+    private GradientDrawable timelineBackground(Context context) {
+        boolean off = AppearanceTheme.glassPreset(context) == AppearanceTheme.GlassPreset.OFF;
+        int opacity = off ? 250 : Math.round(180 - AppearanceTheme.glassTransparency(context) * 70
+                + AppearanceTheme.menuTint(context) * 10);
+        GradientDrawable fill = new GradientDrawable();
+        fill.setColor(Color.argb(opacity, 4, 6, 9));
+        float radius = dp(14);
+        fill.setCornerRadii(new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
+        return fill;
+    }
+
+    private static android.graphics.drawable.Drawable dockGlass(Context context, int radius) {
         if (AppearanceTheme.glassPreset(context) == AppearanceTheme.GlassPreset.OFF)
             return watchGlass(context, radius);
         int accent = AppearanceTheme.accent(context);
@@ -352,10 +343,6 @@ final class OnlyFapViewerChrome extends FrameLayout {
                 new int[]{0x12FFFFFF, Color.TRANSPARENT, (accent & 0xffffff) | 0x18000000});
         sheen.setCornerRadius((radius - 1) * density);
         int inset = Math.max(1, Math.round(density));
-        if (!rim) {
-            base.setStroke(inset, 0x386F8291);
-            return base;
-        }
         LayerDrawable layers = new LayerDrawable(new android.graphics.drawable.Drawable[]{edge, base, sheen});
         layers.setLayerInset(1, inset, inset, inset, inset);
         layers.setLayerInset(2, inset, inset, inset, inset);
