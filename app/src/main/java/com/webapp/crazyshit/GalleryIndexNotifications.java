@@ -61,10 +61,15 @@ final class GalleryIndexNotifications {
         return number(Math.max(0,Math.min(ready,total)))+" of "+number(total)+" previews · "+SmartCachePresentation.percent(ready,total)+"%";
     }
     static Notification progress(Context c,String title,String status,int items,int ready,int total){
+        return progress(c,title,status,items,ready,total,"");
+    }
+    private static Notification progress(Context c,String title,String status,int items,int ready,int total,String feedback){
         boolean paused=SmartCachePolicy.enabled(c,SmartCachePolicy.PAUSED);
         boolean known="Preparing thumbnails".equals(status)&&total>0;
         String label=paused?"Preparation paused":known?previews(ready,total):number(Math.max(0,items))+" items found";
-        NotificationCompat.Builder b=builder(c).setContentTitle(title).setContentText(label).setOngoing(true);
+        String expanded = paused || feedback.isEmpty() ? label : label + " · " + feedback;
+        NotificationCompat.Builder b=builder(c).setContentTitle(title).setContentText(expanded)
+                .setStyle(new NotificationCompat.BigTextStyle().bigText(expanded)).setOngoing(true);
         if(!paused)b.setProgress(known?total:0,known?Math.max(0,Math.min(ready,total)):0,!known);
         return b.build();
     }
@@ -92,7 +97,8 @@ final class GalleryIndexNotifications {
                 String childState=task.optString("token")+":"+task.optString("status")+":"+SmartCachePolicy.enabled(c,SmartCachePolicy.PAUSED);
                 if(changed!=null&&childState.equals(lastChildState[lane])&&now-lastChild[lane]<MIN_UPDATE_MS)continue;
                 manager.notify(id,progress(c,task.optString("title"),task.optString("status"),
-                        task.optInt("items"),task.optInt("ready"),task.optInt("total")));
+                        task.optInt("items"),task.optInt("ready"),task.optInt("total"),
+                        SmartCacheFeedback.label(task,SmartCachePolicy.enabled(c,SmartCachePolicy.PAUSED))));
                 lastChild[lane]=now;lastChildState[lane]=childState;
             }
             SmartCacheNotificationState state=new SmartCacheNotificationState();
@@ -109,11 +115,13 @@ final class GalleryIndexNotifications {
                 else if(state.determinate())label=previews(state.ready,state.total);
                 else if(state.observedReady>0)label=number(state.observedReady)+" previews ready";
                 else label=number(state.items)+" items found";
+                String feedback = SmartCacheFeedback.summary(records, paused);
+                String expanded = feedback.isEmpty() ? label : label + " · " + feedback;
                 NotificationCompat.Builder b=builder(c).setGroupSummary(true).setContentTitle(heading)
-                        .setContentText(label)
+                        .setContentText(expanded).setStyle(new NotificationCompat.BigTextStyle().bigText(expanded))
                         .setSubText(galleries(state.active)+" · "+(paused?"Paused":blocked?state.waitReason():SmartCacheAdaptive.status().detail)).setOngoing(true);
                 if(!blocked)b.setProgress(state.determinate()?state.total:0,state.determinate()?state.ready:0,!state.determinate());
-                String summaryState=state.active+":"+state.known+":"+blocked+":"+heading+":"+paused+":"+SmartCacheAdaptive.status().detail;
+                String summaryState=state.active+":"+state.known+":"+blocked+":"+heading+":"+paused+":"+SmartCacheAdaptive.status().detail+":"+feedback;
                 if(changed==null||!summaryState.equals(lastSummaryState)||now-lastSummary>=MIN_UPDATE_MS){
                     actions(c,b,paused);manager.notify(SUMMARY_ID,b.build());
                     lastSummary=now;lastSummaryState=summaryState;

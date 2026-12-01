@@ -380,8 +380,10 @@ public final class SmartCacheActivity extends Activity {
         adaptiveTitle.setText(adaptive.title);
         adaptiveCount.setText(adaptive.limit>0?running+" / "+adaptive.limit:running+" active");
         adaptiveSlots.setProgress(adaptive.limit>0?Math.min(1f,running/(float)adaptive.limit):0f,false);
-        adaptiveDetail.setText(paused?"Preparation paused":active.isEmpty()?"No galleries currently preparing":
-                running==0&&!waiting.isEmpty()?waiting:adaptive.detail);
+        String detail = paused?"Preparation paused":active.isEmpty()?"No galleries currently preparing":
+                running==0&&!waiting.isEmpty()?waiting:adaptive.detail;
+        String feedback = SmartCacheFeedback.summary(active, paused);
+        adaptiveDetail.setText(feedback.isEmpty() ? detail : detail + "\n" + feedback);
         if (last.equals(version.toString())) return;
         last = version.toString();
         cards.removeAllViews();
@@ -446,6 +448,7 @@ public final class SmartCacheActivity extends Activity {
         copy.addView(name);
         if (GalleryIndexWorker.active(task)) {
             SmartCacheIndicator indicator = new SmartCacheIndicator(this);
+            indicator.showFeedback();
             copy.addView(indicator, new LinearLayout.LayoutParams(-1, -2));
             indicator.bind(task.optString("key"));
         } else copy.addView(text(GalleryIndexWorker.displayStatus(this, task), 13, muted, false));

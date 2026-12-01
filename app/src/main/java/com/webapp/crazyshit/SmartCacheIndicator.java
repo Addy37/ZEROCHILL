@@ -11,6 +11,14 @@ final class SmartCacheIndicator extends LinearLayout {
     private final TextView label;
     private final SmartCacheProgressView progress;
     private final TextView percent, acquired;
+    private TextView feedback;
+    private final Runnable feedbackTick = new Runnable() {
+        @Override public void run() {
+            if (feedback == null || !isAttachedToWindow()) return;
+            renderFeedback(key.isEmpty() ? null : GalleryIndexWorker.record(getContext(), key));
+            postDelayed(this, 2000);
+        }
+    };
     private final boolean ring;
     private String key = "";
     private final SharedPreferences.OnSharedPreferenceChangeListener listener = (p, changed) -> {
@@ -54,19 +62,38 @@ final class SmartCacheIndicator extends LinearLayout {
         render();
     }
     void setCompactRing() { progress.setCompactRing(); }
+    void showFeedback() {
+        if (ring || feedback != null) return;
+        feedback = new TextView(getContext());
+        feedback.setTextSize(11);
+        feedback.setTextColor(AppearanceTheme.mutedText(getContext()));
+        feedback.setVisibility(GONE);
+        addView(feedback, new LayoutParams(-1,-2));
+        render();
+        if (isAttachedToWindow()) post(feedbackTick);
+    }
+    private void renderFeedback(JSONObject task) {
+        if (feedback == null) return;
+        String value = SmartCacheFeedback.label(task, SmartCachePolicy.enabled(getContext(), SmartCachePolicy.PAUSED));
+        if (!value.contentEquals(feedback.getText())) feedback.setText(value);
+        feedback.setVisibility(value.isEmpty() ? GONE : VISIBLE);
+    }
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         GalleryIndexWorker.preferences(getContext()).registerOnSharedPreferenceChangeListener(listener);
         getContext().getSharedPreferences("smart_cache_settings", 0).registerOnSharedPreferenceChangeListener(policy);
         render();
+        if (feedback != null) { removeCallbacks(feedbackTick); post(feedbackTick); }
     }
     @Override protected void onDetachedFromWindow() {
+        removeCallbacks(feedbackTick);
         GalleryIndexWorker.preferences(getContext()).unregisterOnSharedPreferenceChangeListener(listener);
         getContext().getSharedPreferences("smart_cache_settings", 0).unregisterOnSharedPreferenceChangeListener(policy);
         super.onDetachedFromWindow();
     }
     private void render() {
         JSONObject task = key.isEmpty() ? null : GalleryIndexWorker.record(getContext(), key);
+        renderFeedback(task);
         if (!GalleryIndexWorker.active(task)) {
             boolean ready=ring&&task!=null&&"Ready".equals(task.optString("status"));
             setVisibility(ready?VISIBLE:GONE);

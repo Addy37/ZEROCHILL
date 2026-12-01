@@ -2,6 +2,10 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7 Beta 28 Smart Cache progress feedback candidate
+
+Continues phone-approved Beta 27 (`5a4b98a17a37c8e8d65cb777a1ecce82ce96a817`) on draft PR #516, version `7.7.0-beta.28` / `7006928`. Adds process-local per-creator current-pass ETA after stable measured progress and known pagination, and a queue estimate only when every active gallery has a valid estimate. Dashboard and private notifications distinguish repeated network timeouts/connectivity errors from source rate limiting, pause, and unknown totals. No synthetic network traffic or changes to scheduling, Smart Cache limits, sources, data, backend, package or signing. Exact signed Beta 27 run `46738311041`, artifact `15535224419`, APK SHA-256 `4fe56ea87ea3fcbf1cc39a83d3dbed183c2e6c2f4db86f4ecea0d90baf644b45` passed signing, Release and upgrade checks. Debug fixture provisioning failed with Maven HTTP 429 before tests. Beta 28 must rerun Android checks and phone acceptance.
+
 ## ZEROCHILL 7.7 Beta 27 shared creator artwork candidate
 
 Continues phone-approved Beta 26 (`0f3ad56d98b1a38b8ecedfec5693893826ace1d9`) on draft PR #516, version `7.7.0-beta.27` / `7006927`. Profile creator grids, Featured/Shared Creators, Library creator rail, OnlyFap creator search/list results and gallery header avatars now use the same local-cover and bounded missing-artwork resolver as Favorites, sharing its two recovery workers. Existing geometry, custom artwork treatment, profile access and Smart Cache presentation remain. Public creator cards can resolve authorized name-only rows without creating favorites, cache tasks or uploading artwork. No backend, remote-config, package, signing or data migration changes. Exact signed Beta 26 run `46689826121`, artifact `15509858639`, APK SHA-256 `15ea96ac6731a30cf813372143ffc1e736c1697726fe96c8e9524aabf067c376` passed Android checks and is the upgrade baseline alongside stable 7.6.0. Beta 27 validation and phone acceptance pending.

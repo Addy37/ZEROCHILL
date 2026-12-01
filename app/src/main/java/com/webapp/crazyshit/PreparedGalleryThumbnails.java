@@ -87,6 +87,11 @@ final class PreparedGalleryThumbnails {
 
     /** Worker-thread only. Uses the same provider headers and bounded video extractor as the gallery. */
     static boolean prepare(Context context, NativeContentItem item) throws InterruptedException, CacheFull {
+        return prepare(context, item, error -> {});
+    }
+
+    static boolean prepare(Context context, NativeContentItem item,
+            java.util.function.Consumer<Throwable> feedback) throws InterruptedException, CacheFull {
         if (!eligible(item)) return true;
         if (cached(context, item) != null) return true;
         Context app = context.getApplicationContext();
@@ -118,6 +123,7 @@ final class PreparedGalleryThumbnails {
             } catch (InterruptedException error) { throw error; }
             catch (CacheFull error) { throw error; }
             catch (Exception error) {
+                feedback.accept(error);
                 if (isRateLimited(error)) {
                     deferHost(host);
                     return false; // Do not bypass a rate limit by switching to original media.
@@ -133,7 +139,7 @@ final class PreparedGalleryThumbnails {
             File preview = BunkrMediaPreview.cached(app, item);
             if (preview == null) {
                 try { preview = BunkrMediaPreview.generateForIndex(app, item); }
-                catch (Exception ignored) { }
+                catch (Exception error) { feedback.accept(error); }
             }
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
             if (preview != null) {

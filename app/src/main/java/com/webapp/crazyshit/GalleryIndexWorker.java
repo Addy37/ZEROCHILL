@@ -343,6 +343,7 @@ public final class GalleryIndexWorker extends Worker {
                 }
                 int committed = BunkrGallerySessionStore.committedItemCount(value.optString("session"));
                 value.put("status", status).put("items", Math.max(committed, items)).put("detail", detail);
+                if (!SmartCacheNotificationState.running(status)) SmartCacheFeedback.resetEstimate(token);
                 if (COMPLETE.equals(status) || PARTIAL.equals(status)) value.put("lastUpdated", System.currentTimeMillis());
                 if (PARTIAL.equals(status) || FAILED.equals(status))
                     GalleryDiagnostics.preparation(status,items,value.optInt("ready"),value.optInt("total"),
@@ -357,6 +358,7 @@ public final class GalleryIndexWorker extends Worker {
     }
 
     private static void notifyProgress(Context context, JSONObject value) {
+        SmartCacheFeedback.changed(value, SmartCachePolicy.enabled(context, SmartCachePolicy.PAUSED));
         GalleryIndexNotifications.update(context,value,records(context));
     }
 
@@ -372,6 +374,7 @@ public final class GalleryIndexWorker extends Worker {
     }
     static void setPaused(Context context,boolean paused){
         SmartCachePolicy.set(context,SmartCachePolicy.PAUSED,paused);
+        if (paused) SmartCacheFeedback.resetAllEstimates();
         Context app=context.getApplicationContext();
         NOTIFICATION_IO.execute(()->reconcileNotifications(app));
         GalleryIndexScheduler.kick(app);
@@ -385,9 +388,16 @@ public final class GalleryIndexWorker extends Worker {
             try {
                 String status = GalleryIndexQueue.transition(value.optString("status"), finished ? PREPARING : RUNNING);
                 count = Math.max(count, BunkrGallerySessionStore.committedItemCount(value.optString("session")));
+                SmartCacheFeedback.progress(token, PREPARING.equals(status) && finished
+                        && value.optBoolean("paginationFinished") && !value.optBoolean("refreshPending"),
+                        count, offset);
                 if (status.equals(value.optString("status")) && value.optInt("items") == count
                         && value.optInt("ready") == ready && value.optInt("total") == total
-                        && value.optInt("thumbnailOffset") == offset) return !CANCELLED.equals(status);
+                        && value.optInt("thumbnailOffset") == offset) {
+                    if (SmartCacheFeedback.changed(value, SmartCachePolicy.enabled(context, SmartCachePolicy.PAUSED)))
+                        notifyProgress(context, value);
+                    return !CANCELLED.equals(status);
+                }
                 value.put("status", status).put("items", count).put("ready", ready).put("total", total)
                         .put("detail", ready + " / " + total + " thumbnails").put("thumbnailOffset", offset);
                 if (!prefs(context).edit().putString(key, value.toString()).commit()) return false;
@@ -461,6 +471,7 @@ public final class GalleryIndexWorker extends Worker {
             lane = 0;
             while (LIVE_TOKENS.containsValue(lane)) lane++;
             LIVE_TOKENS.put(token, lane);
+            SmartCacheFeedback.begin(token);
             runningWorkers = LIVE_TOKENS.size();
         }
         String session = task.optString("session");
@@ -606,6 +617,7 @@ public final class GalleryIndexWorker extends Worker {
                                     list(task, "names"), list(task, "urls"), list(task, "images"),
                                     list(task, "aliases"), null);
                             SmartCacheAdaptive.sample(!batch.indexIncomplete, SystemClock.elapsedRealtime() - started);
+                            if (!batch.indexIncomplete) SmartCacheFeedback.success(token);
                         } finally {
                             pageAccess.release();
                         }
@@ -613,6 +625,7 @@ public final class GalleryIndexWorker extends Worker {
                         PAGE_SLOTS.release();
                     }
                 } catch (java.io.IOException sourceError) {
+                    SmartCacheFeedback.failure(token, sourceError);
                     SmartCacheAdaptive.sample(false,0);
                     // Preserve the known gallery and prepare its missing previews even if
                     // the next source page cannot be reached. Manual retry can resume it.
@@ -650,6 +663,7 @@ public final class GalleryIndexWorker extends Worker {
             BunkrGallerySessionStore.unpin(session);
             synchronized(LOCK){
                 LIVE_TOKENS.remove(token);
+                SmartCacheFeedback.end(token);
                 runningWorkers = LIVE_TOKENS.size();
                 JSONObject current=read(app,key);
                 if(current!=null&&token.equals(current.optString("token"))&&STOPPING.equals(current.optString("status")))
@@ -712,9 +726,12 @@ public final class GalleryIndexWorker extends Worker {
                     while(finishedOffsets.remove(offset))offset++;
                 }else pending.put(index,PREVIEW_IO.submit(()->{
                     long started=SystemClock.elapsedRealtime();
-                    boolean result=PreparedGalleryThumbnails.prepare(app,item);
+                    boolean result=PreparedGalleryThumbnails.prepare(app,item,error -> SmartCacheFeedback.failure(token,error));
                     // A missing or unsupported preview is not a device-wide capacity failure.
-                    if(result)SmartCacheAdaptive.sample(true,SystemClock.elapsedRealtime()-started);
+                    if(result){
+                        SmartCacheAdaptive.sample(true,SystemClock.elapsedRealtime()-started);
+                        SmartCacheFeedback.success(token);
+                    }
                     return result;
                 }));
             }
