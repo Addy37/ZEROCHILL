@@ -1139,7 +1139,7 @@ public final class CreatorsActivity extends Activity {
             android.content.Context app = getApplicationContext();
             boolean online = artworkNetworkAvailable();
             holder.galleryLookup = GALLERY_ARTWORK_IO.submit(() -> {
-                java.io.File cover = CreatorAvatarFallback.resolveFavoriteArtwork(app, card.sessionKeys, online);
+                java.io.File cover = CreatorAvatarFallback.resolveFavoriteArtwork(app, card.sessionKeys, online, card.group);
                 runOnUiThread(() -> {
                     if (stopped || holder.artworkBinding != binding) return;
                     holder.galleryLookup = null;

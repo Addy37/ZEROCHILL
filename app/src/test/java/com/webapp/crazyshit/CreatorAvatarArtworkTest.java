@@ -55,14 +55,28 @@ import static org.junit.Assert.*;
 import static org.robolectric.Shadows.shadowOf;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(application = Application.class, sdk = 35)
+@Config(application = Application.class, sdk = 35, shadows = CreatorAvatarArtworkTest.CoverPreview.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class CreatorAvatarArtworkTest {
     private final Context context = RuntimeEnvironment.getApplication();
     private final Map<String, byte[]> responses = new ConcurrentHashMap<>();
     private final List<String> requests = new CopyOnWriteArrayList<>();
 
+    @org.robolectric.annotation.Implements(value = CreatorAvatarFallback.class, isInAndroidSdk = false)
+    public static class CoverPreview {
+        static List<NativeContentItem> items = Collections.emptyList();
+        static final List<String> lookups = new CopyOnWriteArrayList<>();
+        @org.robolectric.annotation.Implementation
+        protected static List<NativeContentItem> fetchFavoriteCoverPreview(Context context,
+                CreatorCatalog.FavoriteGroup group, long deadline) {
+            lookups.add(group.item.title);
+            return items;
+        }
+    }
+
     @Before public void useLocalImageFixtures() {
+        CoverPreview.items = Collections.emptyList();
+        CoverPreview.lookups.clear();
         Glide.get(context).getRegistry().replace(GlideUrl.class, InputStream.class,
                 new ModelLoaderFactory<GlideUrl, InputStream>() {
             @Override public ModelLoader<GlideUrl, InputStream> build(MultiModelLoaderFactory factory) {
@@ -224,6 +238,38 @@ public class CreatorAvatarArtworkTest {
             await(() -> view.getDrawable() instanceof BitmapDrawable
                     && Color.green(((BitmapDrawable) view.getDrawable()).getBitmap().getPixel(0, 0)) > 200);
             assertTrue(requests.isEmpty());
+        }
+    }
+
+    @Test public void unopenedFavoriteRecoversCoverWithoutCreatingGalleryOrCacheJob() throws Exception {
+        NativeContentItem creator = creator("Artunopened", "");
+        favorites(creator);
+        CreatorGallerySpec spec = favoriteSpec();
+        String picture = "https://artwork-fixture.invalid/unopened-photo.png";
+        CoverPreview.items = Collections.singletonList(new NativeContentItem(NativeContentItem.KIND_IMAGE,
+                "Photo", "https://fapello.com/artunopened/1/", picture, "", "", ""));
+        responses.put(picture, pixels(Color.GREEN));
+        File cover = CreatorAvatarFallback.favoriteCoverFile(context,
+                CreatorAvatarFallback.favoriteSessionKeys(spec));
+        assertNull(BunkrGallerySessionStore.recentCreatorId(context, spec.sessionKey));
+        assertNull(GalleryIndexWorker.record(context, spec.sessionKey));
+        try (ActivityController<CreatorsActivity> controller = Robolectric.buildActivity(CreatorsActivity.class).setup()) {
+            CreatorAvatarImageView view = avatar(holder(grid(controller.get()), 0));
+            await(() -> cover.isFile() && view.getDrawable() instanceof BitmapDrawable
+                    && Color.green(((BitmapDrawable) view.getDrawable()).getBitmap().getPixel(0, 0)) > 200);
+            assertEquals(Collections.singletonList("Artunopened"), CoverPreview.lookups);
+            assertEquals(Collections.singletonList(picture), requests);
+            assertNull(BunkrGallerySessionStore.recentCreatorId(context, spec.sessionKey));
+            assertNull(GalleryIndexWorker.record(context, spec.sessionKey));
+        }
+        requests.clear();
+        CoverPreview.lookups.clear();
+        try (ActivityController<CreatorsActivity> controller = Robolectric.buildActivity(CreatorsActivity.class).setup()) {
+            CreatorAvatarImageView view = avatar(holder(grid(controller.get()), 0));
+            await(() -> view.getDrawable() instanceof BitmapDrawable
+                    && Color.green(((BitmapDrawable) view.getDrawable()).getBitmap().getPixel(0, 0)) > 200);
+            assertTrue(requests.isEmpty());
+            assertTrue(CoverPreview.lookups.isEmpty());
         }
     }
 

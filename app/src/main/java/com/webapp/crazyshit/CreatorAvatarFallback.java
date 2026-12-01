@@ -224,7 +224,8 @@ final class CreatorAvatarFallback {
      * Cache probes are local; a small bounded set of existing gallery artwork URLs can be
      * requested only when browsing online. Never download a video to obtain a cover.
      */
-    static File resolveFavoriteArtwork(Context context, Set<String> sessionKeys, boolean online) {
+    static File resolveFavoriteArtwork(Context context, Set<String> sessionKeys, boolean online,
+                                       CreatorCatalog.FavoriteGroup group) {
         File cover = favoriteCoverFile(context, sessionKeys);
         if (usableFile(cover)) return cover;
         List<NativeContentItem> media = favoriteGalleryMedia(context, sessionKeys);
@@ -251,6 +252,20 @@ final class CreatorAvatarFallback {
                             && saveFavoritePoster(context, (GlideUrl) candidate, cover, deadline, false)) return cover;
                 }
             }
+            // Existing local/remote snapshot candidates failed. A visible Favorite can
+            // request a single preview without creating a gallery session or a cache job.
+            if (recover && group != null && !Thread.currentThread().isInterrupted()
+                    && SystemClock.elapsedRealtime() < deadline) {
+                List<NativeContentItem> preview = fetchFavoriteCoverPreview(context, group, deadline);
+                for (boolean photos : new boolean[]{true, false}) {
+                    for (Object candidate : favoriteCandidates(context, preview, photos)) {
+                        if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+                        if (candidate instanceof File && usableFile((File) candidate)) return (File) candidate;
+                        if (candidate instanceof GlideUrl
+                                && saveFavoritePoster(context, (GlideUrl) candidate, cover, deadline, false)) return cover;
+                    }
+                }
+            }
             if (recover) synchronized (FAVORITE_MISSES) {
                 FAVORITE_MISSES.put(key, SystemClock.elapsedRealtime() + 120_000L);
             }
@@ -261,6 +276,86 @@ final class CreatorAvatarFallback {
         } finally {
             if (recover) synchronized (FAVORITE_MISSES) { FAVORITE_IN_FLIGHT.remove(key); }
         }
+    }
+
+    /** Exact selected profiles first; no cross-source guessing for an explicit identity. */
+    static List<String> favoritePreviewProfiles(CreatorCatalog.FavoriteGroup group) {
+        LinkedHashSet<String> urls = new LinkedHashSet<>();
+        List<NativeContentItem> members = new ArrayList<>();
+        members.add(group.item);
+        members.addAll(group.members.values());
+        for (NativeContentItem member : members) {
+            if (member == null || WikiFeetRepository.isRetiredItem(member)) continue;
+            List<String> candidates = new ArrayList<>(member.creatorProfileUrls);
+            candidates.add(0, member.url);
+            for (String url : candidates) {
+                if (knownProfile(url) || BunkrRepository.isAlbumUrl(url) || EromeRepository.isAlbumUrl(url))
+                    urls.add(url);
+            }
+        }
+        return new ArrayList<>(urls);
+    }
+
+    private static boolean previewAllowed(long deadline) throws InterruptedException {
+        if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+        return SystemClock.elapsedRealtime() < deadline;
+    }
+
+    /**
+     * Reuse existing provider preview methods for the selected creator only. At most two
+     * explicitly linked profiles; for an older name-only favorite use the existing strict
+     * gallery search and confirmed album matching. No pagination, session writes or preloader.
+     */
+    static List<NativeContentItem> fetchFavoriteCoverPreview(Context app,
+            CreatorCatalog.FavoriteGroup group, long deadline) throws InterruptedException {
+        List<String> profiles = favoritePreviewProfiles(group);
+        if (!profiles.isEmpty()) {
+            List<NativeContentItem> candidates = new ArrayList<>();
+            int checked = 0;
+            for (String url : profiles) {
+                if (++checked > 2 || !previewAllowed(deadline)) break;
+                try {
+                    List<NativeContentItem> page;
+                    if (BunkrRepository.isAlbumUrl(url)) page = new BunkrRepository().fetchAlbum(app, url, 1);
+                    else if (EromeRepository.isAlbumUrl(url)) page = new EromeRepository().fetchAlbum(app, url);
+                    else page = firstPage(app, group.item.title, url);
+                    if (page == null) continue;
+                    candidates.addAll(page);
+                    if (page.stream().anyMatch(item -> item.isImage() && favoritePoster(item) != null)) break;
+                } catch (java.io.IOException ignored) {
+                    if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+                }
+            }
+            return candidates;
+        }
+        if (WikiFeetRepository.isRetiredItem(group.item)) return Collections.emptyList();
+        String query = group.item.searchQuery.trim().isEmpty() ? group.item.title.trim() : group.item.searchQuery.trim();
+        if (query.length() < 3 || !previewAllowed(deadline)) return Collections.emptyList();
+        try {
+            FapelloRepository repository = new FapelloRepository();
+            List<FapelloRepository.Model> matches = repository.searchGalleryModels(app, query, 1);
+            if (matches.size() == 1 && CreatorGalleryMatch.fapelloMatches(matches.get(0), query)
+                    && previewAllowed(deadline)) {
+                FapelloRepository.Model model = matches.get(0);
+                List<NativeContentItem> page = repository.fetchCreatorPreview(app, model, true);
+                if (page != null && !page.isEmpty()) return page;
+            }
+        } catch (java.io.IOException ignored) {
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+        }
+        if (!previewAllowed(deadline)) return Collections.emptyList();
+        try {
+            BunkrRepository repository = new BunkrRepository();
+            List<NativeContentItem> albums = repository.searchAlbums(app, query, 1);
+            for (NativeContentItem album : albums) {
+                if (!previewAllowed(deadline)) break;
+                if (BunkrCreatorGalleryRepository.confirmedAlbum(album, Collections.singletonList(query)))
+                    return repository.fetchAlbum(app, album.url, 1);
+            }
+        } catch (java.io.IOException ignored) {
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+        }
+        return Collections.emptyList();
     }
 
     private static boolean saveFavoritePoster(Context app, GlideUrl source, File file,

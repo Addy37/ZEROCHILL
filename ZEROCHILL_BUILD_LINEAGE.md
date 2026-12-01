@@ -2,6 +2,10 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7 Beta 26 unopened Favorite Creator cover candidate
+
+Continues phone-approved Beta 25 lightning bolt UI (`75be690d3fe650908672729c853dadbe15b51ecd`) on draft PR #516, version `7.7.0-beta.26` / `7006926`. Existing local cover and saved-gallery lookups remain first; a missing visible Favorite can now request a bounded first-page preview directly for its confirmed profile or use existing strict gallery identity matching for a name-only favorite. The two existing cover workers, cancellation, cooldown, local cover store and photo-first fallback remain; no Smart Cache task, full gallery session or pagination is started. No UI, backend, remote-config, signing or data migration changes. Exact signed Beta 25 run `46686563177`, artifact `15510516436`, APK SHA-256 `365e9b6853ca044a170f5ef338fb5bab2e1bed5c897a5cd42ee20055cd8896f7` passed Debug, Release, signing and upgrade checks and is the upgrade baseline alongside stable 7.6.0. Beta 26 CI and phone acceptance pending.
+
 ## ZEROCHILL 7.7 Beta 25 Favorite Creator cover recovery candidate
 
 Continues Beta 24 (`c73625c605e09b745ae3c82cd3c7d24c6f5db76f`) on draft PR #516, version `7.7.0-beta.25` / `7006925`. Missing Favorite Creator artwork can reuse exact-session prepared photos or cached artwork, recover a bounded set of gallery stills when online, and retain a locally recovered cover without recaching galleries. Photos take precedence over video stills. Compact Favorite Creator Smart Cache status uses a muted 14dp bolt when ready, an active ring during preparation, and a dim bolt when blocked; the approved tile geometry and Recents remain unchanged. No source configuration, backend, data migration or signing changes. Exact signed Beta 24 run `46674049282`, artifact `15501738064`, APK SHA-256 `e04149237b7c6dab8eb3225d2e155b5ba8a6acce5a0c7f60283899683d930d04` passed Android checks and is the upgrade baseline alongside stable 7.6.0. Beta 25 validation and phone acceptance pending.

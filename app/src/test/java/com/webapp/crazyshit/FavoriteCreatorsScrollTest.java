@@ -35,7 +35,7 @@ import static org.robolectric.Shadows.shadowOf;
 
 /** Exercise the actual View All adapter, rather than CreatorListAdapter. */
 @RunWith(RobolectricTestRunner.class)
-@Config(application = Application.class, sdk = 35, shadows = FavoriteCreatorsScrollTest.Preloads.class)
+@Config(application = Application.class, sdk = 35, shadows = {FavoriteCreatorsScrollTest.Preloads.class, FavoriteCreatorsScrollTest.NoCoverNetwork.class})
 public class FavoriteCreatorsScrollTest {
     private final Context context = RuntimeEnvironment.getApplication();
 
@@ -44,6 +44,14 @@ public class FavoriteCreatorsScrollTest {
         static int warmCalls;
         @Implementation protected static void warm(Context context, CreatorGallerySpec spec, int priority) {
             warmCalls++;
+        }
+    }
+
+    @Implements(value = CreatorAvatarFallback.class, isInAndroidSdk = false)
+    public static class NoCoverNetwork {
+        @Implementation protected static List<NativeContentItem> fetchFavoriteCoverPreview(Context context,
+                CreatorCatalog.FavoriteGroup group, long deadline) {
+            return Collections.emptyList();
         }
     }
 
