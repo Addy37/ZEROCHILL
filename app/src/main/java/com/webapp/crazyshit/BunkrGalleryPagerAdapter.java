@@ -175,7 +175,9 @@ final class BunkrGalleryPagerAdapter
         if (raw instanceof Holder) ((Holder) raw).controls.onVideoTap();
     }
 
-    private boolean unifiedVideoChrome;
+    private boolean unifiedVideoChrome, profileViewer;
+
+    void setProfileViewer(boolean enabled) { profileViewer = enabled; }
 
     void setUnifiedVideoChrome(boolean enabled) {
         unifiedVideoChrome = enabled;
@@ -310,6 +312,10 @@ final class BunkrGalleryPagerAdapter
     void onVideoFirstFrame(int position, Player player) {
         if (revealsStopped || player == null || player != activePlayer || position != activeVideoPosition) return;
         activeVideoFrameRendered = true;
+        if (profileViewer) {
+            Holder holder = attachedHolder(position);
+            if (holder != null) updateState(holder, position);
+        }
         notifyItemChanged(position, STATE_PAYLOAD);
         NativeContentItem item = itemAt(position);
         if (item != null && PawchiveRepository.isDirectMedia(item.url) && attachedList != null) {
@@ -701,6 +707,7 @@ final class BunkrGalleryPagerAdapter
         if (item == null || !item.url.equals(holder.boundUrl)) return;
         boolean active = item.isVideo() && position == activeVideoPosition && activePlayer != null;
         holder.maintenance.bind(active ? null : item);
+        if (profileViewer && active) holder.playerView.setVisibility(View.VISIBLE);
         if (holder.playerView.getPlayer() != (active ? activePlayer : null)) {
             holder.controls.release();
             holder.gestures.cancel();
@@ -716,7 +723,7 @@ final class BunkrGalleryPagerAdapter
         fullscreen.setImageResource(videoFullscreen ? R.drawable.ic_action_fullscreen_exit : R.drawable.ic_action_fullscreen);
         fullscreen.setContentDescription(videoFullscreen ? "Exit fullscreen" : "Fullscreen");
         if (active && activeVideoFrameRendered) {
-            if (!activeVideoBuffering || holder.reveal.isVideoRevealed()) {
+            if (profileViewer || !activeVideoBuffering || holder.reveal.isVideoRevealed()) {
                 holder.reveal.revealVideo(!revealsStopped);
             }
         } else holder.reveal.showPoster();

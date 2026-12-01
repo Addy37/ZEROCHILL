@@ -80,6 +80,27 @@ public class OnlyFapViewerChromeTest {
         dock.updatePlayer(null); assertEquals(0, listeners[0]); assertFalse(bar.isEnabled());
         dock.dispose(); host.finish();
     }
+    @Test public void profileDockKeepsScrubberAndActionsInOneBottomControlGroup() {
+        Activity host = Robolectric.buildActivity(Activity.class).setup().get();
+        Actions actions = new Actions();
+        OnlyFapViewerChrome dock = new OnlyFapViewerChrome(host, actions, true);
+        host.setContentView(dock);
+        dock.updateMedia("video", "Example video", 2, 5, true);
+        View scrubber = find(dock, "Video position");
+        View play = find(dock, "Play video");
+        assertNotNull(scrubber);
+        assertNotNull(play);
+        assertSame(scrubber.getParent().getParent(), play.getParent().getParent());
+        ViewGroup group = (ViewGroup) play.getParent().getParent();
+        assertTrue(group.indexOfChild((View) scrubber.getParent()) < group.indexOfChild((View) play.getParent()));
+        play.performClick();
+        assertEquals(1, actions.playback);
+        dock.updateMedia("photo", "Example photo", 3, 5, false);
+        assertNull(find(dock, "Video position"));
+        assertNotNull(find(dock, "Favorite media"));
+        dock.dispose(); host.finish();
+    }
+
     @Test public void photosWaitForArtworkBeforeIdleHideAndHiddenDockCancelsWork() {
         Activity host = Robolectric.buildActivity(Activity.class).setup().get();
         Actions actions = new Actions(); OnlyFapViewerChrome dock = new OnlyFapViewerChrome(host, actions);

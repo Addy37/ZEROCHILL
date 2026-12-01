@@ -370,7 +370,18 @@ public final class ZeroChillPublicProfileActivity extends Activity {
             row.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
             row.setOnClickListener(v -> {
                 dialog.dismiss();
-                SocialContentNavigator.openSharedVideo(this, video);
+                java.util.List<ProfileContent.Tile> queue = new java.util.ArrayList<>();
+                ProfileContent.Tile selected = null;
+                for (SocialVideoReference reference : collection.videos) {
+                    ProfileContent.Tile entry = new ProfileContent.Tile(reference.pageUrl, reference.title);
+                    entry.video = reference;
+                    queue.add(entry);
+                    if (reference == video) selected = entry;
+                }
+                if (currentProfile == null || !sameRequest(loadedForAccount, currentProfile.userId)
+                        || blockedByMe || relationshipBlocked) return;
+                if (!ProfileMediaViewer.open(this, queue, selected, collection.name))
+                    SocialContentNavigator.openSharedVideo(this, video);
             });
             ZeroChillMotion.installPressFeedback(row);
             ProfilePresentation.add(rows, row, 7);

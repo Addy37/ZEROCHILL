@@ -109,6 +109,11 @@ final class BunkrGallerySessionStore {
         return createInternal(title, albumUrl, "");
     }
 
+    static synchronized void discardProfile(String id) {
+        Session session = SESSIONS.get(id);
+        if (session != null && session.creatorQuery.isEmpty() && !isPinned(id)) SESSIONS.remove(id);
+    }
+
     static synchronized String createCreator(String title, String albumUrl, String creatorQuery) {
         return createInternal(title, albumUrl, creatorQuery);
     }

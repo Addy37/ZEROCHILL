@@ -887,6 +887,8 @@ final class MemberProfilePanel extends LinearLayout {
             String name = metadata == null || metadata.title.isEmpty() ? tile.title : metadata.title;
             host.startActivity(NativeFeedBrowserActivity.createCreatorGallery(host, name, name,
                     metadata == null ? "" : NativeFeedBrowserActivity.creatorProfileHint(metadata)));
+        } else if (ProfileMediaViewer.open(host, pages[selected.ordinal()].tiles, tile, selected.label)) {
+            return;
         } else if (tile.saved != null) {
             LibraryPlayback.openSaved(host, tile.saved);
         } else if (tile.video != null) {
@@ -933,7 +935,10 @@ final class MemberProfilePanel extends LinearLayout {
         Runnable append = () -> {
             int end = Math.min(displayed[0] + DISPLAY_PAGE, tile.contents.size());
             if (end > displayed[0]) {
-                gallery.build(tile.contents.subList(displayed[0], end), this::openTile);
+                gallery.build(tile.contents.subList(displayed[0], end), item -> {
+                    if (!valid()) return;
+                    if (!ProfileMediaViewer.open(host, tile.contents, item, tile.title)) openTile(item);
+                });
                 displayed[0] = end;
             }
         };
