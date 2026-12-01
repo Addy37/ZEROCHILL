@@ -235,20 +235,8 @@ final class ProfilePresentation {
     }
 
     static void creatorArtwork(ImageView view, ZeroChillSocialRepository.SharedCreator creator, boolean circle) {
-        NativeContentItem metadata = creator.metadata;
-        view.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        if (metadata == null || metadata.imageUrl.isEmpty()) {
-            view.setImageResource(R.drawable.ic_more_account);
-            view.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-            view.setColorFilter(AppearanceTheme.mutedText(view.getContext()));
-            return;
-        }
-        String referer = metadata.uploader.isEmpty() ? metadata.url : metadata.uploader;
-        Object model = metadata.imageUrl.startsWith("https://")
-                ? CreatorAvatarFallback.model(metadata.imageUrl, referer) : metadata.imageUrl;
-        com.bumptech.glide.RequestBuilder<android.graphics.drawable.Drawable> request = Glide.with(view).load(model);
-        (circle ? request.circleCrop() : request.centerCrop()).placeholder(R.drawable.ic_more_account)
-                .error(R.drawable.ic_more_account).transition(ThumbnailFades.avatar()).into(view);
+        CreatorCoverArtwork.bind(view, CreatorCoverArtwork.sharedGroup(creator), null, circle,
+                true, "shared-creator", () -> true, null);
     }
 
     static TextView text(Context context, String value, int size, int color, boolean bold) {

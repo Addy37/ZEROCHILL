@@ -60,9 +60,7 @@ public final class CreatorsActivity extends Activity {
 
     private static final java.util.concurrent.ExecutorService ARTWORK_IO = java.util.concurrent.Executors.newSingleThreadExecutor();
     private java.util.concurrent.Future<?> artworkTask;
-    private static final ThreadPoolExecutor GALLERY_ARTWORK_IO = new ThreadPoolExecutor(
-            2, 2, 20, TimeUnit.SECONDS, new LinkedBlockingQueue<>());
-    static { GALLERY_ARTWORK_IO.allowCoreThreadTimeOut(true); }
+    private static final ThreadPoolExecutor GALLERY_ARTWORK_IO = CreatorAvatarFallback.COVER_IO;
 
     private final Set<String> changedCacheSessions = new LinkedHashSet<>();
     private boolean cacheArtworkRefreshPosted;

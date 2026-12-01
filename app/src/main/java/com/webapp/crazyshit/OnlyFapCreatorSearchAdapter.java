@@ -348,6 +348,7 @@ final class OnlyFapCreatorSearchAdapter
         holder.bound = null;
         holder.cacheIndicator.bind("");
         SearchResultFades.recycle(holder.card);
+        CreatorCoverArtwork.cancel(holder.avatar);
         Glide.with(holder.avatar).clear(holder.avatar);
         Glide.with(holder.preview).clear(holder.preview);
         holder.imageUrl = null;
@@ -364,85 +365,16 @@ final class OnlyFapCreatorSearchAdapter
 
     private void load(ImageView target, NativeContentItem item, boolean circle,
                       java.util.function.BooleanSupplier current) {
-        int size = Math.round(96 * target.getResources().getDisplayMetrics().density);
-        CreatorAvatarOverrideStore.Override custom = CreatorAvatarOverrideStore.find(
-                CreatorAvatarOverrideStore.load(target.getContext()),
-                java.util.Collections.singleton(CreatorFavoriteStore.key(item)));
-        if (custom == null) custom = CreatorAvatarOverrideStore.find(
-                CreatorAvatarOverrideStore.load(target.getContext()), CreatorFavoriteStore.linkedKeys(item));
-        if (custom != null) {
-            com.bumptech.glide.RequestBuilder<android.graphics.drawable.Drawable> override = Glide.with(target)
-                    .load(CreatorAvatarFallback.model(custom.imageUrl, custom.referer))
-                    .placeholder(R.drawable.ic_more_account).error(R.drawable.ic_more_account);
-            if (circle) override.circleCrop(); else override.centerCrop();
-            override.into(target);
-            return;
-        }
-        if (item.imageUrl == null || item.imageUrl.trim().isEmpty()) {
-            Glide.with(target).clear(target);
-            target.setImageResource(R.drawable.ic_more_account);
-            target.post(() -> CreatorAvatarFallback.start(target, item, null, current, size, circle));
-            return;
-        }
-
-        String referer = item.uploader != null &&
-                (item.uploader.startsWith("https://") || item.uploader.startsWith("http://"))
-                ? item.uploader
-                : item.url;
-        GlideUrl source = CreatorAvatarFallback.model(item.imageUrl, referer);
-
-        com.bumptech.glide.RequestBuilder<android.graphics.drawable.Drawable> request =
-                Glide.with(target)
-                        .load(source)
-                        .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
-                        .transition(SharedArtworkReveal.artwork(circle ? "creator-search-avatar" : "creator-search-preview",
-                                item.url, circle))
-                        .placeholder(R.drawable.ic_more_account)
-                        .error(R.drawable.ic_more_account);
-        com.bumptech.glide.request.RequestListener<android.graphics.drawable.Drawable> fallback =
-                CreatorAvatarFallback.listener(target, item, null, current, size, circle);
-        if (circle) request.circleCrop().listener(fallback);
-        else {
-            request.listener(fallback);
-            request.centerCrop();
-            if (target instanceof GlobalSearchAdapter.RatioImage) {
-                request.listener(new com.bumptech.glide.request.RequestListener<android.graphics.drawable.Drawable>() {
-                    @Override
-                    public boolean onLoadFailed(
-                            com.bumptech.glide.load.engine.GlideException error,
-                            Object model,
-                            com.bumptech.glide.request.target.Target<android.graphics.drawable.Drawable> ignored,
-                            boolean firstResource
-                    ) {
-                        return fallback.onLoadFailed(error, model, ignored, firstResource);
-                    }
-
-                    @Override
-                    public boolean onResourceReady(
-                            android.graphics.drawable.Drawable resource,
-                            Object model,
-                            com.bumptech.glide.request.target.Target<android.graphics.drawable.Drawable> ignored,
-                            com.bumptech.glide.load.DataSource dataSource,
-                            boolean firstResource
-                    ) {
-                        if (resource == null) return false;
-                        float ratio = BunkrGalleryAdapter.displayedTileAspect(
-                                item.url,
-                                item.aspectRatioHint,
-                                resource.getIntrinsicWidth(),
-                                resource.getIntrinsicHeight()
-                        );
-                        target.post(() -> {
-                            if (target instanceof GlobalSearchAdapter.RatioImage && ratio > 0f) {
-                                ((GlobalSearchAdapter.RatioImage) target).setRatio(ratio);
-                            }
-                        });
-                        return false;
+        CreatorAvatarOverrideStore.Override custom = CreatorCoverArtwork.localOverride(target.getContext(), item);
+        CreatorCoverArtwork.bind(target, CreatorCoverArtwork.singleGroup(item), custom, circle, true,
+                circle ? "creator-search-avatar" : "creator-search-preview", current, resource -> {
+                    if (!circle && resource != null && target instanceof GlobalSearchAdapter.RatioImage) {
+                        float ratio = BunkrGalleryAdapter.displayedTileAspect(item.url, item.aspectRatioHint,
+                                resource.getIntrinsicWidth(), resource.getIntrinsicHeight());
+                        if (ratio > 0f && current.getAsBoolean())
+                            ((GlobalSearchAdapter.RatioImage) target).setRatio(ratio);
                     }
                 });
-            }
-        }
-        request.into(target);
     }
 
     private String creatorHandle(NativeContentItem item) {

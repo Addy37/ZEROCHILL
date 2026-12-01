@@ -112,7 +112,7 @@ final class ProfileGrid extends ViewGroup {
     }
 
     private void rememberWarm(ProfileContent.Tile tile) {
-        if (tile.media != null && warmItems.size() < WARM_TARGETS) warmItems.add(tile);
+        if (tile.creator == null && tile.media != null && warmItems.size() < WARM_TARGETS) warmItems.add(tile);
     }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
@@ -317,7 +317,7 @@ final class ProfileGrid extends ViewGroup {
                 image.clearColorFilter();
                 image.setPadding(0, 0, 0, 0);
                 image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                if (cover != null && cover.media != null) {
+                if (cover != null && (cover.media != null || cover.creator != null)) {
                     bindings[i] = new Artwork(image, cover, false);
                     pending.add(bindings[i]);
                 } else placeholder(image, cover != null && cover.creator != null, cover == null);
@@ -410,6 +410,20 @@ final class ProfileGrid extends ViewGroup {
         if (active == value) return;
         active = value;
         if (resolver != null) resolver.setActive(value);
+        if (!value) {
+            // A tab that is no longer visible must not continue cover recovery.
+            for (int i = 0; i < getChildCount(); i++) {
+                Row row = (Row) getChildAt(i);
+                for (Cell cell : row.cells) for (Artwork target : cell.bindings) {
+                    if (target != null && target.tile.creator != null && target.started && !target.done) {
+                        CreatorCoverArtwork.cancel(target.image);
+                        target.started = false;
+                        loading--;
+                        pending.add(target);
+                    }
+                }
+            }
+        }
         if (value) {
             stopWarming();
             if (displayed && attachedTiles > 0) AppPerformance.profileGrid(attachedTiles, items.size(), 0);
@@ -448,11 +462,12 @@ final class ProfileGrid extends ViewGroup {
         target.cancelled = true;
         pending.remove(target);
         if (target.started && !target.done) loading--;
-        if (target.repairing) {
+        if (target.repairing && target.tile.media != null) {
             List<Artwork> targets = awaiting.get(target.tile.media.url);
             if (targets != null) targets.remove(target);
         }
-        if (target.hasRequest && !host.isDestroyed()) Glide.with(host).clear(target.image);
+        if (target.tile.creator != null) CreatorCoverArtwork.cancel(target.image);
+        else if (target.hasRequest && !host.isDestroyed()) Glide.with(host).clear(target.image);
     }
 
     private boolean onscreen(Artwork target) {
@@ -520,7 +535,12 @@ final class ProfileGrid extends ViewGroup {
     private void startArtwork(Artwork target) {
         target.started = true;
         loading++;
-        readArtwork(target);
+        if (target.tile.creator != null) {
+            CreatorCoverArtwork.bind(target.image, CreatorCoverArtwork.sharedGroup(target.tile.creator),
+                    null, false, true, "profile-creator",
+                    () -> !closed && !target.cancelled && active && displayed,
+                    drawable -> finish(target, true));
+        } else readArtwork(target);
     }
 
     private void readArtwork(Artwork target) {
@@ -530,7 +550,7 @@ final class ProfileGrid extends ViewGroup {
     }
 
     private String preferredImage(Artwork target) {
-        String image = target.tile.media.imageUrl;
+        String image = target.tile.media == null ? "" : target.tile.media.imageUrl;
         return image.isEmpty() && target.tile.video != null ? target.tile.video.thumbnailUrl : image;
     }
 

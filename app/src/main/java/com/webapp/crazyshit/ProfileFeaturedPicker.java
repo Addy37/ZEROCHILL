@@ -159,7 +159,10 @@ final class ProfileFeaturedPicker {
             });
         }
 
-        @Override public void onViewRecycled(Card holder) { Glide.with(holder.image).clear(holder.image); }
+        @Override public void onViewRecycled(Card holder) {
+            CreatorCoverArtwork.cancel(holder.image);
+            Glide.with(holder.image).clear(holder.image);
+        }
         @Override public int getItemCount() { return rows.size(); }
     }
 

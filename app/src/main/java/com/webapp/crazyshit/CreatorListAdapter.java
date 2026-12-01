@@ -163,23 +163,16 @@ final class CreatorListAdapter extends RecyclerView.Adapter<CreatorListAdapter.H
         };
         holder.star.setOnClickListener(toggle);
         holder.itemView.setOnLongClickListener(v -> { toggle.onClick(v); return true; });
-        Glide.with(holder.avatar).clear(holder.avatar);
-        holder.avatar.setImageResource(R.drawable.ic_more_account);
-        if (!item.imageUrl.isEmpty()) {
-            GlideUrl url = new GlideUrl(item.imageUrl, new LazyHeaders.Builder()
-                    .addHeader("Referer", item.uploader.isEmpty() ? item.url : item.uploader)
-                    .addHeader("User-Agent", "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/139.0 Mobile Safari/537.36")
-                    .build());
-            Glide.with(holder.avatar).load(url).circleCrop().dontAnimate().transition(SharedArtworkReveal.artwork("creator-list", item.url, true))
-                    .placeholder(R.drawable.ic_more_account).error(R.drawable.ic_more_account)
-                    .into(holder.avatar);
-        }
+        CreatorCoverArtwork.bind(holder.avatar, CreatorCoverArtwork.singleGroup(item),
+                CreatorCoverArtwork.localOverride(context, item), true, true, "creator-list",
+                () -> holder.bound == item, null);
     }
 
     @Override public void onViewRecycled(Holder holder) {
         CreatorGalleryPreloader.cancelQueued(holder.bound);
         holder.bound = null;
         holder.cacheIndicator.bind("");
+        CreatorCoverArtwork.cancel(holder.avatar);
         Glide.with(holder.avatar).clear(holder.avatar);
         super.onViewRecycled(holder);
     }

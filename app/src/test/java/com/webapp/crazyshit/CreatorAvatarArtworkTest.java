@@ -273,6 +273,32 @@ public class CreatorAvatarArtworkTest {
         }
     }
 
+    @Test public void sharedCreatorWithoutLocalMetadataUsesUnifiedCoverAndDoesNotFavorite() throws Exception {
+        String picture = "https://artwork-fixture.invalid/shared-cover.png";
+        CoverPreview.items = Collections.singletonList(new NativeContentItem(NativeContentItem.KIND_IMAGE,
+                "Photo", "https://fapello.com/artshared/1/", picture, "", "", ""));
+        responses.put(picture, pixels(Color.GREEN));
+        ZeroChillSocialRepository.SharedCreator creator = new ZeroChillSocialRepository.SharedCreator(
+                new JSONObject().put("creator_key", "artshared").put("creator_name", "Artshared"));
+        CreatorCatalog.FavoriteGroup group = CreatorCoverArtwork.sharedGroup(creator);
+        CreatorGallerySpec spec = CreatorGallerySpec.from(group);
+        File cover = CreatorAvatarFallback.favoriteCoverFile(context,
+                CreatorAvatarFallback.favoriteSessionKeys(spec));
+        try (ActivityController<android.app.Activity> controller =
+                     Robolectric.buildActivity(android.app.Activity.class).setup()) {
+            android.widget.ImageView image = new android.widget.ImageView(controller.get());
+            controller.get().setContentView(image);
+            ProfilePresentation.creatorArtwork(image, creator, false);
+            await(() -> cover.isFile() && image.getDrawable() instanceof BitmapDrawable
+                    && Color.green(((BitmapDrawable) image.getDrawable()).getBitmap().getPixel(0, 0)) > 200);
+            assertEquals(Collections.singletonList("Artshared"), CoverPreview.lookups);
+            assertEquals(Collections.singletonList(picture), requests);
+            assertFalse(CreatorFavoriteStore.names(context).contains("artshared"));
+            assertNull(GalleryIndexWorker.record(context, spec.sessionKey));
+            CreatorCoverArtwork.cancel(image);
+        }
+    }
+
     private void favorites(NativeContentItem... creators) {
         LinkedHashSet<String> keys = new LinkedHashSet<>();
         for (NativeContentItem creator : creators) keys.add(CreatorFavoriteStore.key(creator));

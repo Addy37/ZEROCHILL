@@ -28,6 +28,11 @@ import java.util.function.BooleanSupplier;
 
 /** Display-only, exact-profile avatar fallback. Never edits creator identity or favorites. */
 final class CreatorAvatarFallback {
+    // Shared with Favorites, Library, profiles and discovery. All cover recovery
+    // uses the same two workers rather than starting separate provider pools.
+    static final ThreadPoolExecutor COVER_IO = new ThreadPoolExecutor(
+            2, 2, 20, TimeUnit.SECONDS, new LinkedBlockingQueue<>());
+    static { COVER_IO.allowCoreThreadTimeOut(true); }
     private static final int SIDE = 192, MAX_FILES = 512, MAX_ART = 3, MAX_PROFILES = 3;
     private static final long MAX_BYTES = 24L * 1024 * 1024;
     private static final ThreadPoolExecutor IO = new ThreadPoolExecutor(2, 2, 20, TimeUnit.SECONDS,
