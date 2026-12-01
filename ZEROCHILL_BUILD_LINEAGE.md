@@ -2,6 +2,10 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7 Beta 22 floating photo controls candidate
+
+Continues phone-approved Beta 21 (`298283565bf1d01113d4529592c2801d2957aee1`) on draft PR #516. Version `7.7.0-beta.22` / `7006922` restores independent floating photo close, count, favorite and overflow controls, each using the existing accent glass finish. No outer photo capsule; 48dp targets and existing context, collection and menu callbacks retained. Video dock and timeline, playback recovery and photo backdrop remain unchanged. Added photo geometry and independent-surface regression coverage. Exact signed Beta 21 run `46648248441`, artifact `15489610706`, APK SHA-256 `2f91161fac45fc6942991f2f04a3a8fa6a4174d1d60823492670018fc0ef4d46` passed Debug, Release and signed upgrade checks and is the upgrade baseline alongside stable 7.6.0. Beta 22 CI and phone acceptance pending. No backend, source, signing or data migration change. Borderless gallery and favorites layouts deferred to Beta 23.
+
 ## ZEROCHILL 7.7 Beta 21 floating timeline candidate
 
 Continues phone-approved Beta 20 (`695ba22dca31f1a3c3a8033711877dc7845ad597`) on draft PR #516. Version `7.7.0-beta.21` / `7006921` removes the independent timeline background from the shared gallery viewer and adds subtle shadows to the time labels. The 36dp seek target, 2dp accent track, 11dp thumb, 56dp glass capsule and 52dp play button are unchanged. The existing viewer lifecycle, Library playback recovery and ambient blur are unchanged. The signed workflow checks upgrades from stable 7.6.0 and exact signed Beta 20 run `46646091225`, artifact `15487463516`, APK SHA-256 `d60288f5cfb560bbb747d65165e285de5c572fc3a058c072b6659f27db574abe`. CI and phone appearance checks pending; no backend, remote-config, signing or data migration change. Borderless gallery and favorites redesign deferred.

@@ -48,6 +48,40 @@ public class OnlyFapViewerChromeTest {
         dock.updateFavorite(true); assertNotNull(find(dock, "Unfavorite media"));
         dock.dispose(); host.finish();
     }
+    @Test public void photoControlsHaveIndependentGlassSurfacesWithoutAnOuterCapsule() {
+        Activity host = Robolectric.buildActivity(Activity.class).setup().get();
+        OnlyFapViewerChrome dock = new OnlyFapViewerChrome(host, new Actions());
+        host.setContentView(dock);
+        dock.updateMedia("photo", "Photo title", 3, 1551, false);
+        View close = find(dock, "Close viewer");
+        View favorite = find(dock, "Favorite media");
+        View more = find(dock, "More options");
+        ViewGroup row = (ViewGroup) close.getParent();
+        assertSame(row, favorite.getParent());
+        assertSame(row, more.getParent());
+        assertNull(row.getBackground());
+        assertEquals(4, row.getChildCount());
+        View counter = row.getChildAt(1);
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View child = row.getChildAt(i);
+            assertTrue(child.getBackground() instanceof android.graphics.drawable.LayerDrawable);
+            assertEquals(48, child.getLayoutParams().height);
+            if (child != counter) assertEquals(48, child.getLayoutParams().width);
+            if (i > 0) assertNotSame(row.getChildAt(i - 1).getBackground(), child.getBackground());
+        }
+        android.widget.TextView count = (android.widget.TextView) find(dock, "Photo title, 3 of 1551");
+        assertEquals("3 of 1551", count.getText().toString());
+        for (int width : new int[]{280, 320, 360, 550}) {
+            dock.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(160, View.MeasureSpec.AT_MOST));
+            dock.layout(0, 0, dock.getMeasuredWidth(), dock.getMeasuredHeight());
+            assertTrue(counter.getMeasuredWidth() > 0);
+            assertTrue(close.getRight() < counter.getLeft());
+            assertTrue(counter.getRight() < favorite.getLeft());
+            assertTrue(favorite.getRight() < more.getLeft());
+        }
+        dock.dispose(); host.finish();
+    }
     @Test public void videoDockUsesSamePlayerForPlaybackSeekAndFullscreenWithoutCreatingOne() {
         Activity host = Robolectric.buildActivity(Activity.class).setup().get();
         Actions actions = new Actions(); OnlyFapViewerChrome dock = new OnlyFapViewerChrome(host, actions);

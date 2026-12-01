@@ -60,14 +60,14 @@ final class OnlyFapViewerChrome extends FrameLayout {
         setPadding(dp(14), dp(4), dp(14), dp(14));
         photoRow = new LinearLayout(context);
         photoRow.setGravity(Gravity.CENTER_VERTICAL);
-        photoRow.setBackground(dockGlass(context, 26));
+        // Photo controls float independently; only videos use a surrounding capsule.
         photoRow.setPadding(dp(3), dp(2), dp(3), dp(2));
         addView(photoRow, new LayoutParams(-1, -2));
         photoRow.addView(button(R.drawable.ic_more_close, "Close viewer", actions::close, true), cell());
         photoPosition = label(14, Color.WHITE);
         photoPosition.setGravity(Gravity.CENTER);
         LinearLayout photoPill = new LinearLayout(context); photoPill.setOrientation(LinearLayout.VERTICAL);
-        photoPill.setGravity(Gravity.CENTER); photoPill.setBackground(glass(24));
+        photoPill.setGravity(Gravity.CENTER); photoPill.setBackground(dockGlass(context, 24));
         photoPill.setPadding(dp(8), 0, dp(8), 0);
         photoName = label(12, Color.WHITE); photoName.setGravity(Gravity.CENTER); photoName.setVisibility(GONE);
         photoPill.addView(photoName, new LinearLayout.LayoutParams(-1, -2));
@@ -294,15 +294,13 @@ final class OnlyFapViewerChrome extends FrameLayout {
         button.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
         int padding = dp(glass ? 13 : 15);
         button.setPadding(padding, padding, padding, padding); button.setColorFilter(Color.WHITE);
-        button.setContentDescription(description); button.setBackground(new android.graphics.drawable.InsetDrawable(circle(), dp(5)));
+        button.setContentDescription(description);
+        button.setBackground(glass ? dockGlass(getContext(), 24)
+                : new android.graphics.drawable.InsetDrawable(circle(), dp(5)));
         if (action != null) button.setOnClickListener(v -> { interact(); action.run(); });
         ZeroChillMotion.installPressFeedback(button); return button;
     }
     /** Readable static optics: never samples a playing video or continuously records the pager. */
-    private android.graphics.drawable.Drawable glass(int radius) {
-        return watchGlass(getContext(), radius);
-    }
-
     static android.graphics.drawable.Drawable watchGlass(Context c, int radius) {
         int accent = AppearanceTheme.accent(c);
         float transparency = AppearanceTheme.glassTransparency(c);
