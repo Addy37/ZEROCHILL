@@ -45,7 +45,12 @@ final class ProfileContent {
                 tiles.add(collection);
             } else {
                 Tile item = video(row.optJSONObject("video"), row.optString("content_key"), known);
-                if (item != null) tiles.add(item);
+                // Legacy likes can be hash-only. Keep their server rows intact,
+                // but never render a tile that cannot open a video.
+                if (item != null && (!"liked".equals(section) || item.video != null
+                        || (item.media != null && item.media.isVideo() && !item.media.url.isEmpty()))) {
+                    tiles.add(item);
+                }
             }
         }
         return tiles;

@@ -843,7 +843,11 @@ final class MemberProfilePanel extends LinearLayout {
         } else if (page.fetched > 0 && !page.visible) {
             status(page.footer, "This tab is private.");
         } else if (page.fetched > 0 && page.tiles.isEmpty()) {
-            status(page.footer, "Nothing here yet.");
+            if (tab == Tab.LIKED) {
+                // A page may contain only unresolved legacy hashes. Keep a
+                // visible footer so viewport pagination can continue by cursor.
+                status(page.footer, page.next.isEmpty() ? "No playable liked videos yet." : "Looking for playable videos…");
+            } else status(page.footer, "Nothing here yet.");
         }
         pageHost.requestLayout();
         updateGridActivity();
