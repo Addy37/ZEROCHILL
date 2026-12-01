@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit;
 
 /** Explicitly requested, preview-sized artwork; no original media is retained. */
 final class PreparedGalleryThumbnails {
-    private static final int SIZE = 384;
+    private static final int SIZE = GalleryThumbnailPipeline.SIZE;
     private static final java.util.Map<String, Long> COOLDOWNS = new java.util.HashMap<>();
 
     interface Listener { void onPrepared(java.util.Map<String,File> files); }
@@ -67,6 +67,18 @@ final class PreparedGalleryThumbnails {
         return item != null && (item.isImage() || item.isVideo()) && !item.url.isEmpty();
     }
 
+    static File landscapeFile(File preview) {
+        String name = preview.getName();
+        return new File(preview.getParentFile(), name.substring(0, name.length() - 4) + "-768.jpg");
+    }
+
+    static String artwork(NativeContentItem item) {
+        String artwork = EromeRepository.gridArtwork(item);
+        if (artwork.isEmpty()) artwork = item.imageUrl == null ? "" : item.imageUrl.trim();
+        return !BunkrRepository.isBunkrUrl(item.url) || BunkrRepository.isUsableArtwork(artwork)
+                ? artwork : "";
+    }
+
     static File cached(Context context, NativeContentItem item) {
         if (!eligible(item)) return null;
         File file = file(context, item);
@@ -95,10 +107,8 @@ final class PreparedGalleryThumbnails {
         if (!eligible(item)) return true;
         if (cached(context, item) != null) return true;
         Context app = context.getApplicationContext();
-        String artwork = EromeRepository.gridArtwork(item);
-        if (artwork.isEmpty()) artwork = item.imageUrl == null ? "" : item.imageUrl.trim();
-        boolean distinctArtwork = !artwork.isEmpty() && !artwork.equals(item.url)
-                && (!BunkrRepository.isBunkrUrl(item.url) || BunkrRepository.isUsableArtwork(artwork));
+        String artwork = artwork(item);
+        boolean distinctArtwork = !artwork.isEmpty() && !artwork.equals(item.url);
         if (distinctArtwork) {
             String host = android.net.Uri.parse(artwork).getHost();
             if (host == null) return false;
@@ -199,6 +209,11 @@ final class PreparedGalleryThumbnails {
 
     private static void write(Context context, NativeContentItem item, Bitmap bitmap) throws IOException {
         File destination = file(context, item);
+        if (write(context, destination, bitmap, () -> true)) published(item, destination);
+    }
+
+    static boolean write(Context context, File destination, Bitmap bitmap,
+            java.util.function.BooleanSupplier wanted) throws IOException {
         File dir = destination.getParentFile();
         if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory())
             throw new IOException("Prepared cache unavailable");
@@ -211,14 +226,15 @@ final class PreparedGalleryThumbnails {
                     throw new IOException("Preview encode failed");
             }
             synchronized (SmartCacheStorage.LOCK) {
-                if (destination.isFile() && destination.length() > 0) return;
+                if (!wanted.getAsBoolean()) return false;
+                if (destination.isFile() && destination.length() > 0) return false;
                 String blocked = SmartCacheStorage.blocked(context, destination, temporary.length(), true);
                 if (!blocked.isEmpty()) throw new CacheFull(blocked);
                 long previous = destination.length();
                 if (!temporary.renameTo(destination)) throw new IOException("Preview cache write failed");
                 SmartCacheStorage.record(previous, destination.length());
             }
-            published(item,destination);
+            return true;
         } finally { temporary.delete(); }
     }
 }

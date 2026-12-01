@@ -2,6 +2,23 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7 Beta 30 adaptive landscape thumbnails
+
+Continues approved Beta 29 (`7bfb73fd98b22e26e4f62cb9a810f631086cd995`) on PR #516,
+`feature/social-update-7.7`, with verified `main` at `ac4f90c9944a60772eef6b1920f026547289a2fc`.
+Version `7.7.0-beta.30` / `7006930` keeps the 384px tier and adds a local, up-to-768px
+tier for visible full-width landscape tiles after scrolling and the existing reveal settle.
+Smart Cache can add a bounded set of upgrades during an already scheduled preparation
+run. The same storage budget and two global upgrade slots apply. Production package,
+signing, data formats and backend routing stay compatible.
+
+The signed workflow checks upgrades over stable 7.6.0 and exact signed Beta 29 run
+`46751685702`, artifact `15542467879`, APK SHA-256
+`081e568db4baa1cc557b45b2eb3ee1e1cc6f58bad4b5402b1e9e8d6261203b5c`.
+Beta 29's signed artifact and Debug/Release regressions passed. Its emulator system
+image download failed before installation. Beta 30 retries emulator provisioning
+and runs the upgrade checks against both baselines.
+
 ## ZEROCHILL 7.7 Beta 29 two-column gallery landscape experiment
 
 Continues phone-approved Beta 28 ETA (`59bc81bae30727133d997aaae4cfafb0eeaa5a2a`) on draft PR #516, version `7.7.0-beta.29` / `7006929`. Opts creator galleries and mixed-media albums into full-width landscape tiles (ratio at least 1.15) only in two-column adaptive mode. Portrait, square, unknown, and loading tiles remain ordinary spans; confirmed late dimensions update through a layout payload without restarting artwork. Other column modes, fixed grids, search, Library, member profiles and avatar picker remain unchanged. Keeps existing gutters, item order, media interactions and pinch controls. Reversible by removing the screen-specific opt-in. No data migration, source, backend or signing changes. Exact signed Beta 28 run `46748446897`, artifact `15542188518`, APK SHA-256 `a752519a9bdaefb10798d0a4078452c9a6c0bd30bdb694f01195e835a3ef66d7` passed Debug, Release, signing and upgrade checks. Beta 29 CI and physical layout acceptance pending.

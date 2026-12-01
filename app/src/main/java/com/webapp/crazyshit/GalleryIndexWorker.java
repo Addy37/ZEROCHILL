@@ -215,6 +215,8 @@ public final class GalleryIndexWorker extends Worker {
                         .put("lastAccess", System.currentTimeMillis())
                         .put("pinned", previous != null && previous.optBoolean("pinned"))
                         .put("lastUpdated", previous == null ? 0 : previous.optLong("lastUpdated"))
+                        .put("landscapeOffset", previous == null || !session.equals(previous.optString("session"))
+                                ? 0 : previous.optInt("landscapeOffset"))
                         .put("refreshPending", refresh)
                         .put("automation", automation).put("automationOwner", account)
                         .put("status", WAITING).put("items", current == null ? 0 : current.items.size());
@@ -812,6 +814,8 @@ public final class GalleryIndexWorker extends Worker {
                 return waitForPolicy(app, key, token, count, "Retrying missing previews");
             }
         }
+        if (ready > 0 && !turbo.cacheFull)
+            prepareLandscapeArtwork(app, key, token, pageAccess, snapshot.items, deadline);
         if (!pageAccess.tryAcquireBackground()) {
             return waitForPolicy(app, key, token, count, "Gallery browsing in progress");
         }
@@ -829,6 +833,43 @@ public final class GalleryIndexWorker extends Worker {
             return Result.success();
         } finally {
             pageAccess.release();
+        }
+    }
+
+    private void prepareLandscapeArtwork(Context app, String key, String token,
+            BunkrGallerySessionStore.PageAccess pageAccess, List<NativeContentItem> items,
+            long deadline) throws InterruptedException {
+        int count = items.size();
+        if (count == 0) return;
+        java.util.function.BooleanSupplier allowed = () -> SystemClock.elapsedRealtime() < deadline
+                && !Thread.currentThread().isInterrupted() && !pageAccess.foregroundWaiting()
+                && !interactive(app) && !playback(app) && !shouldStop(app, key, token)
+                && deviceBlocker(app).isEmpty();
+        if (!allowed.getAsBoolean()) return;
+        JSONObject task = read(app, key);
+        if (task == null || !token.equals(task.optString("token"))) return;
+        int offset = Math.max(0, task.optInt("landscapeOffset")) % count;
+        int examined = 0;
+        try {
+            // Advance a small portion of an existing gallery during a normal preparation run.
+            // Base readiness and retry accounting remain independent of optional detail.
+            for (int attempts = 0; examined < Math.min(count, 64) && attempts < 4
+                    && allowed.getAsBoolean(); examined++) {
+                if (GalleryLandscapeArtwork.prepare(app, items.get(offset), allowed)) attempts++;
+                if (!allowed.getAsBoolean()) break;
+                offset = (offset + 1) % count;
+            }
+        } catch (PreparedGalleryThumbnails.CacheFull full) {
+            // Retain the current position for a later run with room in the cache.
+        }
+        if (offset == task.optInt("landscapeOffset")) return;
+        synchronized (LOCK) {
+            JSONObject current = read(app, key);
+            if (current == null || !token.equals(current.optString("token"))) return;
+            try {
+                current.put("landscapeOffset", offset);
+                prefs(app).edit().putString(key, current.toString()).commit();
+            } catch (org.json.JSONException ignored) { }
         }
     }
 

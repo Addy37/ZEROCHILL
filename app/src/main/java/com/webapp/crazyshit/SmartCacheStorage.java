@@ -99,8 +99,11 @@ final class SmartCacheStorage {
                         org.json.JSONObject encoded = items.optJSONObject(i);
                         if (encoded == null) return false;
                         NativeContentItem item = ContentItemCodec.decode(encoded);
-                        if (PreparedGalleryThumbnails.eligible(item))
-                            destination.add(PreparedGalleryThumbnails.file(context, item).getName());
+                        if (PreparedGalleryThumbnails.eligible(item)) {
+                            File preview = PreparedGalleryThumbnails.file(context, item);
+                            destination.add(preview.getName());
+                            destination.add(PreparedGalleryThumbnails.landscapeFile(preview).getName());
+                        }
                     }
                 }
             } catch (Exception unreadable) { return false; }

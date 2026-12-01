@@ -179,6 +179,9 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
     private final Rect revealBounds = new Rect();
     private final Runnable revealTick = this::pumpReveals;
     private boolean revealTickPosted;
+    private static final long QUALITY_SETTLE_MS = 220L;
+    private final Runnable qualityTick = this::upgradeVisibleArtwork;
+    private boolean qualityTickPosted;
     private final RecyclerView.OnScrollListener revealScroll = new RecyclerView.OnScrollListener() {
         @Override public void onScrolled(@NonNull RecyclerView list, int dx, int dy) {
             if (dx == 0 && dy == 0) return;
@@ -190,13 +193,102 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
                     || Math.hypot(dx, dy) / Math.max(1f, density) > elapsed * .7f)
                 lastFastScroll = now;
             scheduleRevealTick(0L);
+            if (wideLandscapeRows && gridColumns == 2 && list.getScrollState() == RecyclerView.SCROLL_STATE_IDLE) {
+                stopQualityRequests(false);
+                scheduleQuality();
+            }
         }
         @Override public void onScrollStateChanged(@NonNull RecyclerView list, int state) {
             if (state == RecyclerView.SCROLL_STATE_SETTLING)
                 lastFastScroll = android.os.SystemClock.uptimeMillis();
             scheduleRevealTick(0L);
+            if (state == RecyclerView.SCROLL_STATE_IDLE) scheduleQuality();
+            else stopQualityRequests(false);
         }
     };
+
+    private boolean qualityIdle() {
+        return wideLandscapeRows && adaptiveAspectRatios && gridColumns == 2 && previewsActive
+                && batchActive && previewViewport != null
+                && previewViewport.getScrollState() == RecyclerView.SCROLL_STATE_IDLE;
+    }
+
+    private void scheduleQuality() {
+        if (!qualityIdle() || qualityTickPosted) return;
+        qualityTickPosted = true;
+        batchUi.postDelayed(qualityTick, QUALITY_SETTLE_MS);
+    }
+
+    private void stopQualityRequests(boolean restore) {
+        if (qualityTickPosted) batchUi.removeCallbacks(qualityTick);
+        qualityTickPosted = false;
+        if (!wideLandscapeRows && !restore) return;
+        for (Holder holder : previewHolders) cancelQuality(holder, restore);
+    }
+
+    private void cancelQuality(Holder holder, boolean restore) {
+        if (holder.qualityRequest != null) {
+            holder.qualityRequest.cancel();
+            holder.qualityRequest = null;
+            holder.qualityAttempted = false;
+        }
+        if (restore) {
+            if (holder.baseArtwork != null) holder.image.setImageDrawable(holder.baseArtwork);
+            holder.baseArtwork = null;
+            holder.qualityAttempted = false;
+        }
+    }
+
+    private void resetQuality(Holder holder) {
+        cancelQuality(holder, true);
+        holder.artworkReady = false;
+    }
+
+    private boolean qualityVisible(Holder holder) {
+        ViewGroup.LayoutParams params = holder.tile.getLayoutParams();
+        return qualityIdle() && holder.artworkReady && !holder.revealPending
+                && holder.boundItem != null && fullWidthLandscape(holder.tile.aspectRatio)
+                && params instanceof StaggeredGridLayoutManager.LayoutParams
+                && ((StaggeredGridLayoutManager.LayoutParams) params).isFullSpan()
+                && revealVisible(holder);
+    }
+
+    private void upgradeVisibleArtwork() {
+        qualityTickPosted = false;
+        if (!qualityIdle()) return;
+        if (constrained()) { scheduleQuality(); return; }
+        for (Holder holder : previewHolders) {
+            if (holder.qualityAttempted || !qualityVisible(holder)
+                    || !GalleryLandscapeArtwork.eligible(holder.boundItem)) continue;
+            Drawable preview = holder.image.getDrawable();
+            if (preview == null || preview instanceof android.graphics.drawable.Animatable) continue;
+            int previewWidth = holder.preparedFile != null ? GalleryThumbnailPipeline.SIZE
+                    : preview instanceof BitmapDrawable ? ((BitmapDrawable) preview).getBitmap().getWidth()
+                    : preview.getIntrinsicWidth();
+            if (previewWidth >= GalleryLandscapeArtwork.SIZE) continue;
+            NativeContentItem item = holder.boundItem;
+            int binding = holder.bindGeneration;
+            int generation = galleryGeneration;
+            holder.qualityRequest = GalleryLandscapeArtwork.request(context, item, bitmap -> {
+                holder.qualityRequest = null;
+                if (bitmap != null) {
+                    if (bitmap.getWidth() > previewWidth
+                            && binding == holder.bindGeneration && generation == galleryGeneration
+                            && holder.boundItem == item && qualityVisible(holder)
+                            && holder.image.getDrawable() == preview
+                            && holder.image.replaceThumbnail(bitmap, preview)) {
+                        holder.baseArtwork = preview;
+                    } else bitmap.recycle();
+                }
+                scheduleQuality();
+            });
+            if (holder.qualityRequest == null) {
+                scheduleQuality();
+                return;
+            }
+            holder.qualityAttempted = true;
+        }
+    }
 
     private boolean revealVisible(Holder holder) {
         return previewVisible(holder) && holder.image.getHeight() > 0
@@ -280,6 +372,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
             if (thumbnailPipeline != null) thumbnailPipeline.markRevealed(holder.boundItem.url);
             else locallyRevealed.add(holder.boundItem.url);
         }
+        if (fullWidthLandscape(holder.tile.aspectRatio)) scheduleQuality();
     }
 
     private void cancelReveal(Holder holder, boolean preservePending) {
@@ -295,6 +388,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
     }
 
     private void queueReveal(Holder holder, NativeContentItem item) {
+        holder.artworkReady = true;
         if (PreparedGalleryThumbnails.cached(context, item) != null || hasRevealed(item.url) || !ZeroChillMotion.animationsEnabled(context)) {
             cancelReveal(holder, false);
             finishReveal(holder);
@@ -319,9 +413,11 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
             updatePreparationBudget();
             scheduleBatch();
             scheduleRevealTick(0L);
+            scheduleQuality();
             if(previewsActive)for(Holder holder:new ArrayList<>(previewHolders))refreshPreparedHolder(holder);
         } else {
             stopRevealTick();
+            stopQualityRequests(false);
             for (Holder holder : previewHolders) cancelReveal(holder, true);
         }
     }
@@ -432,6 +528,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
 
     void resetBlackImageOmissions() {
         galleryGeneration++;
+        if (wideLandscapeRows) stopQualityRequests(true);
         omittedBlackImages.clear();
         resetBatch();
     }
@@ -469,6 +566,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
             if (!(raw instanceof Holder)) continue;
             Holder holder = (Holder) raw;
             if (!previewVisible(holder)) {
+                if (holder.qualityRequest != null) cancelQuality(holder, false);
                 cancelPreview(holder);
                 holder.previewAttempted = false;
             } else if (holder.boundItem != null) {
@@ -694,6 +792,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
     void setWideLandscapeRows(boolean enabled) {
         if (wideLandscapeRows == enabled) return;
         wideLandscapeRows = enabled;
+        if (!enabled) stopQualityRequests(true);
         if (!items.isEmpty()) notifyItemRangeChanged(0, items.size(), PAYLOAD_OVERLAY_DENSITY);
     }
 
@@ -715,6 +814,8 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
             params.setFullSpan(full);
             holder.tile.requestLayout();
         }
+        if (full) scheduleQuality();
+        else if (holder.qualityAttempted) cancelQuality(holder, true);
     }
 
     void setGridColumns(int columns) {
@@ -722,6 +823,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         if (gridColumns == next) return;
         int oldSkeletons = skeletonCount();
         gridColumns = next;
+        if (wideLandscapeRows && next != 2) stopQualityRequests(true);
         int newSkeletons = skeletonCount();
         if (oldSkeletons > newSkeletons) notifyItemRangeRemoved(items.size() + newSkeletons, oldSkeletons - newSkeletons);
         else if (newSkeletons > oldSkeletons) notifyItemRangeInserted(items.size() + oldSkeletons, newSkeletons - oldSkeletons);
@@ -976,6 +1078,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
 
     @Override
     public void onBindViewHolder(@NonNull Holder holder, int position) {
+        resetQuality(holder);
         cancelReveal(holder, false);
         resetTileTransform(holder.itemView);
         holder.morphPulse.animate().cancel();
@@ -1157,6 +1260,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
 
     private void loadArtwork(Holder holder, NativeContentItem item, String url,
             boolean repair, boolean verifyOriginal, boolean finalOriginalAttempt) {
+        resetQuality(holder);
         int binding = holder.bindGeneration;
         int generation = galleryGeneration;
         int artworkRequest = ++holder.artworkRequest;
@@ -1378,6 +1482,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
     }
 
     private void loadMediaPreview(Holder holder, NativeContentItem item, File file) {
+        resetQuality(holder);
         int binding = holder.bindGeneration;
         RequestBuilder<Drawable> preview = Glide.with(holder.image).load(file).override(384, 384)
                 .diskCacheStrategy(DiskCacheStrategy.NONE)
@@ -1430,11 +1535,13 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         if (!active) {
             stopFavoriteMoves();
             stopRevealTick();
+            stopQualityRequests(false);
             for (Holder holder : previewHolders) cancelReveal(holder, true);
         } else {
             updatePreparationBudget();
             scheduleBatch();
             scheduleRevealTick(0L);
+            scheduleQuality();
         }
         for (Holder holder : previewHolders) {
             if (!active) {
@@ -1466,6 +1573,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         recycler.getViewTreeObserver().removeOnPreDrawListener(previewVisibility);
         recycler.removeOnScrollListener(revealScroll);
         stopRevealTick();
+        stopQualityRequests(true);
         for (Holder holder : previewHolders) cancelReveal(holder, true);
         for (int i = 0; i < recycler.getChildCount(); i++) {
             RecyclerView.ViewHolder raw = recycler.getChildViewHolder(recycler.getChildAt(i));
@@ -1480,6 +1588,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         previewHolders.add(holder);
         holder.attached = true;
         if (holder.revealPending) scheduleRevealTick(0L);
+        if (holder.artworkReady && fullWidthLandscape(holder.tile.aspectRatio)) scheduleQuality();
         NativeContentItem item = holder.boundItem;
         if (item == null) return;
         if(previewsActive&&refreshPreparedHolder(holder))return;
@@ -1491,6 +1600,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         resetTileTransform(holder.itemView);
         previewHolders.remove(holder);
         holder.attached = false;
+        cancelQuality(holder, true);
         cancelReveal(holder, true);
         cancelPreview(holder);
         holder.previewAttempted = false;
@@ -1530,6 +1640,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
 
     @Override
     public void onViewRecycled(@NonNull Holder holder) {
+        resetQuality(holder);
         cancelReveal(holder, false);
         resetTileTransform(holder.itemView);
         previewHolders.remove(holder);
@@ -1829,6 +1940,9 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         boolean attached, needsRepair, repairPending, wantsMediaPreview, previewAttempted;
         NativeContentItem boundItem;
         File preparedFile;
+        boolean artworkReady, qualityAttempted;
+        GalleryLandscapeArtwork.Request qualityRequest;
+        Drawable baseArtwork;
         final ArrayList<String> failedArtwork = new ArrayList<>();
         BunkrMediaPreview.Task preview;
         final AspectRatioFrameLayout tile;

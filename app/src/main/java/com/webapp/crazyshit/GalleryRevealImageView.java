@@ -1,12 +1,15 @@
 package com.webapp.crazyshit;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Shader;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
 import android.widget.ImageView;
 
 /** A soft descending matte over an already-decoded thumbnail. No layout or bitmap allocations per frame. */
@@ -28,6 +31,20 @@ final class GalleryRevealImageView extends ImageView {
     void setRevealProgress(float value) {
         progress = Math.max(0f, Math.min(1f, value));
         invalidate();
+    }
+
+    boolean replaceThumbnail(Bitmap bitmap, Drawable preview) {
+        int width = preview.getIntrinsicWidth();
+        int height = preview.getIntrinsicHeight();
+        if (width <= 0 || height <= 0) return false;
+        float aspectChange = (float) bitmap.getWidth() * height / ((float) bitmap.getHeight() * width);
+        if (aspectChange < .94f || aspectChange > 1.06f) return false;
+        // Keep ImageView's existing bounds, scale and reveal progress when sharpening the tile.
+        setImageDrawable(new BitmapDrawable(getResources(), bitmap) {
+            @Override public int getIntrinsicWidth() { return width; }
+            @Override public int getIntrinsicHeight() { return height; }
+        });
+        return true;
     }
 
     static float front(float progress, float height, float band) {

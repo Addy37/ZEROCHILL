@@ -27,8 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 65
     env:
-      APP_VERSION_NAME: '7.7.0-beta.29'
-      APP_VERSION_CODE: '7006929'
+      APP_VERSION_NAME: '7.7.0-beta.30'
+      APP_VERSION_CODE: '7006930'
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
       ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref }}
       ZEROCHILL_V7_TRAFFIC: 'true'
@@ -121,7 +121,11 @@ jobs:
             --tests '*LibraryMixedMediaGridTest' \
             --tests '*LibraryOverlayActionCardTest' \
             --tests '*LibraryDestinationChromeTest' \
-            --tests '*BunkrGalleryResolutionLifecycleTest'
+            --tests '*BunkrGalleryResolutionLifecycleTest' \
+            --tests '*GalleryLandscapeArtworkTest' \
+            --tests '*GalleryThumbnailPipelineTest' \
+            --tests '*GalleryRevealImageViewTest' \
+            --tests '*GallerySnapshotTest'
       - name: Restore existing production signing identity
         if: matrix.variant == 'signed'
         env:
@@ -170,7 +174,7 @@ jobs:
             --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
             --source-sha "$ZEROCHILL_SOURCE_SHA" --source-branch "$ZEROCHILL_SOURCE_BRANCH" \
             --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" \
-            --previous-version 7.6.0 --previous-code 7006000 --approved-code 7006928 --output candidate/VALIDATION.json
+            --previous-version 7.6.0 --previous-code 7006000 --approved-code 7006929 --output candidate/VALIDATION.json
           cp "$RUNNER_TEMP/BUILD_LINEAGE.txt" candidate/
           (cd candidate && sha256sum *.apk > SHA256SUMS.txt)
           printf 'CANDIDATE_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$apk" >> "$GITHUB_ENV"
@@ -182,28 +186,28 @@ jobs:
           path: candidate/
           retention-days: 14
           if-no-files-found: error
-      - name: Confirm the exact Beta 28 artifact
+      - name: Confirm the exact Beta 29 artifact
         if: matrix.variant == 'signed'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/Addy37/ZEROCHILL/actions/artifacts/15542188518 \
-            --jq '.workflow_run.id == 46748446897 and .workflow_run.head_sha == "59bc81bae30727133d997aaae4cfafb0eeaa5a2a" and (.expired | not)' |
+          gh api repos/Addy37/ZEROCHILL/actions/artifacts/15542467879 \
+            --jq '.workflow_run.id == 46751685702 and .workflow_run.head_sha == "7bfb73fd98b22e26e4f62cb9a810f631086cd995" and .digest == "sha256:50daca8e2a83bcc4675a1c64f4bb180867de0f945441c0d553a7c89b14e85495" and (.expired | not)' |
             grep -Fx true
       - uses: actions/download-artifact@v4
         if: matrix.variant == 'signed'
         with:
           repository: ${{ github.repository }}
-          run-id: '46748446897'
+          run-id: '46751685702'
           github-token: ${{ github.token }}
-          name: ZeroChill-7.7.0-beta.28-signed-59bc81bae30727133d997aaae4cfafb0eeaa5a2a
-          path: beta28
-      - name: Verify the Beta 28 upgrade baseline
+          name: ZeroChill-7.7.0-beta.29-signed-7bfb73fd98b22e26e4f62cb9a810f631086cd995
+          path: beta29
+      - name: Verify the Beta 29 upgrade baseline
         if: matrix.variant == 'signed'
         run: |
-          (cd beta28 && sha256sum -c SHA256SUMS.txt)
-          test "$(sha256sum beta28/*.apk | cut -d ' ' -f 1)" = a752519a9bdaefb10798d0a4078452c9a6c0bd30bdb694f01195e835a3ef66d7
-          printf 'BETA28_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$(find beta28 -name '*.apk' -print -quit)" >> "$GITHUB_ENV"
+          (cd beta29 && sha256sum -c SHA256SUMS.txt)
+          test "$(sha256sum beta29/*.apk | cut -d ' ' -f 1)" = 081e568db4baa1cc557b45b2eb3ee1e1cc6f58bad4b5402b1e9e8d6261203b5c
+          printf 'BETA29_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$(find beta29 -name '*.apk' -print -quit)" >> "$GITHUB_ENV"
       - name: Enable Android emulator acceleration
         if: matrix.variant == 'signed'
         run: |
@@ -211,7 +215,20 @@ jobs:
             sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Check installation over the signed 7.6.0 and Beta 28 APKs
+      - name: Provision and check the emulator system image
+        if: matrix.variant == 'signed'
+        run: |
+          set -euo pipefail
+          image="system-images;android-35;google_apis;x86_64"
+          path="$ANDROID_HOME/system-images/android-35/google_apis/x86_64"
+          for attempt in 1 2 3; do
+            if sdkmanager --install "$image" && test -s "$path/system.img" && test -s "$path/package.xml"; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 5))"; fi
+          done
+          exit 1
+      - name: Check installation over the signed 7.6.0 and Beta 29 APKs
         if: matrix.variant == 'signed'
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
@@ -224,7 +241,7 @@ jobs:
           script: |
             python3 tools/verify_release_upgrade.py --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7006000 --disable-emulator-launcher --output upgrade-results/stable
             adb uninstall com.addy37.crazyshitunofficial
-            python3 tools/verify_release_upgrade.py --previous "$BETA28_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7006928 --disable-emulator-launcher --output upgrade-results/beta28
+            python3 tools/verify_release_upgrade.py --previous "$BETA29_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7006929 --disable-emulator-launcher --output upgrade-results/beta29
       - name: Upload test and upgrade evidence
         if: always()
         uses: actions/upload-artifact@v4
