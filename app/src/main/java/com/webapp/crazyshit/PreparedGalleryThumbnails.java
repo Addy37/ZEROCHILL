@@ -119,10 +119,7 @@ final class PreparedGalleryThumbnails {
             catch (CacheFull error) { throw error; }
             catch (Exception error) {
                 if (isRateLimited(error)) {
-                    synchronized (COOLDOWNS) {
-                        if (COOLDOWNS.size() >= 128) COOLDOWNS.entrySet().removeIf(e -> e.getValue() <= android.os.SystemClock.elapsedRealtime());
-                        COOLDOWNS.put(host, android.os.SystemClock.elapsedRealtime() + 30_000L);
-                    }
+                    deferHost(host);
                     return false; // Do not bypass a rate limit by switching to original media.
                 }
             }
@@ -165,7 +162,20 @@ final class PreparedGalleryThumbnails {
         }
     }
 
-    private static boolean isRateLimited(Throwable error) {
+    static boolean hostCoolingDown(String host) {
+        synchronized (COOLDOWNS) {
+            return COOLDOWNS.getOrDefault(host, 0L) > android.os.SystemClock.elapsedRealtime();
+        }
+    }
+
+    static void deferHost(String host) {
+        synchronized (COOLDOWNS) {
+            if (COOLDOWNS.size() >= 128) COOLDOWNS.entrySet().removeIf(e -> e.getValue() <= android.os.SystemClock.elapsedRealtime());
+            COOLDOWNS.put(host, android.os.SystemClock.elapsedRealtime() + 30_000L);
+        }
+    }
+
+    static boolean isRateLimited(Throwable error) {
         for (Throwable cause = error; cause != null; cause = cause.getCause()) {
             if (cause instanceof com.bumptech.glide.load.HttpException
                     && ((com.bumptech.glide.load.HttpException) cause).getStatusCode() == 429) return true;

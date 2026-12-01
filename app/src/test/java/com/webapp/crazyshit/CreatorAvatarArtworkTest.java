@@ -194,6 +194,39 @@ public class CreatorAvatarArtworkTest {
                 context, CreatorAvatarFallback.favoriteSessionKeys(spec)));
     }
 
+    @Test public void photoWithoutAvatarRecoversOnceAndBeatsCachedVideo() throws Exception {
+        NativeContentItem creator = creator("Artcover", "");
+        favorites(creator);
+        CreatorGallerySpec spec = favoriteSpec();
+        String picture = "https://artwork-fixture.invalid/cover-photo.png";
+        NativeContentItem photo = new NativeContentItem(NativeContentItem.KIND_IMAGE, "Photo",
+                "https://fapello.com/artcover/1/", picture, "", "", "");
+        NativeContentItem video = new NativeContentItem(NativeContentItem.KIND_MEDIA, "Video",
+                "https://fapello.com/artcover/2/", "", "", "", "");
+        prepare(video, Color.RED);
+        String session = BunkrGallerySessionStore.createCreator("Fixture", "", spec.sessionKey);
+        BunkrGallerySessionStore.recordCreatorBatch(context, session, Arrays.asList(video, photo), true,
+                new JSONObject().put("query", "fixture"));
+        cacheRecord(spec, session, 1);
+        responses.put(picture, pixels(Color.GREEN));
+        File cover = CreatorAvatarFallback.favoriteCoverFile(context,
+                CreatorAvatarFallback.favoriteSessionKeys(spec));
+
+        try (ActivityController<CreatorsActivity> controller = Robolectric.buildActivity(CreatorsActivity.class).setup()) {
+            CreatorAvatarImageView view = avatar(holder(grid(controller.get()), 0));
+            await(() -> cover.isFile() && view.getDrawable() instanceof BitmapDrawable
+                    && Color.green(((BitmapDrawable) view.getDrawable()).getBitmap().getPixel(0, 0)) > 200);
+            assertEquals(Collections.singletonList(picture), requests);
+        }
+        requests.clear();
+        try (ActivityController<CreatorsActivity> controller = Robolectric.buildActivity(CreatorsActivity.class).setup()) {
+            CreatorAvatarImageView view = avatar(holder(grid(controller.get()), 0));
+            await(() -> view.getDrawable() instanceof BitmapDrawable
+                    && Color.green(((BitmapDrawable) view.getDrawable()).getBitmap().getPixel(0, 0)) > 200);
+            assertTrue(requests.isEmpty());
+        }
+    }
+
     private void favorites(NativeContentItem... creators) {
         LinkedHashSet<String> keys = new LinkedHashSet<>();
         for (NativeContentItem creator : creators) keys.add(CreatorFavoriteStore.key(creator));

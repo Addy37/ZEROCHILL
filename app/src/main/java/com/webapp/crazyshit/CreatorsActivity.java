@@ -1076,6 +1076,10 @@ public final class CreatorsActivity extends Activity {
                             .error(request);
                 }
             }
+            // Keep a successfully recovered cover local across visits. Cached official
+            // artwork and custom overrides still take priority over a recovered cover.
+            request = artworkRequest(CreatorAvatarFallback.favoriteCoverFile(getApplicationContext(), card.sessionKeys),
+                    avatarSide).error(request);
             // A merge's preferred image stays first within each tier. All local candidates
             // run before an official image request can reach the network.
             for (int i = official.size() - 1; i >= 0; i--) {
@@ -1133,29 +1137,30 @@ public final class CreatorsActivity extends Activity {
             int revision = holder.galleryRevision;
             holder.galleryLoading = true;
             android.content.Context app = getApplicationContext();
+            boolean online = artworkNetworkAvailable();
             holder.galleryLookup = GALLERY_ARTWORK_IO.submit(() -> {
-                List<Object> candidates = CreatorAvatarFallback.favoriteGalleryArtwork(app, card.sessionKeys);
+                java.io.File cover = CreatorAvatarFallback.resolveFavoriteArtwork(app, card.sessionKeys, online);
                 runOnUiThread(() -> {
                     if (stopped || holder.artworkBinding != binding) return;
                     holder.galleryLookup = null;
-                    RequestBuilder<Drawable> request = artworkRequest(null, avatarSide)
+                    if (cover == null) {
+                        holder.galleryLoading = false;
+                        holder.avatar.setImageResource(R.drawable.ic_more_account);
+                        if (holder.galleryRevision != revision) loadGalleryArtwork(holder, card);
+                        return;
+                    }
+                    artworkRequest(cover, avatarSide)
                             .error(R.drawable.ic_more_account)
                             .listener(artworkListener(() -> holder.avatar.post(() -> {
                                 if (holder.artworkBinding != binding || stopped) return;
                                 holder.galleryLoading = false;
                                 if (holder.galleryRevision != revision) loadGalleryArtwork(holder, card);
-                            }), null));
-                    for (int i = candidates.size() - 1; i >= 0; i--) {
-                        request = artworkRequest(candidates.get(i), avatarSide)
-                                .onlyRetrieveFromCache(candidates.get(i) instanceof GlideUrl)
-                                .listener(artworkListener(null, () -> {
-                                    if (holder.artworkBinding != binding) return;
-                                    holder.galleryLoading = false;
-                                    holder.needsGalleryArtwork = false;
-                                }))
-                                .error(request);
-                    }
-                    request.into(holder.avatar);
+                            }), () -> {
+                                if (holder.artworkBinding != binding) return;
+                                holder.galleryLoading = false;
+                                holder.needsGalleryArtwork = false;
+                            }))
+                            .into(holder.avatar);
                 });
             });
         }
@@ -1288,7 +1293,7 @@ public final class CreatorsActivity extends Activity {
 
             SmartCacheIndicator indicator = new SmartCacheIndicator(CreatorsActivity.this,true);
             indicator.setCompactRing();
-            indicator.setBackground(BrowseUi.rounded(CreatorsActivity.this, 0xD91B2025, 6));
+            // Completed cache status is a small unframed bolt, not a permanent badge.
             FrameLayout.LayoutParams cacheParams = new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP | Gravity.START);
             cacheParams.setMargins(dp(4), dp(4), dp(4), 0);
             avatarFrame.addView(indicator, cacheParams);
@@ -1349,6 +1354,12 @@ public final class CreatorsActivity extends Activity {
                 if (holder.artworkBinding == null) startArtwork(holder, card);
                 else loadGalleryArtwork(holder, card);
             }
+        }
+
+        @Override public void onViewDetachedFromWindow(Holder holder) {
+            // Do not spend network or decode work on a missing cover that left the viewport.
+            if (holder.galleryLookup != null) cancelArtwork(holder);
+            super.onViewDetachedFromWindow(holder);
         }
 
         private void bindBadges(Holder holder, Card card) {
@@ -1488,6 +1499,10 @@ public final class CreatorsActivity extends Activity {
         recycler.removeCallbacks(badgeRefresh);
         prefetchPosted = false;
         adapter.clearPrefetch();
+        for (int i = 0; i < recycler.getChildCount(); i++) {
+            CreatorGridAdapter.Holder holder = (CreatorGridAdapter.Holder) recycler.getChildViewHolder(recycler.getChildAt(i));
+            if (holder.galleryLookup != null) adapter.cancelArtwork(holder);
+        }
         super.onStop();
     }
 

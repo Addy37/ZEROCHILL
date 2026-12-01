@@ -70,7 +70,7 @@ final class SmartCacheIndicator extends LinearLayout {
         if (!GalleryIndexWorker.active(task)) {
             boolean ready=ring&&task!=null&&"Ready".equals(task.optString("status"));
             setVisibility(ready?VISIBLE:GONE);
-            if(ready){progress.setComplete(true);progress.setProgress(1f,false);setContentDescription("Gallery ready");}
+            if(ready){progress.setBlocked(false);progress.setComplete(true);progress.setProgress(1f,false);setContentDescription("Gallery ready");}
             else progress.resetProgress();
             return;
         }
@@ -94,6 +94,7 @@ final class SmartCacheIndicator extends LinearLayout {
         percent.setVisibility(fraction>=0?VISIBLE:GONE);
         setContentDescription(count+", "+message+(fraction>=0?", "+Math.round(fraction*100)+" percent":""));
         boolean moving=SmartCachePresentation.moving(status,blocked);
+        progress.setBlocked(blocked);
         progress.setVisibility(ring||fraction>=0||moving?VISIBLE:GONE);
         progress.setProgress(fraction,moving);
         setVisibility(VISIBLE);

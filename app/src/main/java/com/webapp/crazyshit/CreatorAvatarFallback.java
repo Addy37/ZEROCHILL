@@ -126,14 +126,9 @@ final class CreatorAvatarFallback {
         return keys;
     }
 
-    /**
-     * Worker-thread lookup. Exact session keys tie accepted gallery items to this group,
-     * including explicitly merged profiles. Prepared-file lookups never fetch or generate media.
-     * A poster URL is only offered for a separate Glide cache-only probe.
-     */
-    static List<Object> favoriteGalleryArtwork(Context context, Set<String> sessionKeys) {
-        Set<File> files = new LinkedHashSet<>();
-        Map<String, GlideUrl> posters = new LinkedHashMap<>();
+    /** Exact stored sessions only; never match pictures by an unverified creator name. */
+    private static List<NativeContentItem> favoriteGalleryMedia(Context context, Set<String> sessionKeys) {
+        Map<String, NativeContentItem> media = new LinkedHashMap<>();
         for (String key : sessionKeys) {
             org.json.JSONObject task = GalleryIndexWorker.record(context, key);
             String smartSession = task == null ? "" : task.optString("session");
@@ -142,24 +137,175 @@ final class CreatorAvatarFallback {
                 if (id == null || id.isEmpty()) continue;
                 BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.restore(context, id);
                 if (snapshot == null || !key.equals(snapshot.creatorQuery)) continue;
-                for (NativeContentItem media : snapshot.items) {
+                for (NativeContentItem item : snapshot.items) {
                     if (Thread.currentThread().isInterrupted()) return Collections.emptyList();
-                    if (WikiFeetRepository.isRetiredItem(media)) continue;
-                    File file = PreparedGalleryThumbnails.cached(context, media);
-                    if (file != null) {
-                        files.add(file);
-                        if (files.size() >= MAX_ART) return new ArrayList<>(files);
-                    }
-                    if (posters.size() < MAX_ART && eligibleThumbnail(media)) {
-                        posters.computeIfAbsent(media.imageUrl, url ->
-                                BunkrGalleryAdapter.withHeaders(url, BunkrGalleryAdapter.imageReferer(media)));
-                    }
+                    if ((item.isImage() || item.isVideo()) && !WikiFeetRepository.isRetiredItem(item))
+                        media.putIfAbsent(item.kind + "\n" + item.url, item);
                 }
             }
         }
-        List<Object> results = new ArrayList<>(files);
-        results.addAll(posters.values());
-        return results;
+        return new ArrayList<>(media.values());
+    }
+
+    private static boolean stillUrl(String url) {
+        if (!remoteImage(url)) return false;
+        try {
+            String path = new URI(url).getPath().toLowerCase(Locale.ROOT);
+            return path.matches(".*\\.(jpg|jpeg|png|webp|avif|bmp)$");
+        } catch (Exception ignored) { return false; }
+    }
+
+    private static GlideUrl favoritePoster(NativeContentItem item) {
+        if (item.isGif()) return null;
+        String artwork = EromeRepository.gridArtwork(item);
+        if (!remoteImage(artwork)) artwork = eligibleThumbnail(item) ? item.imageUrl : "";
+        // A static picture may be its own artwork rather than having a separate thumbnail.
+        if (artwork.isEmpty() && item.isImage()) {
+            if (stillUrl(item.sourceMediaUrl)) artwork = item.sourceMediaUrl;
+            else if (stillUrl(item.url)) artwork = item.url;
+        }
+        return artwork.isEmpty() ? null
+                : BunkrGalleryAdapter.withHeaders(artwork, BunkrGalleryAdapter.imageReferer(item));
+    }
+
+    private static List<Object> favoriteCandidates(Context context, List<NativeContentItem> media,
+                                                    boolean photos) {
+        Set<File> files = new LinkedHashSet<>();
+        Map<String, GlideUrl> posters = new LinkedHashMap<>();
+        for (NativeContentItem item : media) {
+            if (Thread.currentThread().isInterrupted()) return Collections.emptyList();
+            if (item.isImage() != photos || item.isGif()) continue;
+            File file = PreparedGalleryThumbnails.cached(context, item);
+            if (file == null && item.isVideo()) file = BunkrMediaPreview.cached(context, item);
+            if (file != null && files.size() < MAX_ART) files.add(file);
+            if (posters.size() < MAX_ART) {
+                GlideUrl poster = favoritePoster(item);
+                if (poster != null) posters.putIfAbsent(poster.toStringUrl(), poster);
+            }
+            if (files.size() >= MAX_ART && posters.size() >= MAX_ART) break;
+        }
+        List<Object> candidates = new ArrayList<>(files);
+        candidates.addAll(posters.values());
+        return candidates;
+    }
+
+    static List<Object> favoriteGalleryArtwork(Context context, Set<String> sessionKeys) {
+        List<NativeContentItem> media = favoriteGalleryMedia(context, sessionKeys);
+        List<Object> result = favoriteCandidates(context, media, true);
+        result.addAll(favoriteCandidates(context, media, false));
+        return result;
+    }
+
+    static File favoriteCoverFile(Context context, Set<String> sessionKeys) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(
+                    String.join("\n", new TreeSet<>(sessionKeys)).getBytes(StandardCharsets.UTF_8));
+            StringBuilder name = new StringBuilder();
+            for (byte value : digest) name.append(String.format(Locale.ROOT, "%02x", value));
+            return new File(new File(context.getCacheDir(), "favorite_creator_covers_v1"), name + ".jpg");
+        } catch (Exception impossible) { throw new IllegalStateException(impossible); }
+    }
+
+    private static final Map<String, Long> FAVORITE_MISSES = new LinkedHashMap<String, Long>(64, .75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, Long> e) { return size() > 256; }
+    };
+    private static final Set<String> FAVORITE_IN_FLIGHT = new HashSet<>();
+
+    private static boolean usableFile(File file) {
+        if (!file.isFile() || file.length() == 0) return false;
+        android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
+        return bounds.outWidth > 1 && bounds.outHeight > 1;
+    }
+
+    /**
+     * One visible missing cover, not a gallery recache. Prefer a photo, then a video still.
+     * Cache probes are local; a small bounded set of existing gallery artwork URLs can be
+     * requested only when browsing online. Never download a video to obtain a cover.
+     */
+    static File resolveFavoriteArtwork(Context context, Set<String> sessionKeys, boolean online) {
+        File cover = favoriteCoverFile(context, sessionKeys);
+        if (usableFile(cover)) return cover;
+        List<NativeContentItem> media = favoriteGalleryMedia(context, sessionKeys);
+        String key = cover.getName();
+        boolean recover;
+        synchronized (FAVORITE_MISSES) {
+            recover = online && FAVORITE_MISSES.getOrDefault(key, 0L) <= SystemClock.elapsedRealtime()
+                    && FAVORITE_IN_FLIGHT.add(key);
+        }
+        long deadline = SystemClock.elapsedRealtime() + 18_000L;
+        try {
+            for (boolean photos : new boolean[]{true, false}) {
+                List<Object> candidates = favoriteCandidates(context, media, photos);
+                for (Object candidate : candidates) {
+                    if (Thread.currentThread().isInterrupted()) return null;
+                    if (candidate instanceof File && usableFile((File) candidate)) return (File) candidate;
+                }
+                for (Object candidate : candidates) {
+                    if (candidate instanceof GlideUrl
+                            && saveFavoritePoster(context, (GlideUrl) candidate, cover, deadline, true)) return cover;
+                }
+                if (recover) for (Object candidate : candidates) {
+                    if (candidate instanceof GlideUrl
+                            && saveFavoritePoster(context, (GlideUrl) candidate, cover, deadline, false)) return cover;
+                }
+            }
+            if (recover) synchronized (FAVORITE_MISSES) {
+                FAVORITE_MISSES.put(key, SystemClock.elapsedRealtime() + 120_000L);
+            }
+            return null;
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+            return null;
+        } finally {
+            if (recover) synchronized (FAVORITE_MISSES) { FAVORITE_IN_FLIGHT.remove(key); }
+        }
+    }
+
+    private static boolean saveFavoritePoster(Context app, GlideUrl source, File file,
+                                               long deadline, boolean cacheOnly) throws InterruptedException {
+        FutureTarget<Bitmap> request = null;
+        File temporary = null;
+        String host = android.net.Uri.parse(source.toStringUrl()).getHost();
+        try {
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+            if (!cacheOnly) {
+                if (host == null || PreparedGalleryThumbnails.hostCoolingDown(host)) return false;
+                if (PawchiveRepository.isArtwork(source.toStringUrl())
+                        || PawchiveRepository.isDeliveryFor(source.getHeaders().get("Referer"), source.toStringUrl()))
+                    PawchiveMediaRequests.awaitStart();
+            }
+            long remaining = Math.min(cacheOnly ? 1500L : 6000L, deadline - SystemClock.elapsedRealtime());
+            if (remaining <= 0) return false;
+            request = Glide.with(app).asBitmap().load(source)
+                    .override(SIDE, SIDE * 4 / 3).centerCrop().disallowHardwareConfig()
+                    .diskCacheStrategy(DiskCacheStrategy.ALL).onlyRetrieveFromCache(cacheOnly)
+                    .priority(Priority.LOW).submit(SIDE, SIDE * 4 / 3);
+            Bitmap bitmap = request.get(remaining, TimeUnit.MILLISECONDS);
+            if (bitmap == null || bitmap.getWidth() < 2 || bitmap.getHeight() < 2
+                    || !BunkrMediaPreview.hasVisiblePixels(bitmap)) return false;
+            File dir = file.getParentFile();
+            if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) return false;
+            temporary = File.createTempFile("cover-", ".tmp", dir);
+            try (FileOutputStream stream = new FileOutputStream(temporary)) {
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 84, stream)) return false;
+            }
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+            synchronized (CreatorAvatarFallback.class) {
+                if (!usableFile(file) && !temporary.renameTo(file)) return false;
+                prune(dir, file);
+            }
+            return true;
+        } catch (InterruptedException stopped) { throw stopped; }
+        catch (Exception failure) {
+            if (!cacheOnly && host != null && PreparedGalleryThumbnails.isRateLimited(failure))
+                PreparedGalleryThumbnails.deferHost(host);
+            return false;
+        } finally {
+            if (temporary != null) temporary.delete();
+            if (request != null) Glide.with(app).clear(request);
+        }
     }
 
     static RequestListener<Drawable> listener(ImageView image, NativeContentItem item,
