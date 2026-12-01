@@ -1,0 +1,120 @@
+name: Verify the exact signed ZEROCHILL 7.7 Beta 30 APK
+
+on:
+  push:
+    branches: [validation/zerochill-beta30-upgrade]
+    paths: [.github/workflows/zerochill-beta30-upgrade-verification.yml]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  upgrade:
+    if: github.repository == 'Addy37/ZEROCHILL'
+    name: Upgrade from ${{ matrix.baseline }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - baseline: stable
+            version_code: 7006000
+          - baseline: beta29
+            version_code: 7006929
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BASELINE: ${{ matrix.baseline }}
+      BASELINE_CODE: ${{ matrix.version_code }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: b149b446a87ee43e548f8aefbf4a89043ae52b6a
+          persist-credentials: false
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - uses: actions/download-artifact@v6
+        with:
+          github-token: ${{ github.token }}
+          run-id: '46766007407'
+          artifact-ids: '15550885894'
+          merge-multiple: true
+          path: ${{ runner.temp }}/signed-beta
+      - uses: actions/download-artifact@v6
+        if: matrix.baseline == 'beta29'
+        with:
+          github-token: ${{ github.token }}
+          run-id: '46751685702'
+          artifact-ids: '15542467879'
+          merge-multiple: true
+          path: ${{ runner.temp }}/previous
+      - name: Download stable upgrade baseline
+        if: matrix.baseline == 'stable'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v7.6.0 --pattern ZeroChill.apk --dir "$RUNNER_TEMP/previous"
+      - name: Verify APK lineage and prepare upgrade driver
+        run: |
+          set -euo pipefail
+          (cd "$RUNNER_TEMP/signed-beta" && sha256sum -c SHA256SUMS.txt)
+          test "$(sha256sum "$RUNNER_TEMP"/signed-beta/*.apk | cut -d ' ' -f 1)" = 057c73a58b6a4c8736a5f303937789c42d9db5e1110a8a8f39c990b4c215c906
+          if [ "$BASELINE" = beta29 ]; then
+            (cd "$RUNNER_TEMP/previous" && sha256sum -c SHA256SUMS.txt)
+            test "$(sha256sum "$RUNNER_TEMP"/previous/*.apk | cut -d ' ' -f 1)" = 081e568db4baa1cc557b45b2eb3ee1e1cc6f58bad4b5402b1e9e8d6261203b5c
+          fi
+          cat > "$RUNNER_TEMP/upgrade-driver.sh" <<'DRIVER'
+          set -euo pipefail
+          mkdir -p upgrade-results
+          capture() {
+            adb logcat -d -v threadtime > upgrade-results/emulator-logcat.txt || true
+            adb shell dumpsys activity lastanr > upgrade-results/last-anr.txt || true
+          }
+          trap capture EXIT
+          for attempt in 1 2 3 4 5; do
+            if timeout 10 adb wait-for-device && adb root && timeout 10 adb wait-for-device &&
+               adb shell id | grep -q '^uid=0' && adb shell cmd package path android | grep -q '^package:'; then
+              break
+            fi
+            if [ "$attempt" -eq 5 ]; then exit 1; fi
+            sleep 3
+          done
+          sleep 12
+          python3 tools/verify_release_upgrade.py --previous "$RUNNER_TEMP"/previous/*.apk \
+            --candidate "$RUNNER_TEMP"/signed-beta/*.apk --version 7.7.0-beta.30 \
+            --code 7006930 --earlier-code "$BASELINE_CODE" --disable-emulator-launcher \
+            --output "upgrade-results/$BASELINE"
+          DRIVER
+      - name: Provision the Android emulator
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          image="system-images;android-35;google_apis;x86_64"
+          for attempt in 1 2 3; do
+            if sdkmanager --install "$image" &&
+               test -s "$ANDROID_HOME/system-images/android-35/google_apis/x86_64/system.img"; then
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1
+      - name: Run the in-place upgrade and data checks
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash "$RUNNER_TEMP/upgrade-driver.sh"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ZeroChill-beta30-upgrade-${{ matrix.baseline }}
+          path: upgrade-results/
+          if-no-files-found: warn
+          retention-days: 14
