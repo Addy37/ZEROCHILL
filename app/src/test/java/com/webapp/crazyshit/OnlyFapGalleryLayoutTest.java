@@ -85,6 +85,72 @@ public class OnlyFapGalleryLayoutTest {
         bounds.offset(child.getLeft(), child.getTop());
         return bounds;
     }
+    @Test public void landscapeSpansOnlyTwoColumnAdaptiveMode() {
+        assertTrue(BunkrGalleryAdapter.fullWidthLandscape(true, true, 2, 16f / 9f));
+        assertFalse(BunkrGalleryAdapter.fullWidthLandscape(true, true, 2, 1f));
+        assertFalse(BunkrGalleryAdapter.fullWidthLandscape(true, true, 2, .75f));
+        assertFalse(BunkrGalleryAdapter.fullWidthLandscape(true, true, 2, Float.NaN));
+        assertFalse(BunkrGalleryAdapter.fullWidthLandscape(true, true, 3, 2f));
+        assertFalse(BunkrGalleryAdapter.fullWidthLandscape(true, true, 1, 2f));
+        assertFalse(BunkrGalleryAdapter.fullWidthLandscape(false, true, 2, 2f));
+        assertFalse(BunkrGalleryAdapter.fullWidthLandscape(true, false, 2, 2f));
+    }
+
+    @Test public void experimentUsesFullRowsAndRestoresOrdinarySpansWhenPinching() {
+        list.setAdapter(null);
+        adapter = newAdapter();
+        adapter.setWideLandscapeRows(true);
+        list.setAdapter(adapter);
+        adapter.replace(java.util.Arrays.asList(item(100, .75f), item(101, 1f),
+                item(102, 2f), item(103, .75f), item(104, .75f)), false);
+        layout();
+        BunkrGalleryAdapter.Holder portrait = holder(0), landscape = holder(2);
+        assertNotNull(portrait);
+        assertNotNull(landscape);
+        assertFalse(((StaggeredGridLayoutManager.LayoutParams) portrait.itemView.getLayoutParams()).isFullSpan());
+        assertTrue(((StaggeredGridLayoutManager.LayoutParams) landscape.itemView.getLayoutParams()).isFullSpan());
+        assertTrue(landscape.itemView.getWidth() > portrait.itemView.getWidth() * 1.8f);
+        assertGeometry();
+        StaggeredGridLayoutManager grid = (StaggeredGridLayoutManager) list.getLayoutManager();
+        adapter.setGridColumns(3);
+        grid.setSpanCount(3);
+        layout();
+        assertFalse(((StaggeredGridLayoutManager.LayoutParams) holder(2).itemView.getLayoutParams()).isFullSpan());
+        assertGeometry();
+        adapter.setGridColumns(2);
+        grid.setSpanCount(2);
+        layout();
+        assertTrue(((StaggeredGridLayoutManager.LayoutParams) holder(2).itemView.getLayoutParams()).isFullSpan());
+        assertGeometry();
+    }
+
+    @Test public void lateLandscapeDecodeUpdatesSpanWithoutRebindingArtwork() throws Exception {
+        list.setAdapter(null);
+        adapter = newAdapter();
+        adapter.setWideLandscapeRows(true);
+        list.setAdapter(adapter);
+        adapter.replace(java.util.Arrays.asList(item(100, 0f), item(101, .75f), item(102, .75f)), false);
+        layout();
+        BunkrGalleryAdapter.Holder first = holder(0);
+        assertNotNull(first);
+        int generation = first.bindGeneration;
+        assertFalse(((StaggeredGridLayoutManager.LayoutParams) first.itemView.getLayoutParams()).isFullSpan());
+        java.lang.reflect.Method apply = BunkrGalleryAdapter.class.getDeclaredMethod("applyAspectRatio",
+                BunkrGalleryAdapter.Holder.class, NativeContentItem.class, android.graphics.drawable.Drawable.class);
+        apply.setAccessible(true);
+        apply.invoke(adapter, first, first.boundItem, new ColorDrawable() {
+            public int getIntrinsicWidth() { return 400; }
+            public int getIntrinsicHeight() { return 200; }
+        });
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        layout();
+        first = holder(0);
+        assertTrue(((StaggeredGridLayoutManager.LayoutParams) first.itemView.getLayoutParams()).isFullSpan());
+        assertEquals(generation, first.bindGeneration);
+        assertEquals(Math.round(first.itemView.getWidth() / 2f), first.itemView.getHeight());
+        assertGeometry();
+    }
+
     @Test public void artworkHasOnlyNarrowGuttersAndNoRoundedCardMask() {
         BunkrGalleryAdapter.Holder tile = adapter.onCreateViewHolder(list, 0);
         RecyclerView.LayoutParams params = (RecyclerView.LayoutParams) tile.itemView.getLayoutParams();

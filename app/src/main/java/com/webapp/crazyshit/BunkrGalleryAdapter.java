@@ -21,6 +21,7 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.core.view.ViewCompat;
 import androidx.recyclerview.widget.RecyclerView;
+import androidx.recyclerview.widget.StaggeredGridLayoutManager;
 
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.RequestBuilder;
@@ -449,6 +450,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
     private final Context context;
     private final Listener listener;
     private final boolean adaptiveAspectRatios;
+    private boolean wideLandscapeRows;
     private int gridColumns = 2;
     private RecyclerView previewViewport;
     private androidx.core.view.OneShotPreDrawListener pendingFavoriteMove;
@@ -688,6 +690,33 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         return items.size() + pendingTiles.size();
     }
 
+    /** Opt in only from the adaptive creator-gallery and mixed-album screens. */
+    void setWideLandscapeRows(boolean enabled) {
+        if (wideLandscapeRows == enabled) return;
+        wideLandscapeRows = enabled;
+        if (!items.isEmpty()) notifyItemRangeChanged(0, items.size(), PAYLOAD_OVERLAY_DENSITY);
+    }
+
+    static boolean fullWidthLandscape(boolean enabled, boolean adaptive, int columns, float ratio) {
+        // Nearly square artwork stays alongside its neighbors. Unknown ratios start single-span.
+        return enabled && adaptive && columns == 2 && Float.isFinite(ratio) && ratio >= 1.15f;
+    }
+
+    private boolean fullWidthLandscape(float ratio) {
+        return fullWidthLandscape(wideLandscapeRows, adaptiveAspectRatios, gridColumns, ratio);
+    }
+
+    private void applyTileSpan(Holder holder, float ratio) {
+        ViewGroup.LayoutParams raw = holder.tile.getLayoutParams();
+        if (!(raw instanceof StaggeredGridLayoutManager.LayoutParams)) return;
+        StaggeredGridLayoutManager.LayoutParams params = (StaggeredGridLayoutManager.LayoutParams) raw;
+        boolean full = fullWidthLandscape(ratio);
+        if (params.isFullSpan() != full) {
+            params.setFullSpan(full);
+            holder.tile.requestLayout();
+        }
+    }
+
     void setGridColumns(int columns) {
         int next = Math.max(1, columns);
         if (gridColumns == next) return;
@@ -749,7 +778,9 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
     public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
         AspectRatioFrameLayout tile = new AspectRatioFrameLayout(parent.getContext());
         tile.setBackgroundColor(Color.rgb(20, 20, 23));
-        RecyclerView.LayoutParams tileParams = new RecyclerView.LayoutParams(-1, -2);
+        RecyclerView.LayoutParams tileParams = wideLandscapeRows && adaptiveAspectRatios
+                ? new StaggeredGridLayoutManager.LayoutParams(-1, -2)
+                : new RecyclerView.LayoutParams(-1, -2);
         int gap = dp(parent, 1);
         // Artwork fills the tile; the narrow gutter is the only separator.
         tile.setClipToOutline(false);
@@ -929,10 +960,14 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         if (position >= items.size()) { onBindViewHolder(holder, position); return; }
         if (payloads.contains(PAYLOAD_FAVORITE)) {
             holder.favorite.setVisibility(favoriteUrls.contains(items.get(position).url) ? View.VISIBLE : View.GONE);
-            if (payloads.contains(PAYLOAD_OVERLAY_DENSITY)) applyOverlayDensity(holder);
+            if (payloads.contains(PAYLOAD_OVERLAY_DENSITY)) {
+                applyTileSpan(holder, holder.tile.aspectRatio);
+                applyOverlayDensity(holder);
+            }
             return;
         }
         if (!payloads.isEmpty() && payloads.contains(PAYLOAD_OVERLAY_DENSITY)) {
+            applyTileSpan(holder, holder.tile.aspectRatio);
             applyOverlayDensity(holder);
             return;
         }
@@ -951,6 +986,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
             holder.preparedFile=null;
             Glide.with(holder.image).clear(holder.image);
             holder.tile.setAspectRatio(1f);
+            applyTileSpan(holder, 1f);
             for (int i = 0; i < holder.tile.getChildCount(); i++)
                 holder.tile.getChildAt(i).setVisibility(View.GONE);
             holder.image.setVisibility(View.VISIBLE);
@@ -973,6 +1009,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
                 ? initialTileAspect(item.url, item.aspectRatioHint, cachedAspect,
                         EromeRepository.gridArtwork(item))
                 : 1f);
+        applyTileSpan(holder, holder.tile.aspectRatio);
         bindPlayBadge(holder, item);
         holder.gif.setVisibility(item.isGif() ? View.VISIBLE : View.GONE);
         applyOverlayDensity(holder);
@@ -1663,6 +1700,22 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         // A delayed decode changes this tile and its neighbors' layout coordinates.
         // An earlier favorite snapshot must not translate those new bounds.
         if (holder.tile.setAspectRatio(ratio)) stopFavoriteMoves();
+        // A late decode can reveal landscape artwork. Let RecyclerView invalidate the
+        // affected span assignment through a payload instead of mutating attached span
+        // bookkeeping during a layout pass or restarting the image request.
+        ViewGroup.LayoutParams raw = holder.tile.getLayoutParams();
+        if (raw instanceof StaggeredGridLayoutManager.LayoutParams
+                && ((StaggeredGridLayoutManager.LayoutParams) raw).isFullSpan() != fullWidthLandscape(ratio)) {
+            final int generation = holder.bindGeneration;
+            holder.tile.post(() -> {
+                if (generation != holder.bindGeneration || holder.boundItem != item) return;
+                int position = holder.getBindingAdapterPosition();
+                if (position != RecyclerView.NO_POSITION && position < items.size()
+                        && items.get(position) == item) {
+                    notifyItemChanged(position, PAYLOAD_OVERLAY_DENSITY);
+                }
+            });
+        }
     }
 
     static GlideUrl withHeaders(String imageUrl, String pageUrl) {

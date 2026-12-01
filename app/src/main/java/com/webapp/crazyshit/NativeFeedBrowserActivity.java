@@ -1479,6 +1479,8 @@ public class NativeFeedBrowserActivity extends Activity {
                 },
                 adaptiveAspectRatios
         );
+        galleryAdapter.setWideLandscapeRows(adaptiveAspectRatios && !creatorAvatarPickerMode
+                && (isCreatorGallery() || isMixedMediaAlbum()));
         if (galleryThumbnailPipeline == null) galleryThumbnailPipeline = new GalleryThumbnailPipeline(this);
         galleryAdapter.setThumbnailPipeline(galleryThumbnailPipeline);
         galleryAdapter.setPawchiveVideoPreviews(isCreatorGallery() && !creatorAvatarPickerMode
