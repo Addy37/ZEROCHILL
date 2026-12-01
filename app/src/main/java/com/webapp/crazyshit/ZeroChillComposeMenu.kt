@@ -257,5 +257,5 @@ internal fun Modifier.submenuEntrance(clock: State<Float>, index: Int, enabled: 
     else graphicsLayer {
         val progress = ZeroChillMotion.staggerProgress(clock.value, index)
         alpha = progress
-        translationY = 8.dp.toPx() * (1f - progress)
+        translationY = ZeroChillMotion.STAGGER_DISTANCE_DP.dp.toPx() * (1f - progress)
     }

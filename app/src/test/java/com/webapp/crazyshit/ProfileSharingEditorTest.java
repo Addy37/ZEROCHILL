@@ -115,6 +115,34 @@ public class ProfileSharingEditorTest {
         editor.load(false);
     }
 
+    @Test public void nestedPageEntrancePreservesControlStateAndCanBeCleared() {
+        Context context = editor.getContext();
+        context.getSharedPreferences("app_prefs", 0).edit().putBoolean("immersive_motion_enabled", true).commit();
+        org.junit.Assume.assumeTrue(ZeroChillMotion.animationsEnabled(context));
+        ProfileEditorPage page = new ProfileEditorPage(context, "Audience", () -> {}, true);
+        android.widget.LinearLayout group = new android.widget.LinearLayout(context);
+        group.setOrientation(android.widget.LinearLayout.VERTICAL);
+        page.body.addView(group);
+        page.entranceGroup(group);
+        View first = new View(context), second = new View(context);
+        group.addView(first);
+        group.addView(second);
+        second.setAlpha(.55f);
+        second.setEnabled(false);
+        page.playEntrance(false);
+        assertNotNull(first.getAnimation());
+        assertNotNull(second.getAnimation());
+        assertEquals(55L, second.getAnimation().getStartOffset());
+        assertEquals(.55f, second.getAlpha(), 0f);
+        assertFalse(second.isEnabled());
+        page.clearEntrance();
+        assertNull(first.getAnimation());
+        assertNull(second.getAnimation());
+        page.playEntrance(true);
+        assertNotNull(second.getAnimation());
+        page.clearEntrance();
+    }
+
     @Test public void collectionCardsPreviewWithoutPublishingAndRequireExplicitAction() {
         MediaCollectionStore.Group group = new MediaCollectionStore.Group("local", "Private picks", Collections.emptyList());
         showCollections(Collections.singletonList(new MediaCollectionStore.Preview(group, 1, Collections.emptyList())));

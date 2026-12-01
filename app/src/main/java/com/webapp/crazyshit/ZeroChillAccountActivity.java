@@ -771,12 +771,17 @@ public final class ZeroChillAccountActivity extends Activity {
 
     private void setEditorVisible(boolean visible) {
         if (visible && sharingEditor == null) return;
+        boolean opening = visible && editorHost.getVisibility() != View.VISIBLE;
+        if (!visible && editorHost.getChildCount() > 0 && editorHost.getChildAt(0) instanceof ProfileEditorPage)
+            ((ProfileEditorPage) editorHost.getChildAt(0)).clearEntrance();
         editingProfile = visible;
         editorHost.setVisibility(visible ? View.VISIBLE : View.GONE);
         profileShell.setVisibility(visible ? View.INVISIBLE : View.VISIBLE);
         if (visible) {
             androidx.core.view.ViewCompat.requestApplyInsets(editorHost);
             editorHost.getChildAt(0).requestFocus();
+            if (opening && editorHost.getChildAt(0) instanceof ProfileEditorPage)
+                ((ProfileEditorPage) editorHost.getChildAt(0)).playEntrance(false);
         }
         if (sharingEditor != null) sharingEditor.setEditing(visible);
         if (android.os.Build.VERSION.SDK_INT >= 33) {

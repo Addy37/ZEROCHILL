@@ -16,9 +16,13 @@ import androidx.core.view.ViewCompat;
 final class ProfileEditorPage extends LinearLayout {
     final LinearLayout body;
     private final LinearLayout footer;
+    private final java.util.ArrayList<LinearLayout> entranceGroups = new java.util.ArrayList<>();
+    private final java.util.ArrayList<View> animatedControls = new java.util.ArrayList<>();
+    private final boolean scrollBody;
 
     ProfileEditorPage(Context context, String title, Runnable back, boolean scroll) {
         super(context);
+        scrollBody = scroll;
         setOrientation(VERTICAL);
         setBackgroundColor(AppearanceTheme.background(context));
         setFocusableInTouchMode(true);
@@ -56,6 +60,46 @@ final class ProfileEditorPage extends LinearLayout {
         footer.setPadding(dp(16), dp(8), dp(16), dp(12));
         footer.setVisibility(GONE);
         addView(footer, new LayoutParams(-1, -2));
+    }
+
+    void entranceGroup(LinearLayout group) { entranceGroups.add(group); }
+
+    void clearEntrance() {
+        for (View view : animatedControls) view.clearAnimation();
+        animatedControls.clear();
+    }
+
+    void playEntrance(boolean returning) {
+        clearEntrance();
+        if (!ZeroChillMotion.animationsEnabled(getContext())) return;
+        for (int i = 0; i < body.getChildCount(); i++) {
+            View child = body.getChildAt(i);
+            // The non-scroll featured picker ends with a live, recycled grid.
+            // Animate its controls, not the grid itself.
+            if (!scrollBody && i == body.getChildCount() - 1) break;
+            if (child.getVisibility() != VISIBLE) continue;
+            if (entranceGroups.contains(child)) {
+                LinearLayout group = (LinearLayout) child;
+                for (int j = 0; j < group.getChildCount(); j++) {
+                    View row = group.getChildAt(j);
+                    if (row.getVisibility() == VISIBLE) animatedControls.add(row);
+                }
+            } else animatedControls.add(child);
+        }
+        if (footer.getVisibility() == VISIBLE) {
+            // Reserve one slot for the action area without extending the cascade indefinitely.
+            while (animatedControls.size() >= ZeroChillMotion.STAGGER_MAX)
+                animatedControls.remove(animatedControls.size() - 1);
+            animatedControls.add(footer);
+        }
+        while (animatedControls.size() > ZeroChillMotion.STAGGER_MAX)
+            animatedControls.remove(animatedControls.size() - 1);
+        ZeroChillMotion.staggerEntrance(returning, animatedControls.toArray(new View[0]));
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        clearEntrance();
+        super.onDetachedFromWindow();
     }
 
     TextView action(String label, int accent, boolean primary, Runnable click) {

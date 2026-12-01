@@ -87,10 +87,10 @@ public final class MoreMenuLayoutTest {
 
     @Test public void staggerIsBoundedAndRespectsDisabledMotion() {
         assertEquals(0f, ZeroChillMotion.staggerProgress(0f, 0), 0f);
-        assertEquals(0f, ZeroChillMotion.staggerProgress(24f, 1), 0f);
-        assertTrue(ZeroChillMotion.staggerProgress(24f, 0) > 0f);
-        assertEquals(348, ZeroChillMotion.staggerDuration(100));
-        assertEquals(1f, ZeroChillMotion.staggerProgress(348f, 7), 0f);
+        assertEquals(0f, ZeroChillMotion.staggerProgress(55f, 1), 0f);
+        assertTrue(ZeroChillMotion.staggerProgress(55f, 0) > 0f);
+        assertEquals(685, ZeroChillMotion.staggerDuration(100));
+        assertEquals(1f, ZeroChillMotion.staggerProgress(685f, 7), 0f);
         assertEquals(1f, ZeroChillMotion.staggerProgress(0f, 8), 0f);
         try (var host = Robolectric.buildActivity(Activity.class).setup()) {
             Activity activity = host.get();

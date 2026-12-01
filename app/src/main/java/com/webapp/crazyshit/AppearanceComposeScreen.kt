@@ -150,9 +150,11 @@ object AppearanceComposeScreen {
                 onSurface = Ink,
             ),
         ) {
+            val motion = state.motion && ZeroChillMotion.animationsEnabled(activity)
+            val entrance = rememberSubmenuEntrance(motion && !focusHaptics, 4)
             SettingsComposeScreen.OneHandedPage("Appearance", "Colors, glass and motion",
                 R.drawable.ic_more_view_style, accent, onBack = { activity.finish() }) {
-                Panel {
+                Panel(Modifier.submenuEntrance(entrance, 0, motion && !focusHaptics)) {
                     Heading("Colors", "OLED black stays fixed. Pick your accent.")
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -186,7 +188,7 @@ object AppearanceComposeScreen {
                 }
 
                 Spacer(Modifier.height(12.dp))
-                Panel {
+                Panel(Modifier.submenuEntrance(entrance, 1, motion && !focusHaptics)) {
                     Heading("Liquid glass", "Fine-tune the existing OG effects")
                     listOf(
                         listOf(AppearanceTheme.GlassPreset.OFF, AppearanceTheme.GlassPreset.FAST),
@@ -250,7 +252,7 @@ object AppearanceComposeScreen {
                 }
 
                 Spacer(Modifier.height(12.dp))
-                Panel {
+                Panel(Modifier.submenuEntrance(entrance, 2, motion && !focusHaptics)) {
                     Heading("Motion & feedback", "Customize animations and touch feedback")
                     Toggle("Animations", "Respects Android reduced motion", state.motion, true, accent) {
                         AppearanceTheme.prefs(activity).edit()
@@ -297,9 +299,9 @@ object AppearanceComposeScreen {
     }
 
     @Composable
-    private fun Panel(content: @Composable ColumnScope.() -> Unit) {
+    private fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
         Card(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = Surface),
             border = BorderStroke(1.dp, Stroke),
             shape = RoundedCornerShape(20.dp),

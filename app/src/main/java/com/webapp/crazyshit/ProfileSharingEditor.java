@@ -486,6 +486,7 @@ final class ProfileSharingEditor extends LinearLayout {
         LinearLayout options = new LinearLayout(host);
         options.setOrientation(VERTICAL);
         page.body.addView(options);
+        page.entranceGroup(options);
         TextView save = page.action("Save audience", accent(), true, () -> {
             if (selected[0] == null || selected[0] == original) back();
             else savePrivacy(section.key, selected[0].key, this::back);
@@ -752,6 +753,7 @@ final class ProfileSharingEditor extends LinearLayout {
             menu = new FrameLayout(host);
             Window window = windowDialog.getWindow();
             window.setBackgroundDrawableResource(android.R.color.transparent);
+            window.setWindowAnimations(ZeroChillMotion.animationsEnabled(host) ? R.style.Animation_ZeroChill_ProfilePage : 0);
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                     | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
             menu.setBackgroundColor(AppearanceTheme.background(host));
@@ -769,11 +771,11 @@ final class ProfileSharingEditor extends LinearLayout {
             windowDialog.setOnDismissListener(ignored -> {
                 if (dialog == windowDialog) clearMenu();
             });
-            showTop();
+            showTop(false);
             windowDialog.show();
             window.setLayout(-1, -1);
             ViewCompat.requestApplyInsets(menu);
-        } else showTop();
+        } else showTop(false);
     }
 
     private void back() {
@@ -781,15 +783,16 @@ final class ProfileSharingEditor extends LinearLayout {
             close();
         } else {
             pages.pop();
-            showTop();
+            showTop(true);
         }
     }
 
-    private void showTop() {
+    private void showTop(boolean returning) {
         menu.removeAllViews();
         ProfileEditorPage page = pages.peek();
         menu.addView(page, new FrameLayout.LayoutParams(-1, -1));
         page.requestFocus();
+        page.playEntrance(returning);
     }
 
     private void saveStyle(Map<String, Object> changes, String message, boolean refreshDisclosure) {

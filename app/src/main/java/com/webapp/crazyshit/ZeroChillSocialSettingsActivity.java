@@ -118,7 +118,10 @@ public final class ZeroChillSocialSettingsActivity extends Activity {
                         if (!valid(request)) return;
                         progress.setVisibility(View.GONE);
                         if (error != null) showError(error, this::refresh);
-                        else renderBlocked(users == null ? new ArrayList<>() : users, request);
+                        else {
+                            renderBlocked(users == null ? new ArrayList<>() : users, request);
+                            ZeroChillMotion.staggerChildren(content, 0);
+                        }
                     }));
         } else {
             ZeroChillNotificationPreferences.load(this, (values, error) ->
@@ -126,7 +129,10 @@ public final class ZeroChillSocialSettingsActivity extends Activity {
                         if (!valid(request)) return;
                         progress.setVisibility(View.GONE);
                         if (error != null) showError(error, this::refresh);
-                        else renderPreferences(values);
+                        else {
+                            renderPreferences(values);
+                            ZeroChillMotion.staggerChildren(content, 0);
+                        }
                     }));
         }
     }

@@ -18,8 +18,9 @@ final class ZeroChillMotion {
     static final PathInterpolator EASE_OUT = new PathInterpolator(0.2f, 0f, 0f, 1f);
 
     static final int STAGGER_MAX = 8;
-    static final int STAGGER_STEP_MS = 24;
-    static final int STAGGER_ROW_MS = 180;
+    static final int STAGGER_STEP_MS = 55;
+    static final int STAGGER_ROW_MS = 300;
+    static final int STAGGER_DISTANCE_DP = 14;
 
     private ZeroChillMotion() {}
 
@@ -30,8 +31,7 @@ final class ZeroChillMotion {
     static float staggerProgress(float elapsed, int index) {
         if (index < 0 || index >= STAGGER_MAX) return 1f;
         float t = Math.max(0f, Math.min(1f, (elapsed - index * STAGGER_STEP_MS) / STAGGER_ROW_MS));
-        float remaining = 1f - t;
-        return 1f - remaining * remaining * remaining;
+        return t * t * (3f - 2f * t);
     }
 
     /** Only animate a bounded number of static controls, never recycled media tiles. */
@@ -45,37 +45,25 @@ final class ZeroChillMotion {
         staggerEntrance(views.toArray(new View[0]));
     }
 
-    static void staggerEntrance(View... views) {
+    static void staggerEntrance(View... views) { staggerEntrance(false, views); }
+
+    static void staggerEntrance(boolean returning, View... views) {
         int index = 0;
         for (View view : views) {
             if (view == null || view.getVisibility() != View.VISIBLE || !animationsEnabled(view.getContext())) continue;
             if (index == STAGGER_MAX) break;
-            final float alpha = view.getAlpha(), y = view.getTranslationY();
-            final float distance = 8f * view.getResources().getDisplayMetrics().density;
-            final ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
-            animator.setDuration(STAGGER_ROW_MS);
-            animator.setStartDelay(index++ * STAGGER_STEP_MS);
-            animator.setInterpolator(EASE_OUT);
-            View.OnAttachStateChangeListener attachment = new View.OnAttachStateChangeListener() {
-                @Override public void onViewAttachedToWindow(View v) {}
-                @Override public void onViewDetachedFromWindow(View v) { animator.cancel(); }
-            };
-            animator.addListener(new AnimatorListenerAdapter() {
-                @Override public void onAnimationEnd(Animator animation) {
-                    view.removeOnAttachStateChangeListener(attachment);
-                    view.setAlpha(alpha);
-                    view.setTranslationY(y);
-                }
-            });
-            view.addOnAttachStateChangeListener(attachment);
-            view.setAlpha(0f);
-            view.setTranslationY(y + distance);
-            animator.addUpdateListener(frame -> {
-                float progress = (float) frame.getAnimatedValue();
-                view.setAlpha(alpha * progress);
-                view.setTranslationY(y + distance * (1f - progress));
-            });
-            animator.start();
+            // A transient drawing transform never overwrites enabled/disabled
+            // alpha or layout properties when asynchronous controls update.
+            float distance = STAGGER_DISTANCE_DP * view.getResources().getDisplayMetrics().density;
+            android.view.animation.AnimationSet motion = new android.view.animation.AnimationSet(true);
+            motion.addAnimation(new android.view.animation.AlphaAnimation(0f, 1f));
+            motion.addAnimation(new android.view.animation.TranslateAnimation(0f, 0f, returning ? -distance : distance, 0f));
+            motion.setDuration(STAGGER_ROW_MS);
+            motion.setStartOffset(index++ * STAGGER_STEP_MS);
+            motion.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+            motion.setFillBefore(true);
+            motion.setFillAfter(false);
+            view.startAnimation(motion);
         }
     }
 

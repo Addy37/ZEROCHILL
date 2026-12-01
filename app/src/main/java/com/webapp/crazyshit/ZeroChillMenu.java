@@ -102,6 +102,7 @@ final class ZeroChillMenu {
         };
         popup.setOnDismissListener(cleanup::run);
         popup.setElevation(dp(12));
+        if (ZeroChillMotion.animationsEnabled(context)) popup.setAnimationStyle(R.style.Animation_ZeroChill_Menu);
         activePopup=popup;
         for (int index = 0; index < menu.size(); index++) {
             MenuItem item = menu.getItem(index);

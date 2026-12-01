@@ -195,7 +195,7 @@ final class LandscapeMoreDialog {
             panel.setPivotX(panelWidth);
             panel.setPivotY(0f);
             panel.animate().alpha(1f).scaleX(1f).scaleY(1f)
-                    .setDuration(ZeroChillMotion.duration(activity, ZeroChillMotion.QUICK_MS))
+                    .setDuration(ZeroChillMotion.duration(activity, 260L))
                     .setInterpolator(ZeroChillMotion.EASE_OUT).start();
         }
         ZeroChillMotion.staggerChildren(content, 0);
