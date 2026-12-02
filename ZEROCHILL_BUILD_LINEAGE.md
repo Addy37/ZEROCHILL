@@ -2,6 +2,19 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7 Beta 37 shared video gallery playback
+
+Continues owner-approved Beta 36 source `4639ff5e2faa2fa9a43089b6ca8b784c40c1777b`
+on PR #516, version `7.7.0-beta.37` / `7006937`. Shared clips use the existing
+account-scoped gallery player with one item, starting at the beginning.
+The original page identity, artwork and recipient-resolved stream/referer
+stay in the transient session; existing comment-notification routing and
+message cards are unchanged. No backend, source configuration, package,
+signing or persistence schema changes. Signed upgrade gates use stable 7.6.0
+and exact Beta 36 run 46882096906, artifact 15604896042. Beta 36 passed all
+three Android jobs and owner phone acceptance; its separate eFukt source
+contract audit failed. Beta 37 CI and phone acceptance pending.
+
 ## ZEROCHILL 7.7 Beta 36 share recipient polish
 
 Continues Beta 35 source `2b23040783dae5911d39bce4ced5c7ef0bf45a7d` on PR #516,
