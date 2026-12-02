@@ -27,8 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 65
     env:
-      APP_VERSION_NAME: '7.7.0-beta.35'
-      APP_VERSION_CODE: '7006935'
+      APP_VERSION_NAME: '7.7.0-beta.36'
+      APP_VERSION_CODE: '7006936'
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
       ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref }}
       ZEROCHILL_V7_TRAFFIC: 'true'
@@ -103,7 +103,7 @@ jobs:
             --tests '*LibraryCollectionTest' \
             --tests '*LibraryProfileTest' \
             --tests '*MediaCollectionStoreTest' \
-            --tests '*SocialContentNavigationTest' \
+            --tests '*SocialContentNavigationTest' --tests '*SocialShareRecipientsViewTest' \
             --tests '*GalleryIndexRecoveryTest' \
             --tests '*GalleryIndexQueueTest' --tests '*SmartCache*Test' \
             --tests '*PreparedGalleryIntegrityTest' --tests '*CreatorGalleryIdentityIntegrationTest' \
@@ -184,36 +184,36 @@ jobs:
             --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
             --source-sha "$ZEROCHILL_SOURCE_SHA" --source-branch "$ZEROCHILL_SOURCE_BRANCH" \
             --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" \
-            --previous-version 7.6.0 --previous-code 7006000 --approved-code 7006934 --output candidate/VALIDATION.json
+            --previous-version 7.6.0 --previous-code 7006000 --approved-code 7006935 --output candidate/VALIDATION.json
           cp "$RUNNER_TEMP/BUILD_LINEAGE.txt" candidate/
           (cd candidate && sha256sum *.apk > SHA256SUMS.txt)
           printf 'CANDIDATE_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$apk" >> "$GITHUB_ENV"
-      - name: Confirm the exact Beta 34 artifact
+      - name: Confirm the exact Beta 35 artifact
         if: matrix.variant == 'signed'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/Addy37/ZEROCHILL/actions/artifacts/15568341081 \
-            --jq '.workflow_run.id == 46804531550 and .workflow_run.head_sha == "4aa2810c61de0480e000cc52ca53d93816b0f588" and .digest == "sha256:6396c6f2fef83e79499c04c168547b480a87c37884f238d649cc70135efa76f9" and (.expired | not)' |
+          gh api repos/Addy37/ZEROCHILL/actions/artifacts/15571752353 \
+            --jq '.workflow_run.id == 46811419365 and .workflow_run.head_sha == "2b23040783dae5911d39bce4ced5c7ef0bf45a7d" and .digest == "sha256:a3dadcdf1ad1ba4081e7d225ee1ea016ffcbe06adcdaae9a6e4399fcc8887406" and (.expired | not)' |
             grep -Fx true
       - uses: actions/download-artifact@v4
         if: matrix.variant == 'signed'
         with:
           repository: ${{ github.repository }}
-          run-id: '46804531550'
+          run-id: '46811419365'
           github-token: ${{ github.token }}
-          artifact-ids: '15568341081'
-          path: beta34
+          artifact-ids: '15571752353'
+          path: beta35
           merge-multiple: true
-      - name: Verify the Beta 34 upgrade baseline
+      - name: Verify the Beta 35 upgrade baseline
         if: matrix.variant == 'signed'
         run: |
           set -euo pipefail
-          test -s beta34/SHA256SUMS.txt
-          (cd beta34 && sha256sum -c SHA256SUMS.txt)
-          mapfile -t apks < <(find beta34 -maxdepth 1 -type f -name '*.apk')
+          test -s beta35/SHA256SUMS.txt
+          (cd beta35 && sha256sum -c SHA256SUMS.txt)
+          mapfile -t apks < <(find beta35 -maxdepth 1 -type f -name '*.apk')
           test "${#apks[@]}" -eq 1
-          printf 'BETA34_APK=%s/%s\n' "$GITHUB_WORKSPACE" "${apks[0]}" >> "$GITHUB_ENV"
+          printf 'BETA35_APK=%s/%s\n' "$GITHUB_WORKSPACE" "${apks[0]}" >> "$GITHUB_ENV"
       - name: Enable Android emulator acceleration
         if: matrix.variant == 'signed'
         run: |
@@ -234,7 +234,7 @@ jobs:
             if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 5))"; fi
           done
           exit 1
-      - name: Check installation over the signed 7.6.0 and Beta 34 APKs
+      - name: Check installation over the signed 7.6.0 and Beta 35 APKs
         if: matrix.variant == 'signed'
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
@@ -249,7 +249,7 @@ jobs:
             adb shell wm density 315
             python3 tools/verify_release_upgrade.py --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7006000 --disable-emulator-launcher --output upgrade-results/stable
             adb uninstall com.addy37.crazyshitunofficial
-            python3 tools/verify_release_upgrade.py --previous "$BETA34_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7006934 --disable-emulator-launcher --smart-cache-fixture --output upgrade-results/beta34
+            python3 tools/verify_release_upgrade.py --previous "$BETA35_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7006935 --disable-emulator-launcher --smart-cache-fixture --output upgrade-results/beta35
             python3 tools/capture_beta_ui_audit.py --output audit-results || touch audit-results/SMOKE_FAILED
       - name: Upload the signed phone-test beta
         if: matrix.variant == 'signed'
