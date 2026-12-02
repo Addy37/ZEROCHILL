@@ -40,6 +40,15 @@ public class SocialContentNavigationTest {
         assertTrue(SocialContentNavigator.isImageMedia("https://cdn.example/42.webp"));
         assertFalse(SocialContentNavigator.isImageMedia("https://cdn.example/42.mp4?token=abc"));
     }
+    @Test public void repeatedVideoSharesHaveDistinctStableTransitionIdentities() {
+        String first = GalleryMediaTransition.messageTransitionName("message-one");
+        String second = GalleryMediaTransition.messageTransitionName("message-two");
+        org.junit.Assert.assertTrue(first.startsWith("zerochill_gallery_media_"));
+        org.junit.Assert.assertEquals(first, GalleryMediaTransition.messageTransitionName("message-one"));
+        org.junit.Assert.assertNotEquals(first, second);
+        org.junit.Assert.assertEquals("", GalleryMediaTransition.messageTransitionName(""));
+    }
+
     @Test public void sharedVideoUsesSingleAccountScopedGalleryAndResolvedReferer() {
         android.app.Activity host = org.robolectric.Robolectric.buildActivity(android.app.Activity.class).setup().get();
         String url = "https://crazyshit.com/cnt/medias/123/clip";
@@ -60,6 +69,7 @@ public class SocialContentNavigationTest {
             org.junit.Assert.assertEquals(0L, intent.getLongExtra(PlayerActivity.EXTRA_START_POSITION, -1L));
             org.junit.Assert.assertEquals(0, intent.getFlags());
             org.junit.Assert.assertFalse(intent.hasExtra(LibraryPlayback.EXTRA_ENRICH_ALBUM));
+            org.junit.Assert.assertTrue(intent.getBooleanExtra(BunkrGalleryActivity.EXTRA_SHARED_MESSAGE_VIDEO, false));
             BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.snapshot(id);
             org.junit.Assert.assertNotNull(snapshot);
             org.junit.Assert.assertEquals(1, snapshot.items.size());
