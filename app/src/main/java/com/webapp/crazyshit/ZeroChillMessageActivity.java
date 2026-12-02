@@ -110,6 +110,8 @@ public final class ZeroChillMessageActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        GalleryMediaTransition.requestWindowFeature(this);
+        GalleryMediaTransition.configureSource(this);
         ZeroChillUi.applySystemBars(this);
         partnerId = clean(getIntent().getStringExtra(EXTRA_USER_ID));
         if (partnerId.isEmpty() || !ZeroChillAccountRepository.hasStoredSession(this)) {
@@ -1119,7 +1121,7 @@ public final class ZeroChillMessageActivity extends Activity {
                 ZeroChillVideoCard.bind(ZeroChillMessageActivity.this, holder.body, "");
                 linkMessageText(holder.body, item.sharedNote, accent);
             }
-            holder.sharedVideo.bind(item.sharedVideo, bodyWidth);
+            holder.sharedVideo.bind(item.sharedVideo, bodyWidth, item.id);
             if (item.sharedVideo != null) holder.sharedVideo.setOnLongClickListener(v -> {
                 showReactions(holder.bubble, item);
                 return true;
