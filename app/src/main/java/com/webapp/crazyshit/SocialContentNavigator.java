@@ -122,10 +122,27 @@ final class SocialContentNavigator {
                             ZeroChillToast.LENGTH_LONG).show();
                     return;
                 }
-                activity.startActivity(playerIntent(activity, resolved, video.pageUrl, video.title,
-                        video.source, video.thumbnailUrl));
+                activity.startActivity(sharedGalleryIntent(activity, account, video, resolved));
             });
         });
+    }
+
+    /** Reuse the private, in-memory profile viewer lane for a single shared clip.
+     * The recipient's resolved stream is retained only in that session. */
+    static Intent sharedGalleryIntent(Activity activity, String account, SocialVideoReference video,
+                                      CrazyShitRepository.StreamInfo resolved) {
+        NativeContentItem item = new NativeContentItem(NativeContentItem.KIND_MEDIA,
+                video.title, video.pageUrl, video.thumbnailUrl, "", "", "");
+        String gallery = BunkrGallerySessionStore.create(video.title, "");
+        BunkrGallerySessionStore.replace(gallery, java.util.Collections.singletonList(item), 1, true);
+        BunkrGallerySessionStore.setResolvedVideo(gallery, item.url, resolved.mediaUrl,
+                resolved.requestReferer);
+        return new Intent(activity, BunkrGalleryActivity.class)
+                .putExtra(BunkrGalleryActivity.EXTRA_SESSION_ID, gallery)
+                .putExtra(BunkrGalleryActivity.EXTRA_TITLE, video.title)
+                .putExtra(BunkrGalleryActivity.EXTRA_INITIAL_URL, item.url)
+                .putExtra(PlayerActivity.EXTRA_START_POSITION, 0L)
+                .putExtra(ProfileMediaViewer.ACCOUNT, account);
     }
 
     private static Intent playerIntent(Activity activity, CrazyShitRepository.StreamInfo stream,
