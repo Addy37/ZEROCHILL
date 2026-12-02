@@ -32,7 +32,7 @@ final class GalleryIndexNotifications {
     private static List<JSONObject> latest=new ArrayList<>();
     private static JSONObject terminal;
     private static ScheduledFuture<?> scheduled;
-    private static boolean lastActive,lastPaused,cleanup,requestPaused,requestActive,requestKnown;
+    private static boolean lastActive,lastPaused,cleanup,requestPaused,requestActive,requestKnown,urgent;
     private static long lastPost=-1;
     private static String lastBatch="",lastSignature="";
     private GalleryIndexNotifications(){}
@@ -96,7 +96,7 @@ final class GalleryIndexNotifications {
             if(changed!=null&&!GalleryIndexWorker.active(changed))terminal=changed;
             if(changed==null)cleanup=true;
             boolean major=!requestKnown||active!=requestActive||paused!=requestPaused;
-            requestKnown=true;requestActive=active;requestPaused=paused;
+            requestKnown=true;requestActive=active;requestPaused=paused;urgent|=major;
             if(scheduled!=null&&!scheduled.isDone()){
                 if(!major)return;
                 scheduled.cancel(false);
@@ -108,6 +108,11 @@ final class GalleryIndexNotifications {
     private static void publish(Context c){
         List<JSONObject> records;JSONObject changed;boolean reconcile;
         synchronized(LOCK){
+            long now=SystemClock.elapsedRealtime();
+            long delay=SmartCacheNotificationCadence.delay(now,lastPost,urgent);
+            if(delay>0){scheduled=IO.schedule(()->publish(c),delay,TimeUnit.MILLISECONDS);return;}
+            // Reserve the cadence before releasing the lock, even if the summary is unchanged.
+            lastPost=now;urgent=false;
             scheduled=null;records=latest;changed=terminal;terminal=null;reconcile=cleanup;cleanup=false;
         }
         try{
@@ -116,19 +121,13 @@ final class GalleryIndexNotifications {
             SmartCacheBatch.Snapshot batch=SmartCacheBatch.snapshot(c);
             boolean batchActive=batch!=null&&!batch.stopped&&batch.pending+batch.running>0;
             SmartCacheNotificationState state=new SmartCacheNotificationState();
-            boolean[] occupied=new boolean[GalleryIndexQueue.MAX_ACTIVE];
             ArrayList<JSONObject> running=new ArrayList<>();
             for(JSONObject task:records){
                 String status=task.optString("status");
                 state.add(status,task.optString("detail"),task.optBoolean("refreshPending"),task.optInt("items"),task.optInt("ready"),task.optInt("total"));
-                int lane=task.optInt("lane",-1);
-                if(lane>=0&&lane<occupied.length&&GalleryIndexWorker.active(task))occupied[lane]=true;
                 if(SmartCacheNotificationState.running(status)&&(!batchActive||batch.id.equals(task.optString("batchId"))))running.add(task);
             }
-            if(reconcile)for(android.service.notification.StatusBarNotification posted:manager.getActiveNotifications()){
-                int lane=posted.getId()-SUMMARY_ID-1;
-                if(lane>=0&&lane<occupied.length&&!occupied[lane])manager.cancel(posted.getId());
-            }
+            if(reconcile)GalleryIndexWorker.cleanupNotificationLanes(c,manager,SUMMARY_ID);
             boolean active=state.active>0||batchActive;
             if(active){
                 String heading=paused?"Smart Cache paused":batchActive?
@@ -164,7 +163,7 @@ final class GalleryIndexNotifications {
                             .setContentText(label+" · "+counts).setStyle(expanded).setOngoing(true);
                     if(!paused)b.setProgress(max,progress,indeterminate);
                     actions(c,b,paused,batchId);manager.notify(SUMMARY_ID,b.build());
-                    lastSignature=signature.toString();markPosted();
+                    lastSignature=signature.toString();
                 }
                 lastBatch=batchId;lastActive=true;lastPaused=paused;
             }else{
@@ -184,9 +183,8 @@ final class GalleryIndexNotifications {
                 manager.notify(SUMMARY_ID,builder(c).setGroupSummary(true).setContentTitle(heading).setContentText(detail)
                         .setStyle(new NotificationCompat.BigTextStyle().bigText(detail)).setAutoCancel(true).setOngoing(false)
                         .addAction(0,"Dashboard",open(c)).build());
-                lastActive=false;lastBatch="";lastSignature="";markPosted();
+                lastActive=false;lastBatch="";lastSignature="";
             }
         }catch(RuntimeException ignored){/* Notification permission or platform limitations. */}
     }
-    private static void markPosted(){synchronized(LOCK){lastPost=SystemClock.elapsedRealtime();}}
 }

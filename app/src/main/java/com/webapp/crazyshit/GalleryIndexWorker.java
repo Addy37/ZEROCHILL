@@ -420,6 +420,19 @@ public final class GalleryIndexWorker extends Worker {
     }
 
     private static final ScheduledExecutorService NOTIFICATION_IO=Executors.newSingleThreadScheduledExecutor();
+    static void cleanupNotificationLanes(Context context,android.app.NotificationManager manager,int summaryId){
+        synchronized(LOCK){
+            boolean[] occupied=new boolean[GalleryIndexQueue.MAX_ACTIVE];
+            for(JSONObject task:records(context)){
+                int lane=task.optInt("lane",-1);
+                if(lane>=0&&lane<occupied.length&&active(task))occupied[lane]=true;
+            }
+            for(android.service.notification.StatusBarNotification posted:manager.getActiveNotifications()){
+                int lane=posted.getId()-summaryId-1;
+                if(lane>=0&&lane<occupied.length&&!occupied[lane])manager.cancel(posted.getId());
+            }
+        }
+    }
     static void reconcileNotifications(Context context){
         synchronized(LOCK){GalleryIndexNotifications.update(context,null,records(context));}
     }
