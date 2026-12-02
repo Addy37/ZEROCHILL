@@ -55,6 +55,16 @@ public class SocialContentNavigationTest {
                 > GalleryMediaTransition.MESSAGE_RETURN_MS);
     }
 
+    @Test public void legacyActivityRetirementOnlyRevokesExistingDisclosures() {
+        org.junit.Assert.assertTrue(ProfileSharingEditor.legacyActivityToDisable(false, false, false, false).isEmpty());
+        java.util.Map<String, Object> changes = ProfileSharingEditor.legacyActivityToDisable(true, false, true, true);
+        org.junit.Assert.assertEquals(3, changes.size());
+        org.junit.Assert.assertEquals(Boolean.FALSE, changes.get("show_comments"));
+        org.junit.Assert.assertEquals(Boolean.FALSE, changes.get("show_favorite_creators"));
+        org.junit.Assert.assertEquals(Boolean.FALSE, changes.get("share_mutual_creators"));
+        org.junit.Assert.assertFalse(changes.containsKey("show_reactions"));
+    }
+
     @Test public void sharedReturnPixelsAreIndependentAndBounded() {
         android.graphics.Bitmap source = android.graphics.Bitmap.createBitmap(1000, 500,
                 android.graphics.Bitmap.Config.ARGB_8888);

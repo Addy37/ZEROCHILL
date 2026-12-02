@@ -41,7 +41,7 @@ final class ProfileSharingEditor extends LinearLayout {
     private static final ExecutorService LOCAL_READS = Executors.newSingleThreadExecutor();
 
     private enum Section {
-        CREATORS("creators", "Creators", "Favorite creators, featured picks and mutual favorites", ProfileGlyph.Kind.CREATORS),
+        CREATORS("creators", "Creators", "Who can see your favorite creators", ProfileGlyph.Kind.CREATORS),
         LIKED("liked", "Liked videos", "Videos shown in your Liked tab", ProfileGlyph.Kind.LIKED),
         SAVED("saved", "Saved videos", "Synced Watch Later bookmarks", ProfileGlyph.Kind.SAVED),
         COLLECTIONS("collections", "Collections", "Video collections you publish to your profile", ProfileGlyph.Kind.COLLECTIONS),
@@ -127,7 +127,8 @@ final class ProfileSharingEditor extends LinearLayout {
     }
 
     private void restoreFeatured() {
-        if (featuredDraft != null && profile != null && editing && !working) loadFeaturedChoices();
+        // A draft from an older installation must not reopen the retired picker.
+        featuredDraft = null;
     }
 
     void setMemberState(MemberProfileRepository.State state, Runnable onChanged) {
@@ -197,8 +198,6 @@ final class ProfileSharingEditor extends LinearLayout {
                 this::showAccentChoices);
 
         heading("Sharing and privacy");
-        addMenu("Featured creators", profile.featuredCreators.size() + "/" + ProfileFeaturedPicker.LIMIT + " selected",
-                ProfileGlyph.Kind.CREATORS, this::loadFeaturedChoices);
         int count = profile.sharedCollections.size();
         addMenu("Shared collections", count == 0 ? "Preview and share Library collections" : count + " published",
                 ProfileGlyph.Kind.COLLECTIONS, this::loadCollectionChoices);
@@ -208,8 +207,14 @@ final class ProfileSharingEditor extends LinearLayout {
             addMenu("Bookmark sync", bookmarkSync ? "On · Watch Later syncs to your account" : "Off",
                     ProfileGlyph.Kind.SAVED, this::showBookmarkSync);
         }
-        addMenu("Activity and mutual creators", "Manage profile counts and mutual favorites", ProfileGlyph.Kind.PUBLIC,
-                this::showVisibilityChoices);
+        if (visibility == null && !legacyActivityToDisable(profile.commentCount != null,
+                profile.reactionCount != null, profile.favoriteCreatorCount != null,
+                profile.shareMutualCreators).isEmpty()) {
+            // A legacy server or temporarily unavailable privacy state must not
+            // strand an existing disclosure choice without a way to revoke it.
+            addMenu("Previously shared activity", "Turn off old profile activity sharing",
+                    ProfileGlyph.Kind.LOCK, this::showLegacyActivity);
+        }
     }
 
     private void showPhotoFallback(String message) {
@@ -425,31 +430,25 @@ final class ProfileSharingEditor extends LinearLayout {
         }
     }
 
-    private void showVisibilityChoices() {
-        boolean[] original = {profile.commentCount != null, profile.reactionCount != null,
-                profile.favoriteCreatorCount != null, profile.shareMutualCreators};
-        boolean[] checked = original.clone();
-        String[] fields = {"show_comments", "show_reactions", "show_favorite_creators", "share_mutual_creators"};
-        String[] titles = {"Comment count", "Reaction count", "Favorite creator count", "Mutual favorite creators"};
-        ProfileEditorPage page = page("Profile activity");
-        page.describe("Choose which counts and mutual creator highlights appear on your profile.");
-        for (int i = 0; i < fields.length; i++) {
-            final int index = i;
-            ZeroChillCheckBox box = new ZeroChillCheckBox(host);
-            box.setText(titles[i]);
-            box.setMinimumHeight(dp(52));
-            box.setTextColor(AppearanceTheme.primaryText(host));
-            box.setChecked(checked[i]);
-            box.setOnCheckedChangeListener((button, value) -> checked[index] = value);
-            ProfilePresentation.add(page.body, box, 6);
-        }
-        page.action("Save activity", accent(), true, () -> {
-            Map<String, Object> changes = new LinkedHashMap<>();
-            for (int i = 0; i < fields.length; i++) {
-                if (original[i] != checked[i]) changes.put(fields[i], checked[i]);
-            }
+    static Map<String, Object> legacyActivityToDisable(boolean comments, boolean reactions,
+            boolean creators, boolean mutual) {
+        Map<String, Object> changes = new LinkedHashMap<>();
+        if (comments) changes.put("show_comments", false);
+        if (reactions) changes.put("show_reactions", false);
+        if (creators) changes.put("show_favorite_creators", false);
+        if (mutual) changes.put("share_mutual_creators", false);
+        return changes;
+    }
+
+    private void showLegacyActivity() {
+        Map<String, Object> changes = legacyActivityToDisable(profile.commentCount != null,
+                profile.reactionCount != null, profile.favoriteCreatorCount != null,
+                profile.shareMutualCreators);
+        ProfileEditorPage page = page("Previously shared activity");
+        page.describe("Older ZEROCHILL versions may still show activity counts or mutual favorite creators you previously shared. Turn off those disclosures without changing your new profile audiences.");
+        page.action("Stop sharing old activity", accent(), true, () -> {
             close();
-            saveStyle(changes, "Couldn't update profile visibility.", true);
+            saveStyle(changes, "Couldn't turn off old activity sharing.", true);
         });
         push(page);
     }
@@ -465,6 +464,12 @@ final class ProfileSharingEditor extends LinearLayout {
                         section.icon, "›", false, () -> {
                             if (!working && canOpen() && visibility != null) showAudience(section);
                         }), 8);
+            }
+            if (!legacyActivityToDisable(profile.commentCount != null, profile.reactionCount != null,
+                    profile.favoriteCreatorCount != null, profile.shareMutualCreators).isEmpty()) {
+                ProfilePresentation.add(page.body, row("Previously shared activity",
+                        "Turn off old profile activity sharing", ProfileGlyph.Kind.LOCK,
+                        "›", false, () -> { if (!working && canOpen()) showLegacyActivity(); }), 8);
             }
         };
         refreshPrivacyPage.run();

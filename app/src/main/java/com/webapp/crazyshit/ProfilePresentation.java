@@ -151,12 +151,7 @@ final class ProfilePresentation {
                 params.topMargin = dp(context, 7);
                 details.addView(label, params);
             }
-            StringBuilder counts = new StringBuilder();
-            appendCount(counts, profile.commentCount, "comment", "comments");
-            appendCount(counts, profile.reactionCount, "reaction", "reactions");
-            appendCount(counts, profile.favoriteCreatorCount, "favorite creator", "favorite creators");
-            if (counts.length() > 0) add(details, text(context, counts.toString(), 12,
-                    AppearanceTheme.secondaryText(context), true), 9);
+            // The relationship counters and Creators tab replace legacy activity totals.
         }
     }
 

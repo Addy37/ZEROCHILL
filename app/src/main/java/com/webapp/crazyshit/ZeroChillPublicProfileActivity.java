@@ -245,9 +245,6 @@ public final class ZeroChillPublicProfileActivity extends Activity {
         publishedSections = new LinearLayout(this);
         publishedSections.setOrientation(LinearLayout.VERTICAL);
         content.addView(publishedSections);
-        if (!profile.featuredCreators.isEmpty()) {
-            addCreatorSection(publishedSections, "Featured creators", "", profile.featuredCreators);
-        }
         if (!profile.sharedCollections.isEmpty()) addCollectionSection(profile.sharedCollections);
         if (memberPanel != null) {
             publishedSections.setVisibility(View.GONE);
@@ -413,7 +410,6 @@ public final class ZeroChillPublicProfileActivity extends Activity {
         ZeroChillSocialRepository.blockState(this, target, (blocked, error) -> runOnUiThread(() -> {
             if (!sameRequest(account, target) || epoch != blockEpoch || error != null) return;
             updateBlockState(Boolean.TRUE.equals(blocked));
-            if (!blockedByMe && currentProfile.socialUpdateAvailable) loadSharedCreators(account, target, epoch);
         }));
     }
 

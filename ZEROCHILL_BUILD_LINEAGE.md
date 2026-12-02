@@ -2,6 +2,19 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7 Beta 41 profile legacy UI retirement
+
+Continues owner-approved Beta 40 source `5fd67121450385a646713f021d81ba210c2de534` on PR #516,
+version `7.7.0-beta.41` / `7006941`. Retires the Featured creators picker,
+legacy activity totals and mutual creator section from current profile UI.
+Creator privacy remains authoritative for the Creators tab. Retains a
+conditional revoke-only path for existing legacy disclosures, without
+changing stored choices automatically. Existing legacy data, APIs, sharing
+audiences, collections, sync, package, signing, animations and backend are
+unchanged. Upgrade gates use stable 7.6.0 and exact Beta 40 run 46907372373,
+artifact 15618999450. All Beta 40 Android jobs passed; Beta 41 CI and phone
+acceptance pending.
+
 ## ZEROCHILL 7.7 Beta 40 shared video frame continuity
 
 Continues Beta 39 source `03f631da536107854b9028f91414591ea3f6813c` on PR #516,
