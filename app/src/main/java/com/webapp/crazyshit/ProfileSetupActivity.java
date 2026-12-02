@@ -97,6 +97,7 @@ public final class ProfileSetupActivity extends Activity {
         page.describe("Loading your current privacy settings…");
         page.action("Skip for now",AppearanceTheme.accent(this),false,this::skip);
         setContentView(page);
+        ProfileEditorPage.fitStandalone(getWindow(),page);
         MemberProfileRepository.loadState(this,owner,(state,error) -> runOnUiThread(() -> {
             if (!current()) return;
             if (error != null || state == null || state.requireFollowApproval == null
@@ -191,8 +192,8 @@ public final class ProfileSetupActivity extends Activity {
         } else if (step == 2) {
             title("Your connections");
             page.describe("A friend is someone you follow who also follows you. Each person controls their own approval settings.");
-            row("Require follow approval",choices.getBoolean(APPROVAL)?"On · Review incoming requests":"Off · New follows are automatic",ProfileGlyph.Kind.LOCK,() -> toggle(APPROVAL));
-            row("Watch Later sync",choices.getBoolean(SYNC)?"On · Supported saves sync to your account":"Off · Watch Later stays on your device",ProfileGlyph.Kind.SAVED,() -> toggle(SYNC));
+            toggleRow("Require follow approval","Review incoming requests before members follow you.",APPROVAL);
+            toggleRow("Watch Later sync","Sync supported saves to your account across devices.",SYNC);
             page.describe("Watch Later is visible on your profile only when sync is enabled and your audience allows it. Downloads and watch history stay private.");
         } else {
             title("Review & finish");
@@ -212,6 +213,7 @@ public final class ProfileSetupActivity extends Activity {
         next.setEnabled(!saving);
         page.action(step==0?"Skip for now":"Back",accent,false,this::back);
         setContentView(page);
+        ProfileEditorPage.fitStandalone(getWindow(),page);
         page.playEntrance(false);
     }
 
@@ -250,8 +252,29 @@ public final class ProfileSetupActivity extends Activity {
                 }).setNegativeButton("Cancel",null).show();
     }
 
-    private void toggle(String key) {
-        choices.putBoolean(key,!choices.getBoolean(key)); touched.putBoolean(key,true); render();
+    private void toggleRow(String label,String detail,String key) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(page.dp(13),page.dp(11),page.dp(13),page.dp(11));
+        card.setBackground(ProfilePresentation.panel(this,AppearanceTheme.outline(this)));
+        android.widget.Switch control = new android.widget.Switch(this);
+        control.setText(label);
+        control.setTextColor(AppearanceTheme.primaryText(this));
+        control.setTextSize(15);
+        control.setMinHeight(page.dp(48));
+        int accent=AppearanceTheme.accent(this);
+        int[][] states={{android.R.attr.state_checked},{}};
+        control.setThumbTintList(new android.content.res.ColorStateList(states,
+                new int[]{accent,AppearanceTheme.secondaryText(this)}));
+        control.setTrackTintList(new android.content.res.ColorStateList(states,
+                new int[]{androidx.core.graphics.ColorUtils.setAlphaComponent(accent,110),AppearanceTheme.outline(this)}));
+        control.setChecked(choices.getBoolean(key));
+        control.setOnCheckedChangeListener((button,checked) -> {
+            if (!saving && current()) { choices.putBoolean(key,checked); touched.putBoolean(key,true); }
+        });
+        card.addView(control);
+        ProfilePresentation.add(card,page.secondary(detail),5);
+        ProfilePresentation.add(page.body,card,9);
     }
     private static String audience(String value) {
         int i=java.util.Arrays.asList(VALUES).indexOf(value);
@@ -287,7 +310,8 @@ public final class ProfileSetupActivity extends Activity {
         title("You're all set!");
         page.describe("Your profile is ready. Change your choices anytime from Profile settings.");
         page.action("Done",accent,true,this::finish);
-        setContentView(page); page.playEntrance(false);
+        setContentView(page);
+        ProfileEditorPage.fitStandalone(getWindow(),page); page.playEntrance(false);
     }
     private void skip() {
         if (saving || !current()) return;
