@@ -34,7 +34,8 @@ final class ShitTokShareSheet extends BottomSheetDialog {
     private final NativeContentItem item;
     private final CrazyShitRepository.StreamInfo stream;
     private final LinearLayout content;
-    private final TextView progressText, cancel;
+    private final TextView progressText, cancel, recipientBack;
+    private final ImageView recipientSearch;
     private final ProgressBar progress;
     private ShitTokVideoShare.Job preparation;
     private LinearLayout autoScrollTile, blockTile;
@@ -74,6 +75,24 @@ final class ShitTokShareSheet extends BottomSheetDialog {
         hp.bottomMargin = dp(4);
         panel.addView(handle, hp);
         LinearLayout header = row();
+        recipientSearch = new ImageView(activity);
+        recipientSearch.setImageResource(R.drawable.ic_nav_search);
+        recipientSearch.setImageTintList(ColorStateList.valueOf(Color.WHITE));
+        recipientSearch.setPadding(dp(12), dp(12), dp(12), dp(12));
+        recipientSearch.setContentDescription("Search recipients");
+        recipientSearch.setFocusable(true);
+        recipientSearch.setVisibility(View.GONE);
+        recipientSearch.setOnClickListener(v -> setRecipientSearchMode(true));
+        ZeroChillMotion.installPressFeedback(recipientSearch);
+        header.addView(recipientSearch, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        recipientBack = text("‹", 32, Color.WHITE);
+        recipientBack.setGravity(Gravity.CENTER);
+        recipientBack.setContentDescription("Back to share actions");
+        recipientBack.setFocusable(true);
+        recipientBack.setVisibility(View.GONE);
+        recipientBack.setOnClickListener(v -> setRecipientSearchMode(false));
+        ZeroChillMotion.installPressFeedback(recipientBack);
+        header.addView(recipientBack, new LinearLayout.LayoutParams(dp(48), dp(48)));
         TextView title = text("Share & actions", 18, Color.WHITE);
         title.setTypeface(null, Typeface.BOLD);
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
@@ -86,26 +105,32 @@ final class ShitTokShareSheet extends BottomSheetDialog {
 
         NestedScrollView scroll = new NestedScrollView(activity);
         scroll.setFillViewport(false);
+        LinearLayout root = column();
         content = column();
-        scroll.addView(content);
+        scroll.addView(root);
         panel.addView(scroll, new LinearLayout.LayoutParams(-1, -2, 1));
         SocialVideoReference video = SocialVideoReference.fromItem(item);
         if (!ZeroChillSessionStore.currentUserId(activity).isEmpty()) {
-            section("SEND TO");
             if (video == null) {
-                content.addView(text("This source doesn’t provide a shareable video page.",
+                root.addView(text("This source doesn’t provide a shareable video page.",
                         12, AppearanceTheme.secondaryText(activity)));
             } else {
                 recipients = new SocialShareRecipientsView(activity, video, this::usable, this::dismiss, sending -> {
                     sendingToMembers = sending;
                     close.setEnabled(!sending);
+                    recipientBack.setEnabled(!sending);
+                    recipientSearch.setEnabled(!sending && preparation == null);
                     setCancelable(!sending);
                     getBehavior().setDraggable(!sending);
                     if (sending) cancelPreparation();
                 });
-                content.addView(recipients, new LinearLayout.LayoutParams(-1, -2));
+                root.addView(recipients, new LinearLayout.LayoutParams(-1, -2));
+                recipientSearch.setVisibility(View.VISIBLE);
+                title.setText("Send to");
+                title.setGravity(Gravity.CENTER);
             }
         }
+        root.addView(content, new LinearLayout.LayoutParams(-1, -2));
         section("SHARE");
         LinearLayout external = row();
         external.setPadding(0, dp(3), 0, dp(2));
@@ -195,6 +220,15 @@ final class ShitTokShareSheet extends BottomSheetDialog {
         if (recipients != null) recipients.load();
     }
 
+    private void setRecipientSearchMode(boolean expanded) {
+        if (recipients == null || sendingToMembers || preparation != null
+                || recipients.isSearchMode() == expanded) return;
+        recipientSearch.setVisibility(expanded ? View.GONE : View.VISIBLE);
+        recipientBack.setVisibility(expanded ? View.VISIBLE : View.GONE);
+        content.setVisibility(expanded ? View.GONE : View.VISIBLE);
+        recipients.setSearchMode(expanded);
+    }
+
     boolean hasShareDraft() {
         return recipients != null && recipients.hasDraft();
     }
@@ -221,12 +255,14 @@ final class ShitTokShareSheet extends BottomSheetDialog {
     private void cancelPreparation() {
         if (preparation != null) preparation.cancel();
         preparation = null;
+        recipientSearch.setEnabled(!sendingToMembers);
         if (progress != null) progress.setVisibility(View.GONE);
         if (cancel != null) cancel.setVisibility(View.GONE);
     }
 
     private void prepareVideo(String target) {
         if (preparation != null) return;
+        recipientSearch.setEnabled(false);
         showStatus("Preparing video…");
         progress.setIndeterminate(true);
         progress.setVisibility(View.VISIBLE);
@@ -240,6 +276,7 @@ final class ShitTokShareSheet extends BottomSheetDialog {
             }
             @Override public void onReady(ShitTokVideoShare.Result result) {
                 preparation = null;
+                recipientSearch.setEnabled(!sendingToMembers);
                 progress.setVisibility(View.GONE);
                 cancel.setVisibility(View.GONE);
                 if (!usable()) return;
@@ -248,6 +285,7 @@ final class ShitTokShareSheet extends BottomSheetDialog {
             }
             @Override public void onError(String error) {
                 preparation = null;
+                recipientSearch.setEnabled(!sendingToMembers);
                 progress.setVisibility(View.GONE);
                 cancel.setVisibility(View.GONE);
                 if (usable()) showStatus(error);
