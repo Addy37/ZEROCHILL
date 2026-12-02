@@ -634,7 +634,7 @@ final class OnlyFapHubView extends FrameLayout {
                 12f,
                 ZeroChillUi.color(context, R.color.zc_text_muted)
         );
-        loadingLabel.setGravity(Gravity.CENTER_HORIZONTAL);
+        loadingLabel.setGravity(Gravity.CENTER);
         loadingLabel.setOnClickListener(v -> {
             if (shelvesFinished && preferenceChanged != null)
                 preferenceChanged.run();
@@ -643,7 +643,7 @@ final class OnlyFapHubView extends FrameLayout {
         loadingLabel.setFocusable(false);
         LinearLayout.LayoutParams loadingParams = new LinearLayout.LayoutParams(-1, -2);
         loadingParams.setMargins(0, 0, 0, dp(10));
-        body.addView(loadingLabel, loadingParams);
+        body.addView(loadingLabel, 0, loadingParams);
 
         trendingShelf = addCreatorShelf(
                 "Discover",
@@ -2432,7 +2432,7 @@ final class OnlyFapHubView extends FrameLayout {
 
         String url = creator == null ? "" : clean(creator.imageUrl);
         if (url.isEmpty()) {
-            image.setImageResource(R.drawable.ic_more_account);
+            image.setImageDrawable(null);
             return;
         }
         try {
@@ -2446,10 +2446,7 @@ final class OnlyFapHubView extends FrameLayout {
                             ))
                             .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
                             .dontAnimate()
-                            .transition(SharedArtworkReveal.artwork("onlyfap-avatar", creator.url, true))
-                            .placeholder(new ColorDrawable(
-                                    ZeroChillUi.color(getContext(), R.color.zc_surface_pressed)))
-                            .error(R.drawable.ic_more_account);
+                            .transition(SharedArtworkReveal.artwork("onlyfap-avatar", creator.url, true));
             if (avatarOverride == null) {
                 request.circleCrop();
                 if (PawchiveRepository.isProfile(creator.url))
@@ -2458,7 +2455,7 @@ final class OnlyFapHubView extends FrameLayout {
             }
             request.into(image);
         } catch (Exception ignored) {
-            image.setImageResource(R.drawable.ic_more_account);
+            image.setImageDrawable(null);
         }
     }
 

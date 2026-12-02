@@ -92,7 +92,7 @@ jobs:
             --tests '*ShitTokFocusModeViewportTest' --tests '*ShitTokSettledSwipeTest' \
             --tests '*ShowsHeroDesignTest' --tests '*ShowsHubStateTest' --tests '*ShowsWatchClippingTest' \
             --tests '*SearchScopeTest' --tests '*SpotlightSearchTest' --tests '*SearchOverlayTest' \
-            --tests '*OnlyFapDiscoverLifecycleTest' --tests '*OnlyFapGenderShelvesTest' \
+            --tests '*OnlyFapDiscoverLifecycleTest' --tests '*OnlyFapGenderShelvesTest' --tests '*OnlyFapFavoriteAvatarTest' \
             --tests '*FavoriteImageNavigationTest' --tests '*GuidedExperienceTest' --tests '*StartupWizardUiTest' \
             --tests '*SettingsCompactSwitchTest' --tests '*ZeroChillSocialPushRoutingTest' \
             --tests '*NotificationCenterUiTest' \

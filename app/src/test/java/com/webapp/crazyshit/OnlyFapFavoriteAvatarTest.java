@@ -3,6 +3,7 @@ package com.webapp.crazyshit;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNotSame;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
@@ -90,6 +91,7 @@ public class OnlyFapFavoriteAvatarTest {
         LinearLayout rail = favoriteRail(hub);
         assertEquals(1, rail.getChildCount());
         View placeholderCard = rail.getChildAt(0);
+        assertNull(findAvatar(placeholderCard).getDrawable());
 
         hub.setActive(false);
         NativeContentItem resolved = creator("Anna", "https://cdn.example.com/anna.jpg");

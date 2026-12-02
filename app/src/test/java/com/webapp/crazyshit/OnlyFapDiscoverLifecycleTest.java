@@ -43,6 +43,7 @@ public class OnlyFapDiscoverLifecycleTest {
         hub.finishLoading();
         assertTrue(state.isClickable());
         assertTrue(state.isFocusable());
+        assertEquals(state, ((ViewGroup) state.getParent()).getChildAt(0));
         state.performClick();
         assertEquals(1, retries[0]);
         hub.clear();
