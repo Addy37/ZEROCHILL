@@ -8,7 +8,7 @@ final class SmartCachePresentation {
             if ("Cancelling".equals(status)) return "Stopping";
             if (paused) return "Paused";
             if ("Preparation paused".equals(detail)) return "Waiting to resume preparation";
-            if ("Waiting".equals(status)) return detail.isEmpty() || "Waiting for preparation slot".equals(detail) ? "Queued" : detail;
+            if ("Waiting".equals(status)) return detail.isEmpty() || "Waiting for preparation slot".equals(detail) || "Waiting for Android to start preparation".equals(detail) ? "Queued" : detail;
             if (detail.startsWith("Waiting for")) return detail;
             if (refreshing) return "Checking for new content";
             if ("Preparing thumbnails".equals(status))

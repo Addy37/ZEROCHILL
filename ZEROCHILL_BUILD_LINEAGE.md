@@ -2,6 +2,18 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7 Beta 34 Smart Cache stability
+
+Continues Beta 33 `bf68722f5506e3277c1ad2eebb5112b1b937dd32` on PR #516, version
+`7.7.0-beta.34` / `7006934`. Retains keyed gallery views and stable
+section ordering, defers structural changes during scrolling, and reserves
+progress/feedback space. Adds a global stop with persistent pause and
+cancellation of queued and running work, including batch admission checks.
+Verify now admits supported favorites with no previous cache record.
+No cache format, provider routing, backend, application ID or signing changes.
+Signed upgrade gates use stable 7.6.0 and Beta 33 artifact 15566963898
+from run 46802566632. Beta 34 CI and physical acceptance pending.
+
 ## ZEROCHILL 7.7 Beta 33 Smart Cache polish
 
 Continues approved Beta 32 `8c8371ed67f41abead90e0fb94efdfc458a43bd0` on PR #516.

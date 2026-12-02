@@ -223,8 +223,10 @@ public final class SmartCacheBatch {
     }
 
     static boolean cancelled(Context c, JSONObject task) {
-        String id = task.optString("batchId");
-        return !id.isEmpty() && id.equals(prefs(c).getString("cancelled", ""));
+        return cancelledId(c,task.optString("batchId"));
+    }
+    static boolean cancelledId(Context c,String id){
+        return id!=null&&!id.isEmpty()&&id.equals(prefs(c).getString("cancelled",""));
     }
     static Snapshot snapshot(Context c) {
         synchronized(LOCK) {

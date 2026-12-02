@@ -20,6 +20,7 @@ final class SmartCacheIndicator extends LinearLayout {
         }
     };
     private final boolean ring;
+    private boolean dashboardStable;
     private String key = "";
     private final SharedPreferences.OnSharedPreferenceChangeListener listener = (p, changed) -> {
         if (changed == null || key.equals(changed)) render();
@@ -62,12 +63,16 @@ final class SmartCacheIndicator extends LinearLayout {
         render();
     }
     void setCompactRing() { progress.setCompactRing(); }
+    void setDashboardStable(){
+        dashboardStable=true;acquired.setSingleLine(true);acquired.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    }
     void showFeedback() {
         if (ring || feedback != null) return;
         feedback = new TextView(getContext());
         feedback.setTextSize(11);
         feedback.setTextColor(AppearanceTheme.mutedText(getContext()));
-        feedback.setVisibility(GONE);
+        feedback.setVisibility(dashboardStable?INVISIBLE:GONE);
+        if(dashboardStable){feedback.setMinLines(2);feedback.setMaxLines(2);feedback.setEllipsize(android.text.TextUtils.TruncateAt.END);}
         addView(feedback, new LayoutParams(-1,-2));
         render();
         if (isAttachedToWindow()) post(feedbackTick);
@@ -76,7 +81,7 @@ final class SmartCacheIndicator extends LinearLayout {
         if (feedback == null) return;
         String value = SmartCacheFeedback.label(task, SmartCachePolicy.enabled(getContext(), SmartCachePolicy.PAUSED));
         if (!value.contentEquals(feedback.getText())) feedback.setText(value);
-        feedback.setVisibility(value.isEmpty() ? GONE : VISIBLE);
+        feedback.setVisibility(value.isEmpty() ? (dashboardStable?INVISIBLE:GONE) : VISIBLE);
     }
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
@@ -95,6 +100,12 @@ final class SmartCacheIndicator extends LinearLayout {
         JSONObject task = key.isEmpty() ? null : GalleryIndexWorker.record(getContext(), key);
         renderFeedback(task);
         if (!GalleryIndexWorker.active(task)) {
+            if(dashboardStable&&task!=null){
+                acquired.setText(SmartCachePresentation.found(task.optInt("items")));
+                label.setText(GalleryIndexWorker.displayStatus(getContext(),task));percent.setVisibility(GONE);
+                progress.setBlocked(true);progress.setVisibility(INVISIBLE);progress.setProgress(-1f,false);
+                setVisibility(VISIBLE);return;
+            }
             boolean ready=ring&&task!=null&&"Ready".equals(task.optString("status"));
             setVisibility(ready?VISIBLE:GONE);
             if(ready){progress.setBlocked(false);progress.setComplete(true);progress.setProgress(1f,false);setContentDescription("Gallery ready");}
@@ -122,7 +133,7 @@ final class SmartCacheIndicator extends LinearLayout {
         setContentDescription(count+", "+message+(fraction>=0?", "+Math.round(fraction*100)+" percent":""));
         boolean moving=SmartCachePresentation.moving(status,blocked);
         progress.setBlocked(blocked);
-        progress.setVisibility(ring||fraction>=0||moving?VISIBLE:GONE);
+        progress.setVisibility(ring||fraction>=0||moving?VISIBLE:dashboardStable?INVISIBLE:GONE);
         progress.setProgress(fraction,moving);
         setVisibility(VISIBLE);
     }

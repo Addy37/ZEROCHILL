@@ -201,7 +201,9 @@ public final class GalleryIndexWorker extends Worker {
         synchronized (LOCK) {
             JSONObject previous = read(app, key);
             if (active(previous) || (previous != null && LIVE_TOKENS.containsKey(previous.optString("token")))
-                    || !SmartCacheAutomation.allowed(app, automation, account)) return false;
+                    || !SmartCacheAutomation.allowed(app, automation, account)
+                    || (!automation.isEmpty() && SmartCachePolicy.enabled(app,SmartCachePolicy.PAUSED))
+                    || SmartCacheBatch.cancelledId(app,batchId)) return false;
             // Recheck under the queue lock: automation may have selected a job just
             // before the user dismissed it.
             if (!automation.isEmpty() && SmartCacheAutomation.suppressed(app, key, System.currentTimeMillis())) return false;
@@ -476,6 +478,21 @@ public final class GalleryIndexWorker extends Worker {
                 return !CANCELLED.equals(status);
             } catch (Exception ignored) { return false; }
         }
+    }
+
+    /** Global stop keeps the pause preference, without permanently excluding individual creators. */
+    static boolean stopAll(Context context){
+        Context app=context.getApplicationContext();
+        setPaused(app,true);
+        // Batch owns its own lock; never acquire it while holding the gallery queue lock.
+        SmartCacheBatch.cancel(app);
+        synchronized(LOCK){
+            for(JSONObject task:records(app))if(active(task))cancel(app,task,false);
+        }
+        GalleryIndexScheduler.kick(app);
+        NOTIFICATION_IO.execute(()->reconcileNotifications(app));
+        for(JSONObject task:records(app))if(active(task)&&!STOPPING.equals(task.optString("status")))return false;
+        return true;
     }
 
     static void cancel(Context context, JSONObject task) {
@@ -1191,7 +1208,7 @@ public final class GalleryIndexWorker extends Worker {
         if (prior != null) return enqueueInternal(context, key, prior.optString("session"), spec.item.title,
                 spec.query, spec.profileHint, spec.cacheKey, spec.seedNames, spec.seedUrls, spec.seedImages,
                 spec.aliases, mode, batchId, "", "");
-        if (mode == SmartCacheBatch.Mode.VERIFY || OnlyFapCreatorResults.unresolved(spec.item)
+        if (OnlyFapCreatorResults.unresolved(spec.item)
                 || !SmartCacheAutomation.eligible(spec.profileHint, spec.seedUrls)) return false;
         return prepareNew(context, key, spec.item.title, spec.query, spec.profileHint, spec.cacheKey,
                 spec.seedNames, spec.seedUrls, spec.seedImages, spec.aliases, "", "", mode, batchId);
