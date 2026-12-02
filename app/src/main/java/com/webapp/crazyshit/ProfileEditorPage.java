@@ -62,6 +62,20 @@ final class ProfileEditorPage extends LinearLayout {
         addView(footer, new LayoutParams(-1, -2));
     }
 
+    // Standalone profile screens own their system-bar and cutout padding.
+    // The embedded profile editor continues to receive insets from its host.
+    static void fitStandalone(android.view.Window window, View page) {
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false);
+        ViewCompat.setOnApplyWindowInsetsListener(page, (view, insets) -> {
+            androidx.core.graphics.Insets safe = insets.getInsets(
+                    androidx.core.view.WindowInsetsCompat.Type.systemBars()
+                    | androidx.core.view.WindowInsetsCompat.Type.displayCutout());
+            view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+            return insets;
+        });
+        ViewCompat.requestApplyInsets(page);
+    }
+
     void entranceGroup(LinearLayout group) { entranceGroups.add(group); }
 
     void clearEntrance() {
