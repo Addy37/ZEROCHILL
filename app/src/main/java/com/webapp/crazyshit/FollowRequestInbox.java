@@ -102,6 +102,7 @@ final class FollowRequestInbox {
             shown.getWindow().setLayout(-1,-1);
             shown.getWindow().setStatusBarColor(AppearanceTheme.background(host));
             shown.getWindow().setNavigationBarColor(AppearanceTheme.background(host));
+            ProfileEditorPage.fitStandalone(shown.getWindow(),page);
         }
         render();
         if (!loading) load("");
