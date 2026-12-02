@@ -21,14 +21,16 @@ def find_label(xml, label):
             if label in (node.get('text'), node.get('content-desc'))]
 
 
-def capture(output, name, label, selected=False):
+def capture(output, name, label, selected=False, landscape=False):
     for attempt in range(3):
         xml = ui_dump()
         (output / f'{name}.xml').write_text(xml)
         (output / f'{name}.png').write_bytes(
             subprocess.check_output(['adb', 'exec-out', 'screencap', '-p'], timeout=30))
         matching = find_label(xml, label)
-        if any(not selected or node.get('selected') == 'true' for node in matching):
+        rotated = ET.fromstring(xml).get('rotation') in ('1', '3')
+        if (not landscape or rotated) and any(
+                not selected or node.get('selected') == 'true' for node in matching):
             print(f'{name}: {label}', flush=True)
             return xml
         if attempt < 2:
@@ -82,6 +84,23 @@ def audit_primary(output):
     capture(output, 'more', 'Close More')
 
 
+def audit_smart_cache_landscape(output):
+    size = re.search(r'Override size: (\d+x\d+)', shell('wm', 'size'))
+    density = re.search(r'Override density: (\d+)', shell('wm', 'density'))
+    try:
+        # Phone browsing is intentionally portrait. Switch to a tablet-width configuration.
+        shell('am', 'force-stop', PKG)
+        shell('wm', 'size', '960x1440')
+        shell('wm', 'density', '240')
+        shell('wm', 'user-rotation', 'lock', '1')
+        launch('SmartCacheActivity')
+        capture(output, 'smart-cache-landscape', 'Smart Cache', landscape=True)
+    finally:
+        shell('wm', 'user-rotation', 'lock', '0')
+        shell('wm', 'size', size[1] if size else 'reset')
+        shell('wm', 'density', density[1] if density else 'reset')
+
+
 def audit(output):
     shell('settings', 'put', 'system', 'accelerometer_rotation', '0')
     shell('settings', 'put', 'system', 'user_rotation', '0')
@@ -108,11 +127,7 @@ def audit(output):
             launch(activity, *extras)
             capture(output, name, label)
             if name == 'smart-cache':
-                shell('settings', 'put', 'system', 'user_rotation', '1')
-                time.sleep(2)
-                rotated = capture(output, 'smart-cache-landscape', 'Smart Cache')
-                if ET.fromstring(rotated).get('rotation') not in ('1', '3'):
-                    raise AssertionError('Smart Cache did not enter landscape')
+                audit_smart_cache_landscape(output)
         except (AssertionError, subprocess.SubprocessError) as error:
             failures.append(f'{name}: {error}')
     log = adb('logcat', '-d', '-v', 'threadtime')
