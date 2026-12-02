@@ -89,12 +89,15 @@ final class BunkrGalleryPagerAdapter
     private String sharedElementUrl = "";
     private String sharedElementName = "";
     private boolean sharedElementDelivered;
+    private boolean sharedMessagePlayback;
 
     BunkrGalleryPagerAdapter(Context context, Listener listener) {
         this.context = context.getApplicationContext();
         this.listener = listener;
         setHasStableIds(true);
     }
+
+    void setSharedMessagePlayback(boolean enabled) { sharedMessagePlayback = enabled; }
 
     void setInitialSharedElement(String itemUrl, String transitionName) {
         sharedElementUrl = value(itemUrl);
@@ -460,8 +463,26 @@ final class BunkrGalleryPagerAdapter
         Holder holder = (Holder) raw;
         if (holder.image.getDrawable() == null || holder.image.getDrawable() instanceof ColorDrawable
                 || !sharedElementName.equals(ViewCompat.getTransitionName(holder.image))) return null;
-        // Preserve the already loaded poster. notifyItemChanged here would restart
-        // Glide and briefly clear the drawable just as Android captures the return.
+        // For a shared message, shrink the last visible video frame rather than
+        // flashing its old poster before the return animation.
+        if (sharedMessagePlayback && activeVideoFrameRendered
+                && activeVideoPosition == position) {
+            View surface = holder.playerView.getVideoSurfaceView();
+            if (surface instanceof TextureView && ((TextureView) surface).isAvailable()) {
+                try {
+                    int width = surface.getWidth(), height = surface.getHeight();
+                    if (width > 0 && height > 0) {
+                        float scale = Math.min(1f, 720f / Math.max(width, height));
+                        android.graphics.Bitmap frame = ((TextureView) surface).getBitmap(
+                                Math.max(1, Math.round(width * scale)),
+                                Math.max(1, Math.round(height * scale)));
+                        if (frame != null) holder.image.setImageDrawable(
+                                new android.graphics.drawable.BitmapDrawable(holder.image.getResources(), frame));
+                    }
+                } catch (RuntimeException ignored) { /* Keep the loaded poster as fallback. */ }
+            }
+        }
+        // Do not rebind the holder while Android captures the shared return.
         activeVideoPosition = RecyclerView.NO_POSITION;
         activePlayer = null;
         holder.clearAmbient();
@@ -661,6 +682,7 @@ final class BunkrGalleryPagerAdapter
                                 if (holder.imageRequest != request || !item.url.equals(holder.boundUrl)) return true;
                                 holder.imageLoading = false;
                                 holder.hasUsableImage = true;
+                                if (sharedMessagePlayback) holder.image.post(() -> deliverSharedElement(holder, item));
                                 GalleryDiagnostics.imageReady(fullImage ? "viewer_original" : "viewer_preview",
                                         item, preview, resource.getIntrinsicWidth(), resource.getIntrinsicHeight());
                                 listener.onArtworkReady(holder.getBindingAdapterPosition());
@@ -708,22 +730,7 @@ final class BunkrGalleryPagerAdapter
 
         if (!sharedElementName.isEmpty() && item.url.equals(sharedElementUrl)) {
             ViewCompat.setTransitionName(holder.image, sharedElementName);
-            if (!sharedElementDelivered) {
-                holder.image.post(() -> {
-                    int current = holder.getBindingAdapterPosition();
-                    if (sharedElementDelivered
-                            || current == RecyclerView.NO_POSITION
-                            || current >= items.size()
-                            || !item.url.equals(items.get(current).url)
-                            || !item.url.equals(sharedElementUrl)
-                            || !sharedElementName.equals(
-                                    ViewCompat.getTransitionName(holder.image))) {
-                        return;
-                    }
-                    sharedElementDelivered = true;
-                    listener.onSharedElementReady(holder.image);
-                });
-            }
+            if (!sharedElementDelivered) holder.image.post(() -> deliverSharedElement(holder, item));
         }
 
         holder.itemView.setContentDescription(
@@ -758,6 +765,18 @@ final class BunkrGalleryPagerAdapter
                 item.title + " · " + (position + 1) + " of " + items.size());
         holder.play.setOnClickListener(openItem);
         holder.failure.setOnClickListener(openItem);
+    }
+
+    private void deliverSharedElement(Holder holder, NativeContentItem item) {
+        int current = holder.getBindingAdapterPosition();
+        if (sharedElementDelivered || revealsStopped || !sharedElementOpening
+                || current == RecyclerView.NO_POSITION || current >= items.size()
+                || !item.url.equals(items.get(current).url)
+                || !item.url.equals(sharedElementUrl)
+                || !sharedElementName.equals(ViewCompat.getTransitionName(holder.image))) return;
+        if (sharedMessagePlayback && !holder.hasUsableImage) return;
+        sharedElementDelivered = true;
+        listener.onSharedElementReady(holder.image);
     }
 
     @Override
@@ -817,7 +836,8 @@ final class BunkrGalleryPagerAdapter
         holder.reveal.setVideoLoading(videoLoading);
         holder.play.setVisibility(item.isVideo() && !active && !videoLoading && !showFailure
                 ? View.VISIBLE : View.GONE);
-        holder.reveal.setLoading(!revealsStopped && !showFailure && (openingPreview
+        holder.reveal.setLoading(!(sharedMessagePlayback && item.isVideo())
+                && !revealsStopped && !showFailure && (openingPreview
                 || awaitingFullImage || loading.contains(item.url)
                 || (!active && holder.imageLoading)
                 || (active && (!activeVideoFrameRendered || activeVideoBuffering))));
