@@ -8,7 +8,7 @@ final class SmartCachePresentation {
             if ("Cancelling".equals(status)) return "Stopping";
             if (paused) return "Paused";
             if ("Preparation paused".equals(detail)) return "Waiting to resume preparation";
-            if ("Waiting".equals(status)) return detail.isEmpty() ? "Getting ready" : detail;
+            if ("Waiting".equals(status)) return detail.isEmpty() || "Waiting for preparation slot".equals(detail) ? "Queued" : detail;
             if (detail.startsWith("Waiting for")) return detail;
             if (refreshing) return "Checking for new content";
             if ("Preparing thumbnails".equals(status))
@@ -54,6 +54,12 @@ final class SmartCachePresentation {
                 return task.optString("detail");
             default: return "";
         }
+    }
+    static int processed(int total,int pending,int running) {
+        return Math.max(0,Math.min(total,total-Math.max(0,pending)-Math.max(0,running)));
+    }
+    static float visibleFraction(String status,String progressPhase,int ready,int total,boolean blocked) {
+        return blocked||"Waiting".equals(status)?-1f:fraction(progressPhase,ready,total);
     }
     static String favoriteSummary(int prepared,int total) {
         if(total<=0)return "No favorite creators yet";

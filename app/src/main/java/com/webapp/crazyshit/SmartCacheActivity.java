@@ -29,6 +29,7 @@ public final class SmartCacheActivity extends Activity {
     private LinearLayout cards, dashboard;
     private LinearLayout batchCard;
     private TextView batchStatus, coverageStatus, batchCancel, batchDetails;
+    private String displayedBatchId="";
     private View introduction;
     private boolean showingSettings;
     private TextView usage, readyCount, preparingCount, pauseAll, headline, batteryStatus;
@@ -156,14 +157,7 @@ public final class SmartCacheActivity extends Activity {
         batchStatus=text("",15,ink,true);batchCard.addView(batchStatus);
         LinearLayout batchActions=horizontal();
         batchDetails=action("Details",()->{});batchActions.addView(batchDetails,new LinearLayout.LayoutParams(0,dp(48),1));
-        batchCancel=action("Stop this scan",()->{
-            new android.app.AlertDialog.Builder(this).setTitle("Stop this scan?")
-                    .setMessage("Items already cached stay available. Other preparations will continue.")
-                    .setNegativeButton("Keep going",null)
-                    .setPositiveButton("Stop scan",(dialog,button)->{
-                        if(!io.isShutdown())io.execute(()->{SmartCacheBatch.cancel(getApplicationContext());runOnUiThread(this::refresh);});
-                    }).show();
-        });
+        batchCancel=action("Stop this scan",()->confirmStopScan(displayedBatchId));
         batchActions.addView(batchCancel,new LinearLayout.LayoutParams(0,dp(48),1));
         batchCard.addView(batchActions);
         cards = vertical();
@@ -191,7 +185,39 @@ public final class SmartCacheActivity extends Activity {
         return intro;
     }
 
-    @Override protected void onResume() { super.onResume(); updateBatteryStatus(); SmartCacheBatch.resumePending(this); SmartCacheAutomation.kick(this); GalleryIndexScheduler.kick(this); ui.removeCallbacks(tick); ui.post(tick); }
+    @Override protected void onResume() { super.onResume(); updateBatteryStatus(); SmartCacheBatch.resumePending(this); SmartCacheAutomation.kick(this); GalleryIndexScheduler.kick(this); ui.removeCallbacks(tick); ui.post(tick); handleStopIntent(); }
+    @Override protected void onNewIntent(android.content.Intent intent) {
+        super.onNewIntent(intent);setIntent(intent);handleStopIntent();
+    }
+    private void handleStopIntent() {
+        String id=getIntent().getStringExtra(GalleryIndexNotifications.EXTRA_STOP_BATCH);
+        if(id==null||id.isEmpty())return;
+        getIntent().removeExtra(GalleryIndexNotifications.EXTRA_STOP_BATCH);
+        if(!io.isShutdown())io.execute(()->{
+            SmartCacheBatch.Snapshot batch=SmartCacheBatch.snapshot(getApplicationContext());
+            if(batch!=null&&id.equals(batch.id)&&!batch.stopped&&batch.pending+batch.running>0)
+                runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())confirmStopScan(id);});
+        });
+    }
+    private void confirmStopScan(String id) {
+        if(id==null||id.isEmpty())return;
+        com.google.android.material.bottomsheet.BottomSheetDialog sheet=new com.google.android.material.bottomsheet.BottomSheetDialog(this);
+        LinearLayout panel=sheetPanel(sheet,"Stop this scan?");
+        SmartCacheMascotView mascot=new SmartCacheMascotView(this);
+        LinearLayout.LayoutParams mascotParams=new LinearLayout.LayoutParams(dp(56),dp(56));
+        mascotParams.gravity=Gravity.CENTER_HORIZONTAL;mascotParams.setMargins(0,dp(8),0,dp(8));
+        panel.addView(mascot,mascotParams);
+        panel.addView(text("Your cached items stay available. Other preparations will continue normally.",15,muted,false));
+        addSheetButton(panel,"Keep scanning",true,accent,sheet::dismiss);
+        addSheetButton(panel,"Stop scan",false,0xfff87171,()->{
+            sheet.dismiss();
+            if(!io.isShutdown())io.execute(()->{
+                SmartCacheBatch.cancel(getApplicationContext(),id);
+                runOnUiThread(this::refresh);
+            });
+        });
+        showSheet(sheet,panel);
+    }
     @Override protected void onPause() { ui.removeCallbacks(tick); super.onPause(); }
     @Override protected void onDestroy() { io.shutdownNow(); super.onDestroy(); }
 
@@ -328,8 +354,12 @@ public final class SmartCacheActivity extends Activity {
                     }
                 });
                 list.setDividerHeight(dp(1));
-                new android.app.AlertDialog.Builder(this).setTitle("Favorite preparation details")
-                        .setView(list).setPositiveButton("Close",null).show();
+                com.google.android.material.bottomsheet.BottomSheetDialog sheet=new com.google.android.material.bottomsheet.BottomSheetDialog(this);
+                LinearLayout panel=sheetPanel(sheet,"Favorite preparation");
+                panel.addView(text("See what is ready and what may need another check.",13,muted,false));
+                panel.addView(list,new LinearLayout.LayoutParams(-1,Math.max(dp(100),getResources().getDisplayMetrics().heightPixels/3)));
+                addSheetButton(panel,"Done",true,accent,sheet::dismiss);
+                showSheet(sheet,panel);
             });
         });
     }
@@ -379,21 +409,44 @@ public final class SmartCacheActivity extends Activity {
                 }),new LinearLayout.LayoutParams(-1,dp(48)));
                 panel.addView(action("Select creators",()->{
                     sheet.dismiss();
-                    String[] names=new String[choices.size()];
-                    boolean[] chosen=new boolean[choices.size()];
-                    for(int i=0;i<choices.size();i++)names[i]=choices.get(i).title;
-                    new android.app.AlertDialog.Builder(this).setTitle("Select creators")
-                            .setMultiChoiceItems(names,chosen,(dialog,index,checked)->chosen[index]=checked)
-                            .setNegativeButton("Cancel",null)
-                            .setPositiveButton("Continue",(dialog,button)->{
-                                ArrayList<SmartCacheBatch.Target> selected=new ArrayList<>();
-                                for(int i=0;i<chosen.length;i++)if(chosen[i])selected.add(choices.get(i));
-                                if(!selected.isEmpty())chooseBatchMode(selected);
-                            }).show();
+                    showCreatorPicker(choices);
                 }),new LinearLayout.LayoutParams(-1,dp(48)));
                 showSheet(sheet,panel);
             });
         });
+    }
+
+    private void showCreatorPicker(ArrayList<SmartCacheBatch.Target> choices) {
+        com.google.android.material.bottomsheet.BottomSheetDialog sheet=new com.google.android.material.bottomsheet.BottomSheetDialog(this);
+        LinearLayout panel=sheetPanel(sheet,"Select creators");
+        String[] names=new String[choices.size()];
+        boolean[] selected=new boolean[choices.size()];
+        for(int x=0;x<choices.size();x++)names[x]=choices.get(x).title;
+        android.widget.ListView list=new android.widget.ListView(this);
+        list.setChoiceMode(android.widget.ListView.CHOICE_MODE_MULTIPLE);
+        list.setAdapter(new android.widget.ArrayAdapter<String>(this,android.R.layout.simple_list_item_multiple_choice,names) {
+            @Override public View getView(int position,View convertView,android.view.ViewGroup parent) {
+                android.widget.CheckedTextView row=(android.widget.CheckedTextView)super.getView(position,convertView,parent);
+                row.setTextColor(ink);row.setTextSize(15);
+                row.setCheckMarkTintList(ColorStateList.valueOf(accent));
+                return row;
+            }
+        });
+        TextView count=text("0 selected",13,muted,false);panel.addView(count);
+        panel.addView(list,new LinearLayout.LayoutParams(-1,Math.max(dp(100),getResources().getDisplayMetrics().heightPixels/3)));
+        TextView next=addSheetButton(panel,"Continue",true,accent,()->{
+            ArrayList<SmartCacheBatch.Target> targets=new ArrayList<>();
+            for(int x=0;x<selected.length;x++)if(selected[x])targets.add(choices.get(x));
+            if(!targets.isEmpty()){sheet.dismiss();chooseBatchMode(targets);}
+        });
+        next.setEnabled(false);next.setAlpha(.5f);
+        list.setOnItemClickListener((parent,view,position,id)->{
+            selected[position]=list.isItemChecked(position);
+            int chosen=0;for(boolean checked:selected)if(checked)chosen++;
+            count.setText(chosen+" selected");next.setEnabled(chosen>0);next.setAlpha(chosen>0?1f:.5f);
+        });
+        addSheetButton(panel,"Cancel",false,muted,sheet::dismiss);
+        showSheet(sheet,panel);
     }
 
     private void chooseBatchMode(ArrayList<SmartCacheBatch.Target> targets) {
@@ -405,10 +458,19 @@ public final class SmartCacheActivity extends Activity {
             String description=mode==SmartCacheBatch.Mode.CHECK?"Look for new items and keep what is already cached."
                     :mode==SmartCacheBatch.Mode.VERIFY?"Check saved previews, fix missing or damaged artwork, and prepare missing galleries."
                     :"Search the sources more thoroughly. May take longer.";
-            TextView option=action(title,()->{sheet.dismiss();startBatch(mode,targets);});
-            option.setGravity(Gravity.CENTER_VERTICAL);panel.addView(option,new LinearLayout.LayoutParams(-1,dp(48)));
-            TextView explanation=text(description,12,muted,false);explanation.setPadding(dp(8),0,dp(8),dp(8));
-            panel.addView(explanation);
+            boolean recommended=mode==SmartCacheBatch.Mode.VERIFY;
+            LinearLayout option=vertical();option.setPadding(dp(14),dp(12),dp(14),dp(12));
+            GradientDrawable bg=new GradientDrawable();bg.setColor(recommended?androidx.core.graphics.ColorUtils.setAlphaComponent(accent,22):surface);
+            bg.setCornerRadius(dp(16));bg.setStroke(dp(1),recommended?accent:AppearanceTheme.outline(this));
+            option.setBackground(new RippleDrawable(ColorStateList.valueOf(androidx.core.graphics.ColorUtils.setAlphaComponent(accent,35)),bg,null));
+            LinearLayout heading=horizontal();heading.setGravity(Gravity.CENTER_VERTICAL);
+            heading.addView(text(title,16,recommended?accent:ink,true),new LinearLayout.LayoutParams(0,-2,1));
+            heading.addView(text("›",22,muted,false));option.addView(heading);
+            option.addView(text(description,13,muted,false));
+            option.setContentDescription(title+". "+description);option.setFocusable(true);
+            option.setOnClickListener(v->{sheet.dismiss();startBatch(mode,targets);});
+            ZeroChillMotion.installPressFeedback(option);
+            LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.topMargin=dp(10);panel.addView(option,params);
         }
         showSheet(sheet,panel);
     }
@@ -478,6 +540,7 @@ public final class SmartCacheActivity extends Activity {
     }
 
     private void renderDashboard(SmartCacheBatch.Snapshot batch,ArrayList<JSONObject> tasks,boolean paused) {
+        displayedBatchId=batch==null?"":batch.id;
         batchCard.setVisibility(batch==null?View.GONE:View.VISIBLE);
         if(batch!=null) {
             int remaining=batch.pending+batch.running;
@@ -489,12 +552,7 @@ public final class SmartCacheActivity extends Activity {
             String summary=SmartCachePresentation.batchSummary(batch.stopped,paused,remaining,batch.done,batch.total);
             batchStatus.setText(mode+"\n"+summary+(eta.isEmpty()?"":"\n"+eta));
             batchCancel.setVisibility(remaining>0&&!batch.stopped?View.VISIBLE:View.GONE);
-            batchDetails.setOnClickListener(v->new android.app.AlertDialog.Builder(this)
-                    .setTitle("Scan details")
-                    .setMessage(mode+"\n"+summary+"\n\n"+batch.done+" completed\n"+batch.running+" preparing\n"
-                            +batch.pending+" waiting to queue\n"+batch.declined+" not queued\n"+batch.missing+" missing\n"
-                            +batch.failed+" could not finish\n"+batch.cancelled+" stopped")
-                    .setPositiveButton("Close",null).show());
+            batchDetails.setOnClickListener(v->showScanDetails(batch,mode));
         }
         introduction.setVisibility(SmartCacheGuide.offerDashboardIntro(this, !tasks.isEmpty()) ? View.VISIBLE : View.GONE);
         tasks.sort((a,b) -> {
@@ -776,6 +834,41 @@ public final class SmartCacheActivity extends Activity {
         showSheet(sheet,panel);
     }
 
+    private void showScanDetails(SmartCacheBatch.Snapshot batch,String mode) {
+        com.google.android.material.bottomsheet.BottomSheetDialog sheet=new com.google.android.material.bottomsheet.BottomSheetDialog(this);
+        LinearLayout panel=sheetPanel(sheet,mode);
+        int processed=SmartCachePresentation.processed(batch.total,batch.pending,batch.running);
+        panel.addView(text(processed+" of "+batch.total,28,accent,true));
+        panel.addView(text("Creators processed",13,muted,false));
+        SmartCacheProgressView bar=new SmartCacheProgressView(this);
+        bar.setProgress(batch.total>0?processed/(float)batch.total:0f,false);
+        LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-1,dp(6));bp.setMargins(0,dp(8),0,dp(12));panel.addView(bar,bp);
+        addDetailRow(panel,"Completed",batch.done,0xff57cb92);
+        addDetailRow(panel,"Preparing or queued",batch.running,accent);
+        addDetailRow(panel,"Waiting to queue",batch.pending,muted);
+        addDetailRow(panel,"Skipped",batch.declined+batch.missing,muted);
+        addDetailRow(panel,"Needs another try",batch.failed,0xffe9b66a);
+        addDetailRow(panel,"Stopped",batch.cancelled,muted);
+        panel.addView(text("Processed includes completed, skipped, stopped and unfinished attempts. Cached items stay available.",12,muted,false));
+        addSheetButton(panel,"Done",true,accent,sheet::dismiss);
+        showSheet(sheet,panel);
+    }
+    private void addDetailRow(LinearLayout panel,String label,int value,int color) {
+        LinearLayout row=horizontal();row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(0,dp(8),0,dp(8));
+        row.addView(text(label,14,ink,false),new LinearLayout.LayoutParams(0,-2,1));
+        row.addView(text(String.valueOf(value),16,color,true));
+        panel.addView(row,new LinearLayout.LayoutParams(-1,-2));
+    }
+    private TextView addSheetButton(LinearLayout panel,String label,boolean primary,int color,Runnable click) {
+        TextView button=action(label,click);
+        if(primary) {
+            GradientDrawable bg=new GradientDrawable();bg.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(accent,35));bg.setCornerRadius(dp(14));
+            button.setBackground(new RippleDrawable(ColorStateList.valueOf(androidx.core.graphics.ColorUtils.setAlphaComponent(accent,40)),bg,null));
+        }
+        button.setTextColor(color);button.setTextSize(15);
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,dp(48));params.topMargin=dp(8);panel.addView(button,params);
+        return button;
+    }
     private LinearLayout sheetPanel(com.google.android.material.bottomsheet.BottomSheetDialog sheet,String title){
         LinearLayout panel=vertical();panel.setPadding(dp(20),dp(12),dp(20),dp(20));
         GradientDrawable bg=new GradientDrawable();bg.setColor(surface);bg.setCornerRadius(dp(26));bg.setStroke(dp(1),AppearanceTheme.outline(this));panel.setBackground(bg);

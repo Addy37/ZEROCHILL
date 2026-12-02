@@ -107,8 +107,8 @@ final class SmartCacheIndicator extends LinearLayout {
         String message=GalleryIndexWorker.displayStatus(getContext(),task);
         String progressPhase = task.optBoolean("paginationFinished") && !task.optBoolean("refreshPending")
                 ? "Preparing thumbnails" : status;
-        float fraction=SmartCachePresentation.fraction(progressPhase,task.optInt("ready"),task.optInt("total"));
         boolean blocked=paused||"Waiting".equals(status)||"Stopping".equals(message)||message.startsWith("Waiting for");
+        float fraction=SmartCachePresentation.visibleFraction(status,progressPhase,task.optInt("ready"),task.optInt("total"),blocked);
         int items=task.optInt("items"),ready=task.optInt("ready"),total=task.optInt("total");
         String count=SmartCachePresentation.found(items);
         acquired.setText(count);

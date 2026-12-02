@@ -2,6 +2,18 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7 Beta 33 Smart Cache polish
+
+Continues approved Beta 32 `8c8371ed67f41abead90e0fb94efdfc458a43bd0` on PR #516.
+Version `7.7.0-beta.33` / `7006933`. Branded, theme-aware stop,
+details, creator selection and mode sheets; queued rows no longer display
+near-complete progress. One silent, expandable notification summary with
+four-second ordinary update cadence and stable foreground worker children.
+Stop opens a batch-specific confirmation; existing cache, queue and provider
+behavior are unchanged. The signed workflow checks stable 7.6.0 and exact
+Beta 32 run 46783910959 artifact 15565991977, which passed all three jobs.
+Android notification appearance and phone acceptance remain pending.
+
 ## ZEROCHILL 7.7 Beta 32 Smart Cache dashboard
 
 Continues Beta 31 source `03c1d33d6715342ea9d4615c9dd60aef8386fa30` on PR #516, with version

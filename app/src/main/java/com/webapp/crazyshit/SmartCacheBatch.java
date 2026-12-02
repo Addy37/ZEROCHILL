@@ -261,10 +261,11 @@ public final class SmartCacheBatch {
         }
     }
     /** Stop this batch only. Existing unrelated gallery jobs continue. */
-    static void cancel(Context c) {
+    static void cancel(Context c) { cancel(c,null); }
+    static void cancel(Context c,String expectedId) {
         ArrayList<JSONObject> toCancel=new ArrayList<>();
         synchronized(LOCK) {
-            JSONObject batch=read(c);if(batch==null)return;
+            JSONObject batch=read(c);if(batch==null||(expectedId!=null&&!expectedId.equals(batch.optString("id"))))return;
             try {
                 if (!batch.optBoolean("stopped") && !prefs(c).edit()
                         .putString(CURRENT, batch.put("stopped", true).toString())
