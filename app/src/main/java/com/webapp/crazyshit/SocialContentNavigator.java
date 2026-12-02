@@ -92,6 +92,11 @@ final class SocialContentNavigator {
     }
 
     static void openSharedVideo(Activity activity, SocialVideoReference video) {
+        openSharedVideo(activity, video, null, "");
+    }
+
+    static void openSharedVideo(Activity activity, SocialVideoReference video,
+                                android.widget.ImageView thumbnail, String transitionName) {
         if (activity == null || video == null || activity.isFinishing() || activity.isDestroyed()) return;
         String account = session.current(activity);
         if (account.isEmpty()) return;
@@ -122,7 +127,15 @@ final class SocialContentNavigator {
                             ZeroChillToast.LENGTH_LONG).show();
                     return;
                 }
-                activity.startActivity(sharedGalleryIntent(activity, account, video, resolved));
+                Intent intent = sharedGalleryIntent(activity, account, video, resolved);
+                NativeContentItem item = new NativeContentItem(NativeContentItem.KIND_MEDIA,
+                        video.title, video.pageUrl, video.thumbnailUrl, "", "", "");
+                // A conversation may recycle the tapped row while resolution is pending.
+                if (thumbnail != null && transitionName != null && !transitionName.isEmpty()
+                        && transitionName.equals(androidx.core.view.ViewCompat.getTransitionName(thumbnail))
+                        && thumbnail.getDrawable() != null) {
+                    GalleryMediaTransition.startNamed(activity, intent, thumbnail, item, transitionName);
+                } else activity.startActivity(intent);
             });
         });
     }
@@ -142,6 +155,7 @@ final class SocialContentNavigator {
                 .putExtra(BunkrGalleryActivity.EXTRA_TITLE, video.title)
                 .putExtra(BunkrGalleryActivity.EXTRA_INITIAL_URL, item.url)
                 .putExtra(PlayerActivity.EXTRA_START_POSITION, 0L)
+                .putExtra(BunkrGalleryActivity.EXTRA_SHARED_MESSAGE_VIDEO, true)
                 .putExtra(ProfileMediaViewer.ACCOUNT, account);
     }
 
