@@ -135,13 +135,21 @@ final class GalleryMediaTransition {
         return "zerochill_gallery_media_" + Long.toHexString(stable);
     }
 
+    static String messageTransitionName(String messageId) {
+        return messageId == null || messageId.isEmpty() ? ""
+                : "zerochill_gallery_media_dm_" + messageId;
+    }
+
     static void start(Activity activity, Intent intent, View anchor, NativeContentItem item) {
+        startNamed(activity, intent, anchor, item, transitionName(item));
+    }
+
+    static void startNamed(Activity activity, Intent intent, View anchor, NativeContentItem item, String name) {
         if (!canUse(activity, anchor, item)) {
             activity.startActivity(intent);
             return;
         }
-        String name = transitionName(item);
-        if (name.isEmpty()) {
+        if (name == null || name.isEmpty()) {
             activity.startActivity(intent);
             return;
         }
