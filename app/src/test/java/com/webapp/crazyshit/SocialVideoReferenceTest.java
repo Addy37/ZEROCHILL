@@ -87,9 +87,19 @@ public class SocialVideoReferenceTest {
             shadowOf(Looper.getMainLooper()).idle();
             Intent player = shadowOf(activity).getNextStartedActivity();
             assertNotNull(player);
-            assertEquals(VideoDetailActivity.class.getName(), player.getComponent().getClassName());
-            assertEquals(video.pageUrl, player.getStringExtra(PlayerActivity.EXTRA_PAGE_URL));
-            assertEquals("efukt", player.getStringExtra(VideoDetailActivity.EXTRA_SOURCE));
+            assertEquals(BunkrGalleryActivity.class.getName(), player.getComponent().getClassName());
+            assertEquals(video.pageUrl, player.getStringExtra(BunkrGalleryActivity.EXTRA_INITIAL_URL));
+            assertTrue(player.getBooleanExtra(BunkrGalleryActivity.EXTRA_SHARED_MESSAGE_VIDEO, false));
+            assertEquals("account", player.getStringExtra(ProfileMediaViewer.ACCOUNT));
+            String gallery = player.getStringExtra(BunkrGalleryActivity.EXTRA_SESSION_ID);
+            assertNotNull(gallery);
+            BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.snapshot(gallery);
+            assertNotNull(snapshot);
+            assertEquals(1, snapshot.items.size());
+            assertEquals(video.pageUrl, snapshot.items.get(0).url);
+            assertEquals("https://media.invalid/clip.mp4", snapshot.resolvedUrls.get(video.pageUrl));
+            assertEquals("https://efukt.com/", snapshot.videoReferers.get(video.pageUrl));
+            BunkrGallerySessionStore.discardProfile(gallery);
 
             SocialContentNavigator.resolver = (host, page, cached) -> null;
             card.performClick();

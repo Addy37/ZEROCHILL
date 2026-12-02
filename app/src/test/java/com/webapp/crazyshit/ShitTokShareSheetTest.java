@@ -97,7 +97,11 @@ public class ShitTokShareSheetTest {
                                 > ((TextView) ((ViewGroup) actionRow.getChildAt(1)).getChildAt(1)).getTextSize());
             }
             ViewGroup content = ReflectionHelpers.getField(sheet, "content");
-            View panel = (View) content.getParent().getParent();
+            ViewGroup scrollContent = (ViewGroup) content.getParent();
+            assertTrue("Share sheet must retain a vertical scrolling viewport",
+                    scrollContent.getParent() instanceof NestedScrollView);
+            NestedScrollView verticalScroll = (NestedScrollView) scrollContent.getParent();
+            View panel = (View) verticalScroll.getParent();
             int width = activity.getResources().getDisplayMetrics().widthPixels;
             panel.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(activity.getResources().getDisplayMetrics().heightPixels,
@@ -105,9 +109,8 @@ public class ShitTokShareSheetTest {
             int height = panel.getMeasuredHeight();
             assertTrue(height <= activity.getResources().getDisplayMetrics().heightPixels * .65f + 1);
             panel.layout(0, 0, width, height);
-            NestedScrollView verticalScroll = (NestedScrollView) content.getParent();
             if ("landscape".equals(qualifier)) {
-                assertTrue("Landscape content needs vertical scrolling", content.getHeight() > verticalScroll.getHeight());
+                assertTrue("Landscape content needs vertical scrolling", scrollContent.getHeight() > verticalScroll.getHeight());
             }
             for (ViewGroup row : new ViewGroup[]{externalRow, actionRow}) {
                 for (int i = 1; i < row.getChildCount(); i++) {
@@ -131,7 +134,7 @@ public class ShitTokShareSheetTest {
             assertNotNull(find(root, "Details"));
             if (fontScale == 1f) assertTrue("Menu should be shorter than beta 3", height < BrowseUi.dp(activity, 340));
             if (!"landscape".equals(qualifier)) assertTrue("Portrait hides bottom action labels",
-                    content.getHeight() <= verticalScroll.getHeight());
+                    scrollContent.getHeight() <= verticalScroll.getHeight());
         } finally {
             sheet.dismiss();
             activity.getResources().updateConfiguration(previous, activity.getResources().getDisplayMetrics());
@@ -161,7 +164,11 @@ public class ShitTokShareSheetTest {
         try {
             sheet.show();
             ViewGroup content = ReflectionHelpers.getField(sheet, "content");
-            View panel = (View) content.getParent().getParent();
+            ViewGroup scrollContent = (ViewGroup) content.getParent();
+            assertTrue("Share sheet must retain a vertical scrolling viewport",
+                    scrollContent.getParent() instanceof NestedScrollView);
+            NestedScrollView verticalScroll = (NestedScrollView) scrollContent.getParent();
+            View panel = (View) verticalScroll.getParent();
             assertEquals(Color.BLACK, ((GradientDrawable) panel.getBackground()).getColor().getDefaultColor());
             int initialBottom = panel.getPaddingBottom();
             androidx.core.view.ViewCompat.dispatchApplyWindowInsets(panel,
@@ -180,7 +187,7 @@ public class ShitTokShareSheetTest {
             int height = panel.getMeasuredHeight();
             panel.layout(0, 0, width, height);
             assertTrue("Insets must not hide action labels on a portrait phone",
-                    content.getHeight() <= ((View) content.getParent()).getHeight());
+                    scrollContent.getHeight() <= verticalScroll.getHeight());
             android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888);
             panel.draw(new android.graphics.Canvas(bitmap));
             java.io.File output = new java.io.File("build/reports/shittok-share/menu-small-screen.png");

@@ -2,6 +2,25 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7 final release candidate
+
+Continues owner-approved Beta 44 source `42abed8c6fe988e2cc7a4875ad03879cb3dff081`.
+The candidate uses stable version `7.7.0` / `7007000` with production
+signing. Beta 44 focused Debug, Release, signed APK, emulator upgrades
+from 7.6.0 and Beta 43, offline UI smoke and backend CI passed
+(run 46990321522). Its signed artifact 15664856673 is the second upgrade
+baseline alongside stable 7.6.0. The owner approved Beta 44 on the phone.
+No feature changes: final release copy, version metadata and test maintenance
+only. Four old share-sheet assertions traversed the previous view hierarchy;
+one shared-video test expected the old Shows activity instead of the approved
+native gallery viewer. Corrected the test setup and asserted the new private
+single-clip session; keep the layout, routing and unavailable-media checks.
+The corrected tests, candidate signing and upgrade checks remain pending.
+The separate eFukt provider probe still lacks canonical links; no provider
+or live backend changes. Supabase migrations and push-dispatch v5 were
+confirmed in production; old migration version aliases remain documented.
+No merge, tag or publication without explicit owner approval.
+
 ## ZEROCHILL 7.7 Beta 44 profile setup and account UX
 
 Continues owner-approved Beta 43 source `ce7e7b8a135d4d2f67522b796b1ee5921ec0cf5a`
@@ -30,8 +49,9 @@ deployment. Owner verified request and approval push reception, acceptance,
 mutual friendship and private profile protection. Decline, blocking,
 automatic follows and live audience changes were not phone-verified.
 
-Beta 44 focused tests, signing, upgrade verification and physical acceptance
-are pending.
+Beta 44 focused Debug, Release, signing, both upgrade checks and offline UI smoke
+passed in run 46990321522. Owner approved Beta 44 on device. The distinct source
+contract audit continued to fail for eFukt.
 
 ## ZEROCHILL 7.7 Beta 43 follow requests and profile privacy
 
