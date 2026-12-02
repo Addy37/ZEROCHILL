@@ -2,6 +2,32 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7 Beta 31 Smart Cache reliability
+
+Continues owner-approved Beta 30 `b149b446a87ee43e548f8aefbf4a89043ae52b6a`
+on draft PR #516, `feature/social-update-7.7`, based on `main`
+`ac4f90c9944a60772eef6b1920f026547289a2fc`. The candidate is
+`7.7.0-beta.31`, code `7006931`, with the production package and signer.
+
+Existing gallery index and preview filenames remain readable. Check and Deep
+rescan save a separate source cursor and reconcile by existing media URL.
+Verify and repair checks cached JPEGs before fetching replacements. Favorite
+automation includes Pawchive and persists retry delays. The dashboard reports
+favorite coverage and runs three batch rescan modes through the durable queue.
+Storage cleanup protects pinned and shared artwork and prioritizes non-favorites.
+The 256-record restriction is removed. A gallery retains the 10,000-item and
+16 MiB snapshot bounds because the current browser restores a whole gallery
+snapshot. Provider limits are surfaced as coverage gaps. Erome and BaddieHub
+serve albums or clips and have no native OnlyFap creator pagination contract.
+
+The upgrade lane uses published 7.6.0 and exact Beta 30 run `46766007407`,
+artifact `15550885894`. Beta 30 passed Debug, Release and APK identity checks.
+One emulator attempt preserved installation and data before an untraced app
+ANR. A later attempt lost ADB while requesting root. This lane captures
+transport and ANR diagnostics and seeds the existing index and both preview
+tiers. Physical phone acceptance is pending. No backend deployment or stable
+release is part of this candidate.
+
 ## ZEROCHILL 7.7 Beta 30 adaptive landscape thumbnails
 
 Continues approved Beta 29 (`7bfb73fd98b22e26e4f62cb9a810f631086cd995`) on PR #516,

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Offline emulator-only upgrade/data check. Requires a disposable rooted emulator."""
 import argparse
+import concurrent.futures
 import hashlib
 import json
 import pathlib
@@ -14,11 +15,58 @@ DATA = '/data/user/0/' + PKG
 
 
 def adb(*args):
-    return subprocess.check_output(['adb', *map(str, args)], text=True)
+    return subprocess.check_output(['adb', *map(str, args)], text=True, timeout=120)
 
 
 def shell(*args):
     return adb('shell', *args)
+
+
+def root_transport():
+    for attempt in range(3):
+        try:
+            adb('wait-for-device')
+            adb('root')
+            adb('wait-for-device')
+            assert shell('id').startswith('uid=0'), 'Disposable rooted emulator required'
+            return
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            if attempt == 2:
+                raise
+            time.sleep(5)
+
+
+def capture_failure(output):
+    checks = {'adb-devices.txt': ('devices', '-l'), 'logcat-failure.txt': ('logcat', '-d', '-v', 'threadtime'),
+              'last-anr.txt': ('shell', 'dumpsys', 'activity', 'lastanr')}
+    def capture(check):
+        name, command = check
+        try:
+            report = subprocess.run(['adb', *command], text=True, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, timeout=15, check=False).stdout
+        except subprocess.TimeoutExpired:
+            report = 'ADB diagnostics timed out.'
+        (output / name).write_text(report)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(checks)) as pool:
+        list(pool.map(capture, checks.items()))
+
+
+def smart_cache_fixtures():
+    session = 'release-gate-cache'
+    key = 'creator-gallery:release-gate-cache'
+    url = 'https://example.invalid/release-cache.jpg'
+    art = pathlib.Path('app/src/test/resources/social-media/orientation-6.jpg').read_bytes()
+    name = hashlib.sha256(f'v1\nimage\n{url}'.encode()).hexdigest()
+    task = {'key': key, 'session': session, 'title': 'Release gate cached creator', 'query': 'fixture',
+            'status': 'Ready', 'items': 1, 'ready': 1, 'total': 1, 'pinned': True,
+            'paginationFinished': True, 'thumbnailOffset': 1}
+    index = {'title': task['title'], 'query': key, 'album': 'https://example.invalid/release-cache',
+             'page': 1, 'end': True, 'cursor': {},
+             'items': [{'kind': 'image', 'name': 'Release gate cached item', 'url': url}]}
+    return {'shared_prefs/gallery_index_queue_v1.xml': prefs(**{key: json.dumps(task)}),
+            f'no_backup/prepared_gallery_indexes/{session}.json': json.dumps(index).encode(),
+            f'no_backup/prepared_gallery_thumbnails/{name}.jpg': art,
+            f'no_backup/prepared_gallery_thumbnails/{name}-768.jpg': art}
 
 
 def prefs(**values):
@@ -72,10 +120,18 @@ def main():
     parser.add_argument('--earlier-code', type=int)
     parser.add_argument('--check-launcher', action='store_true')
     parser.add_argument('--disable-emulator-launcher', action='store_true')
+    parser.add_argument('--smart-cache-fixture', action='store_true')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    adb('root'); adb('wait-for-device')
-    assert shell('id').startswith('uid=0'), 'Disposable rooted emulator required'
+    try:
+        verify(args)
+    except Exception:
+        capture_failure(args.output)
+        raise
+
+
+def verify(args):
+    root_transport()
     if args.disable_emulator_launcher:
         launcher = 'com.google.android.apps.nexuslauncher'
         if f'package:{launcher}' in shell('pm', 'list', 'packages', launcher).splitlines():
@@ -115,6 +171,8 @@ def main():
             'durationMs':90000,'lastWatched':int(time.time()*1000)}])),
         'files/release-gate-backup.json': b'{"release_gate":"existing-backup-preserved"}\n',
     }
+    if args.smart_cache_fixture:
+        fixtures.update(smart_cache_fixtures())
     if args.check_launcher:
         migration_seen = args.version == '7.6.0' and args.earlier_code == 7005100
         migration_marker = {'zerochill_7_account_migration_notice_seen': True} if migration_seen else {}
@@ -146,6 +204,9 @@ def main():
     app_label = shell('ls', '-dZ', DATA).split()[0]
     assert app_label.startswith('u:object_r:app_data_file:'), app_label
     shell('chcon', '-R', app_label, DATA + '/shared_prefs', DATA + '/files')
+    if args.smart_cache_fixture:
+        shell('chown', '-R', uid + ':' + uid, DATA + '/no_backup')
+        shell('chcon', '-R', app_label, DATA + '/no_backup')
     # Representative existing download bytes in public storage, never a real user file.
     download = '/sdcard/Download/ZEROCHILL-release-gate-existing.bin'
     temporary.write_bytes(b'ZEROCHILL existing download verification\n')
@@ -254,6 +315,7 @@ def main():
     log = adb('logcat', '-d', '-v', 'threadtime')
     (args.output / 'logcat.txt').write_text(log)
     assert 'FATAL EXCEPTION' not in log, 'Inspect captured fatal exception'
+    assert f'ANR in {PKG}' not in log, 'Inspect captured ZEROCHILL ANR'
     # Verify semantic app settings and unchanged saved stores after startup, too.
     app_prefs = ET.fromstring(shell('cat', DATA + '/shared_prefs/app_prefs.xml'))
     actual_settings = {n.get('name'): (n.tag, n.get('value'), n.text) for n in app_prefs}
@@ -269,6 +331,7 @@ def main():
     (args.output / 'result.json').write_text(json.dumps({'installed_update':True,
         'first_install_preserved':True, 'uid_preserved':True,
         'seeded_saved_stores_and_download_preserved':True,
+        'seeded_smart_cache_preserved':args.smart_cache_fixture,
         'launcher_upgrade_popup_acknowledged':args.check_launcher,
         'offline_startup_and_navigation':True, 'android':shell('getprop','ro.build.version.release').strip(),
         'limitations':'Synthetic emulator data; no live playback/login or OEM crash reproduction.'}, indent=2))
