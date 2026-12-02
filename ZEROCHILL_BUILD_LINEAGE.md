@@ -2,6 +2,37 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7 Beta 44 profile setup and account UX
+
+Continues owner-approved Beta 43 source `ce7e7b8a135d4d2f67522b796b1ee5921ec0cf5a`
+on draft PR #516. Candidate `7.7.0-beta.44` / `7006944` retains the
+production package and signing lane. The exact Beta 43 baseline is run
+`46974354954`, artifact `15657847501`, archive digest
+`sha256:aed008457b7f5e3f2c38ff3692fdb02b3832eb8f1c3e240336441868671b8ee4`.
+
+Account and Security lives outside the profile gallery in a dedicated screen.
+A four-step profile guide uses account-scoped install-local completion state;
+new accounts are offered Friends-only choices, existing accounts retain their
+current settings unless they explicitly change them, and skipping does not
+write privacy settings. Watch Later sync remains opt-in. Follow Requests uses
+a dedicated screen and an independent Accept & Follow Back action that
+respects the other user's approval preference.
+
+Backend deployment history: New Zerochill already received the contents of
+`20261202205713_follow_approval_beta_43.sql` as live migration
+`20261202221018_follow_approval_beta_43` and push-dispatch v5. Live phone
+testing found the service-role private schema USAGE grant was missing; the
+owner approved it and live migration `20261202222912_follow_approval_push_service_schema_usage`
+applied it. The repository now records that exact grant. Reconcile the
+original version alias before any future blanket migration push; do not
+reapply the non-idempotent Beta 43 SQL. Beta 44 requires no new live backend
+deployment. Owner verified request and approval push reception, acceptance,
+mutual friendship and private profile protection. Decline, blocking,
+automatic follows and live audience changes were not phone-verified.
+
+Beta 44 focused tests, signing, upgrade verification and physical acceptance
+are pending.
+
 ## ZEROCHILL 7.7 Beta 43 follow requests and profile privacy
 
 Continues owner-approved Beta 42 source `20252f070fc7fd1e33110f690ad8b2959dda90e0`
