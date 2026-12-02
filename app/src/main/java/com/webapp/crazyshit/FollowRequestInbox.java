@@ -1,14 +1,13 @@
 package com.webapp.crazyshit;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import org.json.JSONArray;
@@ -34,7 +33,7 @@ final class FollowRequestInbox {
     private final LinkedHashSet<String> resolved = new LinkedHashSet<>();
     private String owner = "", nextCursor = "";
     private Runnable releaseUpdates;
-    private AlertDialog dialog;
+    private Dialog dialog;
     private LinearLayout rows;
     private boolean active, visible = true, available, loading, refreshPending, failed;
     private int generation;
@@ -86,20 +85,24 @@ final class FollowRequestInbox {
 
     void open() {
         if (!current() || dialog != null) return;
-        ScrollView scroll = new ScrollView(host);
-        rows = new LinearLayout(host);
-        rows.setOrientation(LinearLayout.VERTICAL);
-        rows.setPadding(dp(16), dp(4), dp(16), dp(8));
-        scroll.addView(rows);
-        dialog = new ZeroChillDialog.Builder(host)
-                .setTitle("Follow Requests")
-                .setView(scroll)
-                .setPositiveButton("Done", null)
-                .show();
-        dialog.setOnDismissListener(ignored -> {
-            dialog = null;
-            rows = null;
+        Dialog shown = new Dialog(host, android.R.style.Theme_Material_NoActionBar);
+        ProfileEditorPage page = new ProfileEditorPage(host, "Follow Requests", shown::dismiss, true);
+        rows = page.body;
+        page.action("Done", AppearanceTheme.accent(host), false, shown::dismiss);
+        shown.setContentView(page);
+        dialog = shown;
+        shown.setOnDismissListener(ignored -> {
+            if (dialog == shown) {
+                dialog = null;
+                rows = null;
+            }
         });
+        shown.show();
+        if (shown.getWindow() != null) {
+            shown.getWindow().setLayout(-1,-1);
+            shown.getWindow().setStatusBarColor(AppearanceTheme.background(host));
+            shown.getWindow().setNavigationBarColor(AppearanceTheme.background(host));
+        }
         render();
         if (!loading) load("");
     }
@@ -188,12 +191,25 @@ final class FollowRequestInbox {
         renderSection();
         if (rows == null) return;
         rows.removeAllViews();
+        TextView heading = BrowseUi.text(host, requests.isEmpty() ? "Your requests" :
+                requests.size() + (requests.size() == 1 ? " pending request" : " pending requests"),
+                21, AppearanceTheme.primaryText(host));
+        heading.setTypeface(null, android.graphics.Typeface.BOLD);
+        ProfilePresentation.add(rows, heading, 6);
+        ProfilePresentation.add(rows, BrowseUi.text(host,
+                "You decide who can follow you. Accepting does not automatically follow someone back.",
+                14, AppearanceTheme.secondaryText(host)), 6);
         for (String id : new ArrayList<>(requests.keySet())) addRequest(id, requests.get(id));
         if (failed) {
             rows.addView(BrowseUi.action(host, "Couldn't load requests. Try again", "Retry", action -> load("")));
         } else if (requests.isEmpty()) {
-            rows.addView(BrowseUi.text(host, loading ? "Loading requests…" : "No pending follow requests.",
-                    15, BrowseUi.MUTED));
+            TextView empty = BrowseUi.text(host, loading ? "Loading requests…" :
+                    "You're all caught up. New follow requests will appear here.",
+                    15, AppearanceTheme.secondaryText(host));
+            empty.setPadding(dp(18),dp(22),dp(18),dp(22));
+            empty.setGravity(Gravity.CENTER);
+            empty.setBackground(ProfilePresentation.panel(host,AppearanceTheme.outline(host)));
+            ProfilePresentation.add(rows,empty,16);
         } else if (!nextCursor.isEmpty()) {
             rows.addView(BrowseUi.action(host, "Load more", "Load more follow requests", action -> load(nextCursor)));
         }
@@ -204,7 +220,8 @@ final class FollowRequestInbox {
         String name = displayName(entry);
         LinearLayout item = new LinearLayout(host);
         item.setOrientation(LinearLayout.VERTICAL);
-        item.setPadding(0, dp(8), 0, dp(8));
+        item.setPadding(dp(14), dp(14), dp(14), dp(14));
+        item.setBackground(ProfilePresentation.panel(host, AppearanceTheme.outline(host)));
 
         LinearLayout identity = new LinearLayout(host);
         identity.setGravity(Gravity.CENTER_VERTICAL);
@@ -212,10 +229,17 @@ final class FollowRequestInbox {
         ImageView avatar = new ImageView(host);
         AccountAvatarImages.bindUrl(avatar, userId,
                 ZeroChillAccountRepository.avatarUrl(entry.optString("avatar_path")));
-        identity.addView(avatar, new LinearLayout.LayoutParams(dp(36), dp(36)));
-        TextView title = BrowseUi.text(host, name, 15, UiPalette.TEXT_PRIMARY);
-        title.setPadding(dp(10), 0, 0, 0);
-        identity.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+        identity.addView(avatar, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        LinearLayout labels = new LinearLayout(host);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        labels.setPadding(dp(12), 0, 0, 0);
+        TextView title = BrowseUi.text(host, name, 16, AppearanceTheme.primaryText(host));
+        title.setTypeface(null, android.graphics.Typeface.BOLD);
+        labels.addView(title);
+        String handle = entry.optString("username");
+        if (!handle.isEmpty()) labels.addView(BrowseUi.text(host, "@" + handle, 13,
+                AppearanceTheme.secondaryText(host)));
+        identity.addView(labels, new LinearLayout.LayoutParams(0, -2, 1f));
         identity.setContentDescription("Open " + name + "'s profile");
         identity.setOnClickListener(view -> {
             if (!current()) return;
@@ -230,22 +254,30 @@ final class FollowRequestInbox {
         TextView decline = ProfilePresentation.action(host, "Decline", accent, false);
         accept.setContentDescription("Accept " + name + "'s follow request");
         decline.setContentDescription("Decline " + name + "'s follow request");
+        TextView followBack = ProfilePresentation.action(host, "Accept & follow back", accent, false);
+        followBack.setContentDescription("Accept " + name + "'s request and follow back");
         accept.setEnabled(!working.contains(id));
         decline.setEnabled(!working.contains(id));
-        accept.setOnClickListener(view -> respond(id, true, accept, decline));
-        decline.setOnClickListener(view -> respond(id, false, accept, decline));
+        followBack.setEnabled(!working.contains(id));
+        accept.setOnClickListener(view -> respond(id, true, false, accept, decline, followBack));
+        decline.setOnClickListener(view -> respond(id, false, false, accept, decline, followBack));
+        followBack.setOnClickListener(view -> respond(id, true, true, accept, decline, followBack));
         LinearLayout.LayoutParams acceptParams = new LinearLayout.LayoutParams(0, -2, 1f);
         acceptParams.setMarginEnd(dp(8));
         actions.addView(accept, acceptParams);
         actions.addView(decline, new LinearLayout.LayoutParams(0, -2, 1f));
-        item.addView(actions);
-        rows.addView(item);
+        ProfilePresentation.add(item, actions, 12);
+        ProfilePresentation.add(item, followBack, 8);
+        ProfilePresentation.add(rows, item, 12);
     }
 
-    private void respond(String id, boolean accept, TextView acceptView, TextView declineView) {
+    private void respond(String id, boolean accept, boolean followBack,
+                         TextView acceptView, TextView declineView, TextView followBackView) {
         if (!current() || !requests.containsKey(id) || !working.add(id)) return;
+        String target = requests.get(id).optString("user_id");
         acceptView.setEnabled(false);
         declineView.setEnabled(false);
+        followBackView.setEnabled(false);
         int ticket = generation;
         MemberProfileRepository.manageFollow(host, id, accept, (changed, error) -> host.runOnUiThread(() -> {
             if (ticket != generation || !current()) return;
@@ -256,6 +288,23 @@ final class FollowRequestInbox {
                 cancelPush(id);
                 load("");
                 render();
+                if (followBack && accept && Boolean.TRUE.equals(changed) && !target.isEmpty()) {
+                    MemberProfileRepository.changeFollow(host, target, true, "", (state, failure) ->
+                            host.runOnUiThread(() -> {
+                                if (ticket != generation || !current()) return;
+                                String message;
+                                if (failure != null || state == null) {
+                                    message = "Request accepted. Couldn't follow back. Try from their profile.";
+                                } else if (state.followState == MemberProfileRepository.FollowState.REQUESTED) {
+                                    message = "Request accepted. Follow-back request sent.";
+                                } else if (state.followState == MemberProfileRepository.FollowState.FRIENDS) {
+                                    message = "You're now friends.";
+                                } else {
+                                    message = "Request accepted. Follow status updated.";
+                                }
+                                ZeroChillToast.makeText(host, message, ZeroChillToast.LENGTH_LONG).show();
+                            }));
+                }
             } else {
                 render();
                 ZeroChillToast.makeText(host, "Couldn't update the follow request. Try again.",
