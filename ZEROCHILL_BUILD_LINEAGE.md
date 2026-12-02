@@ -2,6 +2,21 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7 Beta 38 shared video motion
+
+Continues Beta 37 source `422c43d199a58b9e005bb803da0aee08ec15a05b`
+on PR #516, version `7.7.0-beta.38` / `7006938`. Rich message cards reuse
+the gallery shared-element transition with stable message-specific names,
+sharp poster loading, first-frame reveal, and a bounded current-frame
+return snapshot where supported. Recycled/missing anchors fall back to
+ordinary gallery navigation. No message format, playback routing, backend,
+remote config, package, signing or persistence changes. Signed upgrade
+gates use stable 7.6.0 and exact Beta 37 run 46885882490, artifact
+15606761624. Beta 37 passed signed and upgrade checks; Debug/Release were
+blocked by Maven HTTP 429 while resolving Robolectric's native runtime.
+Owner confirmed shared playback works but requested motion polish.
+Beta 38 CI and physical animation acceptance pending.
+
 ## ZEROCHILL 7.7 Beta 37 shared video gallery playback
 
 Continues owner-approved Beta 36 source `4639ff5e2faa2fa9a43089b6ca8b784c40c1777b`
