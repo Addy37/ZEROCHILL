@@ -59,18 +59,14 @@ def scroll_library_to_collections(xml):
         xml = ui_dump()
 
 
-def audit(output):
-    shell('settings', 'put', 'system', 'accelerometer_rotation', '0')
-    shell('settings', 'put', 'system', 'user_rotation', '0')
-    shell('am', 'force-stop', PKG)
-    adb('logcat', '-c')
+def audit_primary(output):
     launch('NativeMainActivity')
     main = ui_dump()
     for tab, marker in (('ShitTok', 'ShitTok content feeds'), ('Shows', 'Search Shows'),
                         ('OnlyFap', 'Search OnlyFap creators'), ('Library', 'Library media hub')):
         tap_label(main, tab, bottom=True)
         main = capture(output, tab.lower(), marker)
-    tap_label(main, 'Search')
+    tap_label(main, 'Global Search')
     search = capture(output, 'spotlight', 'Close search')
     tap_label(search, 'OnlyFap search')
     capture(output, 'spotlight-onlyfap', 'OnlyFap search', selected=True)
@@ -84,7 +80,18 @@ def audit(output):
     main = capture(output, 'library-collections', 'My Collections')
     tap_label(main, 'More')
     capture(output, 'more', 'Close More')
-    back()
+
+
+def audit(output):
+    shell('settings', 'put', 'system', 'accelerometer_rotation', '0')
+    shell('settings', 'put', 'system', 'user_rotation', '0')
+    shell('am', 'force-stop', PKG)
+    adb('logcat', '-c')
+    failures = []
+    try:
+        audit_primary(output)
+    except (AssertionError, subprocess.SubprocessError) as error:
+        failures.append(f'Primary navigation: {error}')
     for name, activity, label, extras in (
         ('creator-favorites', 'CreatorsActivity', 'Favorite creators', ()),
         ('creator-gallery', 'OnlyFapGalleryActivity', 'AuditCreator', (
@@ -97,18 +104,23 @@ def audit(output):
             '--ez', 'startup_wizard_preview', 'true')),
         ('smart-cache', 'SmartCacheActivity', 'Smart Cache', ()),
     ):
-        launch(activity, *extras)
-        capture(output, name, label)
-        if name != 'smart-cache':
-            back()
-    shell('settings', 'put', 'system', 'user_rotation', '1')
-    time.sleep(2)
-    rotated = capture(output, 'smart-cache-landscape', 'Smart Cache')
-    if ET.fromstring(rotated).get('rotation') not in ('1', '3'):
-        raise AssertionError('Smart Cache did not enter landscape')
+        try:
+            launch(activity, *extras)
+            capture(output, name, label)
+            if name == 'smart-cache':
+                shell('settings', 'put', 'system', 'user_rotation', '1')
+                time.sleep(2)
+                rotated = capture(output, 'smart-cache-landscape', 'Smart Cache')
+                if ET.fromstring(rotated).get('rotation') not in ('1', '3'):
+                    raise AssertionError('Smart Cache did not enter landscape')
+        except (AssertionError, subprocess.SubprocessError) as error:
+            failures.append(f'{name}: {error}')
     log = adb('logcat', '-d', '-v', 'threadtime')
     if 'FATAL EXCEPTION' in log or f'ANR in {PKG}' in log:
-        raise AssertionError('Inspect emulator log for a crash or ANR')
+        failures.append('Inspect emulator log for a crash or ANR')
+    if failures:
+        (output / 'failures.txt').write_text('\n'.join(failures) + '\n')
+        raise AssertionError('\n'.join(failures))
 
 
 def main():
