@@ -118,6 +118,13 @@ final class ZeroChillVideoCard {
         }
 
         void bind(SocialVideoReference video, int width) {
+            bind(video, width, "");
+        }
+
+        void bind(SocialVideoReference video, int width, String messageId) {
+            String name = video == null || video.thumbnailUrl.isEmpty()
+                    ? "" : GalleryMediaTransition.messageTransitionName(messageId);
+            androidx.core.view.ViewCompat.setTransitionName(thumbnail, name.isEmpty() ? null : name);
             if (video == null) {
                 Glide.with(thumbnail).clear(thumbnail);
                 setVisibility(GONE);
@@ -140,7 +147,8 @@ final class ZeroChillVideoCard {
             } else {
                 images.load(video.thumbnailUrl).centerCrop().into(thumbnail);
             }
-            setOnClickListener(v -> SocialContentNavigator.openSharedVideo(activity, video));
+            setOnClickListener(v -> SocialContentNavigator.openSharedVideo(activity, video,
+                    thumbnail, name));
         }
 
         private int dp(int value) {
