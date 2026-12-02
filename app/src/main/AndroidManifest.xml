@@ -28,6 +28,8 @@
             android:value="true" />
 
         <activity android:name=".ZeroChillAccountSecurityActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ProfileAccountSettingsActivity" android:exported="false" android:theme="@style/Theme.ZeroChill.Account" />
+        <activity android:name=".ProfileSetupActivity" android:exported="false" android:enableOnBackInvokedCallback="false" android:theme="@style/Theme.ZeroChill.Account" />
         <activity android:name=".ZeroChillSocialSettingsActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
 
         <service android:name="androidx.work.impl.foreground.SystemForegroundService"
