@@ -652,7 +652,7 @@ public final class SmartCacheActivity extends Activity {
         }
         adaptiveTitle.setText(adaptive.title);
         int activeWork = 0;
-        for (JSONObject task : active) if (GalleryIndexWorker.running(task)) activeWork++;
+        for (JSONObject task : active) if (GalleryIndexWorker.claimed(task)) activeWork++;
         adaptiveCount.setText(running + " running · " + Math.max(0, active.size() - activeWork) + " queued");
         adaptiveSlots.setProgress(adaptive.limit>0?Math.min(1f,running/(float)adaptive.limit):0f,false);
         String detail = paused?"Preparation paused":active.isEmpty()?"No galleries currently preparing":

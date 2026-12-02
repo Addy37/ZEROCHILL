@@ -16,6 +16,12 @@ final class SmartCacheStall {
         return failures < SmartCacheAutomationPolicy.MAX_ATTEMPTS;
     }
 
+    static boolean recordUnproductiveRun(JSONObject task) throws JSONException {
+        int runs = task.optInt("unproductiveRuns") + 1;
+        task.put("unproductiveRuns", runs);
+        return runs >= MAX_UNPRODUCTIVE_RUNS;
+    }
+
     static boolean recordPage(JSONObject task, int oldCount, int count, String oldCursor, String cursor,
             boolean sourceSweep) throws JSONException {
         if (count > oldCount) {

@@ -156,13 +156,19 @@ final class PreparedGalleryThumbnails {
         return count;
     }
 
-    /** Worker-thread only. Uses the same provider headers and bounded video extractor as the gallery. */
-    static boolean prepare(Context context, NativeContentItem item) throws InterruptedException, CacheFull {
-        return prepare(context, item, error -> {});
+    static final class ProviderCooldown extends Exception {
+        final long delayMs;
+        final boolean requestFailed;
+
+        ProviderCooldown(long delayMs, boolean requestFailed) {
+            this.delayMs = delayMs;
+            this.requestFailed = requestFailed;
+        }
     }
 
+    /** Worker-thread only. Uses the same provider headers and bounded video extractor as the gallery. */
     static boolean prepare(Context context, NativeContentItem item,
-            java.util.function.Consumer<Throwable> feedback) throws InterruptedException, CacheFull {
+            java.util.function.Consumer<Throwable> feedback) throws InterruptedException, CacheFull, ProviderCooldown {
         if (!eligible(item)) return true;
         if (verified(context, item) != null) return true;
         Context app = context.getApplicationContext();
@@ -173,7 +179,8 @@ final class PreparedGalleryThumbnails {
             if (host == null) return false;
             // A provider's HTTP 429 pauses new background poster requests to that host.
             // Keep the existing shared Pawchive cadence intact.
-            if (hostCoolingDown(app, host)) return false;
+            long cooldown = hostCooldownRemaining(app, host);
+            if (cooldown > 0) throw new ProviderCooldown(cooldown, false);
             if (PawchiveRepository.isArtwork(artwork) || PawchiveRepository.isDeliveryFor(BunkrGalleryAdapter.imageReferer(item), artwork)) {
                 try { PawchiveMediaRequests.awaitStart(); }
                 catch (java.io.InterruptedIOException stopped) { throw new InterruptedException(); }
@@ -195,7 +202,7 @@ final class PreparedGalleryThumbnails {
                 feedback.accept(error);
                 if (isRateLimited(error)) {
                     deferHost(app, host);
-                    return false; // Do not bypass a rate limit by switching to original media.
+                    throw new ProviderCooldown(hostCooldownRemaining(app, host), true);
                 }
             }
             finally { Glide.with(app).clear(target); }
@@ -232,10 +239,16 @@ final class PreparedGalleryThumbnails {
     }
 
     static boolean hostCoolingDown(Context context, String host) {
-        if (hostCoolingDown(host)) return true;
-        long expiry = context.getSharedPreferences(COOLDOWN_PREFS, Context.MODE_PRIVATE)
-                .getLong(host, 0);
-        return expiry > System.currentTimeMillis();
+        return hostCooldownRemaining(context, host) > 0;
+    }
+
+    private static long hostCooldownRemaining(Context context, String host) {
+        long process;
+        synchronized (COOLDOWNS) {
+            process = COOLDOWNS.getOrDefault(host, 0L) - android.os.SystemClock.elapsedRealtime();
+        }
+        long expiry = context.getSharedPreferences(COOLDOWN_PREFS, Context.MODE_PRIVATE).getLong(host, 0);
+        return Math.max(0, Math.max(process, expiry - System.currentTimeMillis()));
     }
 
     static void deferHost(Context context, String host) {

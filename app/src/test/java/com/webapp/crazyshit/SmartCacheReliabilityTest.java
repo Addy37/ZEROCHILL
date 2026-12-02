@@ -201,6 +201,19 @@ public class SmartCacheReliabilityTest {
         assertFalse(SmartCacheStall.canRetry(SmartCacheAutomationPolicy.MAX_ATTEMPTS));
     }
 
+    @Test public void noProgressSlicesStopAfterRestoringTheRecordAndPreviewRepairsSkipSourceChecks() throws Exception {
+        JSONObject task = task("creator", "saved-session", "Partial")
+                .put("indexComplete", true).put("thumbnailsComplete", false);
+        assertNull(GalleryIndexWorker.automaticRefreshMode(task));
+        assertEquals(SmartCacheBatch.Mode.CHECK,
+                GalleryIndexWorker.automaticRefreshMode(new JSONObject(task.toString()).put("thumbnailsComplete", true)));
+        for (int i = 1; i < SmartCacheStall.MAX_UNPRODUCTIVE_RUNS; i++) {
+            assertFalse(SmartCacheStall.recordUnproductiveRun(task));
+            task = new JSONObject(task.toString());
+        }
+        assertTrue(SmartCacheStall.recordUnproductiveRun(task));
+    }
+
     @Test public void manualWorkGetsTheNextSlotWhileAutomaticWorkRemainsQueued() throws Exception {
         Context app = RuntimeEnvironment.getApplication();
         SmartCachePolicy.set(app, SmartCacheAutomation.FAVORITES, true);

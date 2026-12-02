@@ -426,6 +426,7 @@ public final class GalleryIndexWorker extends Worker {
             int previous = task.optInt("items");
             if (actual == previous || (!restored && actual < previous)) return;
             try {
+                if (actual > previous) markProgress(task);
                 task.put("items", actual);
                 prefs(context).edit().putString(key, task.toString()).apply();
                 if (active(task)) notifyProgress(context, task);
@@ -932,7 +933,10 @@ public final class GalleryIndexWorker extends Worker {
                                 .put("refreshPending", !batch.endReached && !capped)
                                 .put("paginationFinished", batch.endReached || capped)
                                 .put("paginationIncomplete", capped || batch.indexIncomplete);
-                        if (batch.endReached || capped) current.put("indexComplete", !capped && !batch.indexIncomplete);
+                        if (batch.endReached || capped) {
+                            current.put("indexComplete", !capped && !batch.indexIncomplete);
+                            if (!capped && !batch.indexIncomplete) current.put("lastSourceCheck", System.currentTimeMillis());
+                        }
                         if (capped || batch.limitReached) current.put("coverageLimited", true);
                         if (merge.added > 0) current.put("thumbnailsComplete", false);
                         if (!prefs(app).edit().putString(key, current.toString()).commit()) return Result.success();
@@ -985,9 +989,7 @@ public final class GalleryIndexWorker extends Worker {
             JSONObject current = read(app, key);
             if (current == null || !token.equals(current.optString("token"))) return Result.success();
             if (current.optLong("progressVersion") == progressBefore) {
-                int runs = current.optInt("unproductiveRuns") + 1;
-                current.put("unproductiveRuns", runs);
-                if (runs >= SmartCacheStall.MAX_UNPRODUCTIVE_RUNS) {
+                if (SmartCacheStall.recordUnproductiveRun(current)) {
                     current.put("stalled", true).put("retriesExhausted", true);
                     prefs(app).edit().putString(key, current.toString()).apply();
                     update(app, key, token, count > 0 ? PARTIAL : FAILED, count,
@@ -1042,12 +1044,14 @@ public final class GalleryIndexWorker extends Worker {
         int offset, next, ready, total, measured, candidates;
         boolean cacheFull, checkpointPhase;
         int firstUnprocessed = Integer.MAX_VALUE;
-        long checkpointTime;
+        long checkpointTime, previewCooldown;
+        boolean previewRateLimited;
         String storageReason = "";
 
         TurboBatch(Context app, String key, String token, BunkrGallerySessionStore.Snapshot snapshot, JSONObject task) {
             this.app = app; this.key = key; this.token = token;
-            incrementalCheck = "CHECK".equals(task.optString("rescanMode"));
+            String mode = task.optString("rescanMode");
+            incrementalCheck = "CHECK".equals(mode) || (mode.isEmpty() && task.optBoolean("indexComplete"));
             offset = next = Math.max(0, Math.min(task.optInt("thumbnailOffset"), snapshot.items.size()));
             if (task.optBoolean("previewCheckpoint") && offset == task.optInt("thumbnailOffset")) {
                 ready = Math.min(offset, task.optInt("ready"));
@@ -1080,6 +1084,13 @@ public final class GalleryIndexWorker extends Worker {
                     if(error.getCause() instanceof PreparedGalleryThumbnails.CacheFull){
                         cacheFull = true;
                         storageReason = error.getCause().getMessage();
+                        firstUnprocessed = Math.min(firstUnprocessed, entry.getKey());
+                    }
+                    if (error.getCause() instanceof PreparedGalleryThumbnails.ProviderCooldown) {
+                        PreparedGalleryThumbnails.ProviderCooldown cooldown =
+                                (PreparedGalleryThumbnails.ProviderCooldown) error.getCause();
+                        previewCooldown = Math.max(previewCooldown, cooldown.delayMs);
+                        previewRateLimited |= cooldown.requestFailed;
                         firstUnprocessed = Math.min(firstUnprocessed, entry.getKey());
                     }
                     if (error.getCause() instanceof InterruptedException) {
@@ -1184,6 +1195,9 @@ public final class GalleryIndexWorker extends Worker {
             try {
                 incomplete |= GalleryIndexQueue.partial(count, !current.optBoolean("indexComplete")
                         && current.optString("rescanMode").isEmpty() && cursorIncomplete(snapshot));
+                if (!incomplete && !"VERIFY".equals(current.optString("rescanMode"))
+                        && (!current.optBoolean("paginationFinished") || current.optLong("lastSourceCheck") == 0))
+                    current.put("lastSourceCheck", System.currentTimeMillis());
                 current.put("paginationFinished", true).put("paginationIncomplete", incomplete)
                         .put("indexComplete", !incomplete);
                 if (!prefs(app).edit().putString(key, current.toString()).commit()) return Result.success();
@@ -1200,6 +1214,9 @@ public final class GalleryIndexWorker extends Worker {
                 return waitForPolicy(app, key, token, count, blocked);
             }
             if (!turbo.pump(snapshot, true)) return Result.success();
+            if (turbo.previewCooldown > 0)
+                return deferRetry(app, key, token, count, "Waiting for preview provider cooldown",
+                        turbo.previewCooldown, turbo.previewRateLimited);
             if (!turbo.cacheFull && turbo.firstUnprocessed != Integer.MAX_VALUE)
                 return waitForPolicy(app, key, token, count, "Waiting to resume preparation");
             if (turbo.offset < count && !turbo.cacheFull && !turbo.pending.isEmpty()) Thread.sleep(200);
@@ -1459,7 +1476,12 @@ public final class GalleryIndexWorker extends Worker {
         return enqueueInternal(c, task.optString("key"), task.optString("session"), task.optString("title"),
                 task.optString("query"), task.optString("profile"), task.optString("favorite"), list(task,"names"),
                 list(task,"urls"), list(task,"images"), list(task,"aliases"),
-                task.optBoolean("refreshPending") ? null : SmartCacheBatch.Mode.CHECK, "", SmartCacheAutomation.REFRESH, owner);
+                automaticRefreshMode(task), "", SmartCacheAutomation.REFRESH, owner);
+    }
+
+    static SmartCacheBatch.Mode automaticRefreshMode(JSONObject task) {
+        boolean previewRepair = task.optBoolean("indexComplete") && !task.optBoolean("thumbnailsComplete");
+        return task.optBoolean("refreshPending") || previewRepair ? null : SmartCacheBatch.Mode.CHECK;
     }
 
     static boolean automationPaused(JSONObject task){
