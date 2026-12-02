@@ -61,6 +61,7 @@ public final class BunkrGalleryActivity extends Activity {
     public static final String EXTRA_INITIAL_URL = "bunkr_gallery_initial_url";
     public static final String EXTRA_INITIAL_POSITION = "bunkr_gallery_initial_position";
     public static final String EXTRA_SHARED_ELEMENT_NAME = "bunkr_gallery_shared_element_name";
+    static final String EXTRA_SHARED_MESSAGE_VIDEO = "shared_message_video";
     public static final String FILTER_ALL = "all";
     public static final String FILTER_PICTURES = "pictures";
     public static final String FILTER_VIDEOS = "videos";
@@ -348,6 +349,7 @@ public final class BunkrGalleryActivity extends Activity {
                     }
                 }
         );
+        adapter.setSharedMessagePlayback(getIntent().getBooleanExtra(EXTRA_SHARED_MESSAGE_VIDEO, false));
         adapter.setInitialSharedElement(initialUrl, sharedElementName);
         pager.setAdapter(adapter);
         root.addView(pager, new FrameLayout.LayoutParams(-1, -1));
