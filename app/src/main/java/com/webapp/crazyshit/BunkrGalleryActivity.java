@@ -713,6 +713,16 @@ public final class BunkrGalleryActivity extends Activity {
 
     private void onSharedElementEnterFinished() {
         if (!sharedElementPending) return;
+        // Let the platform restore the original shared view before the player
+        // starts. Avoid a poster handoff in the middle of transition cleanup.
+        if (getIntent().getBooleanExtra(EXTRA_SHARED_MESSAGE_VIDEO, false)
+                && sharedElementTarget != null && sharedElementTarget.isAttachedToWindow()) {
+            sharedElementTarget.postOnAnimation(this::completeSharedElementEntry);
+        } else completeSharedElementEntry();
+    }
+
+    private void completeSharedElementEntry() {
+        if (!sharedElementPending || isFinishing() || isDestroyed()) return;
         sharedElementPending = false;
         if (adapter != null) adapter.finishOpeningTransition();
         sharedElementCompleted = sharedElementTarget != null;
@@ -754,6 +764,17 @@ public final class BunkrGalleryActivity extends Activity {
                 && GalleryMediaTransition.isMessageTransitionName(sharedElementName);
         if (messageReturn && player != null) player.pause();
         View target = adapter.prepareSharedReturn(pager, pager.getCurrentItem());
+        if (messageReturn && target instanceof android.widget.ImageView
+                && pager.getParent() instanceof FrameLayout) {
+            View overlay = GalleryMediaTransition.installMessageReturnImage(this,
+                    (FrameLayout) pager.getParent(), (android.widget.ImageView) target, sharedElementName);
+            if (overlay != null) {
+                // The independent image owns the frozen frame; the pager no longer
+                // participates in the transition or can clip the shrinking pixels.
+                pager.setVisibility(View.INVISIBLE);
+                target = overlay;
+            }
+        }
         // Keep decoder teardown and orientation changes out of the shared return.
         // The adapter has already detached the player and installed the last frame.
         sharedMessageReturnInProgress = messageReturn && target != null;
@@ -765,6 +786,7 @@ public final class BunkrGalleryActivity extends Activity {
         }
         GalleryMediaTransition.configureReturnSurfaces(this, sharedMessageReturnInProgress,
                 viewerBackdrop, viewerChrome, initialLoading, loadMoreLoading);
+        final View returnTarget = target;
         final boolean[] returnStarted = {false};
         Runnable startReturn = () -> {
             if (returnStarted[0]) return;
@@ -776,19 +798,19 @@ public final class BunkrGalleryActivity extends Activity {
         // Leave the poster drawn before Android captures its return snapshot.
         android.view.ViewTreeObserver.OnPreDrawListener ready = new android.view.ViewTreeObserver.OnPreDrawListener() {
             @Override public boolean onPreDraw() {
-                target.getViewTreeObserver().removeOnPreDrawListener(this);
+                returnTarget.getViewTreeObserver().removeOnPreDrawListener(this);
                 startReturn.run();
                 return true;
             }
         };
-        target.getViewTreeObserver().addOnPreDrawListener(ready);
+        returnTarget.getViewTreeObserver().addOnPreDrawListener(ready);
         // A screen-off or window-stop interruption may prevent the next draw.
-        target.postDelayed(() -> {
-            if (target.getViewTreeObserver().isAlive())
-                target.getViewTreeObserver().removeOnPreDrawListener(ready);
+        returnTarget.postDelayed(() -> {
+            if (returnTarget.getViewTreeObserver().isAlive())
+                returnTarget.getViewTreeObserver().removeOnPreDrawListener(ready);
             startReturn.run();
         }, 350L);
-        target.invalidate();
+        returnTarget.invalidate();
     }
 
     static boolean canReturnWithSharedElement(

@@ -55,6 +55,25 @@ public class SocialContentNavigationTest {
                 > GalleryMediaTransition.MESSAGE_RETURN_MS);
     }
 
+    @Test public void sharedReturnPixelsAreIndependentAndBounded() {
+        android.graphics.Bitmap source = android.graphics.Bitmap.createBitmap(1000, 500,
+                android.graphics.Bitmap.Config.ARGB_8888);
+        source.eraseColor(android.graphics.Color.CYAN);
+        android.graphics.drawable.BitmapDrawable drawable = new android.graphics.drawable.BitmapDrawable(null, source);
+        drawable.setBounds(2, 3, 12, 13);
+        android.graphics.Bitmap result = GalleryMediaTransition.copyReturnPixels(drawable);
+        org.junit.Assert.assertNotNull(result);
+        org.junit.Assert.assertNotSame(source, result);
+        org.junit.Assert.assertEquals(720, result.getWidth());
+        org.junit.Assert.assertEquals(360, result.getHeight());
+        org.junit.Assert.assertEquals(new android.graphics.Rect(2, 3, 12, 13), drawable.getBounds());
+        org.junit.Assert.assertNull(GalleryMediaTransition.copyReturnPixels(null));
+        org.junit.Assert.assertNull(GalleryMediaTransition.copyReturnPixels(
+                new android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK)));
+        result.recycle();
+        source.recycle();
+    }
+
     @Test public void sharedVideoUsesSingleAccountScopedGalleryAndResolvedReferer() {
         android.app.Activity host = org.robolectric.Robolectric.buildActivity(android.app.Activity.class).setup().get();
         String url = "https://crazyshit.com/cnt/medias/123/clip";

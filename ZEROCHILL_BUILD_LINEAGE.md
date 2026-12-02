@@ -2,6 +2,19 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7 Beta 40 shared video frame continuity
+
+Continues Beta 39 source `03f631da536107854b9028f91414591ea3f6813c` on PR #516,
+version `7.7.0-beta.40` / `7006940`. Rich DM shared-video return uses an
+independent bounded frame image outside the pager and explicit shared-element
+mapping, retaining the 280 ms return timing. The source can remap its exact
+attached DM thumbnail during temporary platform visibility changes. The entry
+handoff waits for platform cleanup and avoids a redundant video poster rebind.
+Normal gallery navigation, player routing, data, package, signing, backend and
+remote config remain unchanged. Beta 39 Debug, Release and signed jobs passed.
+Upgrade gates use stable 7.6.0 and exact Beta 39 run 46897595661, artifact
+15613517231. CI and phone acceptance pending.
+
 ## ZEROCHILL 7.7 Beta 39 shared video return motion
 
 Continues Beta 38 source `46e87fc1f6600e7e181b8d99da167a299290c038` on PR #516,

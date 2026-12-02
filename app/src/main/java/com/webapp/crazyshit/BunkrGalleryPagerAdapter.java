@@ -435,7 +435,13 @@ final class BunkrGalleryPagerAdapter
     void finishOpeningTransition() {
         sharedElementOpening = false;
         int initial = indexOfUrl(sharedElementUrl);
-        if (initial >= 0 && !resolvedUrl(initial).isEmpty()) notifyItemChanged(initial);
+        NativeContentItem openingItem = itemAt(initial);
+        // A shared video already has its final poster. A full rebind here can
+        // disturb the named ImageView while Android is restoring its visibility.
+        if (initial >= 0 && !resolvedUrl(initial).isEmpty()
+                && !(sharedMessagePlayback && openingItem != null && openingItem.isVideo())) {
+            notifyItemChanged(initial);
+        }
         if (attachedList == null) return;
         for (int i = 0; i < attachedList.getChildCount(); i++) {
             RecyclerView.ViewHolder raw = attachedList.getChildViewHolder(attachedList.getChildAt(i));
@@ -461,8 +467,13 @@ final class BunkrGalleryPagerAdapter
         RecyclerView.ViewHolder raw = list.findViewHolderForAdapterPosition(position);
         if (!(raw instanceof Holder)) return null;
         Holder holder = (Holder) raw;
-        if (holder.image.getDrawable() == null || holder.image.getDrawable() instanceof ColorDrawable
-                || !sharedElementName.equals(ViewCompat.getTransitionName(holder.image))) return null;
+        NativeContentItem current = itemAt(position);
+        boolean messageReturn = sharedMessagePlayback && current != null
+                && current.url.equals(sharedElementUrl) && current.url.equals(holder.boundUrl)
+                && GalleryMediaTransition.isMessageTransitionName(sharedElementName);
+        if (!messageReturn && (holder.image.getDrawable() == null
+                || holder.image.getDrawable() instanceof ColorDrawable
+                || !sharedElementName.equals(ViewCompat.getTransitionName(holder.image)))) return null;
         // For a shared message, shrink the last visible video frame rather than
         // flashing its old poster before the return animation.
         if (sharedMessagePlayback && activeVideoFrameRendered
@@ -482,6 +493,8 @@ final class BunkrGalleryPagerAdapter
                 } catch (RuntimeException ignored) { /* Keep the loaded poster as fallback. */ }
             }
         }
+        if (holder.image.getDrawable() == null || holder.image.getDrawable() instanceof ColorDrawable) return null;
+        if (messageReturn) ViewCompat.setTransitionName(holder.image, sharedElementName);
         // Do not rebind the holder while Android captures the shared return.
         activeVideoPosition = RecyclerView.NO_POSITION;
         activePlayer = null;
@@ -668,7 +681,7 @@ final class BunkrGalleryPagerAdapter
                                     updateState(holder, current);
                                 });
                                 // Glide must not replace a successful thumbnail/owned snapshot with black.
-                                return item.isImage() && holder.hasUsableImage;
+                                return (item.isImage() || sharedMessagePlayback) && holder.hasUsableImage;
                             }
 
                             @Override
