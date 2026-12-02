@@ -73,6 +73,8 @@ public final class ZeroChillMessageActivity extends Activity {
     private ZeroChillSocialRepository.PublicProfile partner;
     private boolean blockedByMe;
     private boolean resumed;
+    private boolean sharedVideoReturnHeld;
+    private final Runnable releaseSharedVideoReturn = this::releaseSharedVideoReturn;
     private boolean loading;
     private boolean sending;
     private boolean refreshQueued;
@@ -134,13 +136,29 @@ public final class ZeroChillMessageActivity extends Activity {
             return;
         }
         resumed = true;
-        if (avatar != null && !renderedUser.isEmpty()) loadPartner();
+        handler.removeCallbacks(releaseSharedVideoReturn);
+        if (sharedVideoReturnHeld) {
+            handler.postDelayed(releaseSharedVideoReturn,
+                    GalleryMediaTransition.MESSAGE_RETURN_REFRESH_DELAY_MS);
+        } else if (avatar != null && !renderedUser.isEmpty()) loadPartner();
         handler.removeCallbacks(refreshRunnable);
         handler.postDelayed(refreshRunnable, REFRESH_MS);
     }
 
+    void holdSharedVideoReturn() {
+        sharedVideoReturnHeld = true;
+        handler.removeCallbacks(releaseSharedVideoReturn);
+    }
+
+    private void releaseSharedVideoReturn() {
+        sharedVideoReturnHeld = false;
+        if (resumed && accountStillCurrent() && !isFinishing() && !isDestroyed()
+                && avatar != null && !renderedUser.isEmpty()) loadPartner();
+    }
+
     @Override
     protected void onPause() {
+        handler.removeCallbacks(releaseSharedVideoReturn);
         clearSelection();
         resumed = false;
         handler.removeCallbacks(refreshRunnable);
@@ -295,7 +313,7 @@ public final class ZeroChillMessageActivity extends Activity {
         final int generation = ++partnerRequestGeneration;
         ZeroChillSocialRepository.loadBasicProfile(this, partnerId, (profile, error) -> runOnUiThread(() -> {
             if (generation != partnerRequestGeneration || !accountStillCurrent()
-                    || isFinishing() || isDestroyed()) return;
+                    || isFinishing() || isDestroyed() || sharedVideoReturnHeld) return;
             if (error != null || profile == null || profile.currentUser) {
                 ZeroChillToast.showAfterNavigation(
                         this,
@@ -335,6 +353,7 @@ public final class ZeroChillMessageActivity extends Activity {
     }
 
     private void loadThread(boolean showLoading, boolean manual) {
+        if (sharedVideoReturnHeld) return;
         if (BuildConfig.ZEROCHILL_V7_TRAFFIC) {
             if (manual) clearThreadFailure();
             else if (threadPollingStopped || android.os.SystemClock.elapsedRealtime() < threadRetryAfter) return;
@@ -360,6 +379,14 @@ public final class ZeroChillMessageActivity extends Activity {
                                     if (!accountStillCurrent() || isFinishing() || isDestroyed())
                                         return;
                                     loading = false;
+                                    if (sharedVideoReturnHeld) {
+                                        // Preserve the exact thumbnail holder until the viewer shrinks back.
+                                        // The deferred profile/thread refresh will request fresh data.
+                                        refreshQueued = false;
+                                        manualRefreshQueued = false;
+                                        progress.setVisibility(View.GONE);
+                                        return;
+                                    }
                                     progress.setVisibility(View.GONE);
                                     boolean stale = revisionAtStart != threadRevision;
                                     boolean rerun = refreshQueued || stale;
@@ -510,7 +537,7 @@ public final class ZeroChillMessageActivity extends Activity {
         reactionsLoading=true;
         ZeroChillSocialRepository.loadReactions(this,partnerId,(rows,error) -> runOnUiThread(() -> {
             reactionsLoading=false;
-            if(!accountStillCurrent() || isDestroyed() || rows==null) return;
+            if(!accountStillCurrent() || isDestroyed() || rows==null || sharedVideoReturnHeld) return;
             reactionLabels.clear();
             for(int i=0;i<rows.length();i++) {
                 org.json.JSONObject r=rows.optJSONObject(i); if(r==null) continue;

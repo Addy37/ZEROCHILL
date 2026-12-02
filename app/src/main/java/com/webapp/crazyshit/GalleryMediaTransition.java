@@ -26,6 +26,8 @@ import java.util.Map;
 final class GalleryMediaTransition {
     static final long EXPAND_DURATION_MS = 250L;
     static final long CHROME_FADE_MS = 120L;
+    static final long MESSAGE_RETURN_MS = 280L;
+    static final long MESSAGE_RETURN_REFRESH_DELAY_MS = MESSAGE_RETURN_MS + 220L;
 
     private GalleryMediaTransition() {
     }
@@ -75,8 +77,22 @@ final class GalleryMediaTransition {
     }
 
     static void configureReturnSurfaces(Activity activity, View... surfaces) {
+        configureReturnSurfaces(activity, false, surfaces);
+    }
+
+    static void configureReturnSurfaces(Activity activity, boolean messageReturn, View... surfaces) {
         Fade fade = new Fade(Fade.OUT);
-        fade.setDuration(EXPAND_DURATION_MS);
+        fade.setDuration(messageReturn ? MESSAGE_RETURN_MS : EXPAND_DURATION_MS);
+        if (messageReturn) {
+            Window window = activity.getWindow();
+            Transition shrink = sharedElementTransition();
+            shrink.setDuration(MESSAGE_RETURN_MS);
+            window.setSharedElementReturnTransition(shrink);
+            // The independent black backdrop fades; do not leave a second opaque
+            // window background behind it during the return to the conversation.
+            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
+                    android.graphics.Color.TRANSPARENT));
+        }
         for (View surface : surfaces) if (surface != null) fade.addTarget(surface);
         // Only independent backdrop/chrome siblings leave. The shared ImageView
         // and its pager ancestors remain opaque in alpha throughout the shrink.
@@ -140,6 +156,11 @@ final class GalleryMediaTransition {
                 : "zerochill_gallery_media_dm_" + messageId;
     }
 
+    static boolean isMessageTransitionName(String name) {
+        return name != null && name.startsWith("zerochill_gallery_media_dm_")
+                && name.length() > "zerochill_gallery_media_dm_".length();
+    }
+
     static void start(Activity activity, Intent intent, View anchor, NativeContentItem item) {
         startNamed(activity, intent, anchor, item, transitionName(item));
     }
@@ -160,6 +181,9 @@ final class GalleryMediaTransition {
                 anchor,
                 name
         );
+        if (isMessageTransitionName(name) && activity instanceof ZeroChillMessageActivity) {
+            ((ZeroChillMessageActivity) activity).holdSharedVideoReturn();
+        }
         activity.startActivity(intent, options.toBundle());
     }
 

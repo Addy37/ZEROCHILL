@@ -47,6 +47,12 @@ public class SocialContentNavigationTest {
         org.junit.Assert.assertEquals(first, GalleryMediaTransition.messageTransitionName("message-one"));
         org.junit.Assert.assertNotEquals(first, second);
         org.junit.Assert.assertEquals("", GalleryMediaTransition.messageTransitionName(""));
+        assertTrue(GalleryMediaTransition.isMessageTransitionName(first));
+        assertFalse(GalleryMediaTransition.isMessageTransitionName("zerochill_gallery_media_123"));
+        assertFalse(GalleryMediaTransition.isMessageTransitionName("zerochill_gallery_media_dm_"));
+        assertFalse(GalleryMediaTransition.isMessageTransitionName(null));
+        assertTrue(GalleryMediaTransition.MESSAGE_RETURN_REFRESH_DELAY_MS
+                > GalleryMediaTransition.MESSAGE_RETURN_MS);
     }
 
     @Test public void sharedVideoUsesSingleAccountScopedGalleryAndResolvedReferer() {

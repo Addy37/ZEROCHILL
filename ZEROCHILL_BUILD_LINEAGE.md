@@ -2,6 +2,18 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7 Beta 39 shared video return motion
+
+Continues Beta 38 source `46e87fc1f6600e7e181b8d99da167a299290c038` on PR #516,
+version `7.7.0-beta.39` / `7006939`. Only rich DM shared-video returns use a
+280 ms shrink and backdrop/chrome fade, with the last-frame snapshot held
+while decoder teardown waits for stop. Conversation refreshes are deferred
+briefly to preserve the thumbnail anchor. The approved entry, ordinary
+non-shared returns, playback routing, persistence, package, signing, backend
+and remote config remain unchanged. Signed upgrade gates target stable 7.6.0
+and exact Beta 38 run 46889488380, artifact 15609270083. CI and physical
+return acceptance pending.
+
 ## ZEROCHILL 7.7 Beta 38 shared video motion
 
 Continues Beta 37 source `422c43d199a58b9e005bb803da0aee08ec15a05b`

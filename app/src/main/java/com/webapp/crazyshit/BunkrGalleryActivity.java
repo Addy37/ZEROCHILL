@@ -121,6 +121,7 @@ public final class BunkrGalleryActivity extends Activity {
     private SensorMediaOrientationListener videoOrientationListener;
     private View viewerBackdrop;
     private boolean returningToGallery;
+    private boolean sharedMessageReturnInProgress;
     private ExoPlayer player;
     private final PlaybackRecovery playbackRecovery = new PlaybackRecovery();
     private boolean recoveryResumed;
@@ -749,15 +750,21 @@ public final class BunkrGalleryActivity extends Activity {
         viewerChrome.hold();
         viewerChrome.animate().cancel();
         pager.setUserInputEnabled(false);
+        boolean messageReturn = getIntent().getBooleanExtra(EXTRA_SHARED_MESSAGE_VIDEO, false)
+                && GalleryMediaTransition.isMessageTransitionName(sharedElementName);
+        if (messageReturn && player != null) player.pause();
         View target = adapter.prepareSharedReturn(pager, pager.getCurrentItem());
-        releasePlayer();
+        // Keep decoder teardown and orientation changes out of the shared return.
+        // The adapter has already detached the player and installed the last frame.
+        sharedMessageReturnInProgress = messageReturn && target != null;
+        if (!sharedMessageReturnInProgress) releasePlayer();
         if (target == null) {
             finish();
             overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
             return;
         }
-        GalleryMediaTransition.configureReturnSurfaces(this, viewerBackdrop, viewerChrome,
-                initialLoading, loadMoreLoading);
+        GalleryMediaTransition.configureReturnSurfaces(this, sharedMessageReturnInProgress,
+                viewerBackdrop, viewerChrome, initialLoading, loadMoreLoading);
         final boolean[] returnStarted = {false};
         Runnable startReturn = () -> {
             if (returnStarted[0]) return;
@@ -1430,7 +1437,7 @@ public final class BunkrGalleryActivity extends Activity {
         rememberPlaybackPosition();
         if (player != null) {
             manualVideoFullscreen = sensorVideoFullscreen = videoSizeKnown = false;
-            PhoneOrientationPolicy.applyBrowsingOrientation(this);
+            if (!sharedMessageReturnInProgress) PhoneOrientationPolicy.applyBrowsingOrientation(this);
         }
         playbackRecovery.cancel();
         if (player != null) {
@@ -1959,7 +1966,7 @@ public final class BunkrGalleryActivity extends Activity {
     @Override
     protected void onPause() {
         favoriteReadGeneration++;
-        if (viewerChrome != null) viewerChrome.setVisible(false);
+        if (viewerChrome != null && !sharedMessageReturnInProgress) viewerChrome.setVisible(false);
         if (mediaContextMenu != null) mediaContextMenu.dismiss();
         if (videoOrientationListener != null) videoOrientationListener.disable();
         recoveryResumed = false;
@@ -1976,8 +1983,14 @@ public final class BunkrGalleryActivity extends Activity {
             pendingVideoPosition = -1;
         }
         if (!isProfileViewer()) BunkrGallerySessionStore.persist(this, sessionId);
-        releasePlayer();
+        if (!sharedMessageReturnInProgress) releasePlayer();
         super.onPause();
+    }
+
+    @Override
+    protected void onStop() {
+        if (sharedMessageReturnInProgress) releasePlayer();
+        super.onStop();
     }
 
     @Override
