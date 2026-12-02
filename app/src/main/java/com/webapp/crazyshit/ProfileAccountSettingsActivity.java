@@ -42,6 +42,7 @@ public final class ProfileAccountSettingsActivity extends Activity {
         TextView signOut = page.action("Sign out", accent, false, this::confirmSignOut);
         signOut.setTextColor(Color.rgb(228,138,138));
         setContentView(page);
+        ProfileEditorPage.fitStandalone(getWindow(),page);
         page.playEntrance(false);
         loadIdentity();
     }
