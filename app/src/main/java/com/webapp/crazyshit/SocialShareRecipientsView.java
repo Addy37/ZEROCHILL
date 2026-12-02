@@ -6,8 +6,11 @@ import android.graphics.Typeface;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextUtils;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
@@ -38,14 +41,15 @@ final class SocialShareRecipientsView extends LinearLayout {
     private final Consumer<Boolean> onSendingChanged;
     private final EditText search, note;
     private final TextView searchButton, status, send;
-    private final LinearLayout people, selectedPeople;
+    private final LinearLayout searchRow, peopleHost, people, selectedPeople;
+    private final HorizontalScrollView peopleScroll;
     private final View selectedScroll;
     private final Map<String, LinearLayout> tiles = new LinkedHashMap<>();
     private final Map<String, ZeroChillSocialRepository.PublicProfile> selected = new LinkedHashMap<>();
     private final Map<String, String> messageIds = new LinkedHashMap<>();
     private List<ZeroChillSocialRepository.PublicProfile> recents = new ArrayList<>();
     private String retryNote = "";
-    private boolean started, searching, sending, showingResults;
+    private boolean started, searching, sending, showingResults, searchMode;
 
     SocialShareRecipientsView(Activity activity, SocialVideoReference video,
                               BooleanSupplier isSheetShowing, Runnable finishShare,
@@ -59,9 +63,9 @@ final class SocialShareRecipientsView extends LinearLayout {
         owner = ZeroChillSessionStore.currentUserId(activity);
         setOrientation(VERTICAL);
 
-        LinearLayout searchRow = new LinearLayout(activity);
+        searchRow = new LinearLayout(activity);
         searchRow.setGravity(Gravity.CENTER_VERTICAL);
-        search = input("Find member by username", 21);
+        search = input("Search username", 21);
         search.setSingleLine(true);
         search.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
@@ -71,7 +75,7 @@ final class SocialShareRecipientsView extends LinearLayout {
         searchParams.setMarginStart(dp(6));
         searchRow.addView(searchButton, searchParams);
         searchButton.setOnClickListener(v -> {
-            if (showingResults) showRecents();
+            if (showingResults) search.setText("");
             else searchMembers();
         });
         search.setOnEditorActionListener((view, actionId, event) -> {
@@ -80,6 +84,7 @@ final class SocialShareRecipientsView extends LinearLayout {
             return true;
         });
         addView(searchRow);
+        searchRow.setVisibility(GONE);
 
         status = text("Loading recent conversations…", 12, AppearanceTheme.secondaryText(activity));
         status.setPadding(dp(2), dp(6), dp(2), dp(4));
@@ -87,7 +92,11 @@ final class SocialShareRecipientsView extends LinearLayout {
         addView(status);
 
         people = new LinearLayout(activity);
-        addView(horizontal(people), new LayoutParams(-1, -2));
+        peopleHost = new LinearLayout(activity);
+        peopleHost.setOrientation(VERTICAL);
+        peopleScroll = horizontal(people);
+        peopleHost.addView(peopleScroll, new LayoutParams(-1, -2));
+        addView(peopleHost, new LayoutParams(-1, -2));
         selectedPeople = new LinearLayout(activity);
         selectedScroll = horizontal(selectedPeople);
         addView(selectedScroll, new LayoutParams(-1, -2));
@@ -104,6 +113,13 @@ final class SocialShareRecipientsView extends LinearLayout {
         sendParams.topMargin = dp(6);
         addView(send, sendParams);
         send.setOnClickListener(v -> send());
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                if (searchMode && !sending && !searching) showRecents();
+            }
+        });
         render();
     }
 
@@ -120,20 +136,58 @@ final class SocialShareRecipientsView extends LinearLayout {
         }));
     }
 
+    boolean isSearchMode() { return searchMode; }
+
+    void setSearchMode(boolean expanded) {
+        if (sending || searchMode == expanded) return;
+        searchMode = expanded;
+        searchRow.setVisibility(expanded ? VISIBLE : GONE);
+        ((ViewGroup) people.getParent()).removeView(people);
+        peopleHost.removeAllViews();
+        people.setOrientation(expanded ? VERTICAL : HORIZONTAL);
+        if (expanded) {
+            peopleHost.addView(people, new LayoutParams(-1, -2));
+        } else {
+            peopleScroll.addView(people, new HorizontalScrollView.LayoutParams(-2, -2));
+            peopleHost.addView(peopleScroll, new LayoutParams(-1, -2));
+            hideKeyboard(search);
+            hideKeyboard(note);
+            search.setText("");
+        }
+        showRecents();
+        if (expanded) search.post(() -> {
+            if (!active() || !searchMode || sending) return;
+            search.requestFocus();
+            InputMethodManager keyboard = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (keyboard != null) keyboard.showSoftInput(search, InputMethodManager.SHOW_IMPLICIT);
+        });
+    }
+
     boolean hasDraft() {
-        return sending || searching || showingResults || !selected.isEmpty()
+        return searchMode || sending || searching || showingResults || !selected.isEmpty()
                 || search.length() > 0 || note.length() > 0;
     }
 
     private void showRecents() {
         showingResults = false;
         searchButton.setText("Search");
-        status.setText(recents.isEmpty() ? "No recent conversations. Search by username." : "Recent conversations");
-        showPeople(recents);
+        String query = searchMode ? searchTerm() : "";
+        List<ZeroChillSocialRepository.PublicProfile> visible = recents;
+        if (!query.isEmpty()) {
+            visible = new ArrayList<>();
+            for (ZeroChillSocialRepository.PublicProfile profile : recents) {
+                if (profile.username.toLowerCase(Locale.ROOT).contains(query)
+                        || profile.displayName.toLowerCase(Locale.ROOT).contains(query)) visible.add(profile);
+            }
+        }
+        status.setText(query.isEmpty()
+                ? (recents.isEmpty() ? "No recent conversations. Search by username." : "Recent conversations")
+                : (visible.isEmpty() ? "No recent matches. Search by username." : "Recent matches"));
+        showPeople(visible);
     }
 
     private void searchMembers() {
-        if (!active() || searching || sending) return;
+        if (!active() || !searchMode || searching || sending) return;
         String query = searchTerm();
         if (!query.matches("[a-z0-9_]{2,20}")) {
             status.setText("Enter at least 2 username characters.");
@@ -142,13 +196,12 @@ final class SocialShareRecipientsView extends LinearLayout {
         searching = true;
         searchButton.setEnabled(false);
         status.setText("Searching…");
-        hideKeyboard(search);
         ZeroChillSocialRepository.searchProfiles(activity, query, (profiles, error) -> activity.runOnUiThread(() -> {
             if (!active()) return;
             searching = false;
             searchButton.setEnabled(!sending);
-            if (!query.equals(searchTerm())) {
-                status.setText("Search again for the new username.");
+            if (!searchMode || !query.equals(searchTerm())) {
+                showRecents();
                 return;
             }
             if (error != null || profiles == null) {
@@ -171,9 +224,9 @@ final class SocialShareRecipientsView extends LinearLayout {
         tiles.clear();
         for (ZeroChillSocialRepository.PublicProfile profile : profiles) {
             LinearLayout tile = new LinearLayout(activity);
-            tile.setOrientation(VERTICAL);
-            tile.setGravity(Gravity.CENTER_HORIZONTAL);
-            tile.setPadding(dp(4), dp(5), dp(4), dp(5));
+            tile.setOrientation(searchMode ? HORIZONTAL : VERTICAL);
+            tile.setGravity(searchMode ? Gravity.CENTER_VERTICAL : Gravity.CENTER_HORIZONTAL);
+            tile.setPadding(dp(searchMode ? 8 : 4), dp(5), dp(searchMode ? 8 : 4), dp(5));
             tile.setMinimumHeight(dp(72));
             ImageView image = new ImageView(activity);
             AccountAvatarImages.bind(image, profile.userId, profile.avatarPath);
@@ -182,7 +235,29 @@ final class SocialShareRecipientsView extends LinearLayout {
             label.setMaxLines(1);
             label.setEllipsize(TextUtils.TruncateAt.END);
             label.setGravity(Gravity.CENTER);
-            tile.addView(label, new LayoutParams(-1, -2));
+            if (searchMode) {
+                LinearLayout labels = new LinearLayout(activity);
+                labels.setOrientation(VERTICAL);
+                labels.setPadding(dp(12), 0, dp(8), 0);
+                String name = profile.displayName.trim();
+                TextView display = text(name.isEmpty() ? "@" + profile.username : name,
+                        15, AppearanceTheme.primaryText(activity));
+                display.setTypeface(null, Typeface.BOLD);
+                display.setMaxLines(1);
+                display.setEllipsize(TextUtils.TruncateAt.END);
+                display.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                labels.addView(display, new LayoutParams(-1, -2));
+                label.setGravity(Gravity.START);
+                label.setTextColor(AppearanceTheme.secondaryText(activity));
+                labels.addView(label, new LayoutParams(-1, -2));
+                tile.addView(labels, new LayoutParams(0, -2, 1f));
+                TextView indicator = text("○", 24, AppearanceTheme.secondaryText(activity));
+                indicator.setGravity(Gravity.CENTER);
+                indicator.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                tile.addView(indicator, new LayoutParams(dp(32), dp(48)));
+            } else {
+                tile.addView(label, new LayoutParams(-1, -2));
+            }
             tile.setContentDescription("@" + profile.username + " recipient");
             tile.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
             image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -190,8 +265,8 @@ final class SocialShareRecipientsView extends LinearLayout {
             tile.setFocusable(true);
             tile.setOnClickListener(v -> toggle(profile));
             ZeroChillMotion.installPressFeedback(tile);
-            LayoutParams tileParams = new LayoutParams(dp(88), -2);
-            tileParams.setMarginEnd(dp(4));
+            LayoutParams tileParams = new LayoutParams(searchMode ? -1 : dp(88), -2);
+            if (!searchMode) tileParams.setMarginEnd(dp(4));
             people.addView(tile, tileParams);
             tiles.put(profile.userId, tile);
         }
@@ -206,6 +281,12 @@ final class SocialShareRecipientsView extends LinearLayout {
                 tile.setSelected(checked);
                 tile.setBackground(checked ? ZeroChillUi.rounded(activity, AppearanceTheme.selectionSurface(activity),
                         AppearanceTheme.accent(activity), R.dimen.zc_radius_medium) : null);
+            }
+            if (searchMode) {
+                TextView indicator = (TextView) tile.getChildAt(2);
+                indicator.setText(checked ? "✓" : "○");
+                indicator.setTextColor(checked ? AppearanceTheme.accent(activity)
+                        : AppearanceTheme.secondaryText(activity));
             }
             ViewCompat.setStateDescription(tile, checked ? "Selected" : "Available");
             tile.setEnabled(!sending);
