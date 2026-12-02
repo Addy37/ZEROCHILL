@@ -93,8 +93,11 @@ public final class UpdateInboxActivity extends Activity {
         super.onCreate(state);
         historyAccount = ZeroChillSessionStore.currentUserId(this);
         pendingSocialPushEntryId = socialPushEntryId(getIntent());
-        if (state != null) creatorRows.restore(state.getStringArrayList("expanded_creator_notifications"));
-        if (state != null) activeFilter = state.getString("filter", FILTER_ALL);
+        if (state != null) {
+            creatorRows.restore(state.getStringArrayList("expanded_creator_notifications"));
+            activeFilter = state.getString("filter", FILTER_ALL);
+            pendingSocialPushEntryId = state.getString("pending_social_push", pendingSocialPushEntryId);
+        }
         buildUi();
         showLoading();
     }
@@ -128,7 +131,7 @@ public final class UpdateInboxActivity extends Activity {
 
     private void openPendingSocialPush() {
         String id = pendingSocialPushEntryId == null ? "" : pendingSocialPushEntryId.trim();
-        if (id.isEmpty() || isFinishing() || isDestroyed()) return;
+        if (!observing || id.isEmpty() || isFinishing() || isDestroyed()) return;
         pendingSocialPushEntryId = "";
         UpdateInboxStore.Entry entry = UpdateInboxStore.findVisibleById(
                 this, id, ZeroChillSessionStore.currentUserId(this));
@@ -178,6 +181,7 @@ public final class UpdateInboxActivity extends Activity {
     protected void onSaveInstanceState(Bundle state) {
         state.putStringArrayList("expanded_creator_notifications", creatorRows.expandedKeys());
         state.putString("filter", activeFilter);
+        state.putString("pending_social_push", pendingSocialPushEntryId);
         super.onSaveInstanceState(state);
     }
 

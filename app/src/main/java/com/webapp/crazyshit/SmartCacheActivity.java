@@ -60,6 +60,11 @@ public final class SmartCacheActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (state != null) {
+            showReady = state.getInt("show_ready", showReady);
+            showActive = state.getInt("show_active", showActive);
+            showIssues = state.getBoolean("show_issues");
+        }
         ZeroChillUi.applySystemBars(this);
         accent = AppearanceTheme.accent(this);
         boolean light = AppearanceTheme.isLight(this);
@@ -179,6 +184,15 @@ public final class SmartCacheActivity extends Activity {
         body.addView(cards);
         setContentView(root);
         ViewCompat.requestApplyInsets(root);
+        if (state != null && state.getBoolean("showing_settings")) showSettings();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        state.putInt("show_ready", showReady);
+        state.putInt("show_active", showActive);
+        state.putBoolean("show_issues", showIssues);
+        state.putBoolean("showing_settings", showingSettings);
+        super.onSaveInstanceState(state);
     }
 
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent event){
@@ -901,7 +915,7 @@ public final class SmartCacheActivity extends Activity {
             labels.add("Stop preparing"); actions.add(() -> { GalleryIndexWorker.cancel(this, task); refresh(); });
         } else {
             boolean ready = "Ready".equals(task.optString("status"));
-            labels.add(SmartCachePresentation.browsable(task.optString("status"),task.optInt("items")) ? "Check for new content" : "Try again");
+            labels.add(ready ? "Check for new content" : "Try again");
             actions.add(() -> {
                 boolean queued = ready ? GalleryIndexWorker.refresh(this, task) : GalleryIndexWorker.retry(this, task);
                 if (!queued) Toast.makeText(this, "Could not prepare gallery", Toast.LENGTH_SHORT).show();

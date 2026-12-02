@@ -202,7 +202,10 @@ final class OnlyFapHubView extends FrameLayout {
                 ? "Some creators could not load. Tap to retry."
                 : "No creators available for " + mode.label + ". Tap to retry.");
         loadingLabel.setMinimumHeight(dp(48));
-        loadingLabel.setVisibility(failed || itemCount() == 0 ? View.VISIBLE : View.GONE);
+        boolean canRetry = failed || itemCount() == 0;
+        loadingLabel.setVisibility(canRetry ? View.VISIBLE : View.GONE);
+        loadingLabel.setClickable(canRetry);
+        loadingLabel.setFocusable(canRetry);
         refreshHeroCandidates();
         applyPendingRestoreState();
         if (discoverCandidates.isEmpty() && (!active || heroDiscoveryExhausted)) showPreferenceEmptyState();
@@ -633,9 +636,11 @@ final class OnlyFapHubView extends FrameLayout {
         );
         loadingLabel.setGravity(Gravity.CENTER_HORIZONTAL);
         loadingLabel.setOnClickListener(v -> {
-            if (shelvesFinished && discoveryPreference != ContentPreference.ALL && preferenceChanged != null)
+            if (shelvesFinished && preferenceChanged != null)
                 preferenceChanged.run();
         });
+        loadingLabel.setClickable(false);
+        loadingLabel.setFocusable(false);
         LinearLayout.LayoutParams loadingParams = new LinearLayout.LayoutParams(-1, -2);
         loadingParams.setMargins(0, 0, 0, dp(10));
         body.addView(loadingLabel, loadingParams);
@@ -788,6 +793,8 @@ final class OnlyFapHubView extends FrameLayout {
             heroAction.setVisibility(View.GONE);
         }
         loadingLabel.setMinimumHeight(0);
+        loadingLabel.setClickable(false);
+        loadingLabel.setFocusable(false);
         loadingLabel.setText("Loading creators…");
         loadingLabel.setVisibility(View.VISIBLE);
         refreshFavorites();
@@ -896,9 +903,13 @@ final class OnlyFapHubView extends FrameLayout {
         refreshDiscoverShelf();
         refreshHeroCandidates();
         if (heroItems.size() < HERO_MAX_ITEMS) requestHeroCandidates();
-        loadingLabel.setVisibility(itemCount() == 0 ? View.VISIBLE : View.GONE);
-        if (itemCount() == 0) {
-            loadingLabel.setText("OnlyFap creators could not load right now.");
+        boolean empty = itemCount() == 0;
+        loadingLabel.setVisibility(empty ? View.VISIBLE : View.GONE);
+        loadingLabel.setClickable(empty);
+        loadingLabel.setFocusable(empty);
+        if (empty) {
+            loadingLabel.setMinimumHeight(dp(48));
+            loadingLabel.setText("OnlyFap creators could not load. Tap to retry.");
         }
         applyPendingRestoreState();
     }

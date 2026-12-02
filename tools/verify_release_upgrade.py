@@ -173,6 +173,7 @@ def verify(args):
     }
     if args.smart_cache_fixture:
         fixtures.update(smart_cache_fixtures())
+        fixtures['shared_prefs/creator_favorites.xml'] = prefs(creators={'Release fixture creator'})
     if args.check_launcher:
         migration_seen = args.version == '7.6.0' and args.earlier_code == 7005100
         migration_marker = {'zerochill_7_account_migration_notice_seen': True} if migration_seen else {}

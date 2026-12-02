@@ -573,6 +573,12 @@ public class SearchScopeTest {
             assertTrue(scroll instanceof android.widget.HorizontalScrollView);
             View row = ((ViewGroup) scroll).getChildAt(0);
             assertTrue(row.getWidth() >= scroll.getWidth());
+            View visibleChip = chip(panel, "OnlyFap");
+            assertTrue(visibleChip.getRight() <= scroll.getWidth());
+            visibleChip.performClick();
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(350));
+            scroll.computeScroll();
+            assertEquals(0, scroll.getScrollX());
         } finally { close(panel); owner.close(); host.pause().stop().destroy(); }
     }
 

@@ -61,6 +61,10 @@ public class SettingsActivity extends ComponentActivity {
                 : getIntent().getStringExtra(EXTRA_SECTION);
         if (getIntent().getBooleanExtra(EXTRA_CHECK_FOR_UPDATES, false)) page = "App & system";
         navigation = new SettingsComposeScreen.Navigation(page == null ? "" : page);
+        if (state != null) {
+            navigation.open(navigation.getPage(), state.getString("settings_target", ""));
+            navigation.setQuery(state.getString("settings_query", ""));
+        }
         getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() { navigateBack(); }
         });
@@ -290,7 +294,11 @@ public class SettingsActivity extends ComponentActivity {
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
-        if (navigation != null) state.putString("settings_page", navigation.getPage());
+        if (navigation != null) {
+            state.putString("settings_page", navigation.getPage());
+            state.putString("settings_target", navigation.getTarget());
+            state.putString("settings_query", navigation.getQuery());
+        }
         super.onSaveInstanceState(state);
     }
 

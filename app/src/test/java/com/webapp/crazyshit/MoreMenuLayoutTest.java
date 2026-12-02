@@ -65,8 +65,15 @@ public final class MoreMenuLayoutTest {
             LinearLayout support = (LinearLayout) content.getChildAt(5);
             assertEquals("Send feedback", ((TextView) feedback.getChildAt(1)).getText().toString());
             assertEquals("Support ZEROCHILL", ((TextView) support.getChildAt(1)).getText().toString());
+            GalleryIndexWorker.preferences(activity).edit().putString("waiting-gallery",
+                    "{\"status\":\"Waiting\",\"detail\":\"Waiting for Wi-Fi\"}").commit();
             dialog.setContentView(content);
             dialog.show();
+            shadowOf(Looper.getMainLooper()).idle();
+            assertEquals("0 ready · 1 waiting", ((TextView) cacheCopy.getChildAt(1)).getText().toString());
+            SmartCachePolicy.set(activity, SmartCachePolicy.PAUSED, true);
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1));
+            assertEquals("0 ready · 1 paused", ((TextView) cacheCopy.getChildAt(1)).getText().toString());
             assertTrue(first.getChildAt(0).performClick());
             assertEquals(1, invoked.get());
             assertFalse(dialog.isShowing());

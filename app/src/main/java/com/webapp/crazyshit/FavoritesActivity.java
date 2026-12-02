@@ -650,6 +650,7 @@ public class FavoritesActivity extends Activity {
                 ? OnlyFapVideoMetadata.basic(item.title, item.url, "") : item.content, item.title);
         TextView title = captionTitle(label);
         if (mediaFavorites && item.content != null && item.content.isImage()) {
+            title.setMinHeight(dp(48));
             title.setFocusable(true);
             title.setClickable(true);
             title.setContentDescription("Open gallery for " + title.getText());

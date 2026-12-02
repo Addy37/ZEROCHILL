@@ -479,12 +479,14 @@ final class LandscapeMoreDialog {
                     if(SmartCachePresentation.browsable(status,task.optInt("items")))ready++;
                     state.add(status,task.optString("detail"),task.optBoolean("refreshPending"),task.optInt("items"),task.optInt("ready"),task.optInt("total"));
                 }
-                boolean paused=SmartCachePolicy.enabled(activity,SmartCachePolicy.PAUSED)||state.allBlocked();
-                String label=ready+" ready · "+state.active+(paused?" paused":" preparing");
-                if(!paused&&state.determinate())label+=" · "+state.percent()+"%";
+                boolean paused=SmartCachePolicy.enabled(activity,SmartCachePolicy.PAUSED);
+                boolean waiting=state.allBlocked();
+                boolean preparing=state.active>0&&!paused&&!waiting;
+                String label=ready+" ready · "+state.active+(paused?" paused":waiting?" waiting":" preparing");
+                if(preparing&&state.determinate())label+=" · "+state.percent()+"%";
                 detail.setText(label);row.setContentDescription("Smart Cache, "+label+", open dashboard");
-                progress.setVisibility(state.active>0&&!paused?View.VISIBLE:View.GONE);
-                progress.setProgress(state.determinate()?state.ready/(float)state.total:-1,!paused&&state.active>0&&!state.determinate());
+                progress.setVisibility(preparing?View.VISIBLE:View.GONE);
+                progress.setProgress(state.determinate()?state.ready/(float)state.total:-1,preparing&&!state.determinate());
                 row.postDelayed(this,1000);
             }
         };

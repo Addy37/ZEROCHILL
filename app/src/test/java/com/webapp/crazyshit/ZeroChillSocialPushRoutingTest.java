@@ -77,6 +77,28 @@ public class ZeroChillSocialPushRoutingTest {
         assertEquals(OTHER, intent.getStringExtra(ZeroChillPublicProfileActivity.EXTRA_USER_ID));
     }
 
+    @Test public void pendingPushSurvivesRecreationUntilOpenedOnce() {
+        UpdateInboxStore.Entry entry = UpdateInboxStore.recordSocialPush(
+                app, ACCOUNT, "follow:7d444840-9dc0-4c2d-bccf-1de3b50ac4d5",
+                ZeroChillSocialRepository.SocialActivity.TYPE_FOLLOW, OTHER, "Other User", "", "");
+        assertNotNull(entry);
+        Intent push = ZeroChillPushNotificationPresenter.socialIntent(app, entry.id);
+        android.os.Bundle state = new android.os.Bundle();
+        try (var original = Robolectric.buildActivity(UpdateInboxActivity.class, push).create()) {
+            original.saveInstanceState(state);
+        }
+        try (var restored = Robolectric.buildActivity(UpdateInboxActivity.class, push).setup(state)) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            Intent opened = org.robolectric.Shadows.shadowOf(restored.get()).getNextStartedActivity();
+            assertNotNull(opened);
+            assertEquals(ZeroChillPublicProfileActivity.class.getName(), opened.getComponent().getClassName());
+
+            restored.recreate();
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertNull(org.robolectric.Shadows.shadowOf(restored.get()).getNextStartedActivity());
+        }
+    }
+
     @Test public void socialPushCannotLeakAcrossAccounts() {
         assertNull(UpdateInboxStore.recordSocialPush(
                 app,

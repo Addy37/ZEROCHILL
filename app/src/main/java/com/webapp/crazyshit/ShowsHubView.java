@@ -176,7 +176,6 @@ final class ShowsHubView extends FrameLayout {
         heroCard.setCardElevation(0f);
         heroCard.setClickable(true);
         heroCard.setFocusable(true);
-        heroCard.setContentDescription("Shows featured title");
         ZeroChillMotion.installPressFeedback(heroCard);
 
         FrameLayout heroFrame = new FrameLayout(context);
@@ -447,6 +446,7 @@ final class ShowsHubView extends FrameLayout {
         heroItems = Collections.emptyList();
         heroItem = null;
         heroIndex = -1;
+        heroCard.setContentDescription(null);
         heroDots.setVisibility(View.GONE);
         thisWeekShelf.adapter.replace(Collections.emptyList());
         crazyShelf.adapter.replace(Collections.emptyList());
@@ -676,6 +676,7 @@ final class ShowsHubView extends FrameLayout {
             cancelHeroReveal();
             heroItem = null;
             heroIndex = -1;
+            heroCard.setContentDescription(null);
             heroDots.setVisibility(View.GONE);
             heroSource.setText("FEATURED");
             heroTitle.setText("Featured Shows");
@@ -717,6 +718,8 @@ final class ShowsHubView extends FrameLayout {
         heroSource.setText("FEATURED");
         heroSource.setTextColor(themeAccent());
         heroTitle.setText(next.title);
+        heroCard.setContentDescription(next.title);
+        heroAction.setContentDescription("Open " + next.title);
         heroAction.setVisibility(View.VISIBLE);
         heroImage.setTag(R.id.shows_watch_source_page, next.url);
         loadArtwork(heroBackdrop, next, true);
@@ -884,26 +887,38 @@ final class ShowsHubView extends FrameLayout {
             heroDots.setVisibility(View.GONE);
             return;
         }
-        heroDots.removeAllViews();
+        if (heroDots.getChildCount() != heroItems.size()) {
+            heroDots.removeAllViews();
+            for (int index = 0; index < heroItems.size(); index++) {
+                final int destination = index;
+                FrameLayout target = new FrameLayout(getContext());
+                heroDots.addView(target, new LinearLayout.LayoutParams(dp(20), dp(30)));
+                target.setFocusable(true);
+                target.setOnClickListener(v -> {
+                    showHero(destination, true);
+                    scheduleHeroRotation();
+                });
+                target.addView(new View(getContext()),
+                        new FrameLayout.LayoutParams(dp(6), dp(6), Gravity.CENTER));
+            }
+        }
         for (int index = 0; index < heroItems.size(); index++) {
-            final int selectedIndex = index;
-            FrameLayout target = new FrameLayout(getContext());
-            LinearLayout.LayoutParams targetParams =
-                    new LinearLayout.LayoutParams(dp(20), dp(30));
-            heroDots.addView(target, targetParams);
-            target.setContentDescription("Show featured item " + (index + 1));
-            target.setOnClickListener(v -> {
-                showHero(selectedIndex, true);
-                scheduleHeroRotation();
-            });
-            View mark = new View(getContext());
+            FrameLayout target = (FrameLayout) heroDots.getChildAt(index);
+            target.setContentDescription("Show " + heroItems.get(index).title);
             boolean selected = index == heroIndex;
+            View mark = target.getChildAt(0);
+            if (target.isSelected() == selected && mark.getBackground() != null) continue;
+            target.setSelected(selected);
             GradientDrawable pill = new GradientDrawable();
             pill.setColor(selected ? themeAccent() : Color.argb(180, 255, 255, 255));
             pill.setCornerRadius(dp(3));
             mark.setBackground(pill);
-            target.addView(mark, new FrameLayout.LayoutParams(
-                    dp(selected ? 16 : 6), dp(6), Gravity.CENTER));
+            FrameLayout.LayoutParams markParams = (FrameLayout.LayoutParams) mark.getLayoutParams();
+            int markWidth = dp(selected ? 16 : 6);
+            if (markParams.width != markWidth) {
+                markParams.width = markWidth;
+                mark.setLayoutParams(markParams);
+            }
         }
         heroDots.setContentDescription(
                 "Featured show " + (heroIndex + 1) + " of " + heroItems.size()

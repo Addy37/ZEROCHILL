@@ -21,6 +21,20 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(application = Application.class, sdk = 35, qualifiers = "w320dp-h800dp-xhdpi")
 public class GuidedExperienceTest {
+    @Test public void cacheSettingsStayOpenAndReturnToDashboardAfterRecreation() {
+        try (var controller = Robolectric.buildActivity(SmartCacheActivity.class).setup()) {
+            SmartCacheActivity dashboard = controller.get();
+            find(dashboard.getWindow().getDecorView(), "Smart Cache settings", true).performClick();
+            assertNotNull(find(dashboard.getWindow().getDecorView(), "Automatic preparation", false));
+
+            dashboard = controller.recreate().get();
+            assertNotNull(find(dashboard.getWindow().getDecorView(), "Automatic preparation", false));
+            dashboard.onBackPressed();
+            assertFalse(dashboard.isFinishing());
+            assertNotNull(find(dashboard.getWindow().getDecorView(), "More scan options", false));
+        }
+    }
+
     @Test public void popupsShareOneVisitAcrossScreensAndRotation() {
         FocusActivity main = new FocusActivity();
         FocusActivity dashboard = new FocusActivity();

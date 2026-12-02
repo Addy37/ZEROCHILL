@@ -27,8 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 65
     env:
-      APP_VERSION_NAME: '7.7.0-beta.34'
-      APP_VERSION_CODE: '7006934'
+      APP_VERSION_NAME: '7.7.0-beta.35'
+      APP_VERSION_CODE: '7006935'
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
       ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref }}
       ZEROCHILL_V7_TRAFFIC: 'true'
@@ -76,7 +76,7 @@ jobs:
             curl -fsSL --retry 4 --retry-all-errors --retry-max-time 120 --max-time 120 "$path" -o "$jar"
             printf '%s  %s\n' "$(cat "$jar.sha512")" "$jar" | sha512sum --check
           done
-      - name: Run focused gallery, profile and collection regressions
+      - name: Run focused UI and upgrade-related regressions
         if: matrix.variant != 'signed'
         env:
           TEST_VARIANT: ${{ matrix.variant }}
@@ -88,6 +88,14 @@ jobs:
             *) exit 1 ;;
           esac
           gradle --no-daemon --console=plain --max-workers=3 "$task" \
+            --tests '*PrimaryTabNavigationTest' \
+            --tests '*ShitTokFocusModeViewportTest' --tests '*ShitTokSettledSwipeTest' \
+            --tests '*ShowsHeroDesignTest' --tests '*ShowsHubStateTest' --tests '*ShowsWatchClippingTest' \
+            --tests '*SearchScopeTest' --tests '*SpotlightSearchTest' --tests '*SearchOverlayTest' \
+            --tests '*OnlyFapDiscoverLifecycleTest' --tests '*OnlyFapGenderShelvesTest' \
+            --tests '*FavoriteImageNavigationTest' --tests '*GuidedExperienceTest' --tests '*StartupWizardUiTest' \
+            --tests '*SettingsCompactSwitchTest' --tests '*ZeroChillSocialPushRoutingTest' \
+            --tests '*NotificationCenterUiTest' \
             --tests '*MemberProfilePanelTest' \
             --tests '*ZeroChillPublicProfileUiTest' \
             --tests '*ProfileAccountIsolationTest' \
@@ -176,44 +184,36 @@ jobs:
             --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
             --source-sha "$ZEROCHILL_SOURCE_SHA" --source-branch "$ZEROCHILL_SOURCE_BRANCH" \
             --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" \
-            --previous-version 7.6.0 --previous-code 7006000 --approved-code 7006933 --output candidate/VALIDATION.json
+            --previous-version 7.6.0 --previous-code 7006000 --approved-code 7006934 --output candidate/VALIDATION.json
           cp "$RUNNER_TEMP/BUILD_LINEAGE.txt" candidate/
           (cd candidate && sha256sum *.apk > SHA256SUMS.txt)
           printf 'CANDIDATE_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$apk" >> "$GITHUB_ENV"
-      - name: Upload the signed phone-test beta
-        if: matrix.variant == 'signed'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ZeroChill-${{ env.APP_VERSION_NAME }}-signed-${{ github.event.pull_request.head.sha }}
-          path: candidate/
-          retention-days: 14
-          if-no-files-found: error
-      - name: Confirm the exact Beta 33 artifact
+      - name: Confirm the exact Beta 34 artifact
         if: matrix.variant == 'signed'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/Addy37/ZEROCHILL/actions/artifacts/15566963898 \
-            --jq '.workflow_run.id == 46802566632 and .workflow_run.head_sha == "bf68722f5506e3277c1ad2eebb5112b1b937dd32" and .digest == "sha256:2689ab7e311945a31bba742b852c65dbb2dec3061af7abe2cb24a56fcef55f75" and (.expired | not)' |
+          gh api repos/Addy37/ZEROCHILL/actions/artifacts/15568341081 \
+            --jq '.workflow_run.id == 46804531550 and .workflow_run.head_sha == "4aa2810c61de0480e000cc52ca53d93816b0f588" and .digest == "sha256:6396c6f2fef83e79499c04c168547b480a87c37884f238d649cc70135efa76f9" and (.expired | not)' |
             grep -Fx true
       - uses: actions/download-artifact@v4
         if: matrix.variant == 'signed'
         with:
           repository: ${{ github.repository }}
-          run-id: '46802566632'
+          run-id: '46804531550'
           github-token: ${{ github.token }}
-          artifact-ids: '15566963898'
-          path: beta33
+          artifact-ids: '15568341081'
+          path: beta34
           merge-multiple: true
-      - name: Verify the Beta 33 upgrade baseline
+      - name: Verify the Beta 34 upgrade baseline
         if: matrix.variant == 'signed'
         run: |
           set -euo pipefail
-          test -s beta33/SHA256SUMS.txt
-          (cd beta33 && sha256sum -c SHA256SUMS.txt)
-          mapfile -t apks < <(find beta33 -maxdepth 1 -type f -name '*.apk')
+          test -s beta34/SHA256SUMS.txt
+          (cd beta34 && sha256sum -c SHA256SUMS.txt)
+          mapfile -t apks < <(find beta34 -maxdepth 1 -type f -name '*.apk')
           test "${#apks[@]}" -eq 1
-          printf 'BETA33_APK=%s/%s\n' "$GITHUB_WORKSPACE" "${apks[0]}" >> "$GITHUB_ENV"
+          printf 'BETA34_APK=%s/%s\n' "$GITHUB_WORKSPACE" "${apks[0]}" >> "$GITHUB_ENV"
       - name: Enable Android emulator acceleration
         if: matrix.variant == 'signed'
         run: |
@@ -234,7 +234,7 @@ jobs:
             if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 5))"; fi
           done
           exit 1
-      - name: Check installation over the signed 7.6.0 and Beta 33 APKs
+      - name: Check installation over the signed 7.6.0 and Beta 34 APKs
         if: matrix.variant == 'signed'
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
@@ -247,7 +247,19 @@ jobs:
           script: |
             python3 tools/verify_release_upgrade.py --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7006000 --disable-emulator-launcher --output upgrade-results/stable
             adb uninstall com.addy37.crazyshitunofficial
-            python3 tools/verify_release_upgrade.py --previous "$BETA33_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7006933 --disable-emulator-launcher --smart-cache-fixture --output upgrade-results/beta33
+            python3 tools/verify_release_upgrade.py --previous "$BETA34_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7006934 --disable-emulator-launcher --smart-cache-fixture --output upgrade-results/beta34
+            python3 tools/capture_beta_ui_audit.py --output audit-results || touch audit-results/SMOKE_FAILED
+      - name: Upload the signed phone-test beta
+        if: matrix.variant == 'signed'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZeroChill-${{ env.APP_VERSION_NAME }}-signed-${{ github.event.pull_request.head.sha }}
+          path: candidate/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Check offline UI smoke results
+        if: matrix.variant == 'signed'
+        run: test ! -e audit-results/SMOKE_FAILED
       - name: Upload test and upgrade evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -258,3 +270,4 @@ jobs:
           path: |
             app/build/test-results/**/TEST-*.xml
             upgrade-results/
+            audit-results/
