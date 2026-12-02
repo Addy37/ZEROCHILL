@@ -25,3 +25,5 @@ psql -v ON_ERROR_STOP=1 -f supabase/tests/social_update_7_7.sql
 psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261130174424_social_profiles_beta_5.sql
 psql -v ON_ERROR_STOP=1 -f supabase/tests/social_profiles_beta_5.sql
 psql -v ON_ERROR_STOP=1 -f supabase/tests/social_update_7_7.sql
+
+psql -v ON_ERROR_STOP=1 -f supabase/tests/follow_approval_beta_43.sql

@@ -110,6 +110,7 @@ public class ProfileSharingEditorTest {
         activity.setContentView(editor);
         editor.setEditing(true);
         editor.setMemberState(new MemberProfileRepository.State(new JSONObject()
+                .put("require_follow_approval", false)
                 .put("legacy_creators_shared", true)
                 .put("visibility", new JSONObject().put("collections", "friends"))), () -> refreshes++);
         editor.load(false);
@@ -220,7 +221,7 @@ public class ProfileSharingEditorTest {
 
     @Test public void privacyAndSyncSaveOneSettingAndRetainFailedDraft() throws Exception {
         tapRow(editor, "Profile privacy,");
-        tapRow(menu(), "Creators, Previously shared highlights");
+        tapRow(menu(), "Favorite Creators, Previously shared highlights");
         tapRow(menu(), "Friends only,");
         assertNull(privacyChanges);
         failPrivacy = true;
@@ -231,7 +232,7 @@ public class ProfileSharingEditorTest {
         failPrivacy = false;
         tapText(menu(), "Save audience");
         assertEquals(1, privacyChanges.length());
-        assertNotNull(find(menu(), view -> descriptionStarts(view, "Creators, Friends only")));
+        assertNotNull(find(menu(), view -> descriptionStarts(view, "Favorite Creators, Friends only")));
         assertEquals(1, refreshes);
 
         ShadowDialog.getLatestDialog().onBackPressed();
@@ -242,6 +243,23 @@ public class ProfileSharingEditorTest {
         assertTrue(privacyChanges.getBoolean("bookmark_sync"));
         assertEquals(1, privacyChanges.length());
         assertNotNull(find(editor, view -> descriptionStarts(view, "Bookmark sync, On")));
+    }
+
+    @Test public void followApprovalSavesSeparatelyFromProfileAudiences() throws Exception {
+        tapRow(editor, "Profile privacy,");
+        tapRow(menu(), "Require follow approval, Off");
+        tapText(menu(), "Require approval");
+        assertTrue(privacyChanges.getBoolean("require_follow_approval"));
+        assertEquals(1, privacyChanges.length());
+        assertNotNull(find(menu(), view -> descriptionStarts(view, "Require follow approval, On")));
+        assertNotNull(find(menu(), view -> descriptionStarts(view, "Collections, Friends only")));
+    }
+
+    @Test public void legacyProfilePrivacyKeepsExistingAudiencesWithoutOfferingApproval() {
+        editor.setMemberState(new MemberProfileRepository.State(new JSONObject()), () -> {});
+        tapRow(editor, "Profile privacy,");
+        assertNull(find(menu(), view -> descriptionStarts(view, "Require follow approval,")));
+        assertNotNull(find(menu(), view -> descriptionStarts(view, "Watch Later, Only me")));
     }
 
     @Test public void visualPickersOpenAndSaveOnlyAfterApply() {

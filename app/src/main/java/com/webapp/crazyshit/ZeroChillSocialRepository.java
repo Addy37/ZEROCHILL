@@ -296,6 +296,12 @@ final class ZeroChillSocialRepository {
         static final String TYPE_LIKE = "like";
         static final String TYPE_REPLY = "reply";
         static final String TYPE_FOLLOW = "follow";
+        static final String TYPE_FOLLOW_APPROVED = "follow_approved";
+        static final String TYPE_FOLLOW_REQUEST = "follow_request";
+
+        static boolean opensProfile(String type) {
+            return TYPE_FOLLOW.equals(type) || TYPE_FOLLOW_APPROVED.equals(type);
+        }
 
         final String eventId;
         final String type;
@@ -976,6 +982,19 @@ final class ZeroChillSocialRepository {
         if (!result.ok()) throw error(result, "Unable to complete the profile request.");
         if (result.body.isEmpty()) return new JSONObject();
         return "null".equals(result.body) ? null : new JSONObject(result.body);
+    }
+
+    /** Recheck delayed Firebase events against the current session and account. */
+    static JSONObject validateFollowAlert(Context context, String owner, String event, String kind) throws Exception {
+        if (!owner.equals(ZeroChillSessionStore.currentUserId(context))) return null;
+        String token = ZeroChillAccountRepository.accessTokenBlocking(context);
+        if (token.isEmpty() || !owner.equals(ZeroChillSessionStore.currentUserId(context))) return null;
+        JSONObject args = new JSONObject().put("event", event).put("kind", kind);
+        Response result = request("POST", "/rest/v1/rpc/zerochill_follow_alert", token,
+                args.toString().getBytes(StandardCharsets.UTF_8), "application/json", null, 5_000);
+        if (!result.ok() || result.body.isEmpty() || "null".equals(result.body)
+                || !owner.equals(ZeroChillSessionStore.currentUserId(context))) return null;
+        return new JSONObject(result.body);
     }
 
     private static Response postRpc(String function, String token, JSONObject body) throws Exception {

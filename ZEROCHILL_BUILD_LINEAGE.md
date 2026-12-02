@@ -2,6 +2,26 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7 Beta 43 follow requests and profile privacy
+
+Continues owner-approved Beta 42 source `20252f070fc7fd1e33110f690ad8b2959dda90e0`
+on draft PR #516, `feature/social-update-7.7`. Version `7.7.0-beta.43` /
+`7006943` uses the production package and release signing lane. The signed
+workflow checks upgrades over stable 7.6.0 and exact Beta 42 run `46924966013`,
+artifact `15630378852`, archive digest
+`sha256:510cecc7fba2782fdcf9df43dc5f0c04d3482648418eb3363104fe97575f398d`.
+
+Beta 43 defaults to approval and supports automatic follows by opt-in. Pending
+requests are stored separately from accepted followers. Existing friendships
+and audiences are retained. Profile Privacy explains the existing audience
+choices, and Notifications hosts the live request queue and approval history.
+
+Phone testing with production accounts requires separate owner approval to
+apply `20261202205713_follow_approval_beta_43.sql` and deploy the updated
+`push-dispatch` Edge Function to New Zerochill. Beta 43 gates its follow
+mutations on the new schema. No Smart Cache, provider or package changes are
+part of this candidate.
+
 ## ZEROCHILL 7.7 Beta 42 Smart Cache reliability
 
 Continues exact Beta 41 source `380cd761fc6064797cb334efbfd739b4a131564e` on

@@ -41,11 +41,11 @@ final class ProfileSharingEditor extends LinearLayout {
     private static final ExecutorService LOCAL_READS = Executors.newSingleThreadExecutor();
 
     private enum Section {
-        CREATORS("creators", "Creators", "Who can see your favorite creators", ProfileGlyph.Kind.CREATORS),
-        LIKED("liked", "Liked videos", "Videos shown in your Liked tab", ProfileGlyph.Kind.LIKED),
-        SAVED("saved", "Saved videos", "Synced Watch Later bookmarks", ProfileGlyph.Kind.SAVED),
-        COLLECTIONS("collections", "Collections", "Video collections you publish to your profile", ProfileGlyph.Kind.COLLECTIONS),
-        RELATIONSHIPS("relationships", "Relationships", "Your following, followers and friends", ProfileGlyph.Kind.RELATIONSHIPS);
+        CREATORS("creators", "Favorite Creators", "Favorite creators shown in your Creators tab", ProfileGlyph.Kind.CREATORS),
+        LIKED("liked", "Liked videos", "Videos you've liked that appear on your profile", ProfileGlyph.Kind.LIKED),
+        SAVED("saved", "Watch Later", "Synced Watch Later bookmarks shown on your profile", ProfileGlyph.Kind.SAVED),
+        COLLECTIONS("collections", "Collections", "Published Library collections shown on your profile", ProfileGlyph.Kind.COLLECTIONS),
+        RELATIONSHIPS("relationships", "Followers & Following", "Follower, following and friend lists and counts", ProfileGlyph.Kind.RELATIONSHIPS);
 
         final String key, title, description;
         final ProfileGlyph.Kind icon;
@@ -60,7 +60,7 @@ final class ProfileSharingEditor extends LinearLayout {
 
     private enum Audience {
         EVERYONE("everyone", "Everyone", "Signed-in ZEROCHILL members", ProfileGlyph.Kind.PUBLIC),
-        FRIENDS("friends", "Friends only", "People you follow who follow you back", ProfileGlyph.Kind.CREATORS),
+        FRIENDS("friends", "Friends only", "People who follow you and whom you follow", ProfileGlyph.Kind.CREATORS),
         PRIVATE("private", "Only me", "Only you can see this on your profile", ProfileGlyph.Kind.LOCK);
 
         final String key, title, description;
@@ -88,6 +88,7 @@ final class ProfileSharingEditor extends LinearLayout {
     private ZeroChillSocialRepository.PublicProfile profile;
     private JSONObject visibility;
     private boolean legacyCreatorsShared, bookmarkSync;
+    private Boolean requireFollowApproval;
     private Runnable onPrivacyChanged, refreshPrivacyPage;
     private Dialog dialog;
     private FrameLayout menu;
@@ -135,6 +136,7 @@ final class ProfileSharingEditor extends LinearLayout {
         visibility = state == null ? null : state.visibility;
         legacyCreatorsShared = state != null && state.legacyCreatorsShared;
         bookmarkSync = state != null && state.bookmarkSync;
+        requireFollowApproval = state == null ? null : state.requireFollowApproval;
         onPrivacyChanged = onChanged;
         if (profile != null) render();
         if (refreshPrivacyPage != null && visibility != null) refreshPrivacyPage.run();
@@ -202,7 +204,7 @@ final class ProfileSharingEditor extends LinearLayout {
         addMenu("Shared collections", count == 0 ? "Preview and share Library collections" : count + " published",
                 ProfileGlyph.Kind.COLLECTIONS, this::loadCollectionChoices);
         if (visibility != null) {
-            addMenu("Profile privacy", "Set who can see each tab and relationship list", ProfileGlyph.Kind.LOCK,
+            addMenu("Profile privacy", "Manage followers and choose audiences for your profile", ProfileGlyph.Kind.LOCK,
                     this::showPrivacy);
             addMenu("Bookmark sync", bookmarkSync ? "On · Watch Later syncs to your account" : "Off",
                     ProfileGlyph.Kind.SAVED, this::showBookmarkSync);
@@ -457,6 +459,13 @@ final class ProfileSharingEditor extends LinearLayout {
         ProfileEditorPage page = page("Profile privacy");
         refreshPrivacyPage = () -> {
             page.body.removeAllViews();
+            if (requireFollowApproval != null) {
+                ProfilePresentation.add(page.body, row("Require follow approval", requireFollowApproval
+                                ? "On · New followers need your approval" : "Off · Members can follow you directly",
+                        ProfileGlyph.Kind.LOCK, "›", false, () -> {
+                            if (!working && canOpen()) showFollowApproval();
+                        }), 8);
+            }
             for (Section section : Section.values()) {
                 String audience = section == Section.CREATORS && legacyCreatorsShared
                         ? "Previously shared highlights" : audience(section).title;
@@ -473,6 +482,16 @@ final class ProfileSharingEditor extends LinearLayout {
             }
         };
         refreshPrivacyPage.run();
+        push(page);
+    }
+
+    private void showFollowApproval() {
+        if (requireFollowApproval == null) return;
+        boolean enabled = requireFollowApproval;
+        ProfileEditorPage page = page("Require follow approval");
+        page.describe("Review new follow requests before members can follow you. Existing followers keep access based on your profile audiences.");
+        page.action(enabled ? "Turn off follow approval" : "Require approval", accent(), true,
+                () -> savePrivacy("require_follow_approval", !enabled, this::back));
         push(page);
     }
 
@@ -526,7 +545,7 @@ final class ProfileSharingEditor extends LinearLayout {
         addSyncDetail(page, "On this device",
                 "Existing device-only bookmarks, unsupported saves, downloads and watch history stay on this device.",
                 ProfileGlyph.Kind.LOCK);
-        page.describe("Saved videos privacy controls who can see synced bookmarks on your profile. Your local Watch Later list stays in Library when sync is off.");
+        page.describe("The Watch Later audience controls who can see synced bookmarks on your profile. Your local Watch Later list stays in Library when sync is off.");
         page.action(enabled ? "Turn off bookmark sync" : "Turn on bookmark sync", accent(), true,
                 () -> savePrivacy("bookmark_sync", !enabled, this::back));
         push(page);
@@ -556,6 +575,8 @@ final class ProfileSharingEditor extends LinearLayout {
             if (error == null && Boolean.TRUE.equals(ok)) {
                 if ("bookmark_sync".equals(field)) {
                     bookmarkSync = Boolean.TRUE.equals(value);
+                } else if ("require_follow_approval".equals(field)) {
+                    requireFollowApproval = Boolean.TRUE.equals(value);
                 } else if (visibility != null) {
                     Map<String, Object> updated = new LinkedHashMap<>();
                     for (Section section : Section.values()) updated.put(section.key, visibility.optString(section.key, "private"));
@@ -612,8 +633,7 @@ final class ProfileSharingEditor extends LinearLayout {
 
     private void showCollectionChoices(List<MediaCollectionStore.Preview> local) {
         ProfileEditorPage page = page("Shared collections");
-        page.describe("Preview a collection before sharing it. Collections privacy controls who can see published copies.");
-        page.describe("If you haven't set a Collections audience, publishing makes shared collections visible to signed-in members.");
+        page.describe("Preview a collection before publishing it. New collections default to Only me unless you've set an audience in Profile privacy.");
         Map<String, ZeroChillSocialRepository.SharedCollection> shared = new LinkedHashMap<>();
         for (ZeroChillSocialRepository.SharedCollection collection : profile.sharedCollections) shared.put(collection.id, collection);
         for (MediaCollectionStore.Preview preview : local) {
@@ -713,8 +733,11 @@ final class ProfileSharingEditor extends LinearLayout {
         if (local != null && (videos.isEmpty() || videos.size() > 20)) {
             page.describe("A shared collection needs 1 to 20 supported videos.");
         } else if (local != null) {
-            page.describe(videos.size() + (videos.size() == 1 ? " video" : " videos")
-                    + " to share · Your Collections audience applies");
+            String count = videos.size() + (videos.size() == 1 ? " video" : " videos");
+            page.describe(visibility == null ? count : count + " · " + audience(Section.COLLECTIONS).title + " on your profile");
+            if (published == null && requireFollowApproval == null) {
+                page.describe("Publishing new collections is temporarily unavailable.");
+            }
         } else {
             page.describe("Published copy · " + videos.size() + (videos.size() == 1 ? " video" : " videos"));
         }
@@ -729,8 +752,10 @@ final class ProfileSharingEditor extends LinearLayout {
             row.addView(page.label(video.title, 14, true), titles);
             ProfilePresentation.add(page.body, row, 6);
         }
-        if (local != null && !videos.isEmpty() && videos.size() <= 20) {
+        if (local != null && !videos.isEmpty() && videos.size() <= 20
+                && (published != null || requireFollowApproval != null)) {
             page.action(published == null ? "Publish collection" : "Update published copy", accent(), true, () -> {
+                if (published == null && requireFollowApproval == null) return;
                 if (beginWork()) ZeroChillSocialRepository.publishCollection(host, local,
                         result("Couldn't publish this collection.", this::close, true));
             });

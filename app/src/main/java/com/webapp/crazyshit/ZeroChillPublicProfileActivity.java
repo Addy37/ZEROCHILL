@@ -201,7 +201,8 @@ public final class ZeroChillPublicProfileActivity extends Activity {
                         if (publishedSections != null) publishedSections.setVisibility(
                                 state == null && !blockedByMe ? View.VISIBLE : View.GONE);
                         relationshipBlocked = state != null && state.blocked;
-                        if (messageAction != null) ProfilePresentation.styleAction(this, messageAction, profileAccent, state == null);
+                        if (messageAction != null) ProfilePresentation.styleAction(this, messageAction, profileAccent,
+                                state == null || state.followState == null);
                         if (relationshipBlocked && sharedSection != null) sharedSection.removeAllViews();
                         updateMessageVisibility();
                     });

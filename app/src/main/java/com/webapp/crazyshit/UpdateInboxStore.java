@@ -190,6 +190,19 @@ final class UpdateInboxStore {
             String pageUrl,
             String commentId
     ) {
+        return recordSocialPush(context, accountId, eventId, socialType, actorId, actorName,
+                pageUrl, commentId, "", System.currentTimeMillis());
+    }
+
+    static Entry recordFollowApproval(Context context, String accountId, String eventId, String actorId,
+                                      String actorName, String avatarPath, long approvedAt) {
+        return recordSocialPush(context, accountId, eventId, ZeroChillSocialRepository.SocialActivity.TYPE_FOLLOW_APPROVED,
+                actorId, actorName, "", "", ZeroChillAccountRepository.avatarUrl(avatarPath), approvedAt);
+    }
+
+    private static Entry recordSocialPush(Context context, String accountId, String eventId, String socialType,
+                                          String actorId, String actorName, String pageUrl, String commentId,
+                                          String avatarUrl, long timestamp) {
         if (context == null) return null;
         String account = clean(accountId);
         String event = clean(eventId);
@@ -197,17 +210,19 @@ final class UpdateInboxStore {
         String actor = clean(actorId);
         String page = clean(pageUrl);
         String comment = clean(commentId);
-        boolean follow = ZeroChillSocialRepository.SocialActivity.TYPE_FOLLOW.equals(type);
+        boolean follow = ZeroChillSocialRepository.SocialActivity.opensProfile(type);
+        boolean approved = ZeroChillSocialRepository.SocialActivity.TYPE_FOLLOW_APPROVED.equals(type);
         if (account.isEmpty() || event.isEmpty() || actor.isEmpty()
                 || (!follow && (page.isEmpty() || comment.isEmpty()))) return null;
-        if (follow && (!event.matches("follow:[a-fA-F0-9-]{36}")
+        if (follow && (!event.matches((approved ? "follow_approved:" : "follow:") + "[a-fA-F0-9-]{36}")
                 || !actor.matches("[a-fA-F0-9-]{36}") || actor.equals(account))) return null;
         if (!account.equals(ZeroChillSessionStore.currentUserId(context))) return null;
         if (!ZeroChillSocialRepository.SocialActivity.TYPE_REPLY.equals(type)
                 && !ZeroChillSocialRepository.SocialActivity.TYPE_LIKE.equals(type) && !follow) return null;
 
         Entry entry = new Entry();
-        entry.timestamp = System.currentTimeMillis();
+        entry.timestamp = timestamp;
+        entry.avatarUrl = avatarUrl;
         entry.category = CATEGORY_SOCIAL;
         entry.sourceKey = "social";
         entry.sourceLabel = "Social";
@@ -218,7 +233,7 @@ final class UpdateInboxStore {
         entry.actorId = actor;
         entry.actorName = clean(actorName).isEmpty() ? "Someone on ZEROCHILL" : clean(actorName);
         boolean reply = ZeroChillSocialRepository.SocialActivity.TYPE_REPLY.equals(type);
-        entry.title = entry.actorName + (follow ? " followed you" : reply ? " replied to your comment" : " liked your comment");
+        entry.title = entry.actorName + (approved ? " approved your follow request" : follow ? " followed you" : reply ? " replied to your comment" : " liked your comment");
         entry.subtitle = follow ? "Open their profile." : reply ? "Open to view the reply." : "Open to view your comment.";
         entry.count = 1;
         entry.fingerprint = fingerprint(CATEGORY_SOCIAL, account + "|" + event, Collections.emptyList());

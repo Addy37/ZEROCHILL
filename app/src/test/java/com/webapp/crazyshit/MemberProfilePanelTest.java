@@ -4,7 +4,9 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Application;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.os.Bundle;
+import android.os.Looper;
 import android.view.View;
 import android.view.MotionEvent;
 import android.view.ViewGroup;
@@ -25,19 +27,25 @@ import org.robolectric.annotation.Config;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.shadows.ShadowAlertDialog;
+import org.robolectric.util.ReflectionHelpers;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.Assert.*;
+import static org.robolectric.Shadows.shadowOf;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(application = Application.class, sdk = 35, qualifiers = "w800dp-h400dp-land",
         shadows = MemberProfilePanelTest.Profiles.class)
 public final class MemberProfilePanelTest {
     private static final String TARGET = "00000000-0000-0000-0000-000000000003";
+    private static final String FOLLOW_EVENT = "00000000-0000-0000-0000-000000000004";
     private static MemberProfileRepository.State state;
+    private static String nextFollowState;
+    private static String canceledEvent;
+    private static String removedFollower;
     private static final List<String> relationshipCursors = new ArrayList<>();
     private Activity activity;
     private ScrollView scroll;
@@ -50,10 +58,20 @@ public final class MemberProfilePanelTest {
             callback.complete(state, null);
         }
 
-        @Implementation protected static void setFollowing(Context context, String target, boolean enabled,
+        @Implementation protected static void changeFollow(Context context, String target, boolean enabled, String expectedEvent,
                 ZeroChillSocialRepository.Callback<MemberProfileRepository.State> callback) throws Exception {
-            callback.complete(new MemberProfileRepository.State(new JSONObject().put("following", enabled)
-                    .put("followers", enabled ? 5 : 4).put("following_count", 2).put("friends", 2)), null);
+            if (!enabled) canceledEvent = expectedEvent;
+            callback.complete(new MemberProfileRepository.State(new JSONObject()
+                    .put("follow_state", enabled ? nextFollowState : "follow")
+                    .put("relationship_event", enabled ? FOLLOW_EVENT : JSONObject.NULL)
+                    .put("followers", enabled && !"requested".equals(nextFollowState) ? 5 : 4)
+                    .put("following_count", 2).put("friends", 1)), null);
+        }
+
+        @Implementation protected static void removeFollower(Context context, String follower,
+                ZeroChillSocialRepository.Callback<Boolean> callback) {
+            removedFollower = follower;
+            callback.complete(true, null);
         }
 
         @Implementation protected static void loadPage(Context context, String target, String section, String cursor,
@@ -72,7 +90,10 @@ public final class MemberProfilePanelTest {
 
     @Before public void setUp() throws Exception {
         relationshipCursors.clear();
-        state = new MemberProfileRepository.State(new JSONObject().put("followers", 4)
+        nextFollowState = "following";
+        canceledEvent = null;
+        removedFollower = null;
+        state = new MemberProfileRepository.State(new JSONObject().put("follow_state", "follow").put("followers", 4)
                 .put("following_count", 2).put("friends", 1));
         activity = Robolectric.buildActivity(Activity.class).setup().get();
         activity.setTheme(R.style.Theme_CrazyShit);
@@ -92,7 +113,7 @@ public final class MemberProfilePanelTest {
         assertEquals("Follow", follow.getText().toString());
         assertNotNull(byDescription(body, "Friends · 1"));
         follow.performClick();
-        assertEquals("Unfollow", follow.getText().toString());
+        assertEquals("Following", follow.getText().toString());
         byDescription(body, "Followers · 5").performClick();
 
         AlertDialog shown = ShadowAlertDialog.getLatestAlertDialog();
@@ -101,6 +122,82 @@ public final class MemberProfilePanelTest {
         text(dialog, "Load more").performClick();
         assertNotNull(text(dialog, "Next member"));
         assertEquals(Arrays.asList("", "next"), relationshipCursors);
+        panel.close();
+    }
+
+    @Test public void pendingFollowCanBeCanceledWithoutBeingCountedAsAFriend() {
+        nextFollowState = "requested";
+        MemberProfilePanel panel = panel(null);
+        TextView follow = new TextView(activity);
+        panel.attachFollow(follow);
+        body.addView(follow);
+        panel.load();
+        follow.performClick();
+        assertEquals("Requested", follow.getText().toString());
+        assertNotNull(byDescription(body, "Friends · 1"));
+        assertNotNull(byDescription(body, "Followers · 4"));
+        follow.performClick();
+        assertNull(canceledEvent);
+        ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals("Follow", follow.getText().toString());
+        assertEquals(FOLLOW_EVENT, canceledEvent);
+        panel.close();
+    }
+
+    @Test public void relationshipAccessLossEvictsOnlyRevokedContentAndDropsOldResult() throws Exception {
+        state = new MemberProfileRepository.State(new JSONObject().put("follow_state", "friends")
+                .put("section_access", new JSONObject().put("creators", true).put("liked", true)));
+        MemberProfilePanel panel = panel(null);
+        Object[] pages = ReflectionHelpers.getField(panel, "pages");
+        for (Object page : pages) ReflectionHelpers.setField(page, "fetched", 1);
+        Object creators = pages[MemberProfilePanel.Tab.CREATORS.ordinal()];
+        List<ProfileContent.Tile> creatorsTiles = ReflectionHelpers.getField(creators, "tiles");
+        creatorsTiles.add(new ProfileContent.Tile("creator", "Public creator"));
+        Object liked = pages[MemberProfilePanel.Tab.LIKED.ordinal()];
+        List<ProfileContent.Tile> likedTiles = ReflectionHelpers.getField(liked, "tiles");
+        likedTiles.add(new ProfileContent.Tile("liked", "Friends-only item"));
+        int staleRequest = ReflectionHelpers.getField(liked, "request");
+        panel.load();
+        ProfileGrid unaffectedGrid = ReflectionHelpers.getField(creators, "grid");
+        assertNotNull(unaffectedGrid);
+
+        state = new MemberProfileRepository.State(new JSONObject().put("follow_state", "following")
+                .put("section_access", new JSONObject().put("creators", true).put("liked", false)));
+        ReflectionHelpers.callInstanceMethod(panel, "reconcileRelationships");
+        ReflectionHelpers.callInstanceMethod(panel, "finishPage",
+                ReflectionHelpers.ClassParameter.from(MemberProfilePanel.Tab.class, MemberProfilePanel.Tab.LIKED),
+                ReflectionHelpers.ClassParameter.from(int.class, staleRequest),
+                ReflectionHelpers.ClassParameter.from(boolean.class, true),
+                ReflectionHelpers.ClassParameter.from(String.class, ""),
+                ReflectionHelpers.ClassParameter.from(List.class,
+                        java.util.Collections.singletonList(new ProfileContent.Tile("stale", "Stale item"))),
+                ReflectionHelpers.ClassParameter.from(Exception.class, null));
+        assertSame(unaffectedGrid, ReflectionHelpers.getField(creators, "grid"));
+        assertTrue(likedTiles.isEmpty());
+        text(body, "Liked").performClick();
+        assertNotNull(text(body, "This tab is private."));
+        panel.close();
+    }
+
+    @Test public void ownerCanRemoveAFollowerFromItsList() throws Exception {
+        state = new MemberProfileRepository.State(new JSONObject().put("follow_state", "follow")
+                .put("require_follow_approval", true).put("followers", 4));
+        MemberProfilePanel panel = new MemberProfilePanel(activity, scroll, TARGET, true,
+                AppearanceTheme.accent(activity), null, () -> true, value -> {});
+        body.addView(panel.counts());
+        body.addView(panel);
+        panel.load();
+        byDescription(body, "Followers · 4").performClick();
+        AlertDialog followers = ShadowAlertDialog.getLatestAlertDialog();
+        View rows = followers.getWindow().getDecorView();
+        byDescription(rows, "Remove First member as a follower").performClick();
+        assertNull(removedFollower);
+        ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals("member-1", removedFollower);
+        assertTrue(followers.isShowing());
+        assertNull(text(rows, "First member"));
         panel.close();
     }
 

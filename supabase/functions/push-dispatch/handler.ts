@@ -28,7 +28,7 @@ type DispatchRequest =
   | { kind: "direct_message"; messageId: string }
   | { kind: "comment_reply"; replyId: string }
   | { kind: "comment_like"; commentId: string; userId: string }
-  | { kind: "new_follower"; followId: string };
+  | { kind: "new_follower" | "follow_request" | "follow_approved"; followId: string };
 
 type PreferenceField = "direct_messages" | "replies" | "likes" | "new_followers";
 
@@ -60,13 +60,17 @@ export function parseDispatchRequest(payload: unknown): DispatchRequest {
       return { kind: "comment_like", commentId, userId };
     }
   }
-  if (eventType === "new_follower") {
+  if (eventType === "new_follower" || isFollowAlert(eventType)) {
     const followId = String(record.follow_id ?? "").trim();
     if (hasOnly("event_type", "follow_id") && UUID.test(followId)) {
-      return { kind: "new_follower", followId };
+      return { kind: eventType, followId };
     }
   }
   throw new Error("Invalid request");
+}
+
+function isFollowAlert(kind: string): kind is "follow_request" | "follow_approved" {
+  return kind === "follow_request" || kind === "follow_approved";
 }
 
 export async function handlePushDispatch(request: Request): Promise<Response> {
@@ -204,6 +208,26 @@ export async function handlePushDispatch(request: Request): Promise<Response> {
       comment_id: String(comment.id ?? ""),
       page_url: pageUrl,
     };
+  } else if (isFollowAlert(dispatch.kind)) {
+    const { data: event, error } = await admin.rpc("zerochill_relationship_push_event", {
+      event: dispatch.followId,
+      kind: dispatch.kind,
+      claim: false,
+    }).maybeSingle();
+    if (error) {
+      console.error("Relationship push lookup failed", error.message);
+      return json(500, { error: "Unable to prepare notification." });
+    }
+    if (!event) return json(200, { sent: 0, skipped: "follow_unavailable" });
+    const relationship = event as { actor_id: string; recipient_id: string };
+    actorId = relationship.actor_id;
+    recipientId = relationship.recipient_id;
+    preferenceField = "new_followers";
+    pushData = {
+      type: dispatch.kind,
+      event_id: `${dispatch.kind}:${dispatch.followId}`,
+      recipient_id: recipientId,
+    };
   } else {
     const { data: follow, error: followError } = await admin
       .rpc("zerochill_follower_event", { follow_event: dispatch.followId }).maybeSingle();
@@ -230,7 +254,7 @@ export async function handlePushDispatch(request: Request): Promise<Response> {
   if (recipientId === actorId) return json(200, { sent: 0, skipped: "self" });
 
   const preferences = admin.from("notification_preferences");
-  const prefQuery = dispatch.kind === "new_follower"
+  const prefQuery = preferenceField === "new_followers"
     ? preferences.select("new_followers")
     : preferences.select("direct_messages,replies,likes");
   const { data: preference, error: preferenceError } = await prefQuery
@@ -243,18 +267,20 @@ export async function handlePushDispatch(request: Request): Promise<Response> {
     return json(200, { sent: 0, skipped: "disabled" });
   }
 
-  const { data: actorProfile, error: profileError } = await admin
-    .from("profiles")
-    .select("username,display_name")
-    .eq("user_id", actorId)
-    .maybeSingle();
-  if (profileError) {
-    console.error("Push actor profile lookup failed", profileError.message);
-    return json(500, { error: "Unable to prepare notification." });
+  if (!isFollowAlert(dispatch.kind)) {
+    const { data: actorProfile, error: profileError } = await admin
+      .from("profiles")
+      .select("username,display_name")
+      .eq("user_id", actorId)
+      .maybeSingle();
+    if (profileError) {
+      console.error("Push actor profile lookup failed", profileError.message);
+      return json(500, { error: "Unable to prepare notification." });
+    }
+    const actorName = cleanSenderName(actorProfile?.display_name || actorProfile?.username || "");
+    if (dispatch.kind === "direct_message") pushData.sender_name = actorName;
+    else pushData.actor_name = actorName;
   }
-  const actorName = cleanSenderName(actorProfile?.display_name || actorProfile?.username || "");
-  if (dispatch.kind === "direct_message") pushData.sender_name = actorName;
-  else pushData.actor_name = actorName;
 
   const { data: devices, error: deviceError } = await admin
     .from("push_device_tokens")
@@ -293,6 +319,19 @@ export async function handlePushDispatch(request: Request): Promise<Response> {
   } catch (error) {
     console.error("Firebase authorization failed", error instanceof Error ? error.message : "Unknown error");
     return json(503, { error: "Push delivery is temporarily unavailable." });
+  }
+
+  if ("followId" in dispatch && isFollowAlert(dispatch.kind)) {
+    const { data: claimed, error } = await admin.rpc("zerochill_relationship_push_event", {
+      event: dispatch.followId,
+      kind: dispatch.kind,
+      claim: true,
+    }).maybeSingle();
+    if (error) {
+      console.error("Relationship push claim failed", error.message);
+      return json(500, { error: "Unable to prepare notification." });
+    }
+    if (!claimed) return json(200, { sent: 0, skipped: "follow_unavailable" });
   }
 
   let sent = 0;
@@ -413,7 +452,7 @@ async function sendPush(
             data,
             android: {
               priority: "high",
-              ttl: "86400s",
+              ttl: data.type === "follow_request" ? "3600s" : "86400s",
             },
           },
         }),

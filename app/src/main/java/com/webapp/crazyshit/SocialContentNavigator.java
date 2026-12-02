@@ -31,7 +31,7 @@ final class SocialContentNavigator {
         String accountId = session.current(activity);
         if (!UpdateInboxStore.CATEGORY_SOCIAL.equals(entry.category)
                 || accountId.isEmpty() || !accountId.equals(entry.accountId)) return;
-        if (ZeroChillSocialRepository.SocialActivity.TYPE_FOLLOW.equals(entry.socialType)) {
+        if (ZeroChillSocialRepository.SocialActivity.opensProfile(entry.socialType)) {
             if (!clean(entry.actorId).isEmpty()) {
                 activity.startActivity(new Intent(activity, ZeroChillPublicProfileActivity.class)
                         .putExtra(ZeroChillPublicProfileActivity.EXTRA_USER_ID, entry.actorId));

@@ -30,6 +30,7 @@ final class ZeroChillSessionStore {
     }
 
     static void save(Context context, String value) throws Exception {
+        String previousOwner = currentUserId(context);
         SecretKey key = getOrCreateKey();
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, key);
@@ -38,6 +39,8 @@ final class ZeroChillSessionStore {
                 .putString(VALUE, Base64.encodeToString(encrypted, Base64.NO_WRAP))
                 .putString(IV, Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP))
                 .apply();
+        String owner = currentUserId(context);
+        if (!previousOwner.equals(owner)) ZeroChillPushNotificationPresenter.clearFollowAlerts(context, owner);
         ZeroChillPushRegistration.onSessionAvailable(context);
     }
 
@@ -63,6 +66,7 @@ final class ZeroChillSessionStore {
                 // Clear account identity only; leave local media/history/preferences intact.
                 prefs.edit().remove(VALUE).remove(IV).apply();
                 AccountProfileCache.clear(context);
+                ZeroChillPushNotificationPresenter.clearFollowAlerts(context, "");
                 return "";
             }
             return session;
@@ -98,6 +102,7 @@ final class ZeroChillSessionStore {
                 .edit()
                 .clear()
                 .apply();
+        ZeroChillPushNotificationPresenter.clearFollowAlerts(context, "");
     }
 
     static String currentUserId(Context context) {

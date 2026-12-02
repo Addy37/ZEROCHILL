@@ -34,6 +34,7 @@ import org.json.JSONObject;
 import java.text.NumberFormat;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.BooleanSupplier;
@@ -76,8 +77,10 @@ final class MemberProfilePanel extends LinearLayout {
     private final TabState[] pages = new TabState[Tab.values().length];
     private final TextView[] controls = new TextView[pages.length];
     private final int slop;
-    private int accent, generation, pendingScrollY;
+    private int accent, stateRequest, peopleRequest, pendingScrollY;
     private boolean active, closed, followWorking, followBlocked, scrollRestoring;
+    private boolean reconcileAfterFollow, accessRecheckFailed;
+    private Runnable stopRelationshipUpdates;
     private float touchX, touchY;
     private boolean swiping, verticalGesture;
     private float dragOffset;
@@ -86,8 +89,12 @@ final class MemberProfilePanel extends LinearLayout {
     private Tab selected = Tab.CREATORS;
     private MemberProfileRepository.State state;
     private TextView followAction;
+    private int styledFollowAccent;
+    private Boolean styledFollowPrimary;
     private ProfileGrid dialogGrid;
-    private AlertDialog dialog;
+    private AlertDialog dialog, followConfirmation;
+    private LinearLayout peopleRows;
+    private String peopleSection;
     private Dialog collectionDialog;
 
     MemberProfilePanel(Activity host, ScrollView scroll, String target, boolean mine, int accent,
@@ -154,24 +161,35 @@ final class MemberProfilePanel extends LinearLayout {
 
     void attachFollow(TextView action) {
         followAction = action;
+        styledFollowPrimary = null;
         followAction.setVisibility(GONE);
         followAction.setOnClickListener(v -> follow());
+        updateFollow();
     }
 
     void setActive(boolean visible) {
         active = visible;
+        updateRelationshipObservation();
         updateGridActivity();
         if (dialogGrid != null) dialogGrid.setActive(visible);
         if (collectionDialog != null) {
             if (visible) AppPerformance.startProfileWindow(collectionDialog.getWindow());
             else AppPerformance.stopProfileWindow(collectionDialog.getWindow());
         }
-        if (visible) schedulePagination();
+        if (visible) {
+            schedulePagination();
+            if (state != null && state.followState != null) reconcileRelationships();
+        }
     }
 
     void setBlocked(boolean blocked) {
+        if (followBlocked == blocked) return;
         followBlocked = blocked;
-        if (blocked && collectionDialog != null) collectionDialog.dismiss();
+        if (blocked) {
+            if (followConfirmation != null) followConfirmation.dismiss();
+            if (dialog != null) dialog.dismiss();
+            resetPages();
+        }
         updateFollow();
         updateVisibility();
     }
@@ -185,10 +203,36 @@ final class MemberProfilePanel extends LinearLayout {
     }
 
     void load() {
+        readState(true);
+    }
+
+    private void reconcileRelationships() {
+        if (followWorking) {
+            reconcileAfterFollow = true;
+            return;
+        }
+        readState(state == null);
+    }
+
+    private void readState(boolean full) {
         if (!valid()) return;
-        int request = ++generation;
+        int request = ++stateRequest;
         MemberProfileRepository.loadState(host, target, (value, error) -> host.runOnUiThread(() -> {
-            if (!valid() || request != generation) return;
+            if (!valid() || request != stateRequest) return;
+            if (!full && (error != null || value == null)) {
+                if (!mine && !accessRecheckFailed) {
+                    accessRecheckFailed = true;
+                    if (followConfirmation != null) followConfirmation.dismiss();
+                    if (dialog != null) dialog.dismiss();
+                    resetPages();
+                    updateFollow();
+                    updateVisibility();
+                    postDelayed(() -> {
+                        if (active && accessRecheckFailed && request == stateRequest) reconcileRelationships();
+                    }, 1_500L);
+                }
+                return;
+            }
             if (error != null) {
                 setVisibility(VISIBLE);
                 strip.setVisibility(GONE);
@@ -204,18 +248,75 @@ final class MemberProfilePanel extends LinearLayout {
                 pageHost.requestLayout();
                 return;
             }
-            strip.setVisibility(VISIBLE);
-            state = value;
-            followWorking = false;
-            onState.accept(value);
-            renderCounts();
-            updateFollow();
-            updateVisibility();
-            if (value != null && !value.blocked && !followBlocked) {
-                renderPage(selected, false);
-                ensurePage();
-            }
+            if (value != null || full) applyState(value, full);
         }));
+    }
+
+    private void applyState(MemberProfileRepository.State value, boolean full) {
+        MemberProfileRepository.State previous = state;
+        accessRecheckFailed = false;
+        state = value;
+        updateRelationshipObservation();
+        strip.setVisibility(VISIBLE);
+        if (full || previous == null || value == null || previous.blocked != value.blocked
+                || (previous.followState == null) != (value.followState == null)
+                || (mine && ownerSettingsChanged(previous, value))) onState.accept(value);
+        if (full || previous == null || value == null || !Objects.equals(previous.followingCount, value.followingCount)
+                || !Objects.equals(previous.followers, value.followers) || !Objects.equals(previous.friends, value.friends)) {
+            renderCounts();
+        }
+        updateFollow();
+        updateVisibility();
+        if (value == null) return;
+        if (followConfirmation != null && (value.blocked || (previous != null
+                && (previous.followState != value.followState || !previous.relationshipEvent.equals(value.relationshipEvent))))) {
+            followConfirmation.dismiss();
+        }
+        if (value.blocked) {
+            if (dialog != null) dialog.dismiss();
+            if (previous == null || !previous.blocked) resetPages();
+            return;
+        }
+        if (followBlocked) return;
+
+        if (peopleSection != null && previous != null) {
+            if (relationshipCount(value, peopleSection) == null) dialog.dismiss();
+            else if (!Objects.equals(relationshipCount(previous, peopleSection), relationshipCount(value, peopleSection))) {
+                reloadPeople();
+            }
+        }
+        if (!mine) {
+            for (Tab tab : Tab.values()) {
+                Boolean oldAccess = previous == null ? null : previous.sectionAccess(tab.key);
+                Boolean access = value.sectionAccess(tab.key);
+                TabState page = pages[tab.ordinal()];
+                if (Boolean.FALSE.equals(access) && (full || page.fetched == 0 || !Boolean.FALSE.equals(oldAccess))) {
+                    if (tab == Tab.COLLECTIONS && collectionDialog != null) collectionDialog.dismiss();
+                    clearPage(page);
+                    page.visible = false;
+                    page.fetched = 1;
+                    page.restoreOnLoad = false;
+                    renderPage(tab, false);
+                } else if (Boolean.FALSE.equals(oldAccess) && Boolean.TRUE.equals(access)) {
+                    clearPage(page);
+                }
+            }
+        }
+        if ((full || previous == null) && pages[selected.ordinal()].footer == null) renderPage(selected, false);
+        ensurePage();
+    }
+
+    private static boolean ownerSettingsChanged(MemberProfileRepository.State previous, MemberProfileRepository.State value) {
+        return previous.bookmarkSync != value.bookmarkSync
+                || previous.legacyCreatorsShared != value.legacyCreatorsShared
+                || !Objects.equals(previous.requireFollowApproval, value.requireFollowApproval)
+                || !previous.visibility.toString().equals(value.visibility.toString());
+    }
+
+    private static Integer relationshipCount(MemberProfileRepository.State value, String section) {
+        if ("following".equals(section)) return value.followingCount;
+        if ("followers".equals(section)) return value.followers;
+        return value.friends;
     }
 
     void refresh() {
@@ -229,21 +330,25 @@ final class MemberProfilePanel extends LinearLayout {
         cancelSettle();
         if (collectionDialog != null) collectionDialog.dismiss();
         for (TabState page : pages) {
-            closeGrid(page);
-            page.body.removeAllViews();
-            page.footer = null;
-            page.rendered = 0;
-            page.restorePages = page.fetched;
+            page.restorePages = Math.max(page.restorePages, page.fetched);
             page.restoreOnLoad = page == pages[selected.ordinal()] && page.scrollY > 0;
-            page.loading = false;
-            page.fetched = 0;
-            page.tiles.clear();
-            page.tileKeys.clear();
-            page.next = "";
-            page.error = "";
-            page.visible = true;
+            clearPage(page);
         }
         pageHost.requestLayout();
+    }
+
+    private void clearPage(TabState page) {
+        page.request++;
+        closeGrid(page);
+        page.body.removeAllViews();
+        page.footer = null;
+        page.loading = false;
+        page.fetched = 0;
+        page.tiles.clear();
+        page.tileKeys.clear();
+        page.next = "";
+        page.error = "";
+        page.visible = true;
     }
 
     Bundle saveState() {
@@ -264,9 +369,11 @@ final class MemberProfilePanel extends LinearLayout {
 
     void close() {
         closed = true;
+        stopRelationshipObservation();
         removeCallbacks(paginationCheck);
         paginationPosted = false;
         if (scroll instanceof ProfileScrollView) ((ProfileScrollView) scroll).clearPager(this);
+        if (followConfirmation != null) followConfirmation.dismiss();
         if (dialog != null) dialog.dismiss();
         if (collectionDialog != null) collectionDialog.dismiss();
         cancelSettle();
@@ -279,7 +386,7 @@ final class MemberProfilePanel extends LinearLayout {
     private boolean valid() { return !closed && !host.isFinishing() && !host.isDestroyed() && current.getAsBoolean(); }
 
     private void updateVisibility() {
-        boolean show = state != null && !followBlocked && !state.blocked;
+        boolean show = state != null && !followBlocked && !state.blocked && !accessRecheckFailed;
         setVisibility(show ? VISIBLE : GONE);
         counts.setVisibility(show ? VISIBLE : GONE);
         updateGridActivity();
@@ -311,36 +418,75 @@ final class MemberProfilePanel extends LinearLayout {
     }
 
     private void follow() {
-        if (!valid() || followWorking || followBlocked || state == null || state.blocked) return;
+        if (!canChangeFollow()) return;
+        MemberProfileRepository.FollowState expected = state.followState;
+        String expectedEvent = state.relationshipEvent;
+        if (expected == MemberProfileRepository.FollowState.FOLLOW) {
+            changeFollow(expected, expectedEvent);
+            return;
+        }
+        if (followConfirmation != null) return;
+        boolean pending = expected == MemberProfileRepository.FollowState.REQUESTED;
+        String action = pending ? "Cancel request" : "Unfollow";
+        followConfirmation = new ZeroChillDialog.Builder(host)
+                .setTitle(action + "?")
+                .setNegativeButton("Keep", null)
+                .setPositiveButton(action, (shown, which) -> changeFollow(expected, expectedEvent))
+                .show();
+        followConfirmation.setOnDismissListener(ignored -> followConfirmation = null);
+    }
+
+    private boolean canChangeFollow() {
+        return valid() && !followWorking && !followBlocked && state != null && !state.blocked && state.followState != null
+                && hasFollowActionToken();
+    }
+
+    private boolean hasFollowActionToken() {
+        return state.followState == MemberProfileRepository.FollowState.FOLLOW || !state.relationshipEvent.isEmpty();
+    }
+
+    private void changeFollow(MemberProfileRepository.FollowState expected, String expectedEvent) {
+        if (!canChangeFollow() || state.followState != expected || !state.relationshipEvent.equals(expectedEvent)) return;
+        boolean enabled = expected == MemberProfileRepository.FollowState.FOLLOW;
         followWorking = true;
+        // An older read may finish after this mutation. Wait for the write's
+        // result before applying another relationship refresh.
+        ++stateRequest;
         updateFollow();
-        MemberProfileRepository.setFollowing(host, target, !state.following, (value, error) -> host.runOnUiThread(() -> {
+        MemberProfileRepository.changeFollow(host, target, enabled, expectedEvent, (value, error) -> host.runOnUiThread(() -> {
             if (!valid()) return;
             followWorking = false;
             if (error == null && value != null) {
-                state = value;
-                onState.accept(value);
-                renderCounts();
-                updateFollow();
-                updateVisibility();
-                resetPages();
-                generation++;
-                ensurePage();
+                applyState(value, false);
             } else {
                 updateFollow();
-                ZeroChillToast.makeText(host, "Couldn't update following. Try again.", ZeroChillToast.LENGTH_SHORT).show();
+                ZeroChillToast.makeText(host, "Couldn't update this follow. Try again.", ZeroChillToast.LENGTH_SHORT).show();
+            }
+            if (reconcileAfterFollow || error != null) {
+                reconcileAfterFollow = false;
+                reconcileRelationships();
             }
         }));
     }
 
     private void updateFollow() {
         if (followAction == null) return;
-        boolean show = state != null && !state.blocked && !followBlocked;
+        boolean show = state != null && !state.blocked && !followBlocked && !accessRecheckFailed
+                && state.followState != null;
         followAction.setVisibility(show ? VISIBLE : GONE);
-        followAction.setEnabled(!followWorking);
+        followAction.setEnabled(show && !followWorking && hasFollowActionToken());
         if (show) {
-            followAction.setText(state.following ? "Unfollow" : "Follow");
-            ProfilePresentation.styleAction(host, followAction, accent, !state.following);
+            boolean canFollow = state.followState == MemberProfileRepository.FollowState.FOLLOW;
+            String label = canFollow && state.followsYou ? "Follow back" : state.followState.label;
+            if (!label.contentEquals(followAction.getText())) followAction.setText(label);
+            String description = canFollow ? label : label + (state.followState == MemberProfileRepository.FollowState.REQUESTED
+                    ? ", cancel follow request" : ", unfollow");
+            followAction.setContentDescription(description);
+            if (styledFollowPrimary == null || styledFollowPrimary != canFollow || styledFollowAccent != accent) {
+                ProfilePresentation.styleAction(host, followAction, accent, canFollow);
+                styledFollowPrimary = canFollow;
+                styledFollowAccent = accent;
+            }
         }
     }
 
@@ -625,9 +771,11 @@ final class MemberProfilePanel extends LinearLayout {
         super.onAttachedToWindow();
         if (!(scroll instanceof ProfileScrollView)) getViewTreeObserver().addOnScrollChangedListener(stickyListener);
         getViewTreeObserver().addOnPreDrawListener(scrollRestoreListener);
+        updateRelationshipObservation();
     }
 
     @Override protected void onDetachedFromWindow() {
+        stopRelationshipObservation();
         if (!(scroll instanceof ProfileScrollView)) getViewTreeObserver().removeOnScrollChangedListener(stickyListener);
         getViewTreeObserver().removeOnPreDrawListener(scrollRestoreListener);
         removeCallbacks(paginationCheck);
@@ -636,6 +784,22 @@ final class MemberProfilePanel extends LinearLayout {
         cancelSettle();
         releaseVelocity();
         super.onDetachedFromWindow();
+    }
+
+    private void updateRelationshipObservation() {
+        if (!active || !isAttachedToWindow() || closed || state == null || state.followState == null) {
+            stopRelationshipObservation();
+        } else if (!viewer.isEmpty() && stopRelationshipUpdates == null && valid()) {
+            stopRelationshipUpdates = FollowRelationshipUpdates.observe(host, () -> {
+                if (active && isAttachedToWindow()) reconcileRelationships();
+            });
+        }
+    }
+
+    private void stopRelationshipObservation() {
+        if (stopRelationshipUpdates == null) return;
+        stopRelationshipUpdates.run();
+        stopRelationshipUpdates = null;
     }
 
     @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
@@ -761,7 +925,7 @@ final class MemberProfilePanel extends LinearLayout {
         if (!valid() || state == null || page.loading || (page.fetched > 0 && page.next.isEmpty())) return;
         if (followBlocked || state.blocked) return;
         if (page.fetched > 0 && tab == selected && page.fetched >= page.restorePages) storeScroll();
-        int token = generation;
+        int token = ++page.request;
         boolean local = mine && (tab == Tab.COLLECTIONS || tab == Tab.SAVED);
         boolean localOnly = local && tab == Tab.SAVED && !state.bookmarkSync;
         page.error = "";
@@ -787,8 +951,8 @@ final class MemberProfilePanel extends LinearLayout {
     }
 
     private void finishPage(Tab tab, int token, boolean visible, String next, List<ProfileContent.Tile> rows, Exception error) {
-        if (!valid() || token != generation) return;
         TabState page = pages[tab.ordinal()];
+        if (!valid() || token != page.request || state == null || state.blocked || followBlocked) return;
         page.loading = false;
         if (error == null) {
             page.fetched++;
@@ -829,7 +993,9 @@ final class MemberProfilePanel extends LinearLayout {
                 page.grid.setDisplayed(body.getVisibility() == VISIBLE);
                 body.addView(page.grid, 0);
             }
-            page.grid.build(page.tiles.subList(page.rendered, limit), this::openTile);
+            page.grid.build(page.tiles.subList(page.rendered, limit), tile -> {
+                if (tab == selected && page.visible && page.tileKeys.contains(tile.key)) openTile(tile);
+            });
             page.rendered = limit;
         }
         page.footer = new LinearLayout(host);
@@ -876,7 +1042,7 @@ final class MemberProfilePanel extends LinearLayout {
     }
 
     private void openTile(ProfileContent.Tile tile) {
-        if (!valid()) return;
+        if (!valid() || state == null || state.blocked || followBlocked) return;
         if (tile.contents != null) {
             openCollection(tile);
             return;
@@ -936,7 +1102,7 @@ final class MemberProfilePanel extends LinearLayout {
             int end = Math.min(displayed[0] + DISPLAY_PAGE, tile.contents.size());
             if (end > displayed[0]) {
                 gallery.build(tile.contents.subList(displayed[0], end), item -> {
-                    if (!valid()) return;
+                    if (!valid() || collectionDialog != shown || !shown.isShowing()) return;
                     if (!ProfileMediaViewer.open(host, tile.contents, item, tile.title)) openTile(item);
                 });
                 displayed[0] = end;
@@ -1004,14 +1170,23 @@ final class MemberProfilePanel extends LinearLayout {
         rows.setOrientation(VERTICAL);
         rows.setPadding(dp(12), dp(8), dp(12), dp(8));
         list.addView(rows);
-        AlertDialog shown = present(title, list);
-        fetchPeople(shown, rows, section, "");
+        present(title, list);
+        peopleRows = rows;
+        peopleSection = section;
+        reloadPeople();
+    }
+
+    private void reloadPeople() {
+        ++peopleRequest;
+        peopleRows.removeAllViews();
+        fetchPeople(dialog, peopleRows, peopleSection, "");
     }
 
     private void fetchPeople(AlertDialog shown, LinearLayout rows, String section, String cursor) {
+        int request = peopleRequest;
         TextView loading = status(rows, "Loading…");
         MemberProfileRepository.loadPage(host, target, section, cursor, (value, error) -> host.runOnUiThread(() -> {
-            if (!valid() || dialog != shown || !shown.isShowing()) return;
+            if (!valid() || request != peopleRequest || dialog != shown || !shown.isShowing()) return;
             rows.removeView(loading);
             if (error != null || value == null) {
                 button(rows, "Retry", () -> fetchPeople(shown, rows, section, cursor));
@@ -1024,14 +1199,14 @@ final class MemberProfilePanel extends LinearLayout {
             }
             for (int i = 0; i < value.rows.length(); i++) {
                 JSONObject member = value.rows.optJSONObject(i);
-                if (member != null) addMember(rows, member);
+                if (member != null) addMember(rows, member, "followers".equals(section));
             }
             if (!value.nextCursor.isEmpty()) button(rows, "Load more", () -> fetchPeople(shown, rows, section, value.nextCursor));
             else if (rows.getChildCount() == 0) status(rows, "No members yet.");
         }));
     }
 
-    private void addMember(LinearLayout rows, JSONObject member) {
+    private void addMember(LinearLayout rows, JSONObject member, boolean follower) {
         String id = member.optString("user_id");
         if (id.isEmpty()) return;
         String name = SocialUi.name(member.optString("display_name"), member.optString("username"));
@@ -1045,8 +1220,16 @@ final class MemberProfilePanel extends LinearLayout {
         TextView title = ProfilePresentation.text(host, name, 14, AppearanceTheme.primaryText(host), true);
         title.setPadding(dp(10), 0, 0, 0);
         row.addView(title, new LayoutParams(0, -2, 1f));
+        if (mine && follower && state != null && state.requireFollowApproval != null) {
+            TextView remove = ProfilePresentation.action(host, "Remove", accent, false);
+            remove.setContentDescription("Remove " + name + " as a follower");
+            remove.setOnClickListener(v -> confirmRemoveFollower(rows, row, remove, id, name));
+            row.addView(remove, new LayoutParams(-2, -2));
+        }
+        AlertDialog openedFrom = dialog;
         row.setOnClickListener(v -> {
-            if (dialog != null) dialog.dismiss();
+            if (!valid() || dialog != openedFrom || !openedFrom.isShowing() || row.getParent() != rows) return;
+            openedFrom.dismiss();
             host.startActivity(new Intent(host, ZeroChillPublicProfileActivity.class)
                     .putExtra(ZeroChillPublicProfileActivity.EXTRA_USER_ID, id));
         });
@@ -1054,7 +1237,31 @@ final class MemberProfilePanel extends LinearLayout {
         ProfilePresentation.add(rows, row, 4);
     }
 
-    private AlertDialog present(String title, ScrollView list) {
+    private void confirmRemoveFollower(LinearLayout rows, View row, TextView remove, String id, String name) {
+        if (!valid() || followConfirmation != null) return;
+        AlertDialog openedFrom = dialog;
+        followConfirmation = new ZeroChillDialog.Builder(host).destructive()
+                .setTitle("Remove " + name + " as a follower?")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Remove", (shown, which) -> {
+                    if (!valid() || dialog != openedFrom || row.getParent() != rows) return;
+                    remove.setEnabled(false);
+                    MemberProfileRepository.removeFollower(host, id, (changed, error) -> host.runOnUiThread(() -> {
+                        if (!valid()) return;
+                        if (error != null) {
+                            remove.setEnabled(true);
+                            ZeroChillToast.makeText(host, "Couldn't remove this follower. Try again.", ZeroChillToast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        if (dialog == openedFrom) rows.removeView(row);
+                        reconcileRelationships();
+                    }));
+                }).show();
+        followConfirmation.setOnDismissListener(ignored -> followConfirmation = null);
+    }
+
+    private void present(String title, ScrollView list) {
+        if (dialog != null) dialog.dismiss();
         ZeroChillDialog.Builder builder = new ZeroChillDialog.Builder(host).bottom();
         builder.setTitle(title);
         builder.setView(list);
@@ -1063,12 +1270,16 @@ final class MemberProfilePanel extends LinearLayout {
         dialog = shown;
         updateGridActivity();
         shown.setOnDismissListener(ignored -> {
-            if (dialog == shown) dialog = null;
+            if (dialog == shown) {
+                if (followConfirmation != null) followConfirmation.dismiss();
+                dialog = null;
+                peopleRows = null;
+                peopleSection = null;
+            }
             if (dialogGrid != null) dialogGrid.close();
             dialogGrid = null;
             updateGridActivity();
         });
-        return shown;
     }
 
     private TextView status(LinearLayout where, String message) {
@@ -1098,7 +1309,7 @@ final class MemberProfilePanel extends LinearLayout {
         ProfileGrid grid;
         boolean artworkActive;
         String next = "", error = "";
-        int fetched, scrollY, restorePages;
+        int fetched, scrollY, restorePages, request;
         int displayLimit = DISPLAY_PAGE;
         boolean visible = true, loading, visited, restoreOnLoad;
     }
