@@ -178,7 +178,7 @@ final class MemberProfilePanel extends LinearLayout {
         }
         if (visible) {
             schedulePagination();
-            if (state != null && state.followState != null) reconcileRelationships();
+            if (stopRelationshipUpdates != null) reconcileRelationships();
         }
     }
 
