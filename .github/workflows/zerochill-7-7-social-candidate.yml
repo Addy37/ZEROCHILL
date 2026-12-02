@@ -27,8 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 65
     env:
-      APP_VERSION_NAME: '7.7.0-beta.31'
-      APP_VERSION_CODE: '7006931'
+      APP_VERSION_NAME: '7.7.0-beta.32'
+      APP_VERSION_CODE: '7006932'
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
       ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref }}
       ZEROCHILL_V7_TRAFFIC: 'true'
@@ -204,11 +204,16 @@ jobs:
           github-token: ${{ github.token }}
           artifact-ids: '15550885894'
           path: beta30
+          merge-multiple: true
       - name: Verify the Beta 30 upgrade baseline
         if: matrix.variant == 'signed'
         run: |
+          set -euo pipefail
+          test -s beta30/SHA256SUMS.txt
           (cd beta30 && sha256sum -c SHA256SUMS.txt)
-          printf 'BETA30_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$(find beta30 -name '*.apk' -print -quit)" >> "$GITHUB_ENV"
+          mapfile -t apks < <(find beta30 -maxdepth 1 -type f -name '*.apk')
+          test "${#apks[@]}" -eq 1
+          printf 'BETA30_APK=%s/%s\n' "$GITHUB_WORKSPACE" "${apks[0]}" >> "$GITHUB_ENV"
       - name: Enable Android emulator acceleration
         if: matrix.variant == 'signed'
         run: |

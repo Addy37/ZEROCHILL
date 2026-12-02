@@ -2,6 +2,21 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7 Beta 32 Smart Cache dashboard
+
+Continues Beta 31 source `03c1d33d6715342ea9d4615c9dd60aef8386fa30` on PR #516, with version
+`7.7.0-beta.32` / `7006932`. One-tap favorite verification, all-favorite,
+all-cached and all-creator scopes, clear scan mode descriptions, compact
+batch status and optional diagnostics. Browsable cached galleries remain
+visible even when full preparation coverage is incomplete. No changes
+to queue persistence, stored formats, backend, package, signing or source configuration.
+
+The signed workflow retains stable 7.6.0 and the exact Beta 30 baseline
+artifact and digest from Beta 31. The Beta 31 download log showed the
+artifact was extracted into an artifact-name subdirectory; use a flat
+download and require the checksum and exactly one APK. This does not
+waive the upgrade gate. CI and physical phone acceptance are pending.
+
 ## ZEROCHILL 7.7 Beta 31 Smart Cache reliability
 
 Continues owner-approved Beta 30 `b149b446a87ee43e548f8aefbf4a89043ae52b6a`

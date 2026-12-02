@@ -55,6 +55,24 @@ final class SmartCachePresentation {
             default: return "";
         }
     }
+    static String favoriteSummary(int prepared,int total) {
+        if(total<=0)return "No favorite creators yet";
+        return Math.max(0,Math.min(prepared,total))+" of "+total+" favorites fully prepared";
+    }
+    static String coverageLabel(String status) {
+        switch(status) {
+            case "Unsupported": return "Not supported by Smart Cache";
+            case "Temporarily unavailable": return "Source needs another try";
+            case "Needs repair or retry": return "Preparation incomplete";
+            case "Manually excluded": return "Skipped by you";
+            default: return status;
+        }
+    }
+    static String batchSummary(boolean stopped,boolean paused,int remaining,int completed,int total) {
+        if(stopped)return "Scan stopped · "+completed+" of "+total+" completed";
+        if(remaining>0)return (paused?"Paused":"Scan in progress")+" · "+remaining+" remaining";
+        return "Scan finished · "+completed+" of "+total+" completed";
+    }
     static boolean browsable(String status, int items) {
         return !GalleryIndexQueue.active(status) && items > 0;
     }
