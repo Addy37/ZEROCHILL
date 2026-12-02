@@ -27,7 +27,6 @@ public final class GalleryIndexWorker extends Worker {
     private static final LinkedHashMap<String, Integer> LIVE_TOKENS = new LinkedHashMap<>();
     private static volatile int runningWorkers;
     private static final long YIELD_MS = 3000;
-    private static final int MAX_RECORDS = 256;
     private static final long SLICE_MS = 7 * 60 * 1000L;
     private static final String WAITING = "Waiting";
     private static final String RUNNING = "Fetching";
@@ -133,6 +132,12 @@ public final class GalleryIndexWorker extends Worker {
         return GalleryIndexQueue.active(status);
     }
 
+    static boolean fullyPrepared(JSONObject value) {
+        if (value == null) return false;
+        return value.optBoolean("indexComplete", COMPLETE.equals(value.optString("status")))
+                && value.optBoolean("thumbnailsComplete", COMPLETE.equals(value.optString("status")));
+    }
+
     static boolean owns(Context context, String key, String session) {
         JSONObject value = read(context, key);
         return active(value) && session != null && session.equals(value.optString("session"));
@@ -140,7 +145,7 @@ public final class GalleryIndexWorker extends Worker {
 
     static String activeSession(Context context, String key) {
         JSONObject value = read(context, key);
-        if (value == null || !(active(value) || COMPLETE.equals(value.optString("status")) || PARTIAL.equals(value.optString("status")))) return "";
+        if (value == null || !(active(value) || value.optInt("items") > 0 || fullyPrepared(value))) return "";
         touch(context, key);
         return value.optString("session");
     }
@@ -182,6 +187,14 @@ public final class GalleryIndexWorker extends Worker {
     private static boolean enqueueInternal(Context context, String key, String session, String title,
             String query, String profile, String favoriteKey, List<String> names,
             List<String> urls, List<String> images, List<String> aliases, boolean refresh, String automation, String account) {
+        return enqueueInternal(context, key, session, title, query, profile, favoriteKey,
+                names, urls, images, aliases, refresh ? SmartCacheBatch.Mode.CHECK : null, "", automation, account);
+    }
+
+    private static boolean enqueueInternal(Context context, String key, String session, String title,
+            String query, String profile, String favoriteKey, List<String> names, List<String> urls,
+            List<String> images, List<String> aliases, SmartCacheBatch.Mode mode, String batchId,
+            String automation, String account) {
         if (key == null || key.isEmpty() || session == null || session.isEmpty()
                 || query == null || query.isEmpty()) return false;
         Context app = context.getApplicationContext();
@@ -200,10 +213,15 @@ public final class GalleryIndexWorker extends Worker {
                 }
                 if(queued>=creatorLimit(app))return false;
             }
-            if (refresh && (previous == null || !COMPLETE.equals(previous.optString("status")))) return false;
             try {
-                ArrayList<JSONObject> records = records(app);
-                if (records.size() >= MAX_RECORDS && previous == null) return false;
+                boolean sameSession = previous != null && session.equals(previous.optString("session"));
+                boolean indexed = sameSession && previous.optBoolean("indexComplete", fullyPrepared(previous)
+                        || (previous.optBoolean("paginationFinished") && !previous.optBoolean("paginationIncomplete")));
+                boolean prepared = fullyPrepared(previous) && sameSession;
+                boolean resumeCheck = sameSession && previous.optBoolean("refreshPending")
+                        && (mode == null || !automation.isEmpty());
+                boolean verify = mode == SmartCacheBatch.Mode.VERIFY && sameSession;
+                boolean refresh = !verify && (resumeCheck || (sameSession && mode != null));
                 String token = UUID.randomUUID().toString();
                 BunkrGallerySessionStore.Snapshot current = BunkrGallerySessionStore.snapshot(session);
                 JSONObject value = new JSONObject().put("key", key).put("session", session)
@@ -215,11 +233,23 @@ public final class GalleryIndexWorker extends Worker {
                         .put("lastAccess", System.currentTimeMillis())
                         .put("pinned", previous != null && previous.optBoolean("pinned"))
                         .put("lastUpdated", previous == null ? 0 : previous.optLong("lastUpdated"))
-                        .put("landscapeOffset", previous == null || !session.equals(previous.optString("session"))
-                                ? 0 : previous.optInt("landscapeOffset"))
-                        .put("refreshPending", refresh)
+                        .put("lastSourceCheck", previous == null ? 0
+                                : previous.optLong("lastSourceCheck", previous.optLong("lastUpdated")))
+                        .put("landscapeOffset", sameSession ? previous.optInt("landscapeOffset") : 0)
+                        .put("indexComplete", indexed).put("thumbnailsComplete", prepared)
+                        .put("retryCount", sameSession && !automation.isEmpty() ? previous.optInt("retryCount") : 0)
+                        .put("rescanMode", resumeCheck ? previous.optString("rescanMode", "CHECK") : mode == null ? "" : mode.name())
+                        .put("batchId", batchId).put("refreshPending", refresh)
+                        .put("refreshCursor", resumeCheck && sameSources(previous, title, query, profile, names, urls, aliases)
+                                ? previous.optString("refreshCursor") : "")
+                        .put("paginationFinished", !refresh && (verify || indexed))
+                        .put("paginationIncomplete", verify && !indexed)
+                        .put("ready", sameSession ? previous.optInt("ready") : 0)
+                        .put("total", sameSession ? previous.optInt("total") : 0)
                         .put("automation", automation).put("automationOwner", account)
-                        .put("status", WAITING).put("items", current == null ? 0 : current.items.size());
+                        .put("status", WAITING).put("items", current != null ? current.items.size()
+                                : sameSession ? previous.optInt("items") : 0);
+                if (previous != null) SmartCacheBatch.recordTerminal(app, previous);
                 if (!prefs(app).edit().putString(key, value.toString()).commit()) return false;
                 if (automation.isEmpty()) SmartCacheAutomation.allowAgain(app, key);
                 notifyProgress(app, value);
@@ -227,6 +257,13 @@ public final class GalleryIndexWorker extends Worker {
                 return true;
             } catch (Exception ignored) { return false; }
         }
+    }
+
+    private static boolean sameSources(JSONObject prior, String title, String query, String profile,
+            List<String> names, List<String> urls, List<String> aliases) {
+        return prior.optString("title").equals(title) && prior.optString("query").equals(query)
+                && prior.optString("profile").equals(profile) && list(prior, "names").equals(names)
+                && list(prior, "urls").equals(urls) && list(prior, "aliases").equals(aliases);
     }
 
     static boolean hasQueuedRecords(Context context) {
@@ -289,6 +326,7 @@ public final class GalleryIndexWorker extends Worker {
             }
             if (changed) {
                 if (!edits.commit()) return Collections.emptyList();
+                for (JSONObject task : records) SmartCacheBatch.recordTerminal(context, task);
                 GalleryIndexNotifications.update(context, null, records);
             }
             return dispatch;
@@ -346,12 +384,29 @@ public final class GalleryIndexWorker extends Worker {
                 int committed = BunkrGallerySessionStore.committedItemCount(value.optString("session"));
                 value.put("status", status).put("items", Math.max(committed, items)).put("detail", detail);
                 if (!SmartCacheNotificationState.running(status)) SmartCacheFeedback.resetEstimate(token);
-                if (COMPLETE.equals(status) || PARTIAL.equals(status)) value.put("lastUpdated", System.currentTimeMillis());
+                if (COMPLETE.equals(status)) {
+                    long now = System.currentTimeMillis();
+                    value.put("lastUpdated", now).put("lastVerified", now).put("retryCount", 0);
+                    if (!"VERIFY".equals(value.optString("rescanMode"))) value.put("lastSourceCheck", now);
+                    value.remove("retryAt");
+                    value.remove("retriesExhausted");
+                    value.remove("sourceUnavailable");
+                } else if ((PARTIAL.equals(status) || FAILED.equals(status))
+                        && !detail.equals("Automatic preparation disabled")) {
+                    int attempts = value.optInt("retryCount") + 1;
+                    long providerDelay = value.optLong("providerRetryDelay");
+                    value.put("retryCount", attempts)
+                            .put("retriesExhausted", attempts >= SmartCacheAutomationPolicy.MAX_ATTEMPTS)
+                            .put("retryAt", System.currentTimeMillis() + SmartCacheAutomationPolicy.retryDelay(
+                                    attempts, java.util.concurrent.ThreadLocalRandom.current().nextLong(), providerDelay));
+                    value.remove("providerRetryDelay");
+                }
                 if (PARTIAL.equals(status) || FAILED.equals(status))
                     GalleryDiagnostics.preparation(status,items,value.optInt("ready"),value.optInt("total"),
                             value.optBoolean("paginationIncomplete") || detail.contains("pagination"),
                             detail.contains("storage") || detail.contains("limit") || detail.contains("checkpoint"));
                 if (!prefs(context).edit().putString(key, value.toString()).commit()) return false;
+                SmartCacheBatch.recordTerminal(context, value);
                 notifyProgress(context, value);
                 if(!GalleryIndexQueue.active(status))SmartCacheAutomation.kick(context);
                 return !CANCELLED.equals(status);
@@ -401,7 +456,8 @@ public final class GalleryIndexWorker extends Worker {
                     return !CANCELLED.equals(status);
                 }
                 value.put("status", status).put("items", count).put("ready", ready).put("total", total)
-                        .put("detail", ready + " / " + total + " thumbnails").put("thumbnailOffset", offset);
+                        .put("detail", ready + " / " + total + " thumbnails").put("thumbnailOffset", offset)
+                        .put("previewCheckpoint", true);
                 if (!prefs(context).edit().putString(key, value.toString()).commit()) return false;
                 notifyProgress(context, value);
                 return !CANCELLED.equals(status);
@@ -410,13 +466,25 @@ public final class GalleryIndexWorker extends Worker {
     }
 
     static void cancel(Context context, JSONObject task) {
+        cancel(context, task, true);
+    }
+
+    static void cancelBatch(Context context, JSONObject task) {
+        cancel(context, task, false);
+    }
+
+    private static void cancel(Context context, JSONObject task, boolean suppress) {
         synchronized (LOCK) {
             String key = task.optString("key");
             JSONObject value = read(context, key);
-            if (!active(value)) return;
+            if (!active(value) || !value.optString("token").equals(task.optString("token"))) return;
             try {
+                if (suppress) SmartCacheAutomation.suppress(context, key, true);
+                else value.put("batchCancelled", true)
+                        .put("retryAt", System.currentTimeMillis() + SmartCacheAutomationPolicy.DAY);
                 value.put("status", GalleryIndexQueue.cancelStatus(LIVE_TOKENS.containsKey(value.optString("token"))));
-                prefs(context).edit().putString(key, value.toString()).commit();
+                if (!prefs(context).edit().putString(key, value.toString()).commit()) return;
+                SmartCacheBatch.recordTerminal(context, value);
                 notifyProgress(context, value);
                 GalleryIndexScheduler.kick(context);
             } catch (Exception ignored) { }
@@ -431,7 +499,7 @@ public final class GalleryIndexWorker extends Worker {
         JSONObject value = read(context, key);
         return isStopped() || value == null || !token.equals(value.optString("token"))
                 || STOPPING.equals(value.optString("status")) || CANCELLED.equals(value.optString("status"))
-                || !automaticAllowed(context, value);
+                || !automaticAllowed(context, value) || SmartCacheBatch.cancelled(context, value);
     }
 
     @Override public Result doWork() {
@@ -457,6 +525,10 @@ public final class GalleryIndexWorker extends Worker {
         synchronized(LOCK){
             task=read(app,key);
             if(!active(task)||!token.equals(task.optString("token")))return Result.success();
+            if (SmartCacheBatch.cancelled(app, task)) {
+                cancelBatch(app, task);
+                return Result.success();
+            }
             if(STOPPING.equals(task.optString("status"))){
                 update(app,key,token,CANCELLED,task.optInt("items"),"Stopped");
                 return Result.success();
@@ -488,13 +560,31 @@ public final class GalleryIndexWorker extends Worker {
             String blocked = blocked(app, token);
             if (!blocked.isEmpty()) return waitForPolicy(app, key, token, count, blocked);
             BunkrGallerySessionStore.Snapshot snapshot = restoreQueuedSession(app, key, session);
-            if (snapshot == null || !key.equals(snapshot.creatorQuery)) {
-                update(app, key, token, FAILED, 0, "Cached gallery expired; reopen to retry");
+            if (snapshot == null) {
+                synchronized (LOCK) {
+                    task = read(app, key);
+                    if (!active(task) || !token.equals(task.optString("token"))) return Result.success();
+                    task.put("items", 0).put("ready", 0).put("total", 0).put("thumbnailOffset", 0)
+                            .put("refreshPending", false).put("refreshCursor", "").put("paginationFinished", false)
+                            .put("paginationIncomplete", false).put("indexComplete", false).put("thumbnailsComplete", false);
+                    if (!prefs(app).edit().putString(key, task.toString()).commit()) return Result.success();
+                    snapshot = BunkrGallerySessionStore.createMissingCreator(session, task.optString("title"),
+                            BunkrRepository.searchUrl(task.optString("query")), key);
+                }
+            }
+            if (!key.equals(snapshot.creatorQuery)) {
+                update(app, key, token, FAILED, 0, "Gallery identity changed; reopen to retry");
                 return Result.success();
             }
             count = BunkrGallerySessionStore.committedItemCount(session);
+            long cooldown = SmartCacheAutomation.sourceCooldown(app, task.optString("profile"));
+            if (cooldown > 0 && !"VERIFY".equals(task.optString("rescanMode")))
+                return sourceFailed(app, key, token, count, cooldown);
             String phase=task.optBoolean("paginationFinished")&&!task.optBoolean("refreshPending")?PREPARING:RUNNING;
-            if (!update(app, key, token, phase, count, "")) return Result.success();
+            String activity = task.optBoolean("refreshPending")
+                    ? "DEEP".equals(task.optString("rescanMode")) ? "Deep rescan: checking source pages" : "Checking for new content"
+                    : "VERIFY".equals(task.optString("rescanMode")) ? "Verifying and repairing local previews" : "";
+            if (!update(app, key, token, phase, count, activity)) return Result.success();
             try {
                 setForegroundAsync(GalleryIndexNotifications.foreground(app, lane,
                         task.optString("title"), phase, count, task.optInt("ready"), task.optInt("total"))).get(10, java.util.concurrent.TimeUnit.SECONDS);
@@ -504,72 +594,14 @@ public final class GalleryIndexWorker extends Worker {
             long deadline = SystemClock.elapsedRealtime() + SLICE_MS;
             int stagnant = 0;
             if (task.optBoolean("refreshPending")) {
-                try {
-                    BunkrCreatorGalleryRepository.Batch recent;
-                    ArrayList<NativeContentItem> added = new ArrayList<>();
-                    boolean capped = false;
-                    PAGE_SLOTS.acquire();
-                    try {
-                        if (!pageAccess.tryAcquireBackground()) {
-                            return waitForPolicy(app, key, token, count, "Gallery browsing in progress");
-                        }
-                        try {
-                            blocked = blocked(app, token);
-                            if (!blocked.isEmpty()) return waitForPolicy(app, key, token, count, blocked);
-                            recent = repository.fetchRefreshBatch(app,
-                                    task.optString("query"), task.optString("profile"), task.optString("title"),
-                                    list(task, "names"), list(task, "urls"), list(task, "images"), list(task, "aliases"),
-                                    () -> !pageAccess.foregroundWaiting()
-                                            && !shouldStop(app, key, token) && blocked(app, token).isEmpty(),
-                                    () -> GalleryIndexQueue.pagePause(interactive(app), playback(app), thermal(app)));
-                            if (shouldStop(app, key, token)) {
-                                return waitForPolicy(app, key, token, count, "Refresh interrupted");
-                            }
-                            blocked = blocked(app, token);
-                            if (!blocked.isEmpty()) return waitForPolicy(app, key, token, count, blocked);
-                            if (pageAccess.foregroundWaiting()) {
-                                return waitForPolicy(app, key, token, count, "Gallery browsing in progress");
-                            }
-                            snapshot = BunkrGallerySessionStore.committedSnapshot(session);
-                            java.util.HashSet<String> seen = new java.util.HashSet<>();
-                            for (NativeContentItem item : snapshot.items) seen.add(item.url);
-                            for (NativeContentItem item : recent.items) {
-                                if (item == null || !seen.add(item.url)) continue;
-                                if (snapshot.items.size() + added.size() >= GalleryIndexQueue.MAX_ITEMS) {
-                                    capped = true;
-                                    break;
-                                }
-                                added.add(item);
-                            }
-                            BunkrGallerySessionStore.append(session, added, snapshot.currentPage, snapshot.endReached);
-                            snapshot = BunkrGallerySessionStore.committedSnapshot(session);
-                        } finally {
-                            pageAccess.release();
-                        }
-                    } finally {
-                        PAGE_SLOTS.release();
-                    }
-                    if (!BunkrGallerySessionStore.persistForIndex(app, session)) {
-                        update(app, key, token, PARTIAL, count, "Refresh checkpoint could not be saved");
-                        return Result.success();
-                    }
-                    count = snapshot.items.size();
-                    synchronized (LOCK) {
-                        JSONObject current = read(app, key);
-                        if (current == null || !token.equals(current.optString("token"))) return Result.success();
-                        current.put("refreshPending", false).put("paginationFinished", true)
-                                .put("paginationIncomplete", capped || recent.indexIncomplete)
-                                .put("newItems", added.size());
-                        if (!prefs(app).edit().putString(key, current.toString()).commit()) return Result.success();
-                        task = current;
-                    }
-                } catch (java.io.IOException failure) {
-                    update(app, key, token, PARTIAL, count, "Recent content check failed; existing cache retained");
-                    return Result.success();
-                }
+                Result pending = reconcileSource(app, key, token, session, task, repository, pageAccess, deadline);
+                if (pending != null) return pending;
+                task = read(app, key);
+                snapshot = BunkrGallerySessionStore.committedSnapshot(session);
             }
-            boolean sourceIncomplete = cursorIncomplete(snapshot);
-            turbo = new TurboBatch(app, key, token, snapshot, task.optInt("thumbnailOffset"));
+            boolean sourceIncomplete = !task.optBoolean("indexComplete")
+                    && task.optString("rescanMode").isEmpty() && cursorIncomplete(snapshot);
+            turbo = new TurboBatch(app, key, token, snapshot, task);
             if (task.optBoolean("paginationFinished")) {
                 return prepareThumbnails(app, key, token, session, pageAccess, deadline, turbo,
                         task.optBoolean("paginationIncomplete") || sourceIncomplete);
@@ -634,6 +666,12 @@ public final class GalleryIndexWorker extends Worker {
                     if (shouldStop(app, key, token)) {
                         return waitForPolicy(app,key,token,count,"Preparation interrupted");
                     }
+                    long providerDelay = BunkrCreatorGalleryRepository.rateLimitDelay(sourceError);
+                    if (providerDelay > 0) {
+                        SmartCacheAutomation.deferSource(app, task.optString("profile"), providerDelay);
+                        return sourceFailed(app, key, token, count, providerDelay);
+                    }
+                    noteSourceFailure(app, key, token, 0);
                     return prepareThumbnails(app, key, token, session, pageAccess, deadline, turbo, true);
                 }
                 snapshot = BunkrGallerySessionStore.committedSnapshot(session);
@@ -679,6 +717,109 @@ public final class GalleryIndexWorker extends Worker {
         }
     }
 
+    /** Resume a provider sweep without replacing the live gallery or its paging cursor. */
+    private Result reconcileSource(Context app, String key, String token, String session, JSONObject task,
+            BunkrCreatorGalleryRepository repository, BunkrGallerySessionStore.PageAccess access, long deadline)
+            throws Exception {
+        String cursor = task.optString("refreshCursor");
+        int count = BunkrGallerySessionStore.committedItemCount(session);
+        boolean deep = "DEEP".equals(task.optString("rescanMode"));
+        int pages = 0;
+        while (pages < 12 && SystemClock.elapsedRealtime() < deadline) {
+            if (shouldStop(app, key, token)) return waitForPolicy(app, key, token, count, "Source check interrupted");
+            String blocker = blocked(app, token);
+            if (!blocker.isEmpty()) return waitForPolicy(app, key, token, count, blocker);
+            long pause = GalleryIndexQueue.pagePause(interactive(app), playback(app), thermal(app));
+            if (pause > 0) Thread.sleep(pause);
+            java.util.function.BooleanSupplier allowed = () -> !access.foregroundWaiting()
+                    && !shouldStop(app, key, token) && blocked(app, token).isEmpty();
+            BunkrCreatorGalleryRepository.ReconcileBatch batch;
+            boolean capped;
+            PAGE_SLOTS.acquire();
+            try {
+                if (!access.tryAcquireBackground())
+                    return waitForPolicy(app, key, token, count, "Gallery browsing in progress");
+                try {
+                    if (!allowed.getAsBoolean()) return waitForPolicy(app, key, token, count, "Source check will resume");
+                    try {
+                        long started = SystemClock.elapsedRealtime();
+                        batch = repository.fetchReconcilePage(app, task.optString("query"), task.optString("profile"),
+                                task.optString("title"), list(task, "names"), list(task, "urls"), list(task, "images"),
+                                list(task, "aliases"), cursor, deep, allowed);
+                        SmartCacheAdaptive.sample(!batch.indexIncomplete, SystemClock.elapsedRealtime() - started);
+                    } catch (java.io.IOException sourceError) {
+                        if (!allowed.getAsBoolean()) return waitForPolicy(app, key, token, count, "Source check will resume");
+                        SmartCacheFeedback.failure(token, sourceError);
+                        SmartCacheAdaptive.sample(false, 0);
+                        return sourceFailed(app, key, token, count, 0);
+                    }
+                    if (!allowed.getAsBoolean()) return waitForPolicy(app, key, token, count, "Source check will resume");
+                    BunkrGallerySessionStore.Reconciliation merge = BunkrGallerySessionStore.reconcileItems(
+                            session, batch.items, GalleryIndexQueue.MAX_ITEMS);
+                    capped = merge.capped;
+                    count = BunkrGallerySessionStore.committedItemCount(session);
+                    if (merge.dirty) {
+                        if (!BunkrGallerySessionStore.persistForIndex(app, session)) {
+                            update(app, key, token, PARTIAL, count, "Index checkpoint could not be saved (size or storage limit)");
+                            return Result.success();
+                        }
+                        BunkrGallerySessionStore.reconciliationSaved(session);
+                    }
+                    if (batch.retryAfterMs > 0 || batch.sourceUnavailable
+                            || (!batch.endReached && cursor.equals(batch.cursor))) {
+                        if (batch.retryAfterMs > 0)
+                            SmartCacheAutomation.deferSource(app, task.optString("profile"), batch.retryAfterMs);
+                        return sourceFailed(app, key, token, count, batch.retryAfterMs);
+                    }
+                    synchronized (LOCK) {
+                        JSONObject current = read(app, key);
+                        if (current == null || !token.equals(current.optString("token"))) return Result.success();
+                        current.put("refreshCursor", batch.cursor).put("items", count)
+                                .put("newItems", current.optInt("newItems") + merge.added)
+                                .put("refreshPending", !batch.endReached && !capped)
+                                .put("paginationFinished", batch.endReached || capped)
+                                .put("paginationIncomplete", capped || batch.indexIncomplete);
+                        if (batch.endReached || capped) current.put("indexComplete", !capped && !batch.indexIncomplete);
+                        if (capped || batch.limitReached) current.put("coverageLimited", true);
+                        if (merge.added > 0) current.put("thumbnailsComplete", false);
+                        if (!prefs(app).edit().putString(key, current.toString()).commit()) return Result.success();
+                    }
+                } finally {
+                    access.release();
+                }
+            } finally {
+                PAGE_SLOTS.release();
+            }
+            SmartCacheFeedback.success(token);
+            if (batch.endReached || capped) return null;
+            cursor = batch.cursor;
+            pages++;
+        }
+        return waitForPolicy(app, key, token, count, "Source check will resume");
+    }
+
+    private Result sourceFailed(Context app, String key, String token, int count, long retryAfter) {
+        synchronized (LOCK) {
+            noteSourceFailure(app, key, token, retryAfter);
+            update(app, key, token, count > 0 ? PARTIAL : FAILED, count,
+                    retryAfter > 0 ? "Source rate limited; existing cache retained" : "Source temporarily unavailable; existing cache retained");
+        }
+        return Result.success();
+    }
+
+    private static void noteSourceFailure(Context app, String key, String token, long retryAfter) {
+        synchronized (LOCK) {
+            JSONObject current = read(app, key);
+            if (current == null || !token.equals(current.optString("token"))) return;
+            try {
+                current.put("sourceUnavailable", true).put("providerRetryDelay", retryAfter);
+                if (BunkrGallerySessionStore.committedItemCount(current.optString("session")) > current.optInt("total"))
+                    current.put("thumbnailsComplete", false);
+                prefs(app).edit().putString(key, current.toString()).apply();
+            } catch (org.json.JSONException ignored) { }
+        }
+    }
+
     /** One rolling window per creator; only completed contiguous offsets are checkpointed.
      * All work shares the eight-thread pool, including workers winding down after cancellation. */
     private static final class TurboBatch {
@@ -686,46 +827,58 @@ public final class GalleryIndexWorker extends Worker {
         final String key, token;
         // Completed requests may return out of order; keep the durable cursor contiguous.
         final java.util.LinkedHashMap<Integer,Future<Boolean>> pending=new java.util.LinkedHashMap<>();
-        final java.util.HashSet<Integer> finishedOffsets=new java.util.HashSet<>();
-        int offset, next, ready, total, measured;
-        boolean cacheFull;
+        final java.util.HashMap<Integer, Boolean> finishedOffsets = new java.util.HashMap<>();
+        int offset, next, ready, total, measured, candidates;
+        boolean cacheFull, checkpointPhase;
+        long checkpointTime;
         String storageReason = "";
 
-        TurboBatch(Context app, String key, String token, BunkrGallerySessionStore.Snapshot snapshot, int saved) {
+        TurboBatch(Context app, String key, String token, BunkrGallerySessionStore.Snapshot snapshot, JSONObject task) {
             this.app = app; this.key = key; this.token = token;
-            offset = next = Math.max(0, Math.min(saved, snapshot.items.size()));
-            for (int i = 0; i < offset; i++)
-                if (PreparedGalleryThumbnails.cached(app, snapshot.items.get(i)) != null) ready++;
+            offset = next = Math.max(0, Math.min(task.optInt("thumbnailOffset"), snapshot.items.size()));
+            if (task.optBoolean("previewCheckpoint") && offset == task.optInt("thumbnailOffset")) {
+                ready = Math.min(offset, task.optInt("ready"));
+            } else {
+                for (int i = 0; i < offset; i++)
+                    if (PreparedGalleryThumbnails.cached(app, snapshot.items.get(i)) != null) ready++;
+            }
         }
 
         boolean pump(BunkrGallerySessionStore.Snapshot snapshot, boolean finished) throws InterruptedException {
-            for (; measured < snapshot.items.size(); measured++)
-                if (PreparedGalleryThumbnails.eligible(snapshot.items.get(measured))) total++;
+            for (; measured < snapshot.items.size(); measured++) {
+                NativeContentItem item = snapshot.items.get(measured);
+                if (PreparedGalleryThumbnails.eligible(item)) {
+                    total++;
+                    if (PreparedGalleryThumbnails.canPrepare(item)) candidates++;
+                }
+            }
             java.util.Iterator<java.util.Map.Entry<Integer,Future<Boolean>>> iterator=pending.entrySet().iterator();
             while(iterator.hasNext()){
                 java.util.Map.Entry<Integer,Future<Boolean>> entry=iterator.next();
                 Future<Boolean> future=entry.getValue();
                 if(!future.isDone())continue;
-                try { if(future.get())ready++; }
+                boolean prepared = false;
+                try { prepared = future.get(); }
                 catch(ExecutionException error){
                     if(error.getCause() instanceof PreparedGalleryThumbnails.CacheFull){
                         cacheFull=true;storageReason=error.getCause().getMessage();
                     }
                 } catch(CancellationException ignored){}
-                finishedOffsets.add(entry.getKey());iterator.remove();
+                finishedOffsets.put(entry.getKey(), prepared);
+                iterator.remove();
             }
-            while(finishedOffsets.remove(offset))offset++;
+            advance();
             int slots = cacheFull || !blocked(app, token).isEmpty() ? 0 : previewSlots(app);
             int window=Math.max(4,slots*2);
-            while(pending.size()<slots&&next<snapshot.items.size()&&next-offset<window){
+            int inspected = 0;
+            while(pending.size()<slots&&next<snapshot.items.size()&&next-offset<window&&inspected++<64){
                 int index=next++;
                 NativeContentItem item=snapshot.items.get(index);
                 boolean eligible=PreparedGalleryThumbnails.eligible(item);
-                boolean cached=eligible&&PreparedGalleryThumbnails.cached(app,item)!=null;
+                boolean cached=eligible&&PreparedGalleryThumbnails.verified(app,item)!=null;
                 if(!eligible||cached){
-                    if(cached)ready++;
-                    finishedOffsets.add(index);
-                    while(finishedOffsets.remove(offset))offset++;
+                    finishedOffsets.put(index, cached);
+                    advance();
                 }else pending.put(index,PREVIEW_IO.submit(()->{
                     long started=SystemClock.elapsedRealtime();
                     boolean result=PreparedGalleryThumbnails.prepare(app,item,error -> SmartCacheFeedback.failure(token,error));
@@ -737,7 +890,18 @@ public final class GalleryIndexWorker extends Worker {
                     return result;
                 }));
             }
+            long now = SystemClock.elapsedRealtime();
+            if (!cacheFull && finished == checkpointPhase && offset < snapshot.items.size()
+                    && now - checkpointTime < 1200) return true;
+            checkpointPhase = finished;
+            checkpointTime = now;
             return thumbnails(app, key, token, snapshot.items.size(), ready, total, finished, offset);
+        }
+
+        private void advance() {
+            for (Boolean prepared; (prepared = finishedOffsets.remove(offset)) != null; offset++) {
+                if (prepared) ready++;
+            }
         }
 
         void close() {
@@ -749,6 +913,11 @@ public final class GalleryIndexWorker extends Worker {
     private Result waitForPolicy(Context app, String key, String token, int count, String reason) {
         JSONObject current = read(app, key);
         if (current == null || !token.equals(current.optString("token"))) return Result.success();
+        if (SmartCacheBatch.cancelled(app, current)) {
+            cancelBatch(app, current);
+            update(app, key, token, CANCELLED, count, "Stopped");
+            return Result.success();
+        }
         if(STOPPING.equals(current.optString("status"))||CANCELLED.equals(current.optString("status"))){
             update(app,key,token,CANCELLED,count,"Stopped");return Result.success();
         }
@@ -781,40 +950,32 @@ public final class GalleryIndexWorker extends Worker {
             update(app, key, token, PARTIAL, count, "Index checkpoint could not be saved (size or storage limit)");
             return Result.success();
         }
-        incomplete |= GalleryIndexQueue.partial(count, cursorIncomplete(snapshot));
         synchronized (LOCK) {
             JSONObject current = read(app, key);
             if (current == null || !token.equals(current.optString("token"))) return Result.success();
             try {
-                current.put("paginationFinished", true).put("paginationIncomplete", incomplete);
+                incomplete |= GalleryIndexQueue.partial(count, !current.optBoolean("indexComplete")
+                        && current.optString("rescanMode").isEmpty() && cursorIncomplete(snapshot));
+                current.put("paginationFinished", true).put("paginationIncomplete", incomplete)
+                        .put("indexComplete", !incomplete);
                 if (!prefs(app).edit().putString(key, current.toString()).commit()) return Result.success();
             } catch (Exception error) { return Result.success(); }
         }
-        while (!turbo.cacheFull && turbo.offset < count) {
+        do {
             if (shouldStop(app, key, token) || SystemClock.elapsedRealtime() >= deadline) {
                 return waitForPolicy(app, key, token, count, "Thumbnail preparation will resume");
             }
             String blocked = blocked(app, token);
             if (!blocked.isEmpty()) return waitForPolicy(app, key, token, count, blocked);
             if (!turbo.pump(snapshot, true)) return Result.success();
-            if (turbo.offset < count && !turbo.cacheFull) Thread.sleep(200);
-        }
-        int total = PreparedGalleryThumbnails.count(app, snapshot.items);
-        int ready = PreparedGalleryThumbnails.ready(app, snapshot.items);
+            if (turbo.offset < count && !turbo.cacheFull && !turbo.pending.isEmpty()) Thread.sleep(200);
+        } while (!turbo.cacheFull && turbo.offset < count);
+        int total = turbo.total;
+        int ready = turbo.ready;
         if (!thumbnails(app, key, token, count, ready, total, true, turbo.offset)) return Result.success();
-        // One persisted recovery pass reuses successful files and retries missing previews only.
-        synchronized (LOCK) {
-            JSONObject current = read(app, key);
-            if (current == null || !token.equals(current.optString("token"))) return Result.success();
-            if (GalleryIndexQueue.retryMissing(current.optBoolean("previewRetryPass"), turbo.cacheFull, ready, total)) {
-                try {
-                    current.put("previewRetryPass", true).put("thumbnailOffset", 0);
-                    if (!prefs(app).edit().putString(key, current.toString()).commit()) return Result.success();
-                } catch (Exception error) { return Result.success(); }
-                return waitForPolicy(app, key, token, count, "Retrying missing previews");
-            }
-        }
-        if (ready > 0 && !turbo.cacheFull)
+        JSONObject operation = read(app, key);
+        if (ready > 0 && !turbo.cacheFull && operation != null
+                && (!"CHECK".equals(operation.optString("rescanMode")) || operation.optInt("newItems") > 0))
             prepareLandscapeArtwork(app, key, token, pageAccess, snapshot.items, deadline);
         if (!pageAccess.tryAcquireBackground()) {
             return waitForPolicy(app, key, token, count, "Gallery browsing in progress");
@@ -825,11 +986,20 @@ public final class GalleryIndexWorker extends Worker {
                 return waitForPolicy(app, key, token, latest.items.size(), "Preparing added gallery items");
             }
             boolean complete = !incomplete && ready == total && total > 0 && !turbo.cacheFull;
-            update(app, key, token, complete ? COMPLETE : PARTIAL, count,
+            synchronized (LOCK) {
+                JSONObject current = read(app, key);
+                if (current == null || !token.equals(current.optString("token"))) return Result.success();
+                current.put("thumbnailsComplete", ready == total && total > 0 && !turbo.cacheFull);
+                boolean unsupported = !incomplete && ready == 0 && total > 0 && turbo.candidates == 0;
+                current.put("unsupported", unsupported);
+                prefs(app).edit().putString(key, current.toString()).apply();
+                update(app, key, token, complete ? COMPLETE : PARTIAL, count,
                     ready + " / " + total + " thumbnails"
                             + (ready < total ? " · " + (total - ready) + " previews missing" : "")
                             + (turbo.cacheFull ? " · " + turbo.storageReason : "")
+                            + (unsupported ? " · This source provides no supported preview artwork" : "")
                             + (incomplete ? " · Source pagination incomplete" : ""));
+            }
             return Result.success();
         } finally {
             pageAccess.release();
@@ -881,7 +1051,7 @@ public final class GalleryIndexWorker extends Worker {
     static boolean ready(Context context, String key, String session) {
         JSONObject value = read(context, key);
         return value != null && session != null && session.equals(value.optString("session"))
-                && COMPLETE.equals(value.optString("status"));
+                && fullyPrepared(value);
     }
 
     static boolean hasRecord(Context context, String key, String session) {
@@ -937,6 +1107,7 @@ public final class GalleryIndexWorker extends Worker {
             if (!failedEntry(current) || LIVE_TOKENS.containsKey(current.optString("token"))) return false;
             // Do not remove gallery snapshots or shared previews. Other creators
             // can continue preparing while this failed record is dismissed.
+            SmartCacheBatch.recordTerminal(context, current);
             if (!prefs(context).edit().remove(key).commit()) return false;
             SmartCacheAutomation.suppress(context, key, true);
             GalleryIndexNotifications.update(context, null, records(context));
@@ -958,8 +1129,11 @@ public final class GalleryIndexWorker extends Worker {
     private static boolean remove(Context context, String key, boolean manual) {
         synchronized (LOCK) {
             JSONObject current = read(context, key);
-            if (current == null || current.optBoolean("pinned") || !idle(context)) return false;
+            if (current == null || current.optBoolean("pinned")
+                    || (manual ? !idle(context) : active(current) || !LIVE_TOKENS.isEmpty())
+                    || BunkrGallerySessionStore.isPinned(current.optString("session"))) return false;
             if (!SmartCacheStorage.removeGallery(context, current.optString("session"))) return false;
+            SmartCacheBatch.recordTerminal(context, current);
             boolean removed = prefs(context).edit().remove(key).commit();
             if (removed) SmartCacheAutomation.suppress(context,key,manual);
             return removed;
@@ -969,9 +1143,16 @@ public final class GalleryIndexWorker extends Worker {
     static void cleanupIfIdle(Context context) {
         if (!context.getSharedPreferences("smart_cache_settings", 0).getBoolean("automatic_cleanup", true)) return;
         synchronized (LOCK) {
-            if (!idle(context) || !SmartCacheStorage.cleanupNeeded(context)) return;
+            if (!LIVE_TOKENS.isEmpty() || !SmartCacheStorage.cleanupNeeded(context)) return;
             ArrayList<JSONObject> candidates = records(context);
-            candidates.sort(Comparator.comparingLong(v -> v.optLong("lastAccess", v.optLong("created"))));
+            java.util.HashSet<String> favoriteKeys = new java.util.HashSet<>();
+            for (CreatorCatalog.FavoriteGroup group : CreatorCatalog.favoriteGroups(context)) {
+                CreatorGallerySpec spec = CreatorGallerySpec.from(group);
+                favoriteKeys.add(resolvedKey(spec.sessionKey, spec.profileHint, spec.cacheKey, spec.seedUrls, candidates));
+                favoriteKeys.addAll(spec.memberSessionKeys);
+            }
+            candidates.sort(Comparator.<JSONObject, Boolean>comparing(v -> favoriteKeys.contains(v.optString("key")))
+                    .thenComparingLong(v -> v.optLong("lastAccess", v.optLong("created"))));
             for (JSONObject value : candidates) {
                 if (!SmartCacheStorage.cleanupNeeded(context)) break;
                 if (!value.optBoolean("pinned") && !SmartCacheStorage.recentlyUsed(value.optLong("lastAccess", value.optLong("created")), System.currentTimeMillis()))
@@ -981,10 +1162,39 @@ public final class GalleryIndexWorker extends Worker {
     }
 
     static boolean refresh(Context context, JSONObject task) {
+        return rescan(context, task, SmartCacheBatch.Mode.CHECK, "");
+    }
+
+    static boolean rescan(Context context, JSONObject task, SmartCacheBatch.Mode mode, String batchId) {
         return enqueueInternal(context, task.optString("key"), task.optString("session"),
                 task.optString("title"), task.optString("query"), task.optString("profile"),
                 task.optString("favorite"), list(task, "names"), list(task, "urls"),
-                list(task, "images"), list(task, "aliases"), true, "", "");
+                list(task, "images"), list(task, "aliases"), mode, batchId, "", "");
+    }
+
+    static boolean rescan(Context context, CreatorGallerySpec spec, SmartCacheBatch.Mode mode, String batchId) {
+        String key = resolvedKey(context, spec);
+        JSONObject prior = read(context, key);
+        if (prior != null) return enqueueInternal(context, key, prior.optString("session"), spec.item.title,
+                spec.query, spec.profileHint, spec.cacheKey, spec.seedNames, spec.seedUrls, spec.seedImages,
+                spec.aliases, mode, batchId, "", "");
+        if (mode == SmartCacheBatch.Mode.VERIFY || OnlyFapCreatorResults.unresolved(spec.item)
+                || !SmartCacheAutomation.eligible(spec.profileHint, spec.seedUrls)) return false;
+        return prepareNew(context, key, spec.item.title, spec.query, spec.profileHint, spec.cacheKey,
+                spec.seedNames, spec.seedUrls, spec.seedImages, spec.aliases, "", "", mode, batchId);
+    }
+
+    static String resolvedKey(Context context, CreatorGallerySpec spec) {
+        return resolvedKey(context, spec.sessionKey, spec.profileHint, spec.cacheKey, spec.seedUrls);
+    }
+
+    static String resolvedKey(Context context, String key, String profile, String favorite, List<String> urls) {
+        if (read(context, key) != null || SmartCacheIdentity.providerKey(profile).isEmpty()) return key;
+        return resolvedKey(key, profile, favorite, urls, records(context));
+    }
+
+    static String resolvedKey(String key, String profile, String favorite, List<String> urls, List<JSONObject> records) {
+        return SmartCacheIdentity.findKey(key, profile, favorite, urls, records);
     }
 
     static void openGallery(Activity activity, JSONObject task) {
@@ -1007,16 +1217,30 @@ public final class GalleryIndexWorker extends Worker {
         return task!=null&&!active(task)&&"Automatic preparation disabled".equals(task.optString("detail"));
     }
     static boolean prepareAutomatically(Context c, CreatorGallerySpec spec, String owner) {
-        JSONObject prior=read(c,spec.sessionKey);
-        if(automationPaused(prior)&&owner.equals(prior.optString("automationOwner"))){
-            return enqueueInternal(c,spec.sessionKey,prior.optString("session"),spec.item.title,spec.query,spec.profileHint,
-                    spec.cacheKey,spec.seedNames,spec.seedUrls,spec.seedImages,spec.aliases,false,SmartCacheAutomation.FAVORITES,owner);
+        String key = resolvedKey(c, spec);
+        JSONObject prior = read(c, key);
+        if (prior != null) {
+            if (!SmartCacheAutomation.recoverable(prior, System.currentTimeMillis())) return false;
+            boolean restartSweep = prior.optInt("items") > 0 && prior.optBoolean("paginationIncomplete")
+                    && !prior.optBoolean("refreshPending");
+            return enqueueInternal(c,key,prior.optString("session"),spec.item.title,spec.query,spec.profileHint,
+                    spec.cacheKey,spec.seedNames,spec.seedUrls,spec.seedImages,spec.aliases,
+                    restartSweep ? SmartCacheBatch.Mode.CHECK : null, "", SmartCacheAutomation.FAVORITES,owner);
         }
-        return prepareNew(c,spec.sessionKey,spec.item.title,spec.query,spec.profileHint,spec.cacheKey,
+        return prepareNew(c,key,spec.item.title,spec.query,spec.profileHint,spec.cacheKey,
                 spec.seedNames,spec.seedUrls,spec.seedImages,spec.aliases,SmartCacheAutomation.FAVORITES,owner);
     }
 
     static boolean prepareAutomatically(Context c, JSONObject v, String owner) {
+        JSONObject existing = read(c, v.optString("key"));
+        if (existing != null) {
+            if (!SmartCacheAutomation.recoverable(existing, System.currentTimeMillis())) return false;
+            SmartCacheBatch.Mode mode = existing.optInt("items") > 0 && existing.optBoolean("paginationIncomplete")
+                    ? SmartCacheBatch.Mode.CHECK : null;
+            return enqueueInternal(c, existing.optString("key"), existing.optString("session"), v.optString("title"),
+                    v.optString("query"), v.optString("profile"), v.optString("favorite"), list(v,"names"),
+                    list(v,"urls"), list(v,"images"), list(v,"aliases"), mode, "", SmartCacheAutomation.RECENT, owner);
+        }
         return prepareNew(c,v.optString("key"),v.optString("title"),v.optString("query"),v.optString("profile"),
                 v.optString("favorite"),list(v,"names"),list(v,"urls"),list(v,"images"),list(v,"aliases"),SmartCacheAutomation.RECENT,owner);
     }
@@ -1033,6 +1257,12 @@ public final class GalleryIndexWorker extends Worker {
 
     private static boolean prepareNew(Context c,String key,String title,String query,String profile,String favorite,
             List<String> names,List<String> urls,List<String> images,List<String> aliases,String automation,String owner) {
+        return prepareNew(c,key,title,query,profile,favorite,names,urls,images,aliases,automation,owner,null,"");
+    }
+
+    private static boolean prepareNew(Context c,String key,String title,String query,String profile,String favorite,
+            List<String> names,List<String> urls,List<String> images,List<String> aliases,String automation,String owner,
+            SmartCacheBatch.Mode mode, String batchId) {
         Context app=c.getApplicationContext();
         if(key.isEmpty()||query.isEmpty()||read(app,key)!=null||!SmartCacheAutomation.allowed(app,automation,owner))return false;
         String session = BunkrGallerySessionStore.pinLiveCreator(key);
@@ -1042,10 +1272,12 @@ public final class GalleryIndexWorker extends Worker {
             BunkrGallerySessionStore.pin(session);
         }
         try {
-            if (!BunkrGallerySessionStore.persistForIndex(app, session)) return false;
+            // A zero-item queue record can recreate its empty session after a crash.
+            // Existing foreground pages still get a checked checkpoint before admission.
+            if (!created && BunkrGallerySessionStore.committedItemCount(session) > 0
+                    && !BunkrGallerySessionStore.persistForIndex(app, session)) return false;
             boolean queued = enqueueInternal(app, key, session, title, query, profile, favorite,
-                    names, urls, images, aliases, false, automation, owner);
-            if (!queued && created) SmartCacheStorage.removeGallery(app, session);
+                    names, urls, images, aliases, mode, batchId, automation, owner);
             return queued;
         } catch (Exception ignored) {
             return false;

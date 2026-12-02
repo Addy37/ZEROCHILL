@@ -21,6 +21,40 @@ final class SmartCachePresentation {
         if ("Failed".equals(status)) return "Couldn't get ready";
         return "Prepare gallery";
     }
+    /** Coverage is separate from whether a gallery is browsable. */
+    static String coverage(android.content.Context context, CreatorGallerySpec spec, String key,
+            org.json.JSONObject task, long now) {
+        if (SmartCacheAutomation.manuallyExcluded(context, key)) return "Manually excluded";
+        if (GalleryIndexWorker.active(task)) return "Preparing";
+        if (task != null && "Ready".equals(task.optString("status")) && GalleryIndexWorker.fullyPrepared(task))
+            return "Fully prepared";
+        if (OnlyFapCreatorResults.unresolved(spec.item) || !SmartCacheAutomation.eligible(spec.profileHint, spec.seedUrls)
+                || (task != null && task.optBoolean("unsupported"))) return "Unsupported";
+        if (task == null) return "Awaiting preparation";
+        if (task.optBoolean("sourceUnavailable")) return "Temporarily unavailable";
+        return "Needs repair or retry";
+    }
+
+    static String coverageReason(android.content.Context context, CreatorGallerySpec spec, org.json.JSONObject task,
+            String status, long now) {
+        switch (status) {
+            case "Manually excluded": return "Removed or stopped manually. Rescan this creator to include it again.";
+            case "Unsupported":
+                if (OnlyFapCreatorResults.unresolved(spec.item)) return "A confirmed creator profile is needed.";
+                return task != null && task.optBoolean("unsupported") ? "The source supplies no supported preview artwork."
+                        : "This source has no supported creator gallery.";
+            case "Awaiting preparation":
+                return SmartCacheAutomation.enabled(context, SmartCacheAutomation.FAVORITES)
+                        ? "Waiting for an automatic preparation slot." : "Automatic favorite preparation is off.";
+            case "Needs repair or retry":
+            case "Temporarily unavailable":
+                if (task.optBoolean("retriesExhausted")) return "Automatic retries ended. You can try again manually.";
+                if (task.optBoolean("coverageLimited")) return "The source or gallery reached its indexing limit.";
+                if (task.optLong("retryAt") > now) return "Waiting for the retry cooldown. Saved items remain available.";
+                return task.optString("detail");
+            default: return "";
+        }
+    }
     static boolean browsable(String status, int items) {
         return !GalleryIndexQueue.active(status) && items > 0;
     }

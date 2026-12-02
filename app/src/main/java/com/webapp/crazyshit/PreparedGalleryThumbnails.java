@@ -9,6 +9,7 @@ import com.bumptech.glide.request.FutureTarget;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.List;
@@ -18,6 +19,7 @@ import java.util.concurrent.TimeUnit;
 final class PreparedGalleryThumbnails {
     private static final int SIZE = GalleryThumbnailPipeline.SIZE;
     private static final java.util.Map<String, Long> COOLDOWNS = new java.util.HashMap<>();
+    private static final String COOLDOWN_PREFS = "prepared_gallery_host_cooldowns";
 
     interface Listener { void onPrepared(java.util.Map<String,File> files); }
     private static final Object EVENTS=new Object();
@@ -79,10 +81,57 @@ final class PreparedGalleryThumbnails {
                 ? artwork : "";
     }
 
+    static boolean canPrepare(NativeContentItem item) {
+        String url = artwork(item);
+        return (!url.isEmpty() && !url.equals(item.url)) || canExtractFrame(item);
+    }
+
+    private static boolean canExtractFrame(NativeContentItem item) {
+        return item.isVideo() && (PawchiveRepository.isNativeVideo(item) || BunkrRepository.isBunkrUrl(item.url));
+    }
+
     static File cached(Context context, NativeContentItem item) {
         if (!eligible(item)) return null;
         File file = file(context, item);
         return file.isFile() && file.length() > 0 ? file : null;
+    }
+
+    /** Worker-thread integrity check. Keep cached() cheap for scrolling and image binding. */
+    static File verified(Context context, NativeContentItem item) {
+        return eligible(item) ? verifiedFile(file(context, item)) : null;
+    }
+
+    /** Also used by the optional 768px tier, whose reads already run on its IO pool. */
+    static File verifiedFile(File file) {
+        synchronized (SmartCacheStorage.LOCK) {
+            if (!file.isFile()) return null;
+            if (completeJpeg(file)) return file;
+            long size = file.length();
+            if (file.delete()) SmartCacheStorage.record(size, 0);
+            return null;
+        }
+    }
+
+    private static boolean completeJpeg(File file) {
+        long length = file.length();
+        if (length < 4 || length > 8L * 1024 * 1024) return false;
+        try (RandomAccessFile input = new RandomAccessFile(file, "r")) {
+            if (input.readUnsignedByte() != 0xff || input.readUnsignedByte() != 0xd8) return false;
+            input.seek(length - 2);
+            if (input.readUnsignedByte() != 0xff || input.readUnsignedByte() != 0xd9) return false;
+        } catch (IOException error) { return false; }
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0
+                || bounds.outWidth > 4096 || bounds.outHeight > 4096
+                || (long) bounds.outWidth * bounds.outHeight > 16L * 1024 * 1024) return false;
+        BitmapFactory.Options sampled = new BitmapFactory.Options();
+        sampled.inSampleSize = Math.max(1, (Math.max(bounds.outWidth, bounds.outHeight) + 767) / 768);
+        Bitmap bitmap = BitmapFactory.decodeFile(file.getAbsolutePath(), sampled);
+        if (bitmap == null) return false;
+        bitmap.recycle();
+        return true;
     }
 
     static int count(Context context, List<NativeContentItem> items) {
@@ -105,7 +154,7 @@ final class PreparedGalleryThumbnails {
     static boolean prepare(Context context, NativeContentItem item,
             java.util.function.Consumer<Throwable> feedback) throws InterruptedException, CacheFull {
         if (!eligible(item)) return true;
-        if (cached(context, item) != null) return true;
+        if (verified(context, item) != null) return true;
         Context app = context.getApplicationContext();
         String artwork = artwork(item);
         boolean distinctArtwork = !artwork.isEmpty() && !artwork.equals(item.url);
@@ -114,7 +163,7 @@ final class PreparedGalleryThumbnails {
             if (host == null) return false;
             // A provider's HTTP 429 pauses new background poster requests to that host.
             // Keep the existing shared Pawchive cadence intact.
-            awaitHost(host);
+            if (hostCoolingDown(app, host)) return false;
             if (PawchiveRepository.isArtwork(artwork) || PawchiveRepository.isDeliveryFor(BunkrGalleryAdapter.imageReferer(item), artwork)) {
                 try { PawchiveMediaRequests.awaitStart(); }
                 catch (java.io.InterruptedIOException stopped) { throw new InterruptedException(); }
@@ -135,7 +184,7 @@ final class PreparedGalleryThumbnails {
             catch (Exception error) {
                 feedback.accept(error);
                 if (isRateLimited(error)) {
-                    deferHost(host);
+                    deferHost(app, host);
                     return false; // Do not bypass a rate limit by switching to original media.
                 }
             }
@@ -144,8 +193,7 @@ final class PreparedGalleryThumbnails {
         if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
         // Original-only static pictures are not bulk downloaded. Video fallback uses range-based
         // frame extraction, not a full-file download. Unsupported sources remain explicitly missing.
-        if (item.isVideo() && (PawchiveRepository.isNativeVideo(item)
-                || BunkrRepository.isBunkrUrl(item.url))) {
+        if (canExtractFrame(item)) {
             File preview = BunkrMediaPreview.cached(app, item);
             if (preview == null) {
                 try { preview = BunkrMediaPreview.generateForIndex(app, item); }
@@ -167,21 +215,38 @@ final class PreparedGalleryThumbnails {
         return false;
     }
 
-    private static void awaitHost(String host) throws InterruptedException {
-        while (true) {
-            long wait;
-            synchronized (COOLDOWNS) {
-                wait = COOLDOWNS.getOrDefault(host, 0L) - android.os.SystemClock.elapsedRealtime();
-            }
-            if (wait <= 0) return;
-            Thread.sleep(Math.min(wait, 500L));
-        }
-    }
-
     static boolean hostCoolingDown(String host) {
         synchronized (COOLDOWNS) {
             return COOLDOWNS.getOrDefault(host, 0L) > android.os.SystemClock.elapsedRealtime();
         }
+    }
+
+    static boolean hostCoolingDown(Context context, String host) {
+        if (hostCoolingDown(host)) return true;
+        long expiry = context.getSharedPreferences(COOLDOWN_PREFS, Context.MODE_PRIVATE)
+                .getLong(host, 0);
+        return expiry > System.currentTimeMillis();
+    }
+
+    static void deferHost(Context context, String host) {
+        deferHost(host);
+        android.content.SharedPreferences preferences = context.getSharedPreferences(
+                COOLDOWN_PREFS, Context.MODE_PRIVATE);
+        android.content.SharedPreferences.Editor editor = preferences.edit();
+        long now = System.currentTimeMillis();
+        java.util.Map<String, ?> values = preferences.getAll();
+        if (values.size() >= 128) {
+            String oldest = null;
+            long oldestExpiry = Long.MAX_VALUE;
+            for (java.util.Map.Entry<String, ?> entry : values.entrySet()) {
+                if (!(entry.getValue() instanceof Long)) { editor.remove(entry.getKey()); continue; }
+                long expiry = (Long) entry.getValue();
+                if (expiry <= now) editor.remove(entry.getKey());
+                else if (expiry < oldestExpiry) { oldest = entry.getKey(); oldestExpiry = expiry; }
+            }
+            if (oldest != null && values.size() >= 128) editor.remove(oldest);
+        }
+        editor.putLong(host, now + 30_000L).commit();
     }
 
     static void deferHost(String host) {

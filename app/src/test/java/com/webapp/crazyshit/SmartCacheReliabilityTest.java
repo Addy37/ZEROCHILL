@@ -1,0 +1,126 @@
+package com.webapp.crazyshit;
+
+import android.app.Application;
+import android.content.Context;
+import android.content.SharedPreferences;
+import java.io.File;
+import java.nio.file.Files;
+import java.util.List;
+import org.json.JSONObject;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+
+import static org.junit.Assert.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(application = Application.class, sdk = 35)
+public class SmartCacheReliabilityTest {
+    @Test public void beta30RecordAndIndexSurviveSessionEvictionAndVerifyAdmission() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        String key = "beta30-cache";
+        String session = BunkrGallerySessionStore.createCreator("Creator", "", key);
+        NativeContentItem image = image("one", "original");
+        BunkrGallerySessionStore.append(session, List.of(image), 1, true);
+        assertTrue(BunkrGallerySessionStore.persistForIndex(app, session));
+        File base = PreparedGalleryThumbnails.file(app, image);
+        assertTrue(base.getParentFile().mkdirs());
+        File detail = PreparedGalleryThumbnails.landscapeFile(base);
+        byte[] sample;
+        try (java.io.InputStream stream = getClass().getResourceAsStream("/social-media/orientation-6.jpg")) {
+            assertNotNull(stream);
+            sample = stream.readAllBytes();
+        }
+        Files.write(base.toPath(), sample);
+        Files.write(detail.toPath(), sample);
+        JSONObject old = task(key, session, "Ready").put("ready", 1).put("total", 1)
+                .put("items", 1).put("pinned", true).put("thumbnailOffset", 1);
+        assertTrue(GalleryIndexWorker.preferences(app).edit().putString(key, old.toString()).commit());
+
+        for (int i = 0; i < 10; i++) BunkrGallerySessionStore.create("Evict", "");
+        assertNull(BunkrGallerySessionStore.snapshot(session));
+        assertEquals(session, GalleryIndexWorker.activeSession(app, key));
+        assertTrue(GalleryIndexWorker.ready(app, key, session));
+        assertEquals(image.url, GalleryIndexWorker.restoreQueuedSession(app, key, session).items.get(0).url);
+
+        assertTrue(GalleryIndexWorker.rescan(app, old, SmartCacheBatch.Mode.VERIFY, "batch"));
+        JSONObject verify = GalleryIndexWorker.record(app, key);
+        assertFalse(verify.optBoolean("refreshPending"));
+        assertTrue(verify.optBoolean("indexComplete"));
+        assertEquals("batch", verify.optString("batchId"));
+        assertTrue(verify.optBoolean("pinned"));
+        assertFalse(GalleryIndexWorker.rescan(app, old, SmartCacheBatch.Mode.DEEP, "other-batch"));
+        assertArrayEquals(sample, Files.readAllBytes(base.toPath()));
+        assertArrayEquals(sample, Files.readAllBytes(detail.toPath()));
+    }
+
+    @Test public void reconciliationKeepsOriginalOrderAndArtworkFileIdentity() {
+        Context app = RuntimeEnvironment.getApplication();
+        String session = BunkrGallerySessionStore.createCreator("Creator", "", "key");
+        NativeContentItem old = image("one", "original");
+        NativeContentItem two = image("two", "second");
+        NativeContentItem three = image("three", "third");
+        BunkrGallerySessionStore.append(session, List.of(old, two), 1, true);
+        NativeContentItem changed = image("one", "updated");
+        BunkrGallerySessionStore.Reconciliation first = BunkrGallerySessionStore.reconcileItems(
+                session, List.of(two, changed, three, three), 3);
+        assertEquals(1, first.added);
+        assertTrue(first.dirty);
+        assertFalse(first.capped);
+        assertEquals(List.of(changed.url, two.url, three.url), BunkrGallerySessionStore.committedSnapshot(session)
+                .items.stream().map(item -> item.url).collect(java.util.stream.Collectors.toList()));
+        NativeContentItem installed = BunkrGallerySessionStore.committedSnapshot(session).items.get(0);
+        assertEquals(changed.imageUrl, installed.imageUrl);
+        assertEquals(PreparedGalleryThumbnails.file(app, old), PreparedGalleryThumbnails.file(app, installed));
+        BunkrGallerySessionStore.reconciliationSaved(session);
+        assertFalse(BunkrGallerySessionStore.reconcileItems(session, List.of(three, changed), 3).dirty);
+        assertTrue(BunkrGallerySessionStore.reconcileItems(session, List.of(image("four", "fourth")), 3).capped);
+    }
+
+    @Test public void largeLibraryStillAcceptsAnotherJobAndHonorsExplicitCancellation() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        SharedPreferences.Editor editor = GalleryIndexWorker.preferences(app).edit();
+        for (int i = 0; i < 300; i++) {
+            String key = "creator-" + i;
+            editor.putString(key, task(key, "session-" + i, "Ready").toString());
+        }
+        assertTrue(editor.commit());
+        String key = "creator-300";
+        String session = BunkrGallerySessionStore.createCreator("Large library", "", key);
+        assertTrue(GalleryIndexWorker.enqueue(app, key, session, "Large library", key, "", "",
+                List.of(), List.of(), List.of(), List.of()));
+        assertEquals(301, GalleryIndexWorker.records(app).size());
+        GalleryIndexWorker.cancel(app, GalleryIndexWorker.record(app, key));
+        assertTrue(SmartCacheAutomation.suppressed(app, key, System.currentTimeMillis()));
+        assertFalse(GalleryIndexWorker.active(GalleryIndexWorker.record(app, key)));
+    }
+
+    @Test public void recoveryIsBoundedAndPawchiveEligibleWithoutInventingCreatorFeeds() throws Exception {
+        long now = 50_000L;
+        JSONObject partial = task("creator", "session", "Partial").put("retryAt", now + 1);
+        assertFalse(SmartCacheAutomation.recoverable(partial, now));
+        assertTrue(SmartCacheAutomation.recoverable(partial, now + 1));
+        assertFalse(SmartCacheAutomation.recoverable(partial.put("retriesExhausted", true), now + 1));
+        assertTrue(SmartCacheAutomation.recoverable(task("creator", "session", "Failed"), now));
+        assertEquals(300_000L, SmartCacheAutomationPolicy.retryDelay(1, 0, 0));
+        assertEquals(600_000L, SmartCacheAutomationPolicy.retryDelay(2, 0, 0));
+        assertEquals(900_000L, SmartCacheAutomationPolicy.retryDelay(1, 0, 900_000));
+        assertTrue(SmartCacheAutomation.eligible("https://pawchive.pw/patreon/user/123", List.of()));
+        assertTrue(SmartCacheAutomation.eligible("", List.of("https://pawchive.pw/patreon/user/123")));
+        assertFalse(SmartCacheAutomation.eligible("https://www.erome.com/a/abcdef", List.of()));
+        assertFalse(SmartCacheAutomation.eligible("https://baddiehub.com/videos/example/", List.of()));
+        assertFalse(GalleryIndexWorker.fullyPrepared(partial));
+    }
+
+    private static JSONObject task(String key, String session, String status) throws Exception {
+        return new JSONObject().put("key", key).put("session", session).put("status", status)
+                .put("query", key).put("title", key).put("token", "token-" + key);
+    }
+
+    private static NativeContentItem image(String id, String artwork) {
+        return new NativeContentItem(NativeContentItem.KIND_IMAGE, id, "https://media.example/" + id,
+                "https://media.example/" + artwork + ".jpg", "", "", "");
+    }
+}

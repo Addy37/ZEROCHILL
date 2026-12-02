@@ -93,7 +93,8 @@ final class GalleryIndexScheduler {
             }
             String blocker = GalleryIndexWorker.deviceBlocker(app);
             if (blocker.isEmpty() && SmartCacheStorage.belowDeviceReserve(app)) {
-                blocker = "Waiting for free device storage";
+                GalleryIndexWorker.cleanupIfIdle(app);
+                if (SmartCacheStorage.belowDeviceReserve(app)) blocker = "Waiting for free device storage";
             }
             int limit = GalleryIndexWorker.creatorLimit(app);
             if (!blocker.isEmpty()) {

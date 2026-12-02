@@ -449,6 +449,8 @@ public class NativeFeedBrowserActivity extends Activity {
         if (aliases != null) creatorAliases = new ArrayList<>(aliases);
         creatorGallerySessionKey = CreatorGallerySpec.sessionKey(creatorQuery, fapelloProfileUrl,
                 creatorGalleryCacheKey, creatorSeedNames, creatorSeedUrls, creatorAliases);
+        if (!creatorQuery.isEmpty()) creatorGallerySessionKey = GalleryIndexWorker.resolvedKey(this,
+                creatorGallerySessionKey, fapelloProfileUrl, creatorGalleryCacheKey, creatorSeedUrls);
         shitTokReturnTransition = value(
                 getIntent().getStringExtra(EXTRA_SHITTOK_RETURN_TRANSITION),
                 ""

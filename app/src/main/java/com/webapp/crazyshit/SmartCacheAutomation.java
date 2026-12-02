@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit;
 public final class SmartCacheAutomation extends Worker {
     static final String FAVORITES = "auto_favorites", RECENT = "auto_recent", REFRESH = "auto_refresh";
     private static final String WORK = "smart-cache-automation", ONCE = WORK + "-once", IDLE = WORK + "-charging-idle";
+    private static final String RETRY = WORK + "-retry";
     private static final String VISITS = "smart_cache_visits_v1", SUPPRESS = "smart_cache_suppressed_v1";
     public SmartCacheAutomation(Context c, WorkerParameters p) { super(c,p); }
     static boolean enabled(Context c, String mode) {
@@ -101,11 +102,12 @@ public final class SmartCacheAutomation extends Worker {
         if(power!=null&&android.os.Build.VERSION.SDK_INT>=29)
             try{power.addThermalStatusListener(status->{GalleryIndexScheduler.kick(app);kick(app);});}catch(RuntimeException ignored){}
         GalleryIndexScheduler.kick(app);
+        SmartCacheBatch.resumePending(app);
         schedule(app,false);kick(app);
     }
     private static String scoped(Context c,String key) { return owner(c)+":"+key; }
     static void suppress(Context c,String key,boolean manual) {
-        c.getSharedPreferences(SUPPRESS,0).edit().putLong(scoped(c,key),manual?Long.MAX_VALUE:System.currentTimeMillis()+SmartCacheAutomationPolicy.WEEK).apply();
+        c.getSharedPreferences(SUPPRESS,0).edit().putLong(scoped(c,key),manual?Long.MAX_VALUE:System.currentTimeMillis()+SmartCacheAutomationPolicy.WEEK).commit();
     }
     static void allowAgain(Context c,String key) {
         c.getSharedPreferences(SUPPRESS,0).edit().remove(scoped(c,key)).apply();
@@ -113,11 +115,14 @@ public final class SmartCacheAutomation extends Worker {
     static boolean suppressed(Context c,String key,long now) {
         return c.getSharedPreferences(SUPPRESS,0).getLong(scoped(c,key),0)>now;
     }
+    static boolean manuallyExcluded(Context c, String key) {
+        return c.getSharedPreferences(SUPPRESS, 0).getLong(scoped(c, key), 0) == Long.MAX_VALUE;
+    }
     static void schedule(Context c,boolean immediate) {
         try {
             if (!immediate && !any(c)) return;
             WorkManager wm=WorkManager.getInstance(c.getApplicationContext());
-            if (!any(c)) { wm.cancelUniqueWork(WORK); wm.cancelUniqueWork(ONCE); wm.cancelUniqueWork(IDLE); return; }
+            if (!any(c)) { wm.cancelUniqueWork(WORK); wm.cancelUniqueWork(ONCE); wm.cancelUniqueWork(IDLE); wm.cancelUniqueWork(RETRY); return; }
             Constraints constraints=new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED)
                     .setRequiresBatteryNotLow(true).build();
             wm.enqueueUniquePeriodicWork(WORK,ExistingPeriodicWorkPolicy.KEEP,
@@ -134,13 +139,50 @@ public final class SmartCacheAutomation extends Worker {
     static void clearRecent(Context c) { c.getSharedPreferences(VISITS,0).edit().clear().apply(); }
     private static boolean known(String p) {
         return p!=null && (FapelloRepository.isModelUrl(p)||OnlyHavenRepository.isOnlyHavenUrl(p)
-                ||WikiFeetRepository.isXProfileUrl(p)||BunkrRepository.isAlbumUrl(p));
+                ||WikiFeetRepository.isXProfileUrl(p)||BunkrRepository.isAlbumUrl(p)||PawchiveRepository.isProfile(p));
     }
-    private static boolean eligible(String profile,List<String> urls) {
-        if (PawchiveRepository.isProfile(profile)) return false;
-        boolean known=known(profile);
-        for (String url:urls) { if (PawchiveRepository.isProfile(url)) return false; known|=known(url); }
-        return known;
+    static boolean eligible(String profile,List<String> urls) {
+        if (known(profile)) return true;
+        if (urls != null) for (String url : urls) if (known(url)) return true;
+        return false;
+    }
+
+    static boolean recoverable(JSONObject task, long now) {
+        if (task == null) return true;
+        if (GalleryIndexWorker.active(task) || task.optBoolean("retriesExhausted")
+                || task.optBoolean("unsupported") || (task.optBoolean("coverageLimited") && task.optBoolean("thumbnailsComplete"))
+                || task.optLong("retryAt") > now) return false;
+        String status = task.optString("status");
+        return "Partial".equals(status) || "Failed".equals(status) || task.optBoolean("batchCancelled")
+                || GalleryIndexWorker.automationPaused(task);
+    }
+
+    static long sourceCooldown(Context context, String profile) {
+        String host = android.net.Uri.parse(profile).getHost();
+        if (host == null || !known(profile)) return 0;
+        return Math.max(0, context.getSharedPreferences("smart_cache_source_cooldowns", 0)
+                .getLong(host, 0) - System.currentTimeMillis());
+    }
+
+    static void deferSource(Context context, String profile, long delay) {
+        String host = android.net.Uri.parse(profile).getHost();
+        if (host == null || !known(profile) || sourceCooldown(context, profile) >= delay) return;
+        context.getSharedPreferences("smart_cache_source_cooldowns", 0).edit()
+                .putLong(host, System.currentTimeMillis() + delay).commit();
+    }
+
+    private static long scheduledRetry;
+
+    private static void scheduleRetry(Context context, long retryAt, long now) {
+        if (retryAt <= now || retryAt == Long.MAX_VALUE || scheduledRetry == retryAt) return;
+        try {
+            WorkManager.getInstance(context).enqueueUniqueWork(RETRY, ExistingWorkPolicy.REPLACE,
+                    new OneTimeWorkRequest.Builder(SmartCacheAutomation.class)
+                            .setInitialDelay(retryAt - now, TimeUnit.MILLISECONDS)
+                            .setConstraints(new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED)
+                                    .setRequiresBatteryNotLow(true).build()).build());
+            scheduledRetry = retryAt;
+        } catch (RuntimeException ignored) { }
     }
     static void visit(Context c,String key,String title,String query,String profile,String favorite,
             List<String> names,List<String> urls,List<String> images,List<String> aliases) {
@@ -178,8 +220,12 @@ public final class SmartCacheAutomation extends Worker {
         if(!any(c)||SmartCachePolicy.enabled(c,SmartCachePolicy.PAUSED))return;
         PowerManager power=c.getSystemService(PowerManager.class);
         int thermal=power!=null&&android.os.Build.VERSION.SDK_INT>=29?power.getCurrentThermalStatus():0;
-        if(!SmartCachePolicy.blocked(c,thermal).isEmpty()||SmartCacheStorage.cleanupNeeded(c))return;
+        if(!SmartCachePolicy.blocked(c,thermal).isEmpty())return;
+        GalleryIndexWorker.cleanupIfIdle(c);
+        if (SmartCacheStorage.belowDeviceReserve(c)) return;
         ArrayList<JSONObject> records=GalleryIndexWorker.records(c);
+        HashMap<String, JSONObject> byKey = new HashMap<>();
+        for (JSONObject task : records) byKey.put(task.optString("key"), task);
         int remaining=GalleryIndexWorker.creatorLimit(c);
         for(JSONObject t:records)if(GalleryIndexWorker.active(t)){
             if(t.optString("automation").isEmpty())return;
@@ -188,10 +234,14 @@ public final class SmartCacheAutomation extends Worker {
         if(remaining<=0)return;
         String owner=owner(c);long now=System.currentTimeMillis();
         HashSet<String> keys=new HashSet<>();
-        ArrayList<CreatorGallerySpec> favorites=new ArrayList<>();
+        LinkedHashMap<String, CreatorGallerySpec> favorites = new LinkedHashMap<>();
         if(enabled(c,FAVORITES)||enabled(c,REFRESH)) for(CreatorCatalog.FavoriteGroup group:CreatorCatalog.favoriteGroups(c)){
             CreatorGallerySpec spec=CreatorGallerySpec.from(group);
-            if(!OnlyFapCreatorResults.unresolved(spec.item)&&eligible(spec.profileHint,spec.seedUrls)&&keys.add(spec.sessionKey)) favorites.add(spec);
+            if(!OnlyFapCreatorResults.unresolved(spec.item)&&eligible(spec.profileHint,spec.seedUrls)) {
+                String key = byKey.containsKey(spec.sessionKey) ? spec.sessionKey : GalleryIndexWorker.resolvedKey(
+                        spec.sessionKey, spec.profileHint, spec.cacheKey, spec.seedUrls, records);
+                if (keys.add(key)) favorites.put(key, spec);
+            }
         }
         ArrayList<JSONObject> recent=new ArrayList<>();
         if(enabled(c,RECENT))for(Object raw:c.getSharedPreferences(VISITS,0).getAll().values()){
@@ -203,21 +253,33 @@ public final class SmartCacheAutomation extends Worker {
             }catch(Exception ignored){}
         }
         recent.sort((a,b)->Long.compare(b.optLong("last"),a.optLong("last")));
-        // Fill only available adaptive slots, never alongside queued manual work.
-        if(enabled(c,FAVORITES))for(CreatorGallerySpec spec:favorites){
-            if(SmartCacheStorage.cleanupNeeded(c))return;
-            JSONObject existing=GalleryIndexWorker.record(c,spec.sessionKey);
-            if(!suppressed(c,spec.sessionKey,now)&&(existing==null||GalleryIndexWorker.automationPaused(existing))
-                    &&GalleryIndexWorker.prepareAutomatically(c,spec,owner)&&--remaining<=0)return;
+        long nextRetry = Long.MAX_VALUE;
+        for (String key : keys) {
+            JSONObject task = byKey.get(key);
+            if (task != null && !task.optBoolean("retriesExhausted") && !suppressed(c, key, now)
+                    && task.optLong("retryAt") > now) nextRetry = Math.min(nextRetry, task.optLong("retryAt"));
+        }
+        scheduleRetry(c, nextRetry, now);
+        // Admit new favorites first. A repeatedly failing source cannot hold the front of the queue.
+        if(enabled(c,FAVORITES))for (Map.Entry<String, CreatorGallerySpec> favorite : favorites.entrySet()){
+            if(!suppressed(c,favorite.getKey(),now) && byKey.get(favorite.getKey()) == null
+                    && GalleryIndexWorker.prepareAutomatically(c,favorite.getValue(),owner)&&--remaining<=0)return;
+        }
+        if(enabled(c,FAVORITES))for (Map.Entry<String, CreatorGallerySpec> favorite : favorites.entrySet()){
+            JSONObject task = byKey.get(favorite.getKey());
+            if(task != null && !suppressed(c,favorite.getKey(),now) && recoverable(task, now)
+                    && GalleryIndexWorker.prepareAutomatically(c,favorite.getValue(),owner)&&--remaining<=0)return;
         }
         if(enabled(c,REFRESH)){
             records.sort((a,b)->Long.compare(a.optLong("lastUpdated"),b.optLong("lastUpdated")));
             for(JSONObject t:records){String key=t.optString("key");
-                if("Ready".equals(t.optString("status"))&&keys.contains(key)&&!suppressed(c,key,now)
-                        &&SmartCacheAutomationPolicy.due(t.optLong("lastUpdated"),now)
+                boolean due = "Ready".equals(t.optString("status")) && SmartCacheAutomationPolicy.due(
+                        t.optLong("lastSourceCheck", t.optLong("lastUpdated")), now);
+                boolean retry = t.optInt("items") > 0 && recoverable(t, now);
+                if((due || retry)&&keys.contains(key)&&!suppressed(c,key,now)
                         &&GalleryIndexWorker.refreshAutomatically(c,t,owner)&&--remaining<=0)return;}
         }
         if(enabled(c,RECENT))for(JSONObject v:recent){String key=v.optString("key");
-            if(!suppressed(c,key,now)&&GalleryIndexWorker.record(c,key)==null&&GalleryIndexWorker.prepareAutomatically(c,v,owner)&&--remaining<=0)return;}
+            if(!suppressed(c,key,now)&&recoverable(byKey.get(key),now)&&GalleryIndexWorker.prepareAutomatically(c,v,owner)&&--remaining<=0)return;}
     }
 }

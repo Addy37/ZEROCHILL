@@ -82,7 +82,7 @@ final class GalleryLandscapeArtwork {
             Bitmap bitmap = null;
             try {
                 if (!request.cancelled) {
-                    if (file.isFile()) bitmap = read(file);
+                    if (file.isFile()) bitmap = read(file, false);
                     if (bitmap == null && !request.cancelled)
                         bitmap = fetch(app, item, file, () -> !request.cancelled, true);
                 }
@@ -103,7 +103,8 @@ final class GalleryLandscapeArtwork {
         return request;
     }
 
-    private static Bitmap read(File file) {
+    private static Bitmap read(File file, boolean verify) {
+        if (verify && PreparedGalleryThumbnails.verifiedFile(file) == null) return null;
         Bitmap bitmap = BitmapFactory.decodeFile(file.getAbsolutePath());
         if (bitmap != null && hasMoreDetail(bitmap.getWidth(), bitmap.getHeight())) return bitmap;
         if (bitmap != null) bitmap.recycle();
@@ -131,10 +132,14 @@ final class GalleryLandscapeArtwork {
         if (!eligible(item)) return false;
         String artwork = PreparedGalleryThumbnails.artwork(item);
         if (artwork.isEmpty() || artwork.equals(item.url)) return false;
-        File preview = PreparedGalleryThumbnails.cached(context, item);
+        File preview = PreparedGalleryThumbnails.verified(context, item);
         if (preview == null) return false;
         File file = PreparedGalleryThumbnails.landscapeFile(preview);
-        if (file.isFile() || unavailable(context, file, artwork)) return false;
+        if (file.isFile()) {
+            Bitmap existing = read(file, true);
+            if (existing != null) { existing.recycle(); return false; }
+        }
+        if (unavailable(context, file, artwork)) return false;
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
         BitmapFactory.decodeFile(preview.getAbsolutePath(), bounds);
@@ -177,7 +182,7 @@ final class GalleryLandscapeArtwork {
         } catch (ExecutionException cacheMiss) { /* Try the provider's poster below. */ }
         if (artwork.equals(item.url) || !wanted.getAsBoolean()
                 || !GalleryIndexWorker.deviceBlocker(context).isEmpty()
-                || PreparedGalleryThumbnails.hostCoolingDown(host)) return null;
+                || PreparedGalleryThumbnails.hostCoolingDown(context, host)) return null;
         if (PawchiveRepository.isArtwork(artwork) || PawchiveRepository.isDeliveryFor(referer, artwork))
             PawchiveMediaRequests.awaitStart(() -> !wanted.getAsBoolean());
         if (!wanted.getAsBoolean()) return null;
@@ -203,7 +208,7 @@ final class GalleryLandscapeArtwork {
         long deadline = SystemClock.elapsedRealtime() + TIMEOUT_MS;
         try {
             int status = connection.getResponseCode();
-            if (status == 429) PreparedGalleryThumbnails.deferHost(host);
+            if (status == 429) PreparedGalleryThumbnails.deferHost(context, host);
             if (status == 404 || status == 410 || connection.getContentLength() > MAX_POSTER_BYTES)
                 rememberUnavailable(context, file, source.getCacheKey());
             if (status != 200 || connection.getContentLength() > MAX_POSTER_BYTES) return false;

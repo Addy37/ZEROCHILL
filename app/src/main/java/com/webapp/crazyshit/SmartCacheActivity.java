@@ -27,6 +27,8 @@ public final class SmartCacheActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final java.util.concurrent.ExecutorService io = java.util.concurrent.Executors.newSingleThreadExecutor();
     private LinearLayout cards, dashboard;
+    private LinearLayout batchCard;
+    private TextView batchStatus, coverageStatus, batchPause;
     private View introduction;
     private boolean showingSettings;
     private TextView usage, readyCount, preparingCount, pauseAll, headline, batteryStatus;
@@ -37,7 +39,8 @@ public final class SmartCacheActivity extends Activity {
     private int showReady = 6;
     private boolean selecting;
     private int accent, ink, muted, surface;
-    private boolean reading;
+    private boolean reading, readingDashboard;
+    private long lastCoverageRead;
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             refresh();
@@ -129,13 +132,33 @@ public final class SmartCacheActivity extends Activity {
         introduction = buildIntroduction();
         introduction.setVisibility(View.GONE);
         body.addView(introduction);
+        TextView rescan=action("Rescan all creators",this::chooseGalleries);
+        rescan.setTextSize(16);
+        rescan.setContentDescription("Rescan all creators; choose favorites, cached, or selected creators");
+        LinearLayout.LayoutParams rescanParams=new LinearLayout.LayoutParams(-1,dp(52));
+        rescanParams.topMargin=dp(12);body.addView(rescan,rescanParams);
+        batchCard=card();
+        LinearLayout.LayoutParams batchParams=new LinearLayout.LayoutParams(-1,-2);
+        batchParams.topMargin=dp(12);
+        body.addView(batchCard,batchParams);
+        batchCard.addView(text("Batch actions",16,ink,true));
+        batchStatus=text("No batch running",13,muted,false);
+        batchCard.addView(batchStatus);
+        LinearLayout batchActions=horizontal();
+        batchPause=action("Pause all",()->{GalleryIndexWorker.setPaused(this,!SmartCachePolicy.enabled(this,SmartCachePolicy.PAUSED));refresh();});
+        batchPause.setContentDescription("Pause or resume all Smart Cache preparations");
+        batchActions.addView(batchPause,new LinearLayout.LayoutParams(0,dp(44),1));
+        TextView batchCancel=action("Cancel batch",()->io.execute(()->{SmartCacheBatch.cancel(getApplicationContext());runOnUiThread(this::refresh);}));
+        batchActions.addView(batchCancel,new LinearLayout.LayoutParams(0,dp(44),1));
+        batchCard.addView(batchActions);
+        coverageStatus=text("Checking favorites…",12,muted,false);
+        LinearLayout.LayoutParams coverageParams=new LinearLayout.LayoutParams(-1,-2);
+        coverageParams.topMargin=dp(8);batchCard.addView(coverageStatus,coverageParams);
+        TextView coverageAction=action("Favorite coverage",this::showFavoriteCoverage);
+        coverageAction.setContentDescription("Show the preparation status of every favorite creator");
+        batchCard.addView(coverageAction,new LinearLayout.LayoutParams(-1,dp(44)));
         cards = vertical();
         body.addView(cards);
-        TextView add = action("+  Add galleries", this::chooseGalleries);
-        add.setTextSize(16);
-        LinearLayout.LayoutParams addParams = new LinearLayout.LayoutParams(-1, dp(52));
-        addParams.topMargin = dp(16);
-        body.addView(add, addParams);
         setContentView(root);
         ViewCompat.requestApplyInsets(root);
     }
@@ -159,7 +182,7 @@ public final class SmartCacheActivity extends Activity {
         return intro;
     }
 
-    @Override protected void onResume() { super.onResume(); updateBatteryStatus(); SmartCacheAutomation.kick(this); GalleryIndexScheduler.kick(this); ui.removeCallbacks(tick); ui.post(tick); }
+    @Override protected void onResume() { super.onResume(); updateBatteryStatus(); SmartCacheBatch.resumePending(this); SmartCacheAutomation.kick(this); GalleryIndexScheduler.kick(this); ui.removeCallbacks(tick); ui.post(tick); }
     @Override protected void onPause() { ui.removeCallbacks(tick); super.onPause(); }
     @Override protected void onDestroy() { io.shutdownNow(); super.onDestroy(); }
 
@@ -264,66 +287,108 @@ public final class SmartCacheActivity extends Activity {
     }
     @Override public void onBackPressed(){if(showingSettings)closeSettings();else super.onBackPressed();}
 
-    private void chooseGalleries() {
-        if (selecting || io.isShutdown()) return;
-        selecting = true;
-        io.execute(() -> {
-            ArrayList<CreatorGallerySpec> options = new ArrayList<>();
-            java.util.HashSet<String> seen = new java.util.HashSet<>();
+    private void showFavoriteCoverage() {
+        if(io.isShutdown())return;
+        io.execute(()->{
+            ArrayList<String> lines=new ArrayList<>();
             try {
-                for (CreatorCatalog.FavoriteGroup group : CreatorCatalog.favoriteGroups(this)) {
-                    CreatorGallerySpec spec = CreatorGallerySpec.from(group);
-                    if (!OnlyFapCreatorResults.unresolved(spec.item) && seen.add(spec.sessionKey)
-                            && (GalleryIndexWorker.record(this,spec.sessionKey)==null
-                            || GalleryIndexWorker.automationPaused(GalleryIndexWorker.record(this,spec.sessionKey)))) options.add(spec);
+                ArrayList<JSONObject> records=GalleryIndexWorker.records(getApplicationContext());
+                java.util.HashMap<String,JSONObject> byKey=new java.util.HashMap<>();
+                for(JSONObject record:records)byKey.put(record.optString("key"),record);
+                long now=System.currentTimeMillis();
+                for(CreatorCatalog.FavoriteGroup group:CreatorCatalog.favoriteGroups(getApplicationContext())) {
+                    CreatorGallerySpec spec=CreatorGallerySpec.from(group);
+                    String key=GalleryIndexWorker.resolvedKey(spec.sessionKey,spec.profileHint,spec.cacheKey,spec.seedUrls,records);
+                    JSONObject task = byKey.get(key);
+                    String state = SmartCachePresentation.coverage(this, spec, key, task, now);
+                    String reason = SmartCachePresentation.coverageReason(this, spec, task, state, now);
+                    lines.add(spec.item.title + "\n" + state + (reason.isEmpty() ? "" : " · " + reason));
                 }
-            } catch (RuntimeException ignored) {}
-            runOnUiThread(() -> {
-                selecting = false;
-                if (isFinishing() || isDestroyed()) return;
+            }catch(RuntimeException ignored){}
+            runOnUiThread(()->{
+                if(isFinishing()||isDestroyed())return;
+                android.widget.ListView list=new android.widget.ListView(this);
+                list.setAdapter(new android.widget.ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,
+                        lines.isEmpty()?java.util.Collections.singletonList("No favorite creators yet"):lines) {
+                    @Override public View getView(int position,View convertView,android.view.ViewGroup parent) {
+                        TextView row=(TextView)super.getView(position,convertView,parent);
+                        row.setTextColor(ink);row.setTextSize(14);
+                        row.setPadding(dp(16),dp(10),dp(16),dp(10));
+                        row.setSingleLine(false);
+                        return row;
+                    }
+                });
+                list.setDividerHeight(dp(1));
+                new android.app.AlertDialog.Builder(this).setTitle("Favorite coverage")
+                        .setView(list).setPositiveButton("Close",null).show();
+            });
+        });
+    }
+
+    private void chooseGalleries() {
+        if(selecting||io.isShutdown())return;
+        selecting=true;
+        io.execute(()->{
+            ArrayList<SmartCacheBatch.Target> favorites=new ArrayList<>(),cached=new ArrayList<>();
+            try {
+                ArrayList<JSONObject> cachedRecords=GalleryIndexWorker.records(getApplicationContext());
+                for(CreatorCatalog.FavoriteGroup group:CreatorCatalog.favoriteGroups(getApplicationContext())) {
+                    CreatorGallerySpec spec=CreatorGallerySpec.from(group);
+                    favorites.add(new SmartCacheBatch.Target(spec, GalleryIndexWorker.resolvedKey(spec.sessionKey,spec.profileHint,spec.cacheKey,spec.seedUrls,cachedRecords)));
+                }
+                for(JSONObject task:cachedRecords) cached.add(new SmartCacheBatch.Target(task));
+            }catch(RuntimeException ignored){}
+            ArrayList<SmartCacheBatch.Target> all=new ArrayList<>(favorites);all.addAll(cached);
+            ArrayList<SmartCacheBatch.Target> choices=SmartCacheBatch.dedup(all);
+            runOnUiThread(()->{
+                selecting=false;if(isFinishing()||isDestroyed())return;
                 com.google.android.material.bottomsheet.BottomSheetDialog sheet=new com.google.android.material.bottomsheet.BottomSheetDialog(this);
-                LinearLayout panel=sheetPanel(sheet,"Add galleries");
-                if(options.isEmpty()){
-                    panel.addView(text("Open any creator gallery and tap Prepare gallery, or save creators to your favorites.",14,muted,false));
-                    panel.addView(action("Favorite creators",()->{sheet.dismiss();startActivity(new android.content.Intent(this,CreatorsActivity.class));}),new LinearLayout.LayoutParams(-1,dp(48)));
+                LinearLayout panel=sheetPanel(sheet,"Batch actions");
+                panel.addView(text("Choose creators, then choose how thoroughly to check them.",13,muted,false));
+                if(choices.isEmpty()) {
+                    panel.addView(text("Save favorite creators or prepare a gallery to get started.",14,muted,false));
                     showSheet(sheet,panel);return;
                 }
-                boolean[] chosen=new boolean[options.size()];
-                panel.addView(action("Prepare all favorites ("+options.size()+")",()->{
-                    java.util.Arrays.fill(chosen,true);sheet.dismiss();prepareChosen(options,chosen);
-                }),new LinearLayout.LayoutParams(-1,dp(48)));
-                panel.addView(text("Or choose individual creators",13,muted,false));
-                ScrollView scroll=new ScrollView(this);
-                LinearLayout list=vertical();scroll.addView(list);
-                panel.addView(scroll,new LinearLayout.LayoutParams(-1,Math.min(dp(options.size()*48),Math.max(dp(96),getResources().getDisplayMetrics().heightPixels/3))));
-                for(int x=0;x<options.size();x++){
-                    final int index=x;
-                    android.widget.CheckBox box=new android.widget.CheckBox(this);
-                    box.setText(options.get(x).item.title);box.setTextColor(ink);box.setButtonTintList(ColorStateList.valueOf(accent));
-                    box.setOnCheckedChangeListener((button,checked)->chosen[index]=checked);
-                    list.addView(box,new LinearLayout.LayoutParams(-1,dp(48)));
-                }
-                panel.addView(action("Prepare selected",()->{
-                    boolean selected=false;for(boolean checked:chosen)selected|=checked;
-                    if(!selected)return;
+                panel.addView(action("Select creators",()->{
                     sheet.dismiss();
-                    prepareChosen(options,chosen);
+                    String[] names=new String[choices.size()];
+                    boolean[] chosen=new boolean[choices.size()];
+                    for(int i=0;i<choices.size();i++)names[i]=choices.get(i).title;
+                    new android.app.AlertDialog.Builder(this).setTitle("Select creators")
+                            .setMultiChoiceItems(names,chosen,(dialog,index,checked)->chosen[index]=checked)
+                            .setNegativeButton("Cancel",null)
+                            .setPositiveButton("Continue",(dialog,button)->{
+                                ArrayList<SmartCacheBatch.Target> selected=new ArrayList<>();
+                                for(int i=0;i<chosen.length;i++)if(chosen[i])selected.add(choices.get(i));
+                                if(!selected.isEmpty())chooseBatchMode(selected);
+                            }).show();
                 }),new LinearLayout.LayoutParams(-1,dp(48)));
                 showSheet(sheet,panel);
             });
         });
     }
 
-    private void prepareChosen(ArrayList<CreatorGallerySpec> options,boolean[] chosen){
+    private void chooseBatchMode(ArrayList<SmartCacheBatch.Target> targets) {
+        com.google.android.material.bottomsheet.BottomSheetDialog sheet=new com.google.android.material.bottomsheet.BottomSheetDialog(this);
+        LinearLayout panel=sheetPanel(sheet,"Check "+targets.size()+" galleries");
+        panel.addView(text("These checks use the existing background queue and follow your connection, battery and storage settings.",13,muted,false));
+        for(SmartCacheBatch.Mode mode:SmartCacheBatch.Mode.values()) {
+            String title=mode==SmartCacheBatch.Mode.CHECK?"Check for new content":mode==SmartCacheBatch.Mode.VERIFY?"Verify and repair":"Deep rescan";
+            panel.addView(action(title,()->{sheet.dismiss();startBatch(mode,targets);}),new LinearLayout.LayoutParams(-1,dp(48)));
+        }
+        showSheet(sheet,panel);
+    }
+
+    private void startBatch(SmartCacheBatch.Mode mode,ArrayList<SmartCacheBatch.Target> targets) {
         if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},9423);
+        if(io.isShutdown())return;
         io.execute(()->{
-            int queued=0,requested=0;
-            for(int x=0;x<chosen.length;x++)if(chosen[x]){
-                requested++;if(GalleryIndexWorker.prepareFavorite(getApplicationContext(),options.get(x)))queued++;
-            }
-            final String message=queued+" of "+requested+" galleries queued";
-            runOnUiThread(()->{if(!isDestroyed()){Toast.makeText(this,message,Toast.LENGTH_SHORT).show();refresh();}});
+            boolean started=SmartCacheBatch.start(getApplicationContext(),mode,targets);
+            if(started)SmartCacheBatch.submitPending(getApplicationContext());
+            runOnUiThread(()->{if(!isDestroyed()){
+                Toast.makeText(this,started?"Batch queued":"Finish or cancel the current batch first",Toast.LENGTH_SHORT).show();refresh();
+            }});
         });
     }
 
@@ -332,22 +397,71 @@ public final class SmartCacheActivity extends Activity {
         boolean paused = SmartCachePolicy.enabled(this, SmartCachePolicy.PAUSED);
         headline.setText(paused ? "Smart Cache paused" : "Smart Cache active");
         pauseAll.setText(paused ? "▶" : "Ⅱ");
+        batchPause.setText(paused ? "Resume all" : "Pause all");
         pauseAll.setContentDescription(paused ? "Resume Smart Cache" : "Pause Smart Cache");
         if (!reading && !io.isShutdown()) {
             reading = true;
+            boolean scanCoverage=System.currentTimeMillis()-lastCoverageRead>=15000;
+            if(scanCoverage)lastCoverageRead=System.currentTimeMillis();
             io.execute(() -> {
                 long used = SmartCacheStorage.used(this), cap = SmartCacheStorage.limit(this);
+                int favoriteTotal=0,covered=0,unsupported=0,retry=0;
+                if(scanCoverage)try {
+                    ArrayList<JSONObject> coverageRecords=GalleryIndexWorker.records(getApplicationContext());
+                    java.util.HashMap<String,JSONObject> byKey=new java.util.HashMap<>();
+                    for(JSONObject record:coverageRecords)byKey.put(record.optString("key"),record);
+                    for(CreatorCatalog.FavoriteGroup group:CreatorCatalog.favoriteGroups(getApplicationContext())) {
+                        CreatorGallerySpec spec=CreatorGallerySpec.from(group);
+                        String resolved=GalleryIndexWorker.resolvedKey(spec.sessionKey,spec.profileHint,spec.cacheKey,spec.seedUrls,coverageRecords);
+                        favoriteTotal++;
+                        JSONObject record=byKey.get(resolved);
+                        String coverage=SmartCachePresentation.coverage(this,spec,resolved,record,System.currentTimeMillis());
+                        if("Fully prepared".equals(coverage))covered++;
+                        else if("Temporarily unavailable".equals(coverage)||"Unsupported".equals(coverage))unsupported++;
+                        else if("Needs repair or retry".equals(coverage))retry++;
+                    }
+                }catch(RuntimeException ignored){}
+                final int totalFavorites=favoriteTotal, readyFavorites=covered, unavailableFavorites=unsupported, retryFavorites=retry;
                 GalleryIndexWorker.creatorLimit(getApplicationContext());
                 runOnUiThread(() -> {
                     reading = false;
                     if (isDestroyed()) return;
+                    if(scanCoverage)coverageStatus.setText("Favorites: "+readyFavorites+" ready / "+totalFavorites+" saved · "
+                            +unavailableFavorites+" unavailable · "+retryFavorites+" need attention");
                     usage.setText(formatBytes(used) + " used" + (cap == 0 ? " · Unlimited" : " · " + formatBytes(cap) + " limit"));
                     storage.setVisibility(cap==0?View.GONE:View.VISIBLE);
                     storage.setProgress(cap == 0 ? 0f : Math.min(1f, used / (float) cap), false);
                 });
             });
         }
-        ArrayList<JSONObject> tasks = GalleryIndexWorker.records(this);
+        if(readingDashboard||io.isShutdown())return;
+        readingDashboard=true;
+        io.execute(()->{
+            SmartCacheBatch.Snapshot batch=SmartCacheBatch.snapshot(getApplicationContext());
+            ArrayList<JSONObject> tasks=GalleryIndexWorker.records(getApplicationContext());
+            runOnUiThread(()->{
+                readingDashboard=false;
+                if(isDestroyed()||showingSettings)return;
+                renderDashboard(batch,tasks,paused);
+            });
+        });
+    }
+
+    private void renderDashboard(SmartCacheBatch.Snapshot batch,ArrayList<JSONObject> tasks,boolean paused) {
+        if(batch==null)batchStatus.setText("No batch running");
+        else {
+            String state=batch.stopped?"Stopped":batch.pending>0?"Queueing":batch.running>0?"Preparing":"Finished";
+            String mode=batch.mode==SmartCacheBatch.Mode.CHECK?"Check for new content"
+                    :batch.mode==SmartCacheBatch.Mode.VERIFY?"Verify and repair":"Deep rescan";
+            int remaining=batch.pending+batch.running;
+            ArrayList<JSONObject> activeBatch=new ArrayList<>();
+            for(JSONObject task:tasks)if(batch.id.equals(task.optString("batchId"))&&GalleryIndexWorker.active(task))activeBatch.add(task);
+            String eta=batch.pending==0?SmartCacheFeedback.summary(activeBatch,paused):"";
+            batchStatus.setText(state+" · "+mode+" · "+remaining+" remaining / "+batch.total+" selected\n"
+                    +batch.done+" done · "+batch.accepted+" queued · "+batch.declined+" not queued · "
+                    +batch.missing+" missing · "+batch.failed+" failed · "+batch.cancelled+" stopped"
+                    +(eta.isEmpty()?"":"\n"+eta));
+        }
         introduction.setVisibility(SmartCacheGuide.offerDashboardIntro(this, !tasks.isEmpty()) ? View.VISIBLE : View.GONE);
         tasks.sort((a,b) -> {
             int order = Boolean.compare(b.optBoolean("pinned"), a.optBoolean("pinned"));
@@ -358,7 +472,7 @@ public final class SmartCacheActivity extends Activity {
         for (JSONObject task : tasks) {
             String status = task.optString("status");
             if (GalleryIndexWorker.active(task)) active.add(task);
-            else if (SmartCachePresentation.browsable(status,task.optInt("items"))) ready.add(task);
+            else if ("Ready".equals(status) && GalleryIndexWorker.fullyPrepared(task)) ready.add(task);
             else other.add(task);
             // Do not recreate artwork and animations on every progress event.
             version.append('|').append(task.optString("key")).append(':')
