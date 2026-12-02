@@ -483,7 +483,11 @@ public final class GalleryIndexWorker extends Worker {
     /** Global stop keeps the pause preference, without permanently excluding individual creators. */
     static boolean stopAll(Context context){
         Context app=context.getApplicationContext();
-        setPaused(app,true);
+        // Commit the global pause before cancelling any jobs so process death
+        // cannot restart automation with the old setting.
+        if(!app.getSharedPreferences("smart_cache_settings",0).edit()
+                .putBoolean(SmartCachePolicy.PAUSED,true).commit())return false;
+        SmartCacheFeedback.resetAllEstimates();
         // Batch owns its own lock; never acquire it while holding the gallery queue lock.
         SmartCacheBatch.cancel(app);
         synchronized(LOCK){
@@ -492,7 +496,8 @@ public final class GalleryIndexWorker extends Worker {
         GalleryIndexScheduler.kick(app);
         NOTIFICATION_IO.execute(()->reconcileNotifications(app));
         for(JSONObject task:records(app))if(active(task)&&!STOPPING.equals(task.optString("status")))return false;
-        return true;
+        SmartCacheBatch.Snapshot batch=SmartCacheBatch.snapshot(app);
+        return batch==null||batch.stopped||batch.pending+batch.running==0;
     }
 
     static void cancel(Context context, JSONObject task) {

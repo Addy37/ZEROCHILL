@@ -114,6 +114,24 @@ public class SmartCacheReliabilityTest {
         assertFalse(GalleryIndexWorker.fullyPrepared(partial));
     }
 
+    @Test public void stopAllKeepsSavedRecordsAndPausesAutomationWithoutPermanentExclusions() throws Exception {
+        Context app=RuntimeEnvironment.getApplication();
+        SharedPreferences.Editor editor=GalleryIndexWorker.preferences(app).edit();
+        editor.putString("waiting",task("waiting","waiting-session","Waiting").put("items",5).toString());
+        editor.putString("fetching",task("fetching","fetching-session","Fetching").put("items",11).toString());
+        editor.putString("saved",task("saved","saved-session","Ready").put("items",21).toString());
+        assertTrue(editor.commit());
+        assertTrue(GalleryIndexWorker.stopAll(app));
+        assertTrue(SmartCachePolicy.enabled(app,SmartCachePolicy.PAUSED));
+        assertFalse(GalleryIndexWorker.active(GalleryIndexWorker.record(app,"waiting")));
+        assertFalse(GalleryIndexWorker.active(GalleryIndexWorker.record(app,"fetching")));
+        assertEquals(5,GalleryIndexWorker.record(app,"waiting").optInt("items"));
+        assertEquals(11,GalleryIndexWorker.record(app,"fetching").optInt("items"));
+        assertEquals("Ready",GalleryIndexWorker.record(app,"saved").optString("status"));
+        assertFalse(SmartCacheAutomation.manuallyExcluded(app,"waiting"));
+        assertFalse(SmartCacheAutomation.manuallyExcluded(app,"fetching"));
+    }
+
     private static JSONObject task(String key, String session, String status) throws Exception {
         return new JSONObject().put("key", key).put("session", session).put("status", status)
                 .put("query", key).put("title", key).put("token", "token-" + key);

@@ -595,7 +595,7 @@ public final class SmartCacheActivity extends Activity {
             for(JSONObject task:tasks)if(batch.id.equals(task.optString("batchId"))&&GalleryIndexWorker.active(task))activeBatch.add(task);
             String eta=batch.pending==0&&remaining>0?SmartCacheFeedback.summary(activeBatch,paused):"";
             String summary=SmartCachePresentation.batchSummary(batch.stopped,paused,remaining,batch.done,batch.total);
-            batchStatus.setText(mode+"\n"+summary+(eta.isEmpty()?"":"\n"+eta));
+            setTextIfChanged(batchStatus,mode+"\n"+summary+(eta.isEmpty()?"":"\n"+eta));
             batchCancel.setVisibility(remaining>0&&!batch.stopped?View.VISIBLE:View.GONE);
             batchDetails.setOnClickListener(v->showScanDetails(batch,mode));
         }
@@ -617,7 +617,7 @@ public final class SmartCacheActivity extends Activity {
                     .append(':').append(task.optBoolean("pinned")).append(':').append(task.optInt("newItems"))
                     .append(':').append(GalleryIndexWorker.active(task)?0:task.optInt("items"));
         }
-        readyCount.setText(String.valueOf(ready.size()));preparingCount.setText(String.valueOf(active.size()));
+        setTextIfChanged(readyCount,String.valueOf(ready.size()));setTextIfChanged(preparingCount,String.valueOf(active.size()));
         boolean stoppable=!active.isEmpty()||(batch!=null&&!batch.stopped&&batch.pending+batch.running>0);
         stopAllAction.setEnabled(stoppable&&!stoppingAll);stopAllAction.setAlpha(stoppable?1f:.45f);
         SmartCacheAdaptive.Status adaptive=SmartCacheAdaptive.status();
@@ -636,7 +636,7 @@ public final class SmartCacheActivity extends Activity {
         String detail = paused?"Preparation paused":active.isEmpty()?"No galleries currently preparing":
                 running==0&&!waiting.isEmpty()?waiting:adaptive.detail;
         String feedback = SmartCacheFeedback.summary(active, paused);
-        adaptiveDetail.setText(feedback.isEmpty() ? detail : detail + "\n" + feedback);
+        setTextIfChanged(adaptiveDetail,feedback.isEmpty() ? detail : detail + "\n" + feedback);
         if(last.equals(version.toString()))return;
         // Do not move structural rows under a finger or during a fling.
         if(!last.isEmpty()&&(touching||android.os.SystemClock.uptimeMillis()-lastScrollAt<700))return;
@@ -695,6 +695,9 @@ public final class SmartCacheActivity extends Activity {
             parent.addView(view,x);
         }
     }
+    private void setTextIfChanged(TextView view,String value){
+        if(!value.contentEquals(view.getText()))view.setText(value);
+    }
     private View sectionView(String key,String title,String trailing,Runnable click){
         LinearLayout row=(LinearLayout)auxiliaryViews.get(key);
         if(row==null){
@@ -705,7 +708,7 @@ public final class SmartCacheActivity extends Activity {
             auxiliaryViews.put(key,row);
         }
         TextView end=(TextView)row.getChildAt(1);
-        end.setText(trailing);end.setTextColor(click==null?muted:accent);end.setVisibility(trailing.isEmpty()?View.INVISIBLE:View.VISIBLE);
+        setTextIfChanged(end,trailing);end.setTextColor(click==null?muted:accent);end.setVisibility(trailing.isEmpty()?View.INVISIBLE:View.VISIBLE);
         end.setClickable(click!=null);end.setFocusable(click!=null);
         end.setOnClickListener(click==null?null:v->click.run());end.setClickable(click!=null);
         return row;
@@ -713,7 +716,7 @@ public final class SmartCacheActivity extends Activity {
     private View moreView(String key,String label,Runnable click){
         TextView view=(TextView)auxiliaryViews.get(key);
         if(view==null){view=action(label,click);view.setLayoutParams(new LinearLayout.LayoutParams(-1,dp(48)));auxiliaryViews.put(key,view);}
-        view.setText(label);view.setOnClickListener(v->click.run());return view;
+        setTextIfChanged(view,label);view.setOnClickListener(v->click.run());return view;
     }
     private void renderActiveSection(ArrayList<JSONObject> active){
         ArrayList<View> desired=new ArrayList<>();
@@ -755,7 +758,7 @@ public final class SmartCacheActivity extends Activity {
                             readyViews.put(key,tile);
                         }
                         TextView state=tile.findViewWithTag("readyState");
-                        if(state!=null)state.setText(readyLabel(task));
+                        if(state!=null)setTextIfChanged(state,readyLabel(task));
                         tiles.add(tile);
                     }else{
                         String placeholder=rowKey+"empty"+col;
@@ -789,7 +792,7 @@ public final class SmartCacheActivity extends Activity {
                 for(JSONObject task:other){
                     String key=task.optString("key");shown.add(key);View view=issueViews.get(key);
                     if(view==null){view=activeTile(task,false);issueViews.put(key,view);}
-                    TextView state=view.findViewWithTag("issueState");if(state!=null)state.setText(GalleryIndexWorker.displayStatus(this,task));
+                    TextView state=view.findViewWithTag("issueState");if(state!=null)setTextIfChanged(state,GalleryIndexWorker.displayStatus(this,task));
                     desired.add(view);
                 }
             }
