@@ -22,18 +22,16 @@ public final class SmartCacheBatch {
     private static final Object LOCK = new Object();
     private static final java.util.concurrent.ExecutorService RECOVERY =
             java.util.concurrent.Executors.newSingleThreadExecutor();
-    private static final java.util.concurrent.atomic.AtomicBoolean RECOVERING = new java.util.concurrent.atomic.AtomicBoolean();
+    private static final Object SUBMISSION_LOCK = new Object();
     private static final java.util.concurrent.atomic.AtomicBoolean SUBMITTING = new java.util.concurrent.atomic.AtomicBoolean();
     static void resumePending(Context c) {
-        if (!RECOVERING.compareAndSet(false,true)) return;
-        Context app=c.getApplicationContext();
+        if (GalleryIndexWorker.paused(c)) return;
+        Context app = c.getApplicationContext();
         RECOVERY.execute(() -> {
-            try {
-                JSONObject batch = read(app);
-                if (batch == null) return;
-                if (batch.optBoolean("stopped")) cancel(app);
-                else submitPending(app);
-            } finally { RECOVERING.set(false); }
+            JSONObject batch = read(app);
+            if (batch == null) return;
+            if (batch.optBoolean("stopped")) cancel(app);
+            else submitPending(app);
         });
     }
 
@@ -71,7 +69,7 @@ public final class SmartCacheBatch {
     }
     static boolean start(Context c, Mode mode, ArrayList<Target> selected) {
         ArrayList<Target> targets=dedup(selected);
-        if(targets.isEmpty()) return false;
+        if (targets.isEmpty() || GalleryIndexWorker.paused(c)) return false;
         boolean saved;
         synchronized(LOCK) {
             JSONObject previous=read(c);
@@ -92,7 +90,7 @@ public final class SmartCacheBatch {
     }
     private static void scheduleRecovery(Context c) {
         JSONObject batch=read(c);
-        if(batch==null||batch.optBoolean("stopped"))return;
+        if (batch == null || batch.optBoolean("stopped") || GalleryIndexWorker.paused(c)) return;
         JSONArray entries=batch.optJSONArray("entries");
         boolean pending=false;
         if(entries!=null)for(int i=0;i<entries.length();i++) {
@@ -114,7 +112,8 @@ public final class SmartCacheBatch {
             if (batch != null && batch.optBoolean("stopped")) cancel(getApplicationContext());
             else submitPending(getApplicationContext());
             Snapshot state=snapshot(getApplicationContext());
-            return state!=null&&!state.stopped&&state.pending>0?Result.retry():Result.success();
+            return !GalleryIndexWorker.paused(getApplicationContext())
+                    && state != null && !state.stopped && state.pending > 0 ? Result.retry() : Result.success();
         }
     }
     private static boolean unfinished(Context c,JSONObject batch) {
@@ -133,8 +132,12 @@ public final class SmartCacheBatch {
     }
     /** Called on a background executor; safe to repeat after process recreation. */
     static void submitPending(Context c) {
-        if(!SUBMITTING.compareAndSet(false,true))return;
-        try { submitOwned(c); } finally { SUBMITTING.set(false); }
+        if (GalleryIndexWorker.paused(c)) return;
+        synchronized (SUBMISSION_LOCK) {
+            SUBMITTING.set(true);
+            try { submitOwned(c); }
+            finally { SUBMITTING.set(false); }
+        }
     }
     private static void submitOwned(Context c) {
         Context app=c.getApplicationContext();
@@ -146,9 +149,10 @@ public final class SmartCacheBatch {
         while(true) {
             String id,key,source,sourceId; Mode selectedMode;
             int entryIndex;
+            long pauseGeneration = GalleryIndexWorker.pauseGeneration();
             synchronized(LOCK) {
                 JSONObject batch=read(app);
-                if(batch==null||batch.optBoolean("stopped"))return;
+                if (batch == null || batch.optBoolean("stopped") || GalleryIndexWorker.paused(app)) return;
                 if (!batch.optString("owner", SmartCacheAutomation.owner(app)).equals(SmartCacheAutomation.owner(app))) {
                     try { batch.put("stopped", true); save(app, batch); } catch (org.json.JSONException ignored) { }
                     return;
@@ -194,7 +198,10 @@ public final class SmartCacheBatch {
                     JSONObject e=entries.optJSONObject(i);
                     if(i==entryIndex&&e!=null) {
                         try{e.put("key",key);}catch(Exception ignored){}
-                        if(!setState(app,batch,e,missing?"missing":accepted?"accepted":"declined"))return;
+                        boolean paused = GalleryIndexWorker.paused(app)
+                                || pauseGeneration != GalleryIndexWorker.pauseGeneration();
+                        String next = accepted ? "accepted" : paused ? "pending" : missing ? "missing" : "declined";
+                        if (!setState(app, batch, e, next)) return;
                         break;
                     }
                 }

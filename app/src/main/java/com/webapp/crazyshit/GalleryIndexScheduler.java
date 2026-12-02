@@ -35,10 +35,16 @@ final class GalleryIndexScheduler {
     private static final ScheduledExecutorService IO = Executors.newSingleThreadScheduledExecutor();
     private static ScheduledFuture<?> pending;
     private static boolean recoveryScheduled;
+    private static boolean initialized;
+    private static volatile boolean idle;
 
     private GalleryIndexScheduler() {}
 
     static synchronized void kick(Context context) {
+        if (!idle && !GalleryIndexWorker.paused(context)) schedule(context.getApplicationContext(), 0);
+    }
+
+    static synchronized void queueChanged(Context context) {
         schedule(context.getApplicationContext(), 0);
     }
 
@@ -67,16 +73,22 @@ final class GalleryIndexScheduler {
     }
 
     private static void dispatchAndReschedule(Context app) {
-        long checkAgainMs = 2000;
+        long checkAgainMs = Long.MAX_VALUE;
         boolean hasWork = GalleryIndexWorker.hasQueuedRecords(app);
+        idle = !hasWork;
+        boolean paused = GalleryIndexWorker.paused(app);
         try {
-            if (!hasWork && !recoveryScheduled) return;
+            if (!hasWork && initialized && !recoveryScheduled) return;
             WorkManager manager = WorkManager.getInstance(app);
-            if (!hasWork) {
-                manager.cancelUniqueWork(RECOVERY_WORK);
+            if (paused || !hasWork) {
+                if (!initialized || recoveryScheduled)
+                    manager.cancelUniqueWork(RECOVERY_WORK).getResult().get(10, TimeUnit.SECONDS);
+                initialized = true;
                 recoveryScheduled = false;
+                if (paused && hasWork) dispatch(app, manager, "Preparation paused", 0, System.currentTimeMillis());
                 return;
             }
+            initialized = true;
             if (!recoveryScheduled) {
                 manager.enqueueUniquePeriodicWork(RECOVERY_WORK, ExistingPeriodicWorkPolicy.KEEP,
                         new PeriodicWorkRequest.Builder(GalleryIndexWorker.class, 15, TimeUnit.MINUTES)
@@ -96,20 +108,19 @@ final class GalleryIndexScheduler {
                 GalleryIndexWorker.cleanupIfIdle(app);
                 if (SmartCacheStorage.belowDeviceReserve(app)) blocker = "Waiting for free device storage";
             }
-            int limit = GalleryIndexWorker.creatorLimit(app);
-            if (!blocker.isEmpty()) {
-                checkAgainMs = SmartCachePolicy.enabled(app, SmartCachePolicy.PAUSED) ? -1 : 12000;
-            } else if (GalleryIndexWorker.runningCount() >= limit) {
-                checkAgainMs = 4000;
-            }
-            dispatch(app, manager, blocker, limit, System.currentTimeMillis());
+            long now = System.currentTimeMillis();
+            dispatch(app, manager, blocker, GalleryIndexWorker.creatorLimit(app), now);
+            // Network, charging, battery and heat changes already kick the scheduler.
+            // Space can be freed outside the app without a reliable settings callback.
+            if (!GalleryIndexWorker.hasQueuedRecords(app)) checkAgainMs = 0;
+            else if (blocker.isEmpty()) checkAgainMs = GalleryIndexWorker.nextDispatchDelay(app, now);
+            else if (blocker.equals("Waiting for free device storage")) checkAgainMs = 30_000;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         } catch (Exception failure) {
-            // Queue records are durable. A later pass will retry the scheduling operation.
-            checkAgainMs = 10000;
+            if (hasWork && !paused) checkAgainMs = 10_000;
         } finally {
-            if (hasWork && checkAgainMs >= 0) schedule(app, checkAgainMs);
+            if (checkAgainMs < Long.MAX_VALUE && !GalleryIndexWorker.paused(app)) schedule(app, checkAgainMs);
         }
     }
 
@@ -128,6 +139,7 @@ final class GalleryIndexScheduler {
             }
         }
         for (JSONObject task : GalleryIndexWorker.reconcileQueue(app, requests, blocker, limit, now)) {
+            if (GalleryIndexWorker.paused(app)) return;
             String token = task.optString("token");
             manager.enqueueUniqueWork(TOKEN_TAG + token, ExistingWorkPolicy.KEEP, request(task))
                     .getResult().get(10, TimeUnit.SECONDS);

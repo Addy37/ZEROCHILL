@@ -2,6 +2,29 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7 Beta 42 Smart Cache reliability
+
+Continues exact Beta 41 source `380cd761fc6064797cb334efbfd739b4a131564e` on
+draft PR #516, `feature/social-update-7.7`. Candidate version
+`7.7.0-beta.42` / `7006942` retains the production package and signing identity.
+
+Pause persists before releasing preparation and keeps queued jobs, page
+checkpoints, previews and pending batch targets. Notifications track live
+foreground work. Persisted retry and cursor limits keep stalled galleries
+browsable and let users retry from the dashboard. Completed checks use
+existing media identity to limit provider pagination and look for missing
+previews. Explicit verification and deep rescans remain available.
+Adaptive Turbo retains its device, battery, provider and playback limits.
+There is no cache format migration or backend deployment.
+
+The signed workflow verifies upgrades over published stable 7.6.0 and exact
+signed Beta 41 run `46914676541`, artifact `15624599285`, archive digest
+`sha256:6fca5450d1c55a95840c12fa1a5907bab653334b8e7e84172abd4f1ab9264353`.
+Beta 41 passed signing and both of its upgrade checks. Release reported three
+obsolete profile expectations. Debug stopped during Robolectric fixture
+preparation. Beta 42 replaces those expectations and caches verified fixtures.
+Beta 42 phone acceptance is pending.
+
 ## ZEROCHILL 7.7 Beta 41 profile legacy UI retirement
 
 Continues owner-approved Beta 40 source `5fd67121450385a646713f021d81ba210c2de534` on PR #516,

@@ -27,8 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 65
     env:
-      APP_VERSION_NAME: '7.7.0-beta.41'
-      APP_VERSION_CODE: '7006941'
+      APP_VERSION_NAME: '7.7.0-beta.42'
+      APP_VERSION_CODE: '7006942'
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
       ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref }}
       ZEROCHILL_V7_TRAFFIC: 'true'
@@ -39,6 +39,7 @@ jobs:
       SOURCE_CONFIG_ENDPOINT: https://aavjpykssueavbseqdlf.supabase.co/functions/v1/app-config
       ANALYTICS_ENDPOINT: ''
       ANALYTICS_V2_ENDPOINT: ''
+      ROBOLECTRIC_FIXTURE_DIR: ${{ github.workspace }}/.robolectric-sdk-jars
     steps:
       - uses: actions/checkout@v6
         with:
@@ -61,27 +62,48 @@ jobs:
         with:
           gradle-version: '8.11.1'
           cache-provider: basic
+      - name: Restore verified Robolectric fixture cache
+        if: matrix.variant != 'signed'
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.ROBOLECTRIC_FIXTURE_DIR }}
+          key: robolectric-4.16-instrumented-api28-29-35-36-v1-${{ runner.os }}
       - name: Prepare the Robolectric Android fixtures
         if: matrix.variant != 'signed'
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/robolectric-sdk-jars"
-          cd "$RUNNER_TEMP/robolectric-sdk-jars"
+          mkdir -p "$ROBOLECTRIC_FIXTURE_DIR"
+          cd "$ROBOLECTRIC_FIXTURE_DIR"
           # Robolectric 4.16 fixtures for API 28, 29, 35 and 36.
-          # Resolve them before the test workers start, with bounded retries and checksum verification.
+          # Verify restored files and resolve missing/corrupt fixtures before test workers start.
           for version in 9-robolectric-4913185-2-i7 10-robolectric-5803371-i7 15-robolectric-13954326-i7 16-robolectric-13921718-i7; do
             jar="android-all-instrumented-$version.jar"
-            path="https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented/$version/$jar"
-            curl -fsSL --retry 4 --retry-all-errors --retry-max-time 120 --max-time 120 "$path.sha512" -o "$jar.sha512"
-            curl -fsSL --retry 4 --retry-all-errors --retry-max-time 120 --max-time 120 "$path" -o "$jar"
-            printf '%s  %s\n' "$(cat "$jar.sha512")" "$jar" | sha512sum --check
+            if test -s "$jar" && test -s "$jar.sha512" &&
+              printf '%s  %s\n' "$(cat "$jar.sha512")" "$jar" | sha512sum --check; then
+              continue
+            fi
+            rm -f "$jar" "$jar.sha512"
+            downloaded=false
+            for mirror in https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2; do
+              path="$mirror/org/robolectric/android-all-instrumented/$version/$jar"
+              if curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 --retry-max-time 90 --connect-timeout 15 --max-time 90 "$path.sha512" -o "$jar.sha512.tmp" &&
+                curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 --retry-max-time 90 --connect-timeout 15 --max-time 90 "$path" -o "$jar.tmp" &&
+                printf '%s  %s\n' "$(cat "$jar.sha512.tmp")" "$jar.tmp" | sha512sum --check; then
+                mv "$jar.sha512.tmp" "$jar.sha512"
+                mv "$jar.tmp" "$jar"
+                downloaded=true
+                break
+              fi
+              rm -f "$jar.sha512.tmp" "$jar.tmp"
+            done
+            test "$downloaded" = true
           done
       - name: Run focused UI and upgrade-related regressions
         if: matrix.variant != 'signed'
         env:
           TEST_VARIANT: ${{ matrix.variant }}
         run: |
-          export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Drobolectric.offline=true -Drobolectric.dependency.dir=$RUNNER_TEMP/robolectric-sdk-jars"
+          export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Drobolectric.offline=true -Drobolectric.dependency.dir=$ROBOLECTRIC_FIXTURE_DIR"
           case "$TEST_VARIANT" in
             debug) task=:app:testDebugUnitTest ;;
             release) task=:app:testReleaseUnitTest ;;
@@ -184,36 +206,36 @@ jobs:
             --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
             --source-sha "$ZEROCHILL_SOURCE_SHA" --source-branch "$ZEROCHILL_SOURCE_BRANCH" \
             --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" \
-            --previous-version 7.6.0 --previous-code 7006000 --approved-code 7006940 --output candidate/VALIDATION.json
+            --previous-version 7.6.0 --previous-code 7006000 --approved-code 7006941 --output candidate/VALIDATION.json
           cp "$RUNNER_TEMP/BUILD_LINEAGE.txt" candidate/
           (cd candidate && sha256sum *.apk > SHA256SUMS.txt)
           printf 'CANDIDATE_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$apk" >> "$GITHUB_ENV"
-      - name: Confirm the exact Beta 40 artifact
+      - name: Confirm the exact Beta 41 artifact
         if: matrix.variant == 'signed'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/Addy37/ZEROCHILL/actions/artifacts/15618999450 \
-            --jq '.workflow_run.id == 46907372373 and .workflow_run.head_sha == "5fd67121450385a646713f021d81ba210c2de534" and .digest == "sha256:f5dc16b4291aafd6498a3e89a00b2a8286f00b8aed7ba0ca2f3e134cae6dcb04" and (.expired | not)' |
+          gh api repos/Addy37/ZEROCHILL/actions/artifacts/15624599285 \
+            --jq '.workflow_run.id == 46914676541 and .workflow_run.head_sha == "380cd761fc6064797cb334efbfd739b4a131564e" and .digest == "sha256:6fca5450d1c55a95840c12fa1a5907bab653334b8e7e84172abd4f1ab9264353" and (.expired | not)' |
             grep -Fx true
       - uses: actions/download-artifact@v4
         if: matrix.variant == 'signed'
         with:
           repository: ${{ github.repository }}
-          run-id: '46907372373'
+          run-id: '46914676541'
           github-token: ${{ github.token }}
-          artifact-ids: '15618999450'
-          path: beta40
+          artifact-ids: '15624599285'
+          path: beta41
           merge-multiple: true
-      - name: Verify the Beta 40 upgrade baseline
+      - name: Verify the Beta 41 upgrade baseline
         if: matrix.variant == 'signed'
         run: |
           set -euo pipefail
-          test -s beta40/SHA256SUMS.txt
-          (cd beta40 && sha256sum -c SHA256SUMS.txt)
-          mapfile -t apks < <(find beta40 -maxdepth 1 -type f -name '*.apk')
+          test -s beta41/SHA256SUMS.txt
+          (cd beta41 && sha256sum -c SHA256SUMS.txt)
+          mapfile -t apks < <(find beta41 -maxdepth 1 -type f -name '*.apk')
           test "${#apks[@]}" -eq 1
-          printf 'BETA40_APK=%s/%s\n' "$GITHUB_WORKSPACE" "${apks[0]}" >> "$GITHUB_ENV"
+          printf 'BETA41_APK=%s/%s\n' "$GITHUB_WORKSPACE" "${apks[0]}" >> "$GITHUB_ENV"
       - name: Enable Android emulator acceleration
         if: matrix.variant == 'signed'
         run: |
@@ -234,7 +256,7 @@ jobs:
             if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 5))"; fi
           done
           exit 1
-      - name: Check installation over the signed 7.6.0 and Beta 40 APKs
+      - name: Check installation over the signed 7.6.0 and Beta 41 APKs
         if: matrix.variant == 'signed'
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
@@ -249,7 +271,7 @@ jobs:
             adb shell wm density 315
             python3 tools/verify_release_upgrade.py --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7006000 --disable-emulator-launcher --output upgrade-results/stable
             adb uninstall com.addy37.crazyshitunofficial
-            python3 tools/verify_release_upgrade.py --previous "$BETA40_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7006940 --disable-emulator-launcher --smart-cache-fixture --output upgrade-results/beta40
+            python3 tools/verify_release_upgrade.py --previous "$BETA41_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7006941 --disable-emulator-launcher --smart-cache-fixture --output upgrade-results/beta41
             python3 tools/capture_beta_ui_audit.py --output audit-results || touch audit-results/SMOKE_FAILED
       - name: Upload the signed phone-test beta
         if: matrix.variant == 'signed'

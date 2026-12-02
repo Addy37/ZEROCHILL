@@ -262,14 +262,26 @@ public class ProfileSharingEditorTest {
         assertEquals(Collections.singletonMap("accent_preset", choice.name().toLowerCase(java.util.Locale.ROOT)), styleChanges);
     }
 
-    @Test public void visibilitySaveSendsOnlyExplicitlyChangedFields() {
-        tapRow(editor, "Activity and mutual creators,");
-        tapText(menu(), "Save activity");
+    @Test public void legacyActivityCanOnlyBeRevokedWhenPreviouslyShared() throws Exception {
+        tapRow(editor, "Profile privacy,");
+        assertNull(findText(menu(), "Previously shared activity"));
+        ShadowDialog.getLatestDialog().onBackPressed();
+
+        profile.put("comment_count", 0).put("reaction_count", 5)
+                .put("share_mutual_creators", true);
+        editor.load(false);
+        tapRow(editor, "Profile privacy,");
+        tapRow(menu(), "Previously shared activity,");
+        assertNotNull(findText(menu(), "Stop sharing old activity"));
         assertNull(styleChanges);
-        tapRow(editor, "Activity and mutual creators,");
-        findText(menu(), "Mutual favorite creators").performClick();
-        tapText(menu(), "Save activity");
-        assertEquals(Collections.singletonMap("share_mutual_creators", true), styleChanges);
+        tapText(menu(), "Stop sharing old activity");
+        assertEquals(3, styleChanges.size());
+        assertEquals(Boolean.FALSE, styleChanges.get("show_comments"));
+        assertEquals(Boolean.FALSE, styleChanges.get("show_reactions"));
+        assertEquals(Boolean.FALSE, styleChanges.get("share_mutual_creators"));
+        assertFalse(styleChanges.containsKey("show_favorite_creators"));
+        assertNull(privacyChanges);
+        assertEquals(1, refreshes);
     }
 
     private void showCollections(List<MediaCollectionStore.Preview> groups) {

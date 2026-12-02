@@ -136,8 +136,17 @@ public final class SmartCacheActivity extends Activity {
         TextView coverageAction=action("View favorite details",this::showFavoriteCoverage);
         overview.addView(coverageAction,new LinearLayout.LayoutParams(-1,dp(48)));
         pauseAll = action("", () -> {
-            GalleryIndexWorker.setPaused(this, !SmartCachePolicy.enabled(this, SmartCachePolicy.PAUSED));
-            refresh();
+            if (io.isShutdown()) return;
+            boolean pause = !GalleryIndexWorker.paused(this);
+            pauseAll.setEnabled(false);
+            io.execute(() -> {
+                boolean saved = GalleryIndexWorker.setPaused(getApplicationContext(), pause);
+                runOnUiThread(() -> {
+                    if (isDestroyed()) return;
+                    if (!saved) Toast.makeText(this, "Could not save Smart Cache setting", Toast.LENGTH_SHORT).show();
+                    refresh();
+                });
+            });
         });
         pauseAll.setTextSize(22);
         pauseAll.setTooltipText("Pause or resume background preparation");
@@ -549,7 +558,7 @@ public final class SmartCacheActivity extends Activity {
     private void refresh() {
         if(showingSettings)return;
         boolean paused = SmartCachePolicy.enabled(this, SmartCachePolicy.PAUSED);
-        headline.setText(paused ? "Smart Cache paused" : "Smart Cache active");
+        headline.setText(paused ? "Smart Cache paused" : "Smart Cache");
         pauseAll.setText(paused ? "▶" : "Ⅱ");
         pauseAll.setEnabled(!stoppingAll);
         pauseAll.setContentDescription(paused ? "Resume Smart Cache" : "Pause Smart Cache");
@@ -605,11 +614,8 @@ public final class SmartCacheActivity extends Activity {
             int remaining=batch.pending+batch.running;
             String mode=batch.mode==SmartCacheBatch.Mode.CHECK?"Check for new content"
                     :batch.mode==SmartCacheBatch.Mode.VERIFY?"Verify and repair":"Deep rescan";
-            ArrayList<JSONObject> activeBatch=new ArrayList<>();
-            for(JSONObject task:tasks)if(batch.id.equals(task.optString("batchId"))&&GalleryIndexWorker.active(task))activeBatch.add(task);
-            String eta=batch.pending==0&&remaining>0?SmartCacheFeedback.summary(activeBatch,paused):"";
             String summary=SmartCachePresentation.batchSummary(batch.stopped,paused,remaining,batch.done,batch.total);
-            setTextIfChanged(batchStatus,mode+"\n"+summary+(eta.isEmpty()?"":"\n"+eta));
+            setTextIfChanged(batchStatus, mode + "\n" + summary);
             batchCancel.setVisibility(remaining>0&&!batch.stopped?View.VISIBLE:View.GONE);
             batchDetails.setOnClickListener(v->showScanDetails(batch,mode));
         }
@@ -645,12 +651,13 @@ public final class SmartCacheActivity extends Activity {
             }
         }
         adaptiveTitle.setText(adaptive.title);
-        adaptiveCount.setText(adaptive.limit>0?running+" / "+adaptive.limit:running+" active");
+        int activeWork = 0;
+        for (JSONObject task : active) if (GalleryIndexWorker.running(task)) activeWork++;
+        adaptiveCount.setText(running + " running · " + Math.max(0, active.size() - activeWork) + " queued");
         adaptiveSlots.setProgress(adaptive.limit>0?Math.min(1f,running/(float)adaptive.limit):0f,false);
         String detail = paused?"Preparation paused":active.isEmpty()?"No galleries currently preparing":
                 running==0&&!waiting.isEmpty()?waiting:adaptive.detail;
-        String feedback = SmartCacheFeedback.summary(active, paused);
-        setTextIfChanged(adaptiveDetail,feedback.isEmpty() ? detail : detail + "\n" + feedback);
+        setTextIfChanged(adaptiveDetail, detail);
         if(last.equals(version.toString()))return;
         // Do not move structural rows under a finger or during a fling.
         if(!last.isEmpty()&&(touching||android.os.SystemClock.uptimeMillis()-lastScrollAt<700))return;
@@ -929,7 +936,7 @@ public final class SmartCacheActivity extends Activity {
         }
         com.google.android.material.bottomsheet.BottomSheetDialog sheet=new com.google.android.material.bottomsheet.BottomSheetDialog(this);
         LinearLayout panel=sheetPanel(sheet,task.optString("title","Gallery"));
-        panel.addView(text(GalleryIndexWorker.displayStatus(this,task),13,muted,false));
+        panel.addView(text(GalleryIndexWorker.diagnostics(this, task),13,muted,false));
         for(int x=0;x<labels.size();x++){
             final int index=x;
             TextView row=action(labels.get(x),()->{sheet.dismiss();actions.get(index).run();});

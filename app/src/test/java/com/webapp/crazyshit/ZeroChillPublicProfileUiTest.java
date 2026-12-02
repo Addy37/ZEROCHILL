@@ -105,7 +105,7 @@ public class ZeroChillPublicProfileUiTest {
         assertNotNull(find(dialog.getWindow().getDecorView(), "CLOSE"));
     }
 
-    @Test public void featuredCreatorPreviewShowsThreeWhileViewAllShowsEveryCreator() throws Exception {
+    @Test public void legacyFeaturedCreatorsDoNotAppearOnPublicProfile() throws Exception {
         ZeroChillPublicProfileActivity activity = create();
         JSONArray rows = new JSONArray();
         for (int i = 0; i < 5; i++) rows.put(new JSONObject()
@@ -113,16 +113,14 @@ public class ZeroChillPublicProfileUiTest {
         render(activity, new ZeroChillSocialRepository.PublicProfile(profileJson("")
                 .put("featured_creators", rows), false));
         View root = activity.getWindow().getDecorView();
-        assertNotNull(find(root, "Creator 0"));
-        assertNotNull(find(root, "Creator 2"));
+        assertNull(find(root, "Creator 0"));
+        assertNull(find(root, "Creator 2"));
         assertNull(find(root, "Creator 3"));
-        View all = findDescription(root, "View all featured creators");
-        assertNotNull(all);
-        all.performClick();
-        assertNotNull(find(ShadowDialog.getLatestDialog().getWindow().getDecorView(), "Creator 4"));
+        assertNull(findDescription(root, "View all featured creators"));
+        assertNull(find(root, "Featured creators"));
     }
 
-    @Test public void memberStyleShowsFullMascotAndOnlyEnabledCounts() throws Exception {
+    @Test public void memberStyleKeepsMascotAndBadgesWithoutLegacyActivityTotals() throws Exception {
         ZeroChillPublicProfileActivity activity = create();
         render(activity, new ZeroChillSocialRepository.PublicProfile(profileJson("A member bio")
                 .put("avatar_preset", "lightning").put("accent_preset", "purple")
@@ -133,7 +131,8 @@ public class ZeroChillPublicProfileUiTest {
         assertNotNull(find(root, "Joined September 2026"));
         assertNotNull(find(root, "Founder"));
         assertNotNull(find(root, "Bug Hunter"));
-        assertNotNull(find(root, "0 comments  ·  12 favorite creators"));
+        assertNull(find(root, "0 comments  ·  12 favorite creators"));
+        assertNull(find(root, "12 favorite creators"));
         assertEquals(ProfilePresentation.highlight(AppearanceTheme.Accent.PURPLE.color),
                 ((TextView) find(root, "Send message")).getCurrentTextColor());
     }

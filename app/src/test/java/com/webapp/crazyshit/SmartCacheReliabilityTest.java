@@ -132,6 +132,158 @@ public class SmartCacheReliabilityTest {
         assertFalse(SmartCacheAutomation.manuallyExcluded(app,"fetching"));
     }
 
+    @Test public void manualPauseClosesAdmissionAndSurvivesRapidResumeWithAnActiveClaim() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        String key = "active";
+        String token = "token-active";
+        String session = BunkrGallerySessionStore.createCreator("Active", "", key);
+        JSONObject active = task(key, session, "Preparing thumbnails").put("items", 9)
+                .put("ready", 4).put("thumbnailOffset", 6).put("previewCheckpoint", true);
+        save(app, active);
+        java.util.Map<String, Integer> claims = org.robolectric.util.ReflectionHelpers.getStaticField(
+                GalleryIndexWorker.class, "LIVE_TOKENS");
+        java.util.Set<String> pausing = org.robolectric.util.ReflectionHelpers.getStaticField(
+                GalleryIndexWorker.class, "PAUSING_TOKENS");
+        int notificationId = GalleryIndexNotifications.foregroundId(java.util.UUID.randomUUID());
+        claims.put(token, notificationId);
+        try {
+            assertTrue(GalleryIndexWorker.running(active));
+            assertTrue(GalleryIndexWorker.claimed(active));
+            assertTrue(GalleryIndexWorker.setPaused(app, true));
+            assertTrue(GalleryIndexWorker.paused(app));
+            assertTrue(pausing.contains(token));
+            assertFalse(GalleryIndexWorker.enqueue(app, "new", session, "New", "new", "", "",
+                    List.of(), List.of(), List.of(), List.of()));
+            assertTrue(GalleryIndexWorker.reconcileQueue(app, java.util.Map.of(), "", 4, 1).isEmpty());
+            assertTrue(GalleryIndexWorker.setPaused(app, false));
+            // Resume does not undo the shutdown already requested from this execution.
+            assertTrue(pausing.contains(token));
+            assertEquals(6, GalleryIndexWorker.record(app, key).optInt("thumbnailOffset"));
+            assertEquals(token, GalleryIndexWorker.record(app, key).optString("token"));
+        } finally {
+            claims.remove(token);
+            pausing.remove(token);
+        }
+        assertFalse(GalleryIndexWorker.running(active));
+        assertFalse(GalleryIndexWorker.claimed(active));
+    }
+
+    @Test public void pauseAndRetryDeadlinesDoNotConsumeSlotsOrDiscardQueuedCheckpoints() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        long now = System.currentTimeMillis();
+        JSONObject retry = task("retry", "retry-session", "Waiting").put("retryCount", 2)
+                .put("retryAt", now + 600_000).put("retryReason", "Waiting to retry preparation")
+                .put("thumbnailOffset", 37).put("refreshCursor", "retained");
+        save(app, retry);
+        assertTrue(GalleryIndexWorker.setPaused(app, true));
+        assertTrue(GalleryIndexWorker.reconcileQueue(app, java.util.Map.of(), "", 1, now).isEmpty());
+        assertEquals("Preparation paused", GalleryIndexWorker.record(app, "retry").optString("detail"));
+        assertTrue(GalleryIndexWorker.setPaused(app, false));
+        assertTrue(GalleryIndexWorker.reconcileQueue(app, java.util.Map.of(), "", 1, now).isEmpty());
+        assertEquals(600_000, GalleryIndexWorker.nextDispatchDelay(app, now));
+        JSONObject resumed = GalleryIndexWorker.reconcileQueue(app, java.util.Map.of(), "", 1, now + 600_000).get(0);
+        assertEquals("token-retry", resumed.optString("token"));
+        assertEquals("retained", resumed.optString("refreshCursor"));
+        assertEquals(37, resumed.optInt("thumbnailOffset"));
+        assertEquals(2, resumed.optInt("retryCount"));
+    }
+
+    @Test public void repeatedCursorsRemainBoundedWhenTheQueueIsRestoredBetweenRuns() throws Exception {
+        JSONObject task = new JSONObject();
+        for (int i = 0; i < GalleryIndexQueue.MAX_EMPTY_BATCHES - 1; i++) {
+            assertFalse(SmartCacheStall.recordPage(task, 12, 12, "same", "same", false));
+            task = new JSONObject(task.toString()); // The next worker sees only the persisted record.
+        }
+        assertTrue(SmartCacheStall.recordPage(task, 12, 12, "same", "same", false));
+        assertFalse(SmartCacheStall.recordPage(task, 12, 13, "same", "different", false));
+        assertEquals(0, task.optInt("repeatedPages"));
+        assertTrue(SmartCacheStall.canRetry(SmartCacheAutomationPolicy.MAX_ATTEMPTS - 1));
+        assertFalse(SmartCacheStall.canRetry(SmartCacheAutomationPolicy.MAX_ATTEMPTS));
+    }
+
+    @Test public void manualWorkGetsTheNextSlotWhileAutomaticWorkRemainsQueued() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        SmartCachePolicy.set(app, SmartCacheAutomation.FAVORITES, true);
+        save(app, task("automatic", "auto-session", "Waiting").put("created", 1)
+                .put("automation", SmartCacheAutomation.FAVORITES));
+        save(app, task("manual", "manual-session", "Waiting").put("created", 2));
+        List<JSONObject> admitted = GalleryIndexWorker.reconcileQueue(app, java.util.Map.of(), "", 1, 100);
+        assertEquals(List.of("manual"), admitted.stream().map(v -> v.optString("key"))
+                .collect(java.util.stream.Collectors.toList()));
+        assertEquals("Waiting", GalleryIndexWorker.record(app, "automatic").optString("status"));
+    }
+
+    @Test public void queuedAndUnownedRecordsCannotKeepPreparationNotificationsActive() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        JSONObject waiting = task("waiting", "session", "Waiting").put("lane", 1);
+        JSONObject orphan = task("orphan", "session", "Fetching").put("lane", 0);
+        assertFalse(GalleryIndexWorker.running(waiting));
+        assertFalse(GalleryIndexWorker.running(orphan));
+        assertFalse(GalleryIndexNotifications.completion(waiting));
+        assertFalse(GalleryIndexNotifications.completion(task("stopped", "session", "Cancelled")));
+        assertTrue(GalleryIndexNotifications.completion(task("ready", "session", "Ready")));
+        android.app.NotificationManager manager = app.getSystemService(android.app.NotificationManager.class);
+        int abandoned = GalleryIndexNotifications.SUMMARY_ID + 1;
+        int working = GalleryIndexNotifications.foregroundId(java.util.UUID.randomUUID());
+        java.util.Map<String, Integer> claims = org.robolectric.util.ReflectionHelpers.getStaticField(
+                GalleryIndexWorker.class, "LIVE_TOKENS");
+        claims.put("working", working);
+        try {
+            manager.notify(abandoned, GalleryIndexNotifications.foreground(app, abandoned, "Orphan", "Fetching", 0, 0, 0).getNotification());
+            manager.notify(working, GalleryIndexNotifications.foreground(app, working, "Worker", "Fetching", 0, 0, 0).getNotification());
+            GalleryIndexNotifications.removeOrphans(app);
+            java.util.concurrent.ExecutorService notifications = org.robolectric.util.ReflectionHelpers.getStaticField(
+                    GalleryIndexNotifications.class, "IO");
+            notifications.submit(() -> {}).get(5, java.util.concurrent.TimeUnit.SECONDS);
+            assertArrayEquals(new int[]{working}, java.util.Arrays.stream(manager.getActiveNotifications())
+                    .mapToInt(android.service.notification.StatusBarNotification::getId).toArray());
+        } finally {
+            claims.remove("working");
+        }
+    }
+
+    @Test public void unlimitedClearsApplicationCapWaitButKeepsDeviceReserveAndExistingArtwork() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        NativeContentItem item = image("saved", "cover");
+        File artwork = PreparedGalleryThumbnails.file(app, item);
+        assertTrue(artwork.getParentFile().mkdirs());
+        byte[] jpeg;
+        try (java.io.InputStream input = getClass().getResourceAsStream("/social-media/orientation-6.jpg")) {
+            assertNotNull(input);
+            jpeg = input.readAllBytes();
+        }
+        Files.write(artwork.toPath(), jpeg);
+        assertTrue(PreparedGalleryThumbnails.present(app, item));
+        assertTrue(SmartCacheStorage.stillBlocked(app, "Smart Cache storage limit reached",
+                SmartCacheStorage.DEFAULT_LIMIT, 0, 0));
+        SmartCacheStorage.setLimit(app, SmartCacheStorage.LIMITS.length - 1);
+        assertFalse(SmartCacheStorage.stillBlocked(app, "Smart Cache storage limit reached",
+                SmartCacheStorage.DEFAULT_LIMIT, 0, 0));
+        assertTrue(SmartCacheStorage.stillBlocked(app, "Device storage reserve reached", 0, 0,
+                app.getNoBackupFilesDir().getUsableSpace()));
+        assertArrayEquals(jpeg, Files.readAllBytes(artwork.toPath()));
+        assertFalse(PreparedGalleryThumbnails.present(app, image("missing", "cover")));
+    }
+
+    @Test public void playbackReducesParallelPreparationAndGivesForegroundPagingTheNextTurn() throws Exception {
+        assertEquals(2, SmartCacheAdaptivePolicy.safetyLimit(12, true, true, 0, false, false));
+        assertEquals(1, GalleryIndexQueue.previewSlots(true, true, 0));
+        assertEquals(1500, GalleryIndexQueue.pagePause(true, true, 0));
+        BunkrGallerySessionStore.PageAccess access = new BunkrGallerySessionStore.PageAccess();
+        access.acquireForeground();
+        try {
+            assertFalse(access.tryAcquireBackground());
+        } finally {
+            access.release();
+        }
+        assertTrue(access.tryAcquireBackground());
+        access.release();
+    }
+
+    private static void save(Context app, JSONObject record) {
+        assertTrue(GalleryIndexWorker.preferences(app).edit().putString(record.optString("key"), record.toString()).commit());
+    }
+
     private static JSONObject task(String key, String session, String status) throws Exception {
         return new JSONObject().put("key", key).put("session", session).put("status", status)
                 .put("query", key).put("title", key).put("token", "token-" + key);

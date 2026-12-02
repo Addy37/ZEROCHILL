@@ -62,6 +62,14 @@ final class SmartCacheStorage {
         return "";
     }
 
+    static boolean stillBlocked(Context context, String reason, long oldLimit, long oldUsed, long oldFree) {
+        if ("Smart Cache storage limit reached".equals(reason)) {
+            long current = limit(context);
+            return current > 0 && current <= oldLimit && used(context) >= oldUsed;
+        }
+        return context.getNoBackupFilesDir().getUsableSpace() <= Math.max(RESERVE, oldFree);
+    }
+
     static boolean belowDeviceReserve(Context context) {
         return context.getNoBackupFilesDir().getUsableSpace() < RESERVE;
     }

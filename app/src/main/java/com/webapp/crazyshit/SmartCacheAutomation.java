@@ -33,7 +33,7 @@ public final class SmartCacheAutomation extends Worker {
     // Existing workers already evaluate admission at page/preview boundaries.
     // Detect an increased capacity there, even if a power broadcast was missed.
     static void observeCapacity(Context context,int limit){
-        if(!any(context))return;
+        if (!any(context) || GalleryIndexWorker.paused(context)) return;
         int previous=observedCapacity.getAndSet(limit);
         if(GalleryIndexQueue.capacityIncreased(previous,limit))kick(context);
     }
@@ -43,7 +43,7 @@ public final class SmartCacheAutomation extends Worker {
     // Coalesce bursts from sync, workers and power changes. Periodic WorkManager is the process-death fallback.
     static void kick(Context c){
         Context app=c.getApplicationContext();
-        if(!any(app))return;
+        if (!any(app) || GalleryIndexWorker.paused(app)) return;
         synchronized(REFILL_LOCK){
             if(pending!=null&&!pending.isDone())return;
             pending=REFILL.schedule(()->{
@@ -101,7 +101,8 @@ public final class SmartCacheAutomation extends Worker {
         android.os.PowerManager power=app.getSystemService(android.os.PowerManager.class);
         if(power!=null&&android.os.Build.VERSION.SDK_INT>=29)
             try{power.addThermalStatusListener(status->{GalleryIndexScheduler.kick(app);kick(app);});}catch(RuntimeException ignored){}
-        GalleryIndexScheduler.kick(app);
+        GalleryIndexNotifications.removeOrphans(app);
+        GalleryIndexScheduler.queueChanged(app);
         SmartCacheBatch.resumePending(app);
         schedule(app,false);kick(app);
     }
@@ -118,23 +119,36 @@ public final class SmartCacheAutomation extends Worker {
     static boolean manuallyExcluded(Context c, String key) {
         return c.getSharedPreferences(SUPPRESS, 0).getLong(scoped(c, key), 0) == Long.MAX_VALUE;
     }
-    static void schedule(Context c,boolean immediate) {
+    static void schedule(Context c, boolean immediate) {
+        Context app = c.getApplicationContext();
+        REFILL.execute(() -> updateSchedule(app, immediate));
+    }
+
+    private static synchronized void updateSchedule(Context c, boolean immediate) {
         try {
-            if (!immediate && !any(c)) return;
             WorkManager wm=WorkManager.getInstance(c.getApplicationContext());
-            if (!any(c)) { wm.cancelUniqueWork(WORK); wm.cancelUniqueWork(ONCE); wm.cancelUniqueWork(IDLE); wm.cancelUniqueWork(RETRY); return; }
+            wm.cancelUniqueWork(IDLE); // Retire the redundant second periodic wakeup.
+            if (!any(c) || GalleryIndexWorker.paused(c)) {
+                synchronized (REFILL_LOCK) {
+                    if (pending != null) pending.cancel(false);
+                    pending = null;
+                }
+                wm.cancelUniqueWork(WORK).getResult().get(10, TimeUnit.SECONDS);
+                wm.cancelUniqueWork(ONCE).getResult().get(10, TimeUnit.SECONDS);
+                wm.cancelUniqueWork(RETRY).getResult().get(10, TimeUnit.SECONDS);
+                scheduledRetry = 0;
+                return;
+            }
             Constraints constraints=new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED)
                     .setRequiresBatteryNotLow(true).build();
             wm.enqueueUniquePeriodicWork(WORK,ExistingPeriodicWorkPolicy.KEEP,
                     new PeriodicWorkRequest.Builder(SmartCacheAutomation.class,6,TimeUnit.HOURS).setConstraints(constraints).build());
-            Constraints idle=new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED)
-                    .setRequiresBatteryNotLow(true).setRequiresCharging(true).setRequiresDeviceIdle(true).build();
-            wm.enqueueUniquePeriodicWork(IDLE,ExistingPeriodicWorkPolicy.KEEP,
-                    new PeriodicWorkRequest.Builder(SmartCacheAutomation.class,6,TimeUnit.HOURS).setConstraints(idle).build());
             if(immediate)kick(c);
             if (immediate) wm.enqueueUniqueWork(ONCE,ExistingWorkPolicy.KEEP,
                     new OneTimeWorkRequest.Builder(SmartCacheAutomation.class).setConstraints(constraints).build());
-        } catch (RuntimeException ignored) {}
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (Exception ignored) {}
     }
     static void clearRecent(Context c) { c.getSharedPreferences(VISITS,0).edit().clear().apply(); }
     private static boolean known(String p) {
@@ -174,7 +188,7 @@ public final class SmartCacheAutomation extends Worker {
     private static long scheduledRetry;
 
     private static void scheduleRetry(Context context, long retryAt, long now) {
-        if (retryAt <= now || retryAt == Long.MAX_VALUE || scheduledRetry == retryAt) return;
+        if (GalleryIndexWorker.paused(context) || retryAt <= now || retryAt == Long.MAX_VALUE || scheduledRetry == retryAt) return;
         try {
             WorkManager.getInstance(context).enqueueUniqueWork(RETRY, ExistingWorkPolicy.REPLACE,
                     new OneTimeWorkRequest.Builder(SmartCacheAutomation.class)
@@ -256,8 +270,8 @@ public final class SmartCacheAutomation extends Worker {
         long nextRetry = Long.MAX_VALUE;
         for (String key : keys) {
             JSONObject task = byKey.get(key);
-            if (task != null && !task.optBoolean("retriesExhausted") && !suppressed(c, key, now)
-                    && task.optLong("retryAt") > now) nextRetry = Math.min(nextRetry, task.optLong("retryAt"));
+            if (task != null && !GalleryIndexWorker.active(task) && !task.optBoolean("retriesExhausted")
+                    && !task.optBoolean("unsupported") && !suppressed(c, key, now) && task.optLong("retryAt") > now) nextRetry = Math.min(nextRetry, task.optLong("retryAt"));
         }
         scheduleRetry(c, nextRetry, now);
         // Admit new favorites first. A repeatedly failing source cannot hold the front of the queue.

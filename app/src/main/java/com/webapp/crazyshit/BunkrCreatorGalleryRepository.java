@@ -109,6 +109,15 @@ final class BunkrCreatorGalleryRepository {
             List<String> names, List<String> urls, List<String> images, List<String> aliases,
             String priorCursor, boolean deep, java.util.function.BooleanSupplier allowed)
             throws IOException {
+        return fetchReconcilePage(context, query, profile, title, names, urls, images, aliases,
+                priorCursor, deep, allowed, java.util.Collections.emptySet());
+    }
+
+    ReconcileBatch fetchReconcilePage(Context context, String query, String profile, String title,
+            List<String> names, List<String> urls, List<String> images, List<String> aliases,
+            String priorCursor, boolean deep, java.util.function.BooleanSupplier allowed,
+            Set<String> knownMedia)
+            throws IOException {
         String cleanQuery = query == null ? "" : query.trim();
         if (cleanQuery.isEmpty()) throw new IOException("Creator name was missing");
         if (allowed != null && !allowed.getAsBoolean())
@@ -132,6 +141,11 @@ final class BunkrCreatorGalleryRepository {
         }
         state.deepSweep = deep;
         state.reconcileSweep = true;
+        // A completed CHECK may stop each source at its first fully known page. This is
+        // intentionally separate from loadedMediaUrls: processed items still reach the caller
+        // so changed metadata can be reconciled against the durable gallery.
+        state.knownMedia = !deep && !state.indexIncomplete && knownMedia != null
+                ? knownMedia : java.util.Collections.emptySet();
         state.sweepSources = sources;
         List<PawchiveRepository.Creator> paw = pawchiveProfiles(profile, title, urls);
         // The normal merged batch is already bounded by provider page counts and its media budget.
@@ -374,15 +388,15 @@ final class BunkrCreatorGalleryRepository {
                 PawchiveRepository.GalleryPage page = new PawchiveRepository().galleryPage(paw, state.pawOffset);
                 for (NativeContentItem item : page.items)
                     if (item != null && !item.url.isEmpty() && state.loadedMediaUrls.add(item.url)) items.add(item);
+                state.indexIncomplete |= page.unresolvedDetails;
                 state.pawOffset += PawchiveRepository.PAGE_SIZE;
-                state.pawFinished = !page.hasMore;
-                if (state.reconcileSweep && page.hasMore
+                state.pawFinished = !page.hasMore || knownFrontier(state, page.items);
+                if (state.reconcileSweep && !state.pawFinished && page.hasMore
                         && state.pawOffset / PawchiveRepository.PAGE_SIZE >= MAX_SWEEP_PAGES_PER_PROFILE) {
                     state.pawFinished = true;
                     state.indexIncomplete = true;
                     state.coverageLimited = true;
                 }
-                state.indexIncomplete |= page.unresolvedDetails;
                 if (state.pawFinished && current + 1 < profiles.size()) {
                     state.pawProfile = profiles.get(current + 1).profileUrl();
                     state.pawOffset = 0;
@@ -437,15 +451,15 @@ final class BunkrCreatorGalleryRepository {
                     if (item != null && !item.url.isEmpty() && state.loadedMediaUrls.add(item.url))
                         result.add(item);
                 }
+                state.indexIncomplete |= page.unresolvedDetails;
                 state.pawOffset += PawchiveRepository.PAGE_SIZE;
-                state.pawFinished = !page.hasMore;
-                if (state.reconcileSweep && page.hasMore
+                state.pawFinished = !page.hasMore || knownFrontier(state, page.items);
+                if (state.reconcileSweep && !state.pawFinished && page.hasMore
                         && state.pawOffset / PawchiveRepository.PAGE_SIZE >= MAX_SWEEP_PAGES_PER_PROFILE) {
                     state.pawFinished = true;
                     state.indexIncomplete = true;
                     state.coverageLimited = true;
                 }
-                state.indexIncomplete |= page.unresolvedDetails;
                 if (listener != null && !result.isEmpty()) listener.onItems(new ArrayList<>(result));
             } catch (IOException failure) {
                 pawFailure = failure;
@@ -932,13 +946,15 @@ final class BunkrCreatorGalleryRepository {
             if (state.loadedMediaUrls.size() >= MAX_MEDIA_ITEMS) break;
         }
         page.cursor.duplicatePages = duplicatePages(page.cursor.duplicatePages, added);
-        if ((state.reconcileSweep || page.cursor.duplicatePages <= MAX_DUPLICATE_PAGES)
+        if (!knownFrontier(state, page.items)
+                && (state.reconcileSweep || page.cursor.duplicatePages <= MAX_DUPLICATE_PAGES)
                 && state.loadedMediaUrls.size() < MAX_MEDIA_ITEMS
                 && (!state.reconcileSweep || page.cursor.nextPage < MAX_SWEEP_PAGES_PER_PROFILE)) {
             page.cursor.failures = 0;
             page.cursor.nextPage++;
             state.pending.addLast(page.cursor);
-        } else if (state.reconcileSweep && page.cursor.nextPage >= MAX_SWEEP_PAGES_PER_PROFILE) {
+        } else if (state.reconcileSweep && !knownFrontier(state, page.items)
+                && page.cursor.nextPage >= MAX_SWEEP_PAGES_PER_PROFILE) {
             state.indexIncomplete = true;
             state.coverageLimited = true;
         }
@@ -946,6 +962,18 @@ final class BunkrCreatorGalleryRepository {
 
     private static int duplicatePages(int previous, int added) {
         return added == 0 ? previous + 1 : 0;
+    }
+
+    private static boolean knownFrontier(State state, List<NativeContentItem> items) {
+        if (!state.reconcileSweep || state.deepSweep || state.indexIncomplete
+                || state.knownMedia.isEmpty() || items == null || items.isEmpty()) return false;
+        boolean sawMedia = false;
+        for (NativeContentItem item : items) {
+            if (item == null || item.url == null || item.url.isEmpty()) continue;
+            sawMedia = true;
+            if (!state.knownMedia.contains(item.url)) return false;
+        }
+        return sawMedia;
     }
 
     private void retry(State state, AlbumCursor cursor) {
@@ -1010,13 +1038,14 @@ final class BunkrCreatorGalleryRepository {
             if (state.loadedMediaUrls.size() >= MAX_MEDIA_ITEMS) break;
         }
         page.cursor.duplicatePages = duplicatePages(page.cursor.duplicatePages, added);
-        if ((state.reconcileSweep || page.cursor.duplicatePages <= MAX_DUPLICATE_PAGES)
+        boolean frontier = knownFrontier(state, media.items);
+        if (!frontier && (state.reconcileSweep || page.cursor.duplicatePages <= MAX_DUPLICATE_PAGES)
                 && media.hasNext && state.loadedMediaUrls.size() < MAX_MEDIA_ITEMS &&
                 page.cursor.nextPage < MAX_FAPELLO_PAGES) {
             page.cursor.failures = 0;
             page.cursor.nextPage++;
             state.fapelloPending.addLast(page.cursor);
-        } else if (media.hasNext) {
+        } else if (media.hasNext && !frontier) {
             // The provider still reports more content: the cap or duplicate-page guard stopped us.
             state.indexIncomplete = true;
             if (page.cursor.nextPage >= MAX_FAPELLO_PAGES || state.loadedMediaUrls.size() >= MAX_MEDIA_ITEMS)
@@ -1073,14 +1102,16 @@ final class BunkrCreatorGalleryRepository {
             if (state.loadedMediaUrls.size() >= MAX_MEDIA_ITEMS) break;
         }
         page.cursor.duplicatePages = duplicatePages(page.cursor.duplicatePages, added);
-        if ((state.reconcileSweep || page.cursor.duplicatePages <= MAX_DUPLICATE_PAGES)
+        if (!knownFrontier(state, page.items)
+                && (state.reconcileSweep || page.cursor.duplicatePages <= MAX_DUPLICATE_PAGES)
                 && page.items.size() >= ONLYHAVEN_PAGE_SIZE &&
                 state.loadedMediaUrls.size() < MAX_MEDIA_ITEMS
                 && (!state.reconcileSweep || page.cursor.nextPage < MAX_SWEEP_PAGES_PER_PROFILE)) {
             page.cursor.failures = 0;
             page.cursor.nextPage++;
             state.onlyHavenPending.addLast(page.cursor);
-        } else if (state.reconcileSweep && page.items.size() >= ONLYHAVEN_PAGE_SIZE
+        } else if (state.reconcileSweep && !knownFrontier(state, page.items)
+                && page.items.size() >= ONLYHAVEN_PAGE_SIZE
                 && page.cursor.nextPage >= MAX_SWEEP_PAGES_PER_PROFILE) {
             state.indexIncomplete = true;
             state.coverageLimited = true;
@@ -1112,13 +1143,14 @@ final class BunkrCreatorGalleryRepository {
             destination.add(item);
             if (state.loadedMediaUrls.size() >= MAX_MEDIA_ITEMS) break;
         }
-        if (page.items.size() >= WIKIFEET_PAGE_SIZE &&
+        if (!knownFrontier(state, page.items) && page.items.size() >= WIKIFEET_PAGE_SIZE &&
                 state.loadedMediaUrls.size() < MAX_MEDIA_ITEMS
                 && (!state.reconcileSweep || page.cursor.nextPage < MAX_SWEEP_PAGES_PER_PROFILE)) {
             page.cursor.failures = 0;
             page.cursor.nextPage++;
             state.wikiFeetPending.addLast(page.cursor);
-        } else if (state.reconcileSweep && page.items.size() >= WIKIFEET_PAGE_SIZE
+        } else if (state.reconcileSweep && !knownFrontier(state, page.items)
+                && page.items.size() >= WIKIFEET_PAGE_SIZE
                 && page.cursor.nextPage >= MAX_SWEEP_PAGES_PER_PROFILE) {
             state.indexIncomplete = true;
             state.coverageLimited = true;
@@ -1587,6 +1619,7 @@ final class BunkrCreatorGalleryRepository {
         final Set<String> wikiFeetProfileUrls = new HashSet<>();
         final Set<String> onlyHavenProfileUrls = new HashSet<>();
         final Set<String> loadedMediaUrls = new HashSet<>();
+        Set<String> knownMedia = java.util.Collections.emptySet();
         String pawProfile = "";
         int pawOffset;
         boolean pawFinished;

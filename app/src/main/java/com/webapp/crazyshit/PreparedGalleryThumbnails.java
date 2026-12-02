@@ -112,7 +112,12 @@ final class PreparedGalleryThumbnails {
         }
     }
 
-    private static boolean completeJpeg(File file) {
+    /** Fast existence and boundary check during ordinary refresh. Explicit verification decodes the image. */
+    static boolean present(Context context, NativeContentItem item) {
+        return eligible(item) && hasJpegBoundaries(file(context, item));
+    }
+
+    private static boolean hasJpegBoundaries(File file) {
         long length = file.length();
         if (length < 4 || length > 8L * 1024 * 1024) return false;
         try (RandomAccessFile input = new RandomAccessFile(file, "r")) {
@@ -120,6 +125,11 @@ final class PreparedGalleryThumbnails {
             input.seek(length - 2);
             if (input.readUnsignedByte() != 0xff || input.readUnsignedByte() != 0xd9) return false;
         } catch (IOException error) { return false; }
+        return true;
+    }
+
+    private static boolean completeJpeg(File file) {
+        if (!hasJpegBoundaries(file)) return false;
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
         BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
