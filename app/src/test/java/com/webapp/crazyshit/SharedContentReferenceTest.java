@@ -58,6 +58,22 @@ public class SharedContentReferenceTest {
                 "https://cdn.cr/file.webp"), SharedContentReference.Kind.VIDEO);
     }
 
+    @Test public void onlyHavenKeepsStableMediaKeysAndRejectsUnrelatedOrSignedArtwork() {
+        String profile = "https://cum.st/creators/fansly/42";
+        String videoUrl = "https://cdn.cum.st/media/fixtureVideo/original.mp4";
+        String thumbnail = "https://img.cum.st/thumbnail/fixtureVideo/preview.webp";
+        NativeContentItem video = new NativeContentItem("media", "A title", videoUrl, thumbnail,
+                "", profile, "", "", "Creator");
+        SharedContentReference sharedVideo = roundTrip(video, SharedContentReference.Kind.VIDEO);
+        assertEquals(videoUrl, sharedVideo.externalUrl());
+        assertEquals(thumbnail, sharedVideo.thumbnail);
+        assertEquals("Creator", sharedVideo.creator);
+        String photo = "https://cdn.cum.st/media/fixturePhoto/original.jpg";
+        assertEquals("", SharedContentReference.fromItem(item("media", videoUrl, photo)).thumbnail);
+        assertNull(SharedContentReference.fromItem(item("media", videoUrl + "?token=private", thumbnail)));
+        assertEquals(photo, roundTrip(item("image", photo, photo), SharedContentReference.Kind.PHOTO).externalUrl());
+    }
+
     @Test public void likedHistoryAndWatchLaterUsePersistedMetadataAndLegacyFallback() {
         NativeContentItem saved = item("media", "https://efukt.com/watch/clip/",
                 "https://efukt.com/clip.jpg");

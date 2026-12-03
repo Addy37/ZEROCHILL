@@ -583,7 +583,7 @@ final class OnlyHavenRepository {
                             "",
                             creator.url,
                             "",
-                            creator.service + " · OnlyHaven"
+                            creator.service + " · OnlyHaven", creator.name
                     );
                     items.putIfAbsent(candidate, item);
                 }
@@ -891,7 +891,7 @@ final class OnlyHavenRepository {
                 "OnlyHaven",
                 creator.url,
                 "",
-                creator.service + " · OnlyHaven"
+                creator.service + " · OnlyHaven", creator.name
         );
         items.putIfAbsent(url, item);
     }
@@ -1078,6 +1078,30 @@ final class OnlyHavenRepository {
         } catch (Exception ignored) {
             return value;
         }
+    }
+
+    /** Public storage keys returned by the directory API can identify a photo or clip directly. */
+    static boolean isShareableMedia(String url, boolean video) {
+        if (url == null || !url.matches("https://(?:cdn[.]cum[.]st/media|(?:www[.])?cum[.]st/data)/[^?#]+")) {
+            return false;
+        }
+        return video ? url.toLowerCase(Locale.ROOT).matches(".*[.](mp4|webm|m4v)$")
+                : isDirectImageUrl(url);
+    }
+
+    static String shareArtwork(NativeContentItem item) {
+        if (!item.isVideo()) return item.imageUrl;
+        // Older listings could use an adjacent photo as the video artwork.
+        String[] path = item.url.split("/");
+        if (path.length < 6 || !"media".equals(path[3])) return "";
+        return item.imageUrl.equals("https://img.cum.st/thumbnail/" + path[4] + "/preview.webp")
+                ? item.imageUrl : "";
+    }
+
+    CrazyShitRepository.StreamInfo resolveSharedMedia(String url, boolean video, String title) {
+        SourceConfig.OnlyHaven source = config();
+        if (!source.enabled || !isShareableMedia(url, video)) return null;
+        return new CrazyShitRepository.StreamInfo(url, url, title, source.baseUrl);
     }
 
     static boolean isShareableProfile(String url) {

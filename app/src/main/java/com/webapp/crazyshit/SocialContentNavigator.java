@@ -170,6 +170,10 @@ final class SocialContentNavigator {
             SharedContentReference reference) throws Exception {
         if (reference.source.equals("pawchive"))
             return new PawchiveRepository().resolveSharedAttachment(reference);
+        boolean video = reference.kind == SharedContentReference.Kind.VIDEO;
+        if (reference.source.equals("onlyhaven") && OnlyHavenRepository.isShareableMedia(reference.url, video)) {
+            return new OnlyHavenRepository().resolveSharedMedia(reference.url, video, reference.title);
+        }
         if (reference.kind == SharedContentReference.Kind.PHOTO && reference.source.equals("erome")) {
             String album = EromeRepository.canonicalAlbum(reference.url);
             for (NativeContentItem item : new EromeRepository().fetchAlbum(activity, album)) {

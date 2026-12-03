@@ -56,6 +56,8 @@ final class SharedContentReference {
         }
         String poster = EromeRepository.isAlbumUrl(page) ? EromeRepository.gridArtwork(item) : item.imageUrl;
         if (poster.isEmpty()) poster = item.imageUrl;
+        if (OnlyHavenRepository.isShareableMedia(page, kind == Kind.VIDEO))
+            poster = OnlyHavenRepository.shareArtwork(item);
         String creator = item.uploader.startsWith("https://") ? item.searchQuery : item.uploader;
         if (creator.isEmpty() && kind == Kind.CREATOR) creator = item.title;
         return provider(kind, page, item.title, poster, creator);
@@ -222,9 +224,10 @@ final class SharedContentReference {
             if (OnlyHavenRepository.isShareableProfile(url)) return "onlyhaven";
             return "";
         }
+        if ((kind == Kind.VIDEO || kind == Kind.PHOTO)
+                && OnlyHavenRepository.isShareableMedia(url, kind == Kind.VIDEO)) return "onlyhaven";
         if (kind == Kind.PHOTO) {
             if (FapelloRepository.isPostUrl(url) || FapelloRepository.isPublicPhotoUrl(url)) return "fapello";
-            if (OnlyHavenRepository.isDirectImageUrl(url)) return "onlyhaven";
             if (WikiFeetRepository.isXPageUrl(url)) return "wikifeetx";
         }
         if (kind == Kind.VIDEO) {
