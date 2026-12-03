@@ -947,9 +947,16 @@ final class UnifiedVideoController {
     }
 
     private void sharePage() {
-        NativeContentItem item = new NativeContentItem(NativeContentItem.KIND_MEDIA,
+        ShitTokShareSheet.share(activity, shareItem(), shareStream());
+    }
+
+    private NativeContentItem shareItem() {
+        return new NativeContentItem(NativeContentItem.KIND_MEDIA,
                 title, pageUrl, posterUrl, views, uploader, comments);
-        ShitTokShareSheet.share(activity, item);
+    }
+
+    private CrazyShitRepository.StreamInfo shareStream() {
+        return new CrazyShitRepository.StreamInfo(mediaUrl, pageUrl, title, mediaReferer);
     }
 
     private void showPlayerMenu() {
@@ -962,12 +969,6 @@ final class UnifiedVideoController {
                 "Comments",
                 "Read and reply without leaving the video",
                 this::openComments
-        ));
-        actions.add(VideoActionSheet.action(
-                R.drawable.ic_action_share,
-                "Share",
-                "Send the video page",
-                this::sharePage
         ));
         actions.add(VideoActionSheet.action(
                 R.drawable.ic_more_website,
@@ -990,9 +991,8 @@ final class UnifiedVideoController {
             ));
         }
 
-        VideoActionSheet.show(
-                activity,
-                title,
+        ShitTokShareSheet.share(
+                activity, shareItem(), shareStream(),
                 VideoActionSheet.section(
                         "PLAYBACK",
                         VideoActionSheet.action(

@@ -108,6 +108,46 @@ public class SharedContentNavigationTest {
         }
     }
 
+    @Test public void shitShowPermalinkResolvesInRecipientGalleryAndKeepsHeaders() {
+        Activity host = Robolectric.buildActivity(FocusedActivity.class).setup().get();
+        SocialContentNavigator.Session session = SocialContentNavigator.session;
+        SocialContentNavigator.Resolver resolver = SocialContentNavigator.resolver;
+        java.util.concurrent.Executor executor = SocialContentNavigator.executor;
+        String url = "https://www.crazyshit.com/shitshow/sample-story/";
+        String media = "https://stream.example/story.m3u8";
+        String referer = "https://crazyshit.com/shitshow/sample-story/";
+        SharedContentReference reference = reference("media", url);
+        String id = null;
+        try {
+            SocialContentNavigator.session = activity -> "recipient";
+            SocialContentNavigator.executor = Runnable::run;
+            SocialContentNavigator.resolver = (activity, page, cached) -> {
+                assertEquals(url, page);
+                return new CrazyShitRepository.StreamInfo(media, page, "Story", referer);
+            };
+            SocialContentNavigator.openSharedContent(host, reference, null, "story-message");
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            Intent intent = Shadows.shadowOf(host).getNextStartedActivity();
+            assertNotNull(intent);
+            assertEquals(BunkrGalleryActivity.class.getName(), intent.getComponent().getClassName());
+            assertEquals("recipient", intent.getStringExtra(ProfileMediaViewer.ACCOUNT));
+            id = intent.getStringExtra(BunkrGalleryActivity.EXTRA_SESSION_ID);
+            BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.snapshot(id);
+            assertEquals(media, snapshot.resolvedUrls.get(url));
+            assertEquals(referer, snapshot.videoReferers.get(url));
+        } finally {
+            if (id != null) BunkrGallerySessionStore.discardProfile(id);
+            SocialContentNavigator.session = session;
+            SocialContentNavigator.resolver = resolver;
+            SocialContentNavigator.executor = executor;
+            host.finish();
+        }
+    }
+
+    public static class FocusedActivity extends Activity {
+        @Override public boolean hasWindowFocus() { return true; }
+    }
+
     private static void assertGallery(Activity host, String kind, String url, String source) {
         Intent intent = SocialContentNavigator.sharedDestination(host, reference(kind, url));
         assertEquals(NativeFeedBrowserActivity.class.getName(), intent.getComponent().getClassName());

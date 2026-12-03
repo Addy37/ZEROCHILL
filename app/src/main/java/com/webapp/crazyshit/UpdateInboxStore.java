@@ -34,28 +34,74 @@ final class UpdateInboxStore {
     private UpdateInboxStore() {
     }
 
-    static void record(Context context, List<NotificationCoordinator.SourceAlert> alerts) {
+    /** Returns only newly persisted content, so system alerts cannot announce rejected items. */
+    static List<NotificationCoordinator.SourceAlert> record(Context context,
+            List<NotificationCoordinator.SourceAlert> alerts) {
         if (context == null || alerts == null || alerts.isEmpty()
-                || !ZeroChillNotificationPreferences.cached(context).creatorUpdates) return;
+                || !ZeroChillNotificationPreferences.cached(context).creatorUpdates) return Collections.emptyList();
         synchronized (LOCK) {
             ArrayList<Entry> incoming = buildEntries(context.getApplicationContext(), alerts);
             CleanupState cleanup = new CleanupState(context);
             incoming.removeIf(cleanup::contains);
             for (Entry entry : incoming) {
-                entry.children.removeIf(child -> cleanup.fingerprints.contains("|item:" + child.id));
+                entry.children.removeIf(child -> cleanup.fingerprints.contains("|item:" + child.id)
+                        || cleanup.fingerprints.contains("|route:" + CreatorUpdateIdentity.canonical(child.item.url)));
                 entry.refreshCreatorState();
             }
             incoming.removeIf(entry -> CATEGORY_ONLYFAP.equals(entry.category) && entry.children.isEmpty());
-            if (incoming.isEmpty()) return;
+            if (incoming.isEmpty()) return Collections.emptyList();
 
             ArrayList<Entry> existing = readLocked(context);
             pruneNonFavoriteContent(context, existing);
+            LinkedHashSet<String> storedItems = new LinkedHashSet<>();
+            LinkedHashSet<String> storedRoutes = new LinkedHashSet<>();
+            for (Entry entry : existing) if (CATEGORY_ONLYFAP.equals(entry.category))
+                for (CreatorItem child : entry.children) {
+                    storedItems.add(child.id);
+                    storedRoutes.add(CreatorUpdateIdentity.canonical(child.item.url));
+                }
+            LinkedHashSet<String> acceptedItems = new LinkedHashSet<>();
+            LinkedHashSet<String> acceptedRoutes = new LinkedHashSet<>();
+            for (Entry entry : incoming) {
+                entry.children.removeIf(child -> storedItems.contains(child.id)
+                        || storedRoutes.contains(CreatorUpdateIdentity.canonical(child.item.url))
+                        || !acceptedItems.add(child.id)
+                        || !acceptedRoutes.add(CreatorUpdateIdentity.canonical(child.item.url)));
+                entry.refreshCreatorState();
+            }
+            incoming.removeIf(entry -> entry.children.isEmpty());
+            if (incoming.isEmpty()) return Collections.emptyList();
+            List<NotificationCoordinator.SourceAlert> accepted = acceptedAlerts(incoming);
             ArrayList<Entry> combined = new ArrayList<>(incoming);
             combined.addAll(existing);
             mergeCreatorHistory(combined);
             dedupeAndTrim(combined);
-            writeLocked(context, combined);
+            if (!writeLockedCommitted(context, combined)) throw new PersistenceException();
+            LinkedHashSet<String> persisted = new LinkedHashSet<>();
+            for (Entry entry : combined) for (CreatorItem child : entry.children)
+                persisted.add(CreatorUpdateIdentity.canonical(child.item.url));
+            for (NotificationCoordinator.SourceAlert alert : accepted)
+                alert.items.removeIf(item -> !persisted.contains(CreatorUpdateIdentity.canonical(item.url)));
+            accepted.removeIf(alert -> alert.items.isEmpty());
+            return accepted;
         }
+    }
+
+    static final class PersistenceException extends IllegalStateException {
+        PersistenceException() { super("Could not persist creator updates"); }
+    }
+
+    private static List<NotificationCoordinator.SourceAlert> acceptedAlerts(List<Entry> entries) {
+        ArrayList<NotificationCoordinator.SourceAlert> accepted = new ArrayList<>();
+        for (Entry entry : entries) {
+            LinkedHashMap<String, ArrayList<NativeContentItem>> bySource = new LinkedHashMap<>();
+            for (CreatorItem child : entry.children)
+                bySource.computeIfAbsent(child.sourceKey, ignored -> new ArrayList<>()).add(child.item);
+            for (java.util.Map.Entry<String, ArrayList<NativeContentItem>> source : bySource.entrySet())
+                accepted.add(new NotificationCoordinator.SourceAlert(
+                        source.getKey(), source.getKey(), source.getValue(), entry.creatorName));
+        }
+        return accepted;
     }
 
     static void recordAppUpdate(
@@ -399,6 +445,10 @@ final class UpdateInboxStore {
             marker.fingerprint = "item:" + child.id;
             marker.timestamp = entry.timestamp;
             deleted.add(marker);
+            Entry route = new Entry();
+            route.fingerprint = "route:" + CreatorUpdateIdentity.canonical(child.item.url);
+            route.timestamp = entry.timestamp;
+            deleted.add(route);
         }
         while (deleted.size() > MAX_DELETED) {
             Entry oldest = deleted.remove(0);
@@ -538,18 +588,7 @@ final class UpdateInboxStore {
     }
 
     static CreatorCatalog.FavoriteGroup favoriteGroup(Context context, String creator) {
-        String wanted = CreatorNameMatcher.normalized(creator);
-        for (CreatorCatalog.FavoriteGroup group : CreatorCatalog.favoriteGroups(context)) {
-            if (wanted.equals(CreatorNameMatcher.normalized(group.item.title))
-                    || CreatorIdentity.sameReviewedIdentity(group.item.title, creator)) return group;
-            for (NativeContentItem member : group.members.values()) {
-                if (wanted.equals(CreatorNameMatcher.normalized(member.title))
-                        || wanted.equals(CreatorNameMatcher.normalized(member.searchQuery))) return group;
-            }
-            for (String key : group.relationshipKeys)
-                if (wanted.equals(CreatorNameMatcher.normalized(key))) return group;
-        }
-        return null;
+        return new FavoriteCreatorMatcher(context).find(creator);
     }
 
     /** Coalesce batches without dropping older children or resetting their read state. */
@@ -573,30 +612,10 @@ final class UpdateInboxStore {
             return new ArrayList<>(entries);
         ArrayList<Entry> result = new ArrayList<>();
         LinkedHashMap<String, Entry> creators = new LinkedHashMap<>();
-        List<CreatorCatalog.FavoriteGroup> favorites = CreatorCatalog.favoriteGroups(context);
-        // Match aliases once per favorite group, rather than normalizing every
-        // favorite/member again for every notification. Preserve first-group order.
-        java.util.Map<String, CreatorCatalog.FavoriteGroup> byName = new java.util.HashMap<>();
-        java.util.Map<String, CreatorCatalog.FavoriteGroup> byReviewedIdentity = new java.util.HashMap<>();
-        java.util.Map<CreatorCatalog.FavoriteGroup, Integer> order = new java.util.IdentityHashMap<>();
-        for (int i = 0; i < favorites.size(); i++) {
-            CreatorCatalog.FavoriteGroup group = favorites.get(i);
-            order.put(group, i);
-            byName.putIfAbsent(CreatorNameMatcher.normalized(group.item.title), group);
-            if (CreatorIdentity.reviewed(group.item.title))
-                byReviewedIdentity.putIfAbsent(CreatorIdentity.key(group.item.title), group);
-            for (NativeContentItem member : group.members.values()) {
-                byName.putIfAbsent(CreatorNameMatcher.normalized(member.title), group);
-                byName.putIfAbsent(CreatorNameMatcher.normalized(member.searchQuery), group);
-            }
-            for (String alias : group.relationshipKeys)
-                byName.putIfAbsent(CreatorNameMatcher.normalized(alias), group);
-        }
+        FavoriteCreatorMatcher favorites = new FavoriteCreatorMatcher(context);
         for (Entry entry : entries) {
             if (!CATEGORY_ONLYFAP.equals(entry.category)) { result.add(entry); continue; }
-            CreatorCatalog.FavoriteGroup favorite = byName.get(CreatorNameMatcher.normalized(entry.creatorName));
-            CreatorCatalog.FavoriteGroup reviewed = byReviewedIdentity.get(CreatorIdentity.key(entry.creatorName));
-            if (reviewed != null && (favorite == null || order.get(reviewed) < order.get(favorite))) favorite = reviewed;
+            CreatorCatalog.FavoriteGroup favorite = favorites.find(entry.creatorName);
             String name = favorite == null ? entry.creatorName : favorite.item.title;
             String key = CreatorNameMatcher.normalized(name);
             Entry grouped = creators.get(key);
@@ -692,6 +711,7 @@ final class UpdateInboxStore {
         long now = System.currentTimeMillis();
         ArrayList<Entry> result = new ArrayList<>();
         LinkedHashMap<String, CreatorAccumulator> creators = new LinkedHashMap<>();
+        FavoriteCreatorMatcher favorites = new FavoriteCreatorMatcher(context);
         int sequence = 0;
 
         for (NotificationCoordinator.SourceAlert alert : alerts) {
@@ -705,7 +725,7 @@ final class UpdateInboxStore {
                         new NotificationCoordinator.ExperienceItem(sourceKey, item);
                 String creator = alert.creatorName.isEmpty()
                         ? NotificationCoordinator.onlyFapCreatorName(wrapped) : alert.creatorName;
-                if (creator.isEmpty() || !isFavoriteCreator(context, creator)) continue;
+                if (favorites.find(creator) == null) continue;
 
                 String key = CreatorNameMatcher.normalized(creator);
                 CreatorAccumulator acc = creators.get(key);
@@ -825,6 +845,21 @@ final class UpdateInboxStore {
     }
 
     private static void writeLocked(Context context, List<Entry> entries) {
+        writeLocked(context, entries, false);
+    }
+
+    private static boolean writeLockedCommitted(Context context, List<Entry> entries) {
+        SharedPreferences prefs = context.getApplicationContext()
+                .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String previous = prefs.getString(KEY_ENTRIES, "[]");
+        if (writeLocked(context, entries, true)) return true;
+        // SharedPreferences updates memory even when the disk commit fails. Restore that
+        // snapshot so a retry still sees the fresh posts as unrecorded.
+        prefs.edit().putString(KEY_ENTRIES, previous).commit();
+        return false;
+    }
+
+    private static boolean writeLocked(Context context, List<Entry> entries, boolean durable) {
         JSONArray values = new JSONArray();
         for (Entry entry : entries) {
             if (entry == null) continue;
@@ -834,11 +869,13 @@ final class UpdateInboxStore {
             }
             if (values.length() >= MAX_ENTRIES) break;
         }
-        context.getApplicationContext()
+        SharedPreferences.Editor editor = context.getApplicationContext()
                 .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit()
-                .putString(KEY_ENTRIES, values.toString())
-                .apply();
+                .putString(KEY_ENTRIES, values.toString());
+        if (durable) return editor.commit();
+        editor.apply();
+        return true;
     }
 
     private static boolean isOnlyFapSource(String key) {
@@ -846,37 +883,12 @@ final class UpdateInboxStore {
                 || "wikifeet".equals(key) || "wikifeetx".equals(key);
     }
 
-    /** Immutable names for one inbox operation; no persisted identity changes. */
-    private static final class FavoriteCreators {
-        final Set<String> normalized = new java.util.HashSet<>();
-        final Set<String> reviewed = new java.util.HashSet<>();
-        FavoriteCreators(Context context) {
-            for (String name : CreatorFavoriteStore.names(context)) {
-                normalized.add(CreatorNameMatcher.normalized(name));
-                if (CreatorIdentity.reviewed(name)) reviewed.add(CreatorIdentity.key(name));
-            }
-        }
-        boolean contains(String name) {
-            if (name == null || name.trim().isEmpty()) return false;
-            String wanted = CreatorNameMatcher.normalized(name);
-            return !wanted.isEmpty() && (normalized.contains(wanted)
-                    || (!reviewed.isEmpty() && reviewed.contains(CreatorIdentity.key(name))));
-        }
-    }
-
     static boolean isFavoriteCreator(Context context, String creatorName) {
-        if (context == null || creatorName == null || creatorName.trim().isEmpty()) return false;
-        String wanted = CreatorNameMatcher.normalized(creatorName);
-        if (wanted.isEmpty()) return false;
-        for (String favorite : CreatorFavoriteStore.names(context)) {
-            if (wanted.equals(CreatorNameMatcher.normalized(favorite))
-                    || CreatorIdentity.sameReviewedIdentity(favorite, creatorName)) return true;
-        }
-        return false;
+        return context != null && new FavoriteCreatorMatcher(context).find(creatorName) != null;
     }
 
     private static boolean pruneNonFavoriteContent(Context context, ArrayList<Entry> entries) {
-        FavoriteCreators favorites = new FavoriteCreators(context);
+        FavoriteCreatorMatcher favorites = new FavoriteCreatorMatcher(context);
         boolean changed = false;
         java.util.Iterator<Entry> iterator = entries.iterator();
         while (iterator.hasNext()) {
@@ -889,7 +901,7 @@ final class UpdateInboxStore {
             if (CATEGORY_APP.equals(entry.category) || CATEGORY_SOCIAL.equals(entry.category)) continue;
             boolean keepFavoriteCreator = CATEGORY_ONLYFAP.equals(entry.category)
                     && !entry.creatorName.isEmpty()
-                    && favorites.contains(entry.creatorName);
+                    && favorites.find(entry.creatorName) != null;
             if (!keepFavoriteCreator) {
                 iterator.remove();
                 changed = true;

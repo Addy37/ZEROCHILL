@@ -2979,7 +2979,11 @@ public class VideoDetailActivity extends Activity {
     }
 
     private void sharePage() {
-        ShitTokShareSheet.share(this, currentContent());
+        ShitTokShareSheet.share(this, currentContent(), shareStream());
+    }
+
+    private CrazyShitRepository.StreamInfo shareStream() {
+        return new CrazyShitRepository.StreamInfo(mediaUrl, pageUrl, title, mediaReferer);
     }
 
     private void showPlayerMenu() {
@@ -2998,12 +3002,6 @@ public class VideoDetailActivity extends Activity {
                     this::openComments
             ));
         }
-        actions.add(VideoActionSheet.action(
-                R.drawable.ic_action_share,
-                "Share",
-                "Send the video page",
-                this::sharePage
-        ));
         if (!manualLandscapeFullscreen && !showsOrigin) actions.add(VideoActionSheet.action(
                 R.drawable.ic_more_website,
                 "Open source website",
@@ -3040,9 +3038,8 @@ public class VideoDetailActivity extends Activity {
             }
         }
 
-        VideoActionSheet.showCompact(
-                this,
-                isBunkrAlbumWatch() ? BunkrAlbumTitles.display(currentContent()) : title,
+        ShitTokShareSheet.share(
+                this, currentContent(), shareStream(),
                 VideoActionSheet.section(
                         "PLAYBACK",
                         VideoActionSheet.action(

@@ -21,10 +21,10 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(application = Application.class, sdk = {35, 36}, qualifiers = "w400dp-h800dp-mdpi")
 public class GalleryViewerMenuPlacementTest {
-    @Test public void photoAndVideoMenusGrowAbovePortraitDockAndKeepActions() { checkMenus(400, 800); }
+    @Test public void photoAndVideoUseSharedPortraitSheet() { checkMenus(400, 800); }
 
     @Test @Config(qualifiers = "w800dp-h400dp-land-mdpi")
-    public void photoAndVideoMenusGrowAboveLandscapeDockAndRemainScrollable() { checkMenus(800, 400); }
+    public void photoAndVideoUseSharedLandscapeSheet() { checkMenus(800, 400); }
 
     @Test public void nativeFallbackUsesSameUpwardPlacementAndDispatchesOriginalAction() {
         try (ActivityController<android.app.Activity> controller = Robolectric.buildActivity(android.app.Activity.class).setup()) {
@@ -55,7 +55,8 @@ public class GalleryViewerMenuPlacementTest {
 
     private void checkMenus(int width, int height) {
         for (String kind : new String[]{NativeContentItem.KIND_IMAGE, NativeContentItem.KIND_MEDIA}) {
-            NativeContentItem item = new NativeContentItem(kind, "Menu fixture", "test-media", "", "", "", "", "");
+            NativeContentItem item = new NativeContentItem(kind, "Menu fixture", NativeContentItem.KIND_IMAGE.equals(kind) ? "https://fapello.com/fixture-creator/123/"
+                            : "https://crazyshit.com/cnt/medias/123", "", "", "", "", "");
             String session = BunkrGallerySessionStore.create("Fixture", "");
             BunkrGallerySessionStore.replace(session, Collections.singletonList(item), 1, true);
             Intent intent = new Intent(RuntimeEnvironment.getApplication(), BunkrGalleryActivity.class)
@@ -69,28 +70,18 @@ public class GalleryViewerMenuPlacementTest {
                 decor.layout(0, 0, width, height);
                 View more = visibleAction(decor, "More options");
                 assertNotNull(more); assertTrue(more.performClick());
-                PopupWindow popup = Shadows.shadowOf(RuntimeEnvironment.getApplication()).getLatestPopupWindow();
-                GlassMenuTestSupport.assertGlass(popup);
-                WindowManager.LayoutParams placement = (WindowManager.LayoutParams) popup.getContentView().getRootView().getLayoutParams();
-                assertEquals(Gravity.BOTTOM, placement.gravity & Gravity.VERTICAL_GRAVITY_MASK);
-                int[] anchor = new int[2], origin = new int[2];
-                more.getLocationInWindow(anchor); decor.getLocationInWindow(origin);
-                assertEquals(decor.getHeight() - (anchor[1] - origin[1]) + 4, placement.y);
-                assertTrue("Menu must have room for full action rows", AnchoredMenuPopup.maxHeight(more, 420, true) > 96);
-                assertTrue(GlassMenuTestSupport.hasAction(popup, "Share item"));
-                assertTrue(GlassMenuTestSupport.hasAction(popup, "Open item page"));
-                if (item.isVideo()) {
-                    assertTrue(GlassMenuTestSupport.hasAction(popup, "Download video"));
-                    assertTrue(GlassMenuTestSupport.hasAction(popup, "Advanced playback options"));
-                }
-                assertTrue(GlassMenuTestSupport.click(popup, "Share item"));
-                assertFalse(popup.isShowing());
+                android.app.Dialog sheet = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+                assertTrue(sheet instanceof ShitTokShareSheet);
+                View sheetRoot = sheet.getWindow().getDecorView();
+                assertNotNull(visibleAction(sheetRoot, item.isVideo() ? "Share Video" : "Share Photo"));
+                assertNotNull(visibleAction(sheetRoot, "Open item page"));
+                assertNotNull(visibleAction(sheetRoot, "Download"));
+                assertNull(visibleAction(sheetRoot, "Share item"));
+                sheet.dismiss();
+                assertFalse(sheet.isShowing());
                 assertFalse(controller.get().isFinishing());
                 assertTrue(more.performClick());
-                popup = Shadows.shadowOf(RuntimeEnvironment.getApplication()).getLatestPopupWindow();
-                GlassMenuTestSupport.assertGlass(popup);
-                popup.dismiss();
-                assertFalse(popup.isShowing());
+                org.robolectric.shadows.ShadowDialog.getLatestDialog().dismiss();
             }
         }
     }

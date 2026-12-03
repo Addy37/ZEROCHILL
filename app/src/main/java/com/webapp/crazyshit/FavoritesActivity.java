@@ -554,19 +554,15 @@ public class FavoritesActivity extends Activity {
     }
 
     private void showHistoryMenu(View anchor, PlaybackHistoryStore.Item item, boolean continueOnly) {
-        ZeroChillMenu menu = new ZeroChillMenu(this, anchor);
-        menu.getMenu().add("Share").setOnMenuItemClickListener(clicked -> {
-            ShitTokShareSheet.share(this, SharedContentReference.fromHistory(item));
-            return true;
-        });
-        menu.getMenu().add(continueOnly ? "Remove from Continue Watching" : "Delete from history")
-                .setOnMenuItemClickListener(clicked -> {
-            haptic(anchor);
-            PlaybackHistoryStore.remove(this, item.pageUrl);
-            renderAllPages();
-            return true;
-        });
-        menu.show();
+        NativeContentItem content = item.content == null
+                ? OnlyFapVideoMetadata.basic(item.title, item.pageUrl, item.posterUrl) : item.content;
+        ShitTokShareSheet.open(this, content, null, SharedContentReference.fromHistory(item),
+                VideoActionSheet.section("LIBRARY", VideoActionSheet.action(android.R.drawable.ic_menu_delete,
+                        continueOnly ? "Remove from Continue Watching" : "Delete from history", "", () -> {
+                            haptic(anchor);
+                            PlaybackHistoryStore.remove(this, item.pageUrl);
+                            renderAllPages();
+                        })));
     }
 
     private void renderWatchLater(LinearLayout target) {
@@ -680,38 +676,34 @@ public class FavoritesActivity extends Activity {
     }
 
     private void showWatchLaterMenu(View anchor, FavoriteStore.Item item) {
-        ZeroChillMenu menu = new ZeroChillMenu(this, anchor);
-        menu.getMenu().add("Share").setOnMenuItemClickListener(clicked -> {
-            NativeContentItem content = item.content == null
-                    ? OnlyFapVideoMetadata.basic(item.title, item.url, resolvedThumbnails.get(item.url)) : item.content;
-            ShitTokShareSheet.share(this, content);
-            return true;
-        });
+        NativeContentItem content = item.content == null
+                ? OnlyFapVideoMetadata.basic(item.title, item.url, resolvedThumbnails.get(item.url)) : item.content;
+        List<VideoActionSheet.Action> actions = new ArrayList<>();
         if (mediaFavorites && item.content != null && item.content.isImage()) {
             Intent gallery = SavedGalleryMedia.creatorGallery(this, item);
-            menu.getMenu().add("Open gallery").setEnabled(gallery != null)
-                    .setOnMenuItemClickListener(clicked -> { CreatorGalleryTransition.start(this, gallery, anchor); return true; });
+            if (gallery != null)
+                actions.add(VideoActionSheet.action(android.R.drawable.ic_menu_gallery, "Open gallery", "",
+                        () -> CreatorGalleryTransition.start(this, gallery, anchor)));
         }
-        if (mediaFavorites || item.content != null) {
-            NativeContentItem content = item.content == null
-                    ? OnlyFapVideoMetadata.basic(item.title, item.url, "") : item.content;
-            menu.getMenu().add("Save to collections").setOnMenuItemClickListener(clicked -> {
-                MediaCollectionPicker.show(this, content, item.galleryKey, this::renderAllPages); return true;
-            });
-        }
-        menu.getMenu().add(!collectionId.isEmpty() ? "Remove from collection"
-                : mediaFavorites ? "Remove from favorites" : "Remove from Watch Later")
-                .setOnMenuItemClickListener(clicked -> {
-            haptic(anchor);
-            if (!collectionId.isEmpty()) {
-                try { MediaCollectionStore.remove(this, collectionId, item.url); }
-                catch (Exception error) { MediaCollectionPicker.failure(this); }
-            } else if (mediaFavorites && item.content != null) FavoriteStore.setMediaFavorite(this, item.content, false);
-            else FavoriteStore.remove(this, item.url);
-            renderAllPages();
-            return true;
-        });
-        menu.show();
+        if (mediaFavorites || item.content != null)
+            actions.add(VideoActionSheet.action(android.R.drawable.ic_menu_add, "Save to collections", "",
+                    () -> MediaCollectionPicker.show(this, content, item.galleryKey, this::renderAllPages)));
+        actions.add(VideoActionSheet.action(android.R.drawable.ic_menu_delete,
+                !collectionId.isEmpty() ? "Remove from collection"
+                        : mediaFavorites ? "Remove from favorites" : "Remove from Watch Later", "", () -> {
+                    haptic(anchor);
+                    if (!collectionId.isEmpty()) {
+                        try { MediaCollectionStore.remove(this, collectionId, item.url); }
+                        catch (Exception error) { MediaCollectionPicker.failure(this); }
+                    } else if (mediaFavorites && item.content != null) {
+                        FavoriteStore.setMediaFavorite(this, item.content, false);
+                    } else {
+                        FavoriteStore.remove(this, item.url);
+                    }
+                    renderAllPages();
+                }));
+        ShitTokShareSheet.share(this, content, null,
+                VideoActionSheet.section("LIBRARY", actions.toArray(new VideoActionSheet.Action[0])));
     }
 
     private void hideSourceChips() {

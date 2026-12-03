@@ -16,7 +16,7 @@ final class SearchResultFavorites {
         star.setVisibility(creator.isCreator() ? View.VISIBLE : View.GONE);
         row.setOnLongClickListener(null);
         if (!creator.isCreator()) {
-            ShitTokShareSheet.attach(row, () -> SharedContentReference.fromItem(creator));
+            ShitTokShareSheet.attach(row, () -> creator);
             return;
         }
         update(star, creator);
@@ -25,7 +25,15 @@ final class SearchResultFavorites {
             update(star, creator);
         };
         star.setOnClickListener(toggle);
-        row.setOnLongClickListener(v -> { toggle.onClick(v); return true; });
+        row.setOnLongClickListener(v -> {
+            android.app.Activity activity = ShitTokShareSheet.activity(v);
+            if (activity == null) return false;
+            boolean saved = CreatorFavoriteStore.contains(activity, creator);
+            ShitTokShareSheet.share(activity, creator, null, VideoActionSheet.section("CREATOR",
+                    VideoActionSheet.action(saved ? R.drawable.ic_action_heart_filled : R.drawable.ic_action_heart_outline,
+                            saved ? "Unfavorite" : "Favorite", "", () -> toggle.onClick(star))));
+            return true;
+        });
     }
     private static void update(TextView star, NativeContentItem creator) {
         boolean saved = CreatorFavoriteStore.contains(star.getContext(), creator);

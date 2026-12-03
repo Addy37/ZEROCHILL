@@ -23,7 +23,7 @@ import androidx.core.widget.NestedScrollView;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 
-/** ShitTok's on-demand central menu. Does not own, resize, pause or recreate a player. */
+/** Shared media and account actions. The sheet never owns the player. */
 final class ShitTokShareSheet extends BottomSheetDialog {
     static final class Actions {
         Runnable notInterested, autoScroll, blockCreator, report, details, download, mute;
@@ -35,7 +35,7 @@ final class ShitTokShareSheet extends BottomSheetDialog {
     private final CrazyShitRepository.StreamInfo stream;
     private final SharedContentReference reference;
     private final LinearLayout content;
-    private final TextView progressText, cancel, recipientBack;
+    private final TextView progressText, cancel, recipientBack, linkFallback;
     private final ImageView recipientSearch;
     private final ProgressBar progress;
     private ShitTokVideoShare.Job preparation;
@@ -50,16 +50,16 @@ final class ShitTokShareSheet extends BottomSheetDialog {
                 SharedContentReference.shittok(SocialVideoReference.fromItem(item)));
     }
 
-    static void attach(View view, java.util.function.Supplier<SharedContentReference> reference) {
+    static void attach(View view, java.util.function.Supplier<NativeContentItem> item) {
         view.setOnLongClickListener(anchor -> {
             Activity activity = activity(anchor);
             if (activity == null) return false;
-            share(activity, reference.get());
+            share(activity, item.get());
             return true;
         });
     }
 
-    private static Activity activity(View view) {
+    static Activity activity(View view) {
         Context context = view.getContext();
         while (context instanceof android.content.ContextWrapper) {
             if (context instanceof Activity) return (Activity) context;
@@ -69,20 +69,33 @@ final class ShitTokShareSheet extends BottomSheetDialog {
     }
 
     static void share(Activity activity, NativeContentItem item) {
-        share(activity, SharedContentReference.fromItem(item));
+        share(activity, item, null);
     }
 
-    static void share(Activity activity, SharedContentReference reference) {
-        new ShitTokShareSheet(activity, reference).show();
+    static void share(Activity activity, NativeContentItem item, CrazyShitRepository.StreamInfo stream,
+                      VideoActionSheet.Section... sections) {
+        open(activity, item, stream, SharedContentReference.fromItem(item), sections);
+    }
+
+    static void share(Activity activity, SharedContentReference reference, VideoActionSheet.Section... sections) {
+        open(activity, reference == null ? null : reference.item(), null, reference, sections);
+    }
+
+    static ShitTokShareSheet open(Activity activity, NativeContentItem item, CrazyShitRepository.StreamInfo stream,
+                                 SharedContentReference reference, VideoActionSheet.Section... sections) {
+        if (activity.isFinishing() || activity.isDestroyed()) return null;
+        ShitTokShareSheet sheet = new ShitTokShareSheet(activity, item, stream, null, reference, sections);
+        sheet.show();
+        return sheet;
     }
 
     ShitTokShareSheet(Activity activity, SharedContentReference reference) {
-        this(activity, null, null, null, reference);
+        this(activity, reference == null ? null : reference.item(), null, null, reference);
     }
 
     private ShitTokShareSheet(Activity activity, NativeContentItem item,
                               CrazyShitRepository.StreamInfo stream, Actions actions,
-                              SharedContentReference reference) {
+                              SharedContentReference reference, VideoActionSheet.Section... sections) {
         super(activity);
         this.activity = activity;
         this.reference = reference;
@@ -148,7 +161,15 @@ final class ShitTokShareSheet extends BottomSheetDialog {
         content = column();
         scroll.addView(root);
         panel.addView(scroll, new LinearLayout.LayoutParams(-1, -2, 1));
-        if (reference == null && (actions == null || !ZeroChillSessionStore.currentUserId(activity).isEmpty())) {
+        boolean photo = item != null && item.isImage();
+        boolean mediaReference = reference == null || reference.kind == SharedContentReference.Kind.PHOTO
+                || reference.kind == SharedContentReference.Kind.VIDEO;
+        boolean fileShare = actions != null || mediaReference && item != null && (photo || item.isVideo())
+                && (ShitTokVideoShare.supportsUrl(item.url) || reference != null
+                        || stream != null && ShitTokVideoShare.supportsUrl(stream.mediaUrl));
+        if (!fileShare && reference == null && sections.length > 0) title.setText("Actions");
+        if (reference == null && (actions == null && !fileShare && sections.length == 0
+                || actions != null && !ZeroChillSessionStore.currentUserId(activity).isEmpty())) {
             root.addView(text(actions == null ? "This item has no shareable source link."
                             : "This source doesn’t provide a shareable video page.",
                     12, AppearanceTheme.secondaryText(activity)));
@@ -169,19 +190,22 @@ final class ShitTokShareSheet extends BottomSheetDialog {
             title.setGravity(Gravity.CENTER);
         }
         root.addView(content, new LinearLayout.LayoutParams(-1, -2));
-        if (actions != null || reference != null) section("SHARE");
+        if (fileShare || reference != null) section("SHARE");
         LinearLayout external = row();
         external.setPadding(0, dp(3), 0, dp(2));
+        if (fileShare || reference != null) {
+            addExternal(external, R.drawable.ic_shittok_rail_share,
+                    fileShare ? photo ? "Share Photo" : "Share Video" : "Share Link",
+                    fileShare ? this::prepareFile : this::shareLink);
+        }
         if (actions != null || reference != null) {
-            addExternal(external, R.drawable.ic_shittok_rail_share, actions == null ? "Share Link" : "Share Video",
-                    actions == null ? this::shareLink : () -> prepareVideo(null));
             addExternal(external, android.R.drawable.ic_menu_set_as, "Copy Link", this::copyLink);
         }
         HorizontalScrollView externalScroll = new HorizontalScrollView(activity);
         externalScroll.setHorizontalScrollBarEnabled(false);
         externalScroll.setFillViewport(true);
         externalScroll.addView(external);
-        content.addView(externalScroll);
+        if (external.getChildCount() > 0) content.addView(externalScroll);
         progressText = text("", 12, AppearanceTheme.accent(activity));
         progressText.setVisibility(View.GONE);
         content.addView(progressText);
@@ -198,8 +222,17 @@ final class ShitTokShareSheet extends BottomSheetDialog {
             showStatus("Preparation canceled.");
         });
         content.addView(cancel);
+        linkFallback = text("Share Link", 14, AppearanceTheme.accent(activity));
+        linkFallback.setContentDescription("Share source link instead");
+        linkFallback.setGravity(Gravity.CENTER);
+        linkFallback.setMinHeight(dp(48));
+        linkFallback.setVisibility(View.GONE);
+        linkFallback.setOnClickListener(v -> shareLink());
+        ZeroChillMotion.installPressFeedback(linkFallback);
+        content.addView(linkFallback);
 
         if (actions != null) addVideoActions();
+        addContextActions(sections);
 
         // Re-measure after insets and font/width changes; a fixed pre-inset height clips labels.
         setContentView(panel, new ViewGroup.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -241,11 +274,32 @@ final class ShitTokShareSheet extends BottomSheetDialog {
         }
         addAction(actionRow, R.drawable.ic_shittok_report, "Report", actions.report);
         addAction(actionRow, android.R.drawable.ic_menu_info_details, "Details", actions.details);
-        HorizontalScrollView actionScroll = new HorizontalScrollView(activity);
-        actionScroll.setHorizontalScrollBarEnabled(false);
-        actionScroll.setFillViewport(true);
-        actionScroll.addView(actionRow);
-        content.addView(actionScroll);
+        addActionRow(actionRow);
+    }
+
+    private void addContextActions(VideoActionSheet.Section[] sections) {
+        java.util.Set<String> labels = new java.util.HashSet<>();
+        for (VideoActionSheet.Section group : sections) {
+            LinearLayout row = row();
+            for (VideoActionSheet.Action action : group.actions) {
+                if (action != null && labels.add(action.title)) {
+                    View tile = addAction(row, action.iconRes, action.title, action.run);
+                    if (!android.text.TextUtils.isEmpty(action.subtitle))
+                        androidx.appcompat.widget.TooltipCompat.setTooltipText(tile, action.subtitle);
+                }
+            }
+            if (row.getChildCount() == 0) continue;
+            section(group.label);
+            addActionRow(row);
+        }
+    }
+
+    private void addActionRow(LinearLayout row) {
+        HorizontalScrollView scroll = new HorizontalScrollView(activity);
+        scroll.setHorizontalScrollBarEnabled(false);
+        scroll.setFillViewport(true);
+        scroll.addView(row);
+        content.addView(scroll);
     }
 
     @Override public void show() {
@@ -305,10 +359,12 @@ final class ShitTokShareSheet extends BottomSheetDialog {
         if (cancel != null) cancel.setVisibility(View.GONE);
     }
 
-    private void prepareVideo(String target) {
+    private void prepareFile() {
         if (preparation != null) return;
+        String kind = item.isImage() ? "photo" : "video";
         recipientSearch.setEnabled(false);
-        showStatus("Preparing video…");
+        linkFallback.setVisibility(View.GONE);
+        showStatus("Preparing " + kind + "…");
         progress.setIndeterminate(true);
         progress.setVisibility(View.VISIBLE);
         cancel.setVisibility(View.VISIBLE);
@@ -317,7 +373,7 @@ final class ShitTokShareSheet extends BottomSheetDialog {
                 if (!usable()) return;
                 progress.setIndeterminate(total <= 0);
                 if (total > 0) progress.setProgress((int) (bytes * 100 / total));
-                showStatus("Preparing video · " + (bytes / 1024 / 1024) + " MB");
+                showStatus("Preparing " + kind + " · " + (bytes / 1024 / 1024) + " MB");
             }
             @Override public void onReady(ShitTokVideoShare.Result result) {
                 preparation = null;
@@ -325,20 +381,25 @@ final class ShitTokShareSheet extends BottomSheetDialog {
                 progress.setVisibility(View.GONE);
                 cancel.setVisibility(View.GONE);
                 if (!usable()) return;
-                showStatus("Video ready to share.");
-                if (ShitTokVideoShare.launch(activity, result, target)) dismiss();
+                showStatus("File ready to share.");
+                if (ShitTokVideoShare.launch(activity, result, null)) dismiss();
+                else if (reference != null) linkFallback.setVisibility(View.VISIBLE);
             }
             @Override public void onError(String error) {
                 preparation = null;
                 recipientSearch.setEnabled(!sendingToMembers);
                 progress.setVisibility(View.GONE);
                 cancel.setVisibility(View.GONE);
-                if (usable()) showStatus(error);
+                if (usable()) {
+                    showStatus(error);
+                    if (reference != null) linkFallback.setVisibility(View.VISIBLE);
+                }
             }
         });
     }
 
     private void shareLink() {
+        if (!usable() || sendingToMembers || reference == null) return;
         android.content.Intent send = new android.content.Intent(android.content.Intent.ACTION_SEND)
                 .setType("text/plain")
                 .putExtra(android.content.Intent.EXTRA_SUBJECT, reference.title)
@@ -348,15 +409,6 @@ final class ShitTokShareSheet extends BottomSheetDialog {
             dismiss();
         } catch (android.content.ActivityNotFoundException unavailable) {
             showStatus("No app is available to share this link.");
-        }
-    }
-
-    static void copyLink(Activity activity, NativeContentItem item) {
-        SharedContentReference reference = SharedContentReference.fromItem(item);
-        boolean copied = reference != null && copy(activity, "Source link", reference.externalUrl());
-        if (!copied || android.os.Build.VERSION.SDK_INT < 33) {
-            ZeroChillToast.makeText(activity, copied ? "Source link copied."
-                    : "This item has no shareable source link.", ZeroChillToast.LENGTH_SHORT).show();
         }
     }
 

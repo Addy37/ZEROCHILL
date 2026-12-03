@@ -135,7 +135,7 @@ public class NativeFeedBrowserActivity extends Activity {
         updateCreatorTabLabels();
         updateCreatorEmptyState();
     }
-    private GalleryContextMenu galleryContextMenu;
+    private ShitTokShareSheet galleryContextMenu;
     private final java.util.Set<String> mediaFavoriteUrls = new java.util.HashSet<>();
     private int favoriteReadGeneration;
     private final java.util.List<NativeContentItem> pinnedCreatorMedia = new java.util.ArrayList<>();
@@ -785,9 +785,9 @@ public class NativeFeedBrowserActivity extends Activity {
                     showImageUrl,
                     this::playSeries
             );
-            ShitTokShareSheet.attach(showDetailsHeader, () -> SharedContentReference.fromItem(
+            ShitTokShareSheet.attach(showDetailsHeader, () ->
                     new NativeContentItem(NativeContentItem.KIND_SERIES, title, baseUrl,
-                            showImageUrl, "", albumUploader, "", showDescription)));
+                            showImageUrl, "", albumUploader, "", showDescription));
             // Retain a toolbar-height collapsed strip, with artwork beginning at y=0.
             showDetailsHeader.setMinimumHeight(dp(64));
             AppBarLayout.LayoutParams headerParams =
@@ -2520,31 +2520,35 @@ public class NativeFeedBrowserActivity extends Activity {
     }
 
     private void showGalleryContextMenu(NativeContentItem item, View anchor) {
-        if (galleryContextMenu != null) galleryContextMenu.dismiss();
+        if (galleryContextMenu != null) galleryContextMenu.dismissFromHost();
         boolean favorite = mediaFavoriteUrls.contains(item.url);
         if (getSharedPreferences("app_prefs", MODE_PRIVATE).getBoolean("haptics_enabled", true))
             anchor.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP,
                     android.view.HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
-        galleryContextMenu = new GalleryContextMenu(this, anchor, activeCreatorRecycler(), favorite,
-                new Runnable[] {
-                    () -> {
-                        BunkrGalleryAdapter active = activeCreatorAdapter();
-                        int position = active == null ? -1 : active.indexOfUrl(item.url);
-                        if (position >= 0) {
+        galleryContextMenu = ShitTokShareSheet.open(this, item, null, SharedContentReference.fromItem(item),
+                VideoActionSheet.section("ACTIONS",
+                        VideoActionSheet.action(R.drawable.ic_player_play, "Open", "", () -> {
+                            BunkrGalleryAdapter active = activeCreatorAdapter();
+                            int position = active == null ? -1 : active.indexOfUrl(item.url);
+                            if (position < 0) return;
                             RecyclerView.ViewHolder holder = activeCreatorRecycler().findViewHolderForAdapterPosition(position);
-                            View media = holder instanceof BunkrGalleryAdapter.Holder ? ((BunkrGalleryAdapter.Holder) holder).image : anchor;
+                            View media = holder instanceof BunkrGalleryAdapter.Holder
+                                    ? ((BunkrGalleryAdapter.Holder) holder).image : anchor;
                             openBunkrGallery(position, item, media);
-                        }
-                    },
-                    () -> io.execute(() -> {
-                        FavoriteStore.setMediaFavorite(this, item, !favorite, creatorGalleryCacheKey);
-                        runOnUiThread(this::refreshMediaFavorites);
-                    }),
-                    () -> shareItem(item),
-                    () -> ShitTokShareSheet.copyLink(this, item),
-                    () -> GalleryMediaDownloader.download(this, io, item, "", "", null),
-                    () -> MediaCollectionPicker.show(this, item, creatorGalleryCacheKey, this::refreshMediaFavorites)
-                }, () -> galleryContextMenu = null);
+                        }),
+                        VideoActionSheet.action(favorite ? R.drawable.ic_action_heart_filled
+                                : R.drawable.ic_action_heart_outline, favorite ? "Unfavorite" : "Favorite", "", () -> io.execute(() -> {
+                            FavoriteStore.setMediaFavorite(this, item, !favorite, creatorGalleryCacheKey);
+                            runOnUiThread(this::refreshMediaFavorites);
+                        })),
+                        VideoActionSheet.action(R.drawable.ic_action_download, "Download", "",
+                                () -> GalleryMediaDownloader.download(this, io, item, "", "", null)),
+                        VideoActionSheet.action(R.drawable.ic_nav_saved, "Save to collections", "",
+                                () -> MediaCollectionPicker.show(this, item, creatorGalleryCacheKey, this::refreshMediaFavorites))));
+        ShitTokShareSheet sheet = galleryContextMenu;
+        if (sheet != null) sheet.setOnDismissListener(dialog -> {
+            if (galleryContextMenu == sheet) galleryContextMenu = null;
+        });
     }
 
     private void refreshMediaFavorites() {
@@ -2574,50 +2578,15 @@ public class NativeFeedBrowserActivity extends Activity {
     }
 
     private void showItemMenu(NativeContentItem item, View anchor) {
-        if (isBunkr() && !showDetailsMode) {
-            ZeroChillMenu menu = new ZeroChillMenu(this, anchor);
-            if (item.isVideo()) {
-                menu.getMenu().add(Menu.NONE, 1, 0, "Download video");
-            }
-            menu.getMenu().add(Menu.NONE, 2, 1, "Share");
-            menu.getMenu().add(Menu.NONE, 3, 2, "Open item page");
-            menu.setOnMenuItemClickListener(clicked -> {
-                if (clicked.getItemId() == 1) {
-                    VideoDownloadStore.downloadPage(this, item);
-                    return true;
-                }
-                if (clicked.getItemId() == 2) {
-                    shareItem(item);
-                    return true;
-                }
-                if (clicked.getItemId() == 3) {
-                    openWebsite(item.url);
-                    return true;
-                }
-                return false;
-            });
-            menu.show();
-            return;
-        }
-        if (!memeMode) {
+        if (item.isVideo() && !memeMode && !(isBunkr() && !showDetailsMode)) {
             showVideoItemMenu(item);
             return;
         }
-        ZeroChillMenu menu = new ZeroChillMenu(this, anchor);
-        menu.getMenu().add(Menu.NONE, 2, 1, "Share");
-        menu.getMenu().add(Menu.NONE, 3, 2, "Open source website");
-        menu.setOnMenuItemClickListener(clicked -> {
-            if (clicked.getItemId() == 2) {
-                shareItem(item);
-                return true;
-            }
-            if (clicked.getItemId() == 3) {
-                openWebsite(item.url);
-                return true;
-            }
-            return false;
-        });
-        menu.show();
+        ShitTokShareSheet.share(this, item, null, VideoActionSheet.section("ACTIONS",
+                item.isVideo() ? VideoActionSheet.action(R.drawable.ic_action_download,
+                        "Download video", "", () -> VideoDownloadStore.downloadPage(this, item)) : null,
+                VideoActionSheet.action(R.drawable.ic_more_website, "Open source website", "",
+                        () -> openWebsite(item.url))));
     }
 
     private void showVideoItemMenu(NativeContentItem item) {
@@ -2642,12 +2611,6 @@ public class NativeFeedBrowserActivity extends Activity {
                     ).show()
             ));
         }
-        actions.add(VideoActionSheet.action(
-                R.drawable.ic_action_share,
-                "Share",
-                "Send the video page",
-                () -> shareItem(item)
-        ));
         if (!showDetailsMode) actions.add(VideoActionSheet.action(
                 R.drawable.ic_player_play,
                 "Video details",
@@ -2672,10 +2635,8 @@ public class NativeFeedBrowserActivity extends Activity {
             if (item.url.equals(entry.pageUrl)) { savedDownload = entry; break; }
         }
         final VideoDownloadStore.Entry download = savedDownload;
-        VideoActionSheet.showEpisodeAware(
-                this,
-                isBunkrAlbum() ? BunkrAlbumTitles.display(item) : item.title,
-                showDetailsMode,
+        ShitTokShareSheet.share(
+                this, item, null,
                 VideoActionSheet.section(
                         "SAVE",
                         VideoActionSheet.action(
@@ -2714,10 +2675,6 @@ public class NativeFeedBrowserActivity extends Activity {
             FavoriteStore.add(this, item);
             ZeroChillToast.makeText(this, "Saved to Watch Later.", ZeroChillToast.LENGTH_SHORT).show();
         }
-    }
-
-    private void shareItem(NativeContentItem item) {
-        ShitTokShareSheet.share(this, item);
     }
 
     private void showOptions(View anchor) {
@@ -3798,7 +3755,7 @@ public class NativeFeedBrowserActivity extends Activity {
         if (creatorProfile != null) creatorProfile.setActive(false);
         if (creatorGalleryReveal != null) creatorGalleryReveal.cancelAndShow();
         favoriteReadGeneration++;
-        if (galleryContextMenu != null) galleryContextMenu.dismiss();
+        if (galleryContextMenu != null) galleryContextMenu.dismissFromHost();
         setGalleryPreviewsActive(false);
         showsBrowserResumed = false;
         if (showDetailsHeader != null) showDetailsHeader.setActive(false);

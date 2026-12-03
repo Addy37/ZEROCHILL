@@ -1153,7 +1153,11 @@ public final class ZeroChillMessageActivity extends Activity {
             }
             holder.sharedVideo.bind(item.sharedVideo, share == null ? null : share.reference, bodyWidth, item.id);
             if (item.sharedVideo != null || share != null) holder.sharedVideo.setOnLongClickListener(v -> {
-                showReactions(holder.bubble, item);
+                SharedContentReference reference = share == null
+                        ? SharedContentReference.fromVideo(item.sharedVideo) : share.reference;
+                ShitTokShareSheet.share(ZeroChillMessageActivity.this, reference,
+                        VideoActionSheet.section("MESSAGE", VideoActionSheet.action(
+                                R.drawable.ic_action_heart_outline, "React", "", () -> showReactions(holder.bubble, item))));
                 return true;
             });
             holder.body.setOnLongClickListener(v -> {

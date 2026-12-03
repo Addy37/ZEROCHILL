@@ -186,6 +186,13 @@ public class ZeroChillMessageThreadUiTest {
         assertEquals("Open An album · album", card.getContentDescription());
         assertEquals("Have a look", body.getText().toString());
         assertTrue(card.hasOnClickListeners());
+        assertTrue(card.performLongClick());
+        android.app.Dialog sheet = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        assertTrue(sheet instanceof ShitTokShareSheet);
+        View actions = sheet.getWindow().getDecorView();
+        assertNotNull(GlassMenuTestSupport.description(actions, "Share Link"));
+        assertNotNull(GlassMenuTestSupport.description(actions, "React"));
+        sheet.dismiss();
         replace.invoke(adapter, Arrays.asList(message("other", "2026-09-30T12:01:00Z", "Plain text")));
         adapter.bindViewHolder(holder, 0);
         assertEquals(View.GONE, card.getVisibility());

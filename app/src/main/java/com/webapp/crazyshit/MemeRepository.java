@@ -55,6 +55,27 @@ public final class MemeRepository {
         return new ArrayList<>(found.values());
     }
 
+    static boolean isShareablePage(String url) {
+        return url != null && url.matches("https://(www[.])?crazyshit[.]com/memes/[0-9]+(?:[-/][A-Za-z0-9_-]+)?/?");
+    }
+
+    CrazyShitRepository.StreamInfo resolvePhoto(Context context, String page) throws IOException {
+        if (!isShareablePage(page)) return null;
+        Document document = fetchDocument(context, page);
+        if (!isShareablePage(document.location())) return null;
+        String image = sharedPhoto(document);
+        if (image.isEmpty()) return null;
+        return new CrazyShitRepository.StreamInfo(image, page, clean(document.title()), document.location());
+    }
+
+    String sharedPhoto(Document document) {
+        for (Element element : document.select("meta[property=og:image],meta[name=twitter:image]")) {
+            String image = element.absUrl("content");
+            if (goodImage(image) && image.startsWith("https://") && SocialContentNavigator.isImageMedia(image)) return image;
+        }
+        return "";
+    }
+
     private Document fetchDocument(Context context, String url) throws IOException {
         Connection connection = Jsoup.connect(url)
                 .userAgent(USER_AGENT)

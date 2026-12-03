@@ -11,7 +11,6 @@ import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
-import android.view.Menu;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -83,7 +82,7 @@ public final class BunkrGalleryActivity extends Activity {
     private String profileViewerAccount = "";
     private final Map<String, Long> playbackPositions = new HashMap<>();
     private boolean resumeSavedPlayback;
-    private GalleryContextMenu mediaContextMenu;
+    private ShitTokShareSheet mediaContextMenu;
     private String albumTitle;
     private String albumUrl;
     private ArrayList<String> creatorSeedNames;
@@ -1405,18 +1404,18 @@ public final class BunkrGalleryActivity extends Activity {
     private DefaultHttpDataSource.Factory videoHttpFactory(String mediaUrl, String requestReferer) {
         DefaultHttpDataSource.Factory httpFactory = new DefaultHttpDataSource.Factory()
                 .setUserAgent(USER_AGENT);
-        Map<String, String> headers = new LinkedHashMap<>();
+        Map<String, String> headers = new LinkedHashMap<>(ShitShowPlayableResolver.playbackHeaders(mediaUrl));
         String referer = requestReferer;
         if (PawchiveRepository.ORIGIN.equals(referer)) {
             return httpFactory.setUserAgent(PawchiveMediaRequests.USER_AGENT)
                     .setDefaultRequestProperties(java.util.Collections.singletonMap("Referer", referer));
         }
         if (!referer.isEmpty()) {
-            headers.put("Referer", referer);
+            ShitTokMediaSources.put(headers, "Referer", referer);
             try {
                 Uri parsed = Uri.parse(referer);
                 if (parsed.getScheme() != null && parsed.getHost() != null) {
-                    headers.put("Origin", parsed.getScheme() + "://" + parsed.getHost());
+                    ShitTokMediaSources.put(headers, "Origin", parsed.getScheme() + "://" + parsed.getHost());
                 }
             } catch (Exception ignored) {
             }
@@ -1427,7 +1426,7 @@ public final class BunkrGalleryActivity extends Activity {
                     && !BunkrRepository.isBunkrUrl(referer)) {
                 cookies = CookieManager.getInstance().getCookie(referer);
             }
-            if (cookies != null && !cookies.isEmpty()) headers.put("Cookie", cookies);
+            ShitTokMediaSources.put(headers, "Cookie", cookies);
         } catch (Exception ignored) {
         }
         if (!headers.isEmpty()) httpFactory.setDefaultRequestProperties(headers);
@@ -1682,76 +1681,81 @@ public final class BunkrGalleryActivity extends Activity {
     }
 
     private void showMenu(View anchor) {
-        NativeContentItem current = adapter.itemAt(pager.getCurrentItem());
-        if (viewerChrome != null) viewerChrome.setMenuOpen(true);
-        ZeroChillMenu menu = new ZeroChillMenu(this, anchor);
-        menu.setOnDismissListener(() -> { if (viewerChrome != null) viewerChrome.setMenuOpen(false); });
+        int position = pager.getCurrentItem();
+        NativeContentItem current = adapter.itemAt(position);
+        if (current == null) return;
+        ArrayList<VideoActionSheet.Action> actions = new ArrayList<>();
+        actions.add(VideoActionSheet.action(android.R.drawable.ic_menu_add, "Save to collections", "",
+                () -> saveToCollections(current)));
         if (savedFavoriteImage(current)) {
-            menu.getMenu().add("Save to collections").setOnMenuItemClickListener(item -> {
-                MediaCollectionPicker.show(this, current, value(creatorQuery), this::refreshCurrentFavorite); return true;
-            });
-            menu.getMenu().add("Share item").setOnMenuItemClickListener(item -> { shareCurrent(); return true; });
-            menu.getMenu().add("Open gallery").setEnabled(savedCreatorGallery() != null)
-                    .setOnMenuItemClickListener(item -> { openSavedCreatorGallery(); return true; });
-            menu.getMenu().add("Remove from favorites").setOnMenuItemClickListener(item -> {
+            if (savedCreatorGallery() != null)
+                actions.add(VideoActionSheet.action(android.R.drawable.ic_menu_gallery, "Open gallery", "",
+                        this::openSavedCreatorGallery));
+            actions.add(VideoActionSheet.action(android.R.drawable.ic_menu_delete, "Remove from favorites", "", () -> {
                 FavoriteStore.setMediaFavorite(this, current, false);
                 ZeroChillToast.makeText(this, "Removed from favorites.", ZeroChillToast.LENGTH_SHORT).show();
                 finish();
-                return true;
-            });
-            menu.showAbove();
-            return;
+            }));
+        } else {
+            actions.add(VideoActionSheet.action(R.drawable.ic_action_download, "Download", "",
+                    () -> downloadGalleryItem(position, current)));
+            if (current.isVideo() && player != null) {
+                actions.add(VideoActionSheet.action(R.drawable.ic_more_settings, "Playback options", "", () -> {
+                    setChromeVisible(false);
+                    adapter.showVideoControls(position);
+                }));
+            }
+            if (isProfileViewer() && current.isVideo()) {
+                actions.add(VideoActionSheet.action(R.drawable.ic_player_play, "Open original player", "", () -> {
+                    long at = player == null ? playbackPositions.getOrDefault(current.url, 0L) : player.getCurrentPosition();
+                    LibraryPlayback.openSaved(this, current, at, true);
+                }));
+            }
+            actions.add(VideoActionSheet.action(android.R.drawable.ic_menu_view, "Open item page", "", () -> {
+                String destination = PawchiveRepository.pageUrl(current);
+                GalleryDiagnostics.navigation(current, false, destination);
+                openPage(destination);
+            }));
+            boolean creatorGallery = isCreatorGallery();
+            String parent = PawchiveRepository.isProfile(fapelloProfileUrl) ? fapelloProfileUrl : albumUrl;
+            String destination = creatorGallery ? creatorPageDestination(current, parent) : parent;
+            if (!destination.isEmpty()) {
+                actions.add(VideoActionSheet.action(android.R.drawable.ic_menu_gallery,
+                        creatorGallery ? "Open creator page" : "Open album page", "", () -> {
+                            GalleryDiagnostics.navigation(current, creatorGallery, destination);
+                            openPage(destination);
+                        }));
+            }
         }
-        menu.getMenu().add("Save to collections").setEnabled(current != null).setOnMenuItemClickListener(item -> {
-            BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.snapshot(sessionId);
-            MediaCollectionPicker.show(this, current, snapshot == null ? value(creatorQuery) : snapshot.creatorQuery,
-                    this::refreshCurrentFavorite); return true;
+        showMediaActions(position, current, actions.toArray(new VideoActionSheet.Action[0]));
+    }
+
+    private void saveToCollections(NativeContentItem item) {
+        BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.snapshot(sessionId);
+        MediaCollectionPicker.show(this, item, snapshot == null ? value(creatorQuery) : snapshot.creatorQuery,
+                this::refreshCurrentFavorite);
+    }
+
+    private void showMediaActions(int position, NativeContentItem item, VideoActionSheet.Action... actions) {
+        if (mediaContextMenu != null) mediaContextMenu.dismissFromHost();
+        SharedContentReference reference = SharedContentReference.fromItem(item);
+        // A profile queue can contain media with no public source reference.
+        NativeContentItem shareable = isProfileViewer() && reference == null ? null : item;
+        String media = adapter.resolvedUrl(position);
+        String referer = item.isVideo() ? videoReferers.getOrDefault(item.url, item.url)
+                : GalleryMediaDownloader.imageReferer(item);
+        CrazyShitRepository.StreamInfo stream = media.isEmpty() ? null
+                : new CrazyShitRepository.StreamInfo(media, item.url, item.title, referer);
+        ShitTokShareSheet sheet = ShitTokShareSheet.open(this, shareable, stream, reference,
+                VideoActionSheet.section("GALLERY", actions));
+        if (sheet == null) return;
+        mediaContextMenu = sheet;
+        if (viewerChrome != null) viewerChrome.setMenuOpen(true);
+        sheet.setOnDismissListener(dialog -> {
+            if (mediaContextMenu != sheet) return;
+            mediaContextMenu = null;
+            if (viewerChrome != null) viewerChrome.setMenuOpen(false);
         });
-        menu.getMenu().add("Share item").setEnabled(current != null).setOnMenuItemClickListener(item -> { shareCurrent(); return true; });
-        if (current != null && current.isVideo()) {
-            menu.getMenu().add(Menu.NONE, 3, 0, "Download video");
-            menu.getMenu().add("Advanced playback options").setEnabled(player != null)
-                    .setOnMenuItemClickListener(item -> { setChromeVisible(false); adapter.showVideoControls(pager.getCurrentItem()); return true; });
-        }
-        if (isProfileViewer() && current != null && current.isVideo()) {
-            menu.getMenu().add("Open original player").setOnMenuItemClickListener(item -> {
-                long at = player == null ? playbackPositions.getOrDefault(current.url, 0L) : player.getCurrentPosition();
-                LibraryPlayback.openSaved(this, current, at, true);
-                return true;
-            });
-        }
-        menu.getMenu().add(Menu.NONE, 1, 1, "Open item page");
-        boolean creatorGallery = isCreatorGallery();
-        String parentDestination = PawchiveRepository.isProfile(fapelloProfileUrl) ? fapelloProfileUrl : albumUrl;
-        String galleryDestination = creatorGallery
-                ? creatorPageDestination(current, parentDestination) : parentDestination;
-        menu.getMenu().add(
-                Menu.NONE,
-                2,
-                2,
-                creatorGallery ? "Open creator page" : "Open album page"
-        ).setEnabled(!galleryDestination.isEmpty());
-        menu.setOnMenuItemClickListener(item -> {
-            if (item.getItemId() == 3) {
-                downloadCurrentVideo();
-                return true;
-            }
-            if (item.getItemId() == 1) {
-                if (current != null) {
-                    String destination = PawchiveRepository.pageUrl(current);
-                    GalleryDiagnostics.navigation(current, false, destination);
-                    openPage(destination);
-                }
-                return true;
-            }
-            if (item.getItemId() == 2) {
-                GalleryDiagnostics.navigation(current, creatorGallery, galleryDestination);
-                openPage(galleryDestination);
-                return true;
-            }
-            return false;
-        });
-        menu.showAbove();
     }
 
     private boolean savedFavoriteImage(NativeContentItem item) {
@@ -1796,31 +1800,25 @@ public final class BunkrGalleryActivity extends Activity {
 
     private void showMediaContextMenu(int position, NativeContentItem item) {
         mediaIo.execute(() -> {
-            boolean favorite = false;
-            for (FavoriteStore.Item saved : FavoriteStore.mediaFavorites(this))
-                if (saved.url.equals(item.url)) favorite = true;
-            final boolean selected = favorite;
+            boolean selected = FavoriteStore.mediaFavorites(this).stream().anyMatch(saved -> saved.url.equals(item.url));
             runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed() || !recoveryResumed || pager.getCurrentItem() != position) return;
-                if (mediaContextMenu != null) mediaContextMenu.dismiss();
+                if (isFinishing() || isDestroyed() || !recoveryResumed || pager.getCurrentItem() != position
+                        || adapter.itemAt(position) != item) return;
                 if (getSharedPreferences("app_prefs", MODE_PRIVATE).getBoolean("haptics_enabled", true))
                     pager.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-                mediaContextMenu = new GalleryContextMenu(this, pager, pager, selected, new Runnable[] {
-                    () -> onMediaTap(position, item),
-                    () -> mediaIo.execute(() -> {
-                        BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.snapshot(sessionId);
-                        FavoriteStore.setMediaFavorite(this, item, !selected,
-                                snapshot == null ? value(creatorQuery) : snapshot.creatorQuery);
-                    }),
-                    () -> ShitTokShareSheet.share(this, item),
-                    () -> ShitTokShareSheet.copyLink(this, item),
-                    () -> downloadGalleryItem(position, item),
-                    () -> {
-                        BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.snapshot(sessionId);
-                        MediaCollectionPicker.show(this, item, snapshot == null ? value(creatorQuery) : snapshot.creatorQuery,
-                                this::refreshCurrentFavorite);
-                    }
-                }, () -> mediaContextMenu = null);
+                showMediaActions(position, item,
+                        VideoActionSheet.action(R.drawable.ic_player_play, "Open", "", () -> onMediaTap(position, item)),
+                        VideoActionSheet.action(selected ? R.drawable.ic_action_heart_filled : R.drawable.ic_action_heart_outline,
+                                selected ? "Unfavorite" : "Favorite", "", () -> mediaIo.execute(() -> {
+                                    BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.snapshot(sessionId);
+                                    FavoriteStore.setMediaFavorite(this, item, !selected,
+                                            snapshot == null ? value(creatorQuery) : snapshot.creatorQuery);
+                                    runOnUiThread(this::refreshCurrentFavorite);
+                                })),
+                        VideoActionSheet.action(R.drawable.ic_action_download, "Download", "",
+                                () -> downloadGalleryItem(position, item)),
+                        VideoActionSheet.action(android.R.drawable.ic_menu_add, "Save to collections", "",
+                                () -> saveToCollections(item)));
             });
         });
     }
@@ -1861,11 +1859,6 @@ public final class BunkrGalleryActivity extends Activity {
             return;
         }
         downloadVideoItem(position, item);
-    }
-
-    private void shareCurrent() {
-        NativeContentItem item = adapter == null ? null : adapter.itemAt(pager.getCurrentItem());
-        if (item != null) ShitTokShareSheet.share(this, item);
     }
 
     /** Mixed creator galleries use a search URL as their parent, not the selected creator's page. */

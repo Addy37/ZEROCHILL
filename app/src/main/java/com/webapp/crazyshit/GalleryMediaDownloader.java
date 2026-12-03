@@ -45,7 +45,7 @@ final class GalleryMediaDownloader {
         String mediaUrl = value(resolvedUrl);
         if (PawchiveRepository.isDirectMedia(item.url) && !PawchiveRepository.isDeliveryFor(item.url, mediaUrl))
             mediaUrl = PawchiveRepository.original(item);
-        if (mediaUrl.isEmpty() && isOnlyHavenDirectImage(item)) mediaUrl = value(item.url);
+        if (mediaUrl.isEmpty()) mediaUrl = originalPhoto(item);
         String referer = value(requestReferer);
         if (referer.isEmpty()) referer = imageReferer(item);
 
@@ -157,9 +157,21 @@ final class GalleryMediaDownloader {
         }
     }
 
-    private static String imageReferer(NativeContentItem item) {
+    static String originalPhoto(NativeContentItem item) {
+        if (item == null || !item.isImage()) return "";
+        if (isOnlyHavenDirectImage(item)) return item.url;
+        String url = PawchiveRepository.original(item);
+        if (url.isEmpty()) url = FapelloRepository.photoUrlFromItem(item);
+        if (url.isEmpty()) url = EromeRepository.originalImage(item);
+        if (url.isEmpty() && WikiFeetRepository.isXMediaUrl(item.url)) url = item.url;
+        return url;
+    }
+
+    static String imageReferer(NativeContentItem item) {
         if (item == null) return "";
         if (PawchiveRepository.isDirectMedia(item.url)) return PawchiveRepository.ORIGIN;
+        String erome = EromeRepository.imageReferer(item);
+        if (!erome.isEmpty()) return erome;
         String wikiFeetReferer = WikiFeetRepository.imageReferer(item);
         if (!wikiFeetReferer.isEmpty()) return wikiFeetReferer;
         if (!FapelloRepository.isPostUrl(item.url)

@@ -217,13 +217,12 @@ public class GalleryViewerLifecycleTest {
             View more = description(decor, "More options");
             assertNotNull(more);
             assertTrue(more.performClick());
-            android.widget.PopupWindow popup = org.robolectric.Shadows.shadowOf(
-                    RuntimeEnvironment.getApplication()).getLatestPopupWindow();
-            assertNotNull(popup);
-            GlassMenuTestSupport.assertGlass(popup);
-            assertTrue(GlassMenuTestSupport.hasAction(popup, "Open item page"));
-            assertTrue(GlassMenuTestSupport.hasAction(popup, "Open album page"));
-            popup.dismiss();
+            android.app.Dialog sheet = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            assertTrue(sheet instanceof ShitTokShareSheet);
+            View sheetRoot = sheet.getWindow().getDecorView();
+            assertNotNull(description(sheetRoot, "Open item page"));
+            assertNull(description(sheetRoot, "Open album page"));
+            sheet.dismiss();
             assertFalse(activity.isFinishing());
             assertNull(org.robolectric.Shadows.shadowOf(activity).getNextStartedActivity());
             BunkrGalleryPagerAdapter adapter = ReflectionHelpers.getField(activity, "adapter");

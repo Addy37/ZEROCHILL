@@ -942,7 +942,7 @@ final class ZeroChillSocialRepository {
     static void sendContentShare(Context context, Map<String, String> recipients, SharedContentReference reference,
                                  String note, Callback<Set<String>> callback) {
         if (reference.legacyVideo != null) {
-            sendVideoShare(context, recipients, reference.legacyVideo, note, callback);
+            sendVideoShare(context, recipients, reference, note, callback);
             return;
         }
         String owner = ZeroChillSessionStore.currentUserId(context);
@@ -966,8 +966,9 @@ final class ZeroChillSocialRepository {
         }
     }
 
-    static void sendVideoShare(Context context, Map<String, String> recipients, SocialVideoReference video,
-                               String note, Callback<Set<String>> callback) {
+    private static void sendVideoShare(Context context, Map<String, String> recipients,
+                                       SharedContentReference reference, String note, Callback<Set<String>> callback) {
+        SocialVideoReference video = reference.legacyVideo;
         String owner = ZeroChillSessionStore.currentUserId(context);
         NETWORK.execute(() -> {
             try {
@@ -982,6 +983,12 @@ final class ZeroChillSocialRepository {
                 Response result = postRpc("send_zerochill_video_share", token, new JSONObject()
                         .put("recipients", destinations).put("video", video.toJson()).put("note", note));
                 if (!result.ok()) {
+                    if (useShitShowCompatibilityShare(video.pageUrl, result.status, result.body)) {
+                        // This exact validation error occurs before the RPC inserts any rows.
+                        sendContentMessages(context, owner, recipients.entrySet().iterator(),
+                                reference.body(note), new LinkedHashSet<>(), callback);
+                        return;
+                    }
                     if (missingSocialUpdate(result)) throw new IllegalStateException("In-app sharing is unavailable on this server.");
                     throw error(result, "Unable to share this video. Try again.");
                 }
@@ -997,6 +1004,17 @@ final class ZeroChillSocialRepository {
                 callback.complete(null, error);
             }
         });
+    }
+
+    static boolean useShitShowCompatibilityShare(String url, int status, String body) {
+        if (status != 400 || !SocialVideoReference.isShitShowStory(url)) return false;
+        try {
+            JSONObject error = new JSONObject(body);
+            return "22023".equals(error.optString("code"))
+                    && "Invalid video share".equals(error.optString("message"));
+        } catch (Exception invalid) {
+            return false;
+        }
     }
 
     static JSONObject memberRpc(Context context, String owner, String function, JSONObject args) throws Exception {

@@ -64,9 +64,13 @@ final class SharedContentReference {
     }
 
     static SharedContentReference fromHistory(PlaybackHistoryStore.Item item) {
+        return fromItem(historyItem(item));
+    }
+
+    static NativeContentItem historyItem(PlaybackHistoryStore.Item item) {
         NativeContentItem fallback = new NativeContentItem(NativeContentItem.KIND_MEDIA,
                 item.title, item.pageUrl, item.posterUrl, "", "", "");
-        return fromItem(item.content == null ? fallback : item.content.merge(fallback));
+        return item.content == null ? fallback : item.content.merge(fallback);
     }
 
     static SharedContentReference fromVideo(SocialVideoReference video) {
@@ -146,7 +150,8 @@ final class SharedContentReference {
     }
 
     int noteLimit() {
-        return legacyVideo != null ? 1500 : Math.min(1500, MAX_BODY - body("").length() - 2);
+        return legacyVideo != null && !SocialVideoReference.isShitShowStory(url)
+                ? 1500 : Math.min(1500, MAX_BODY - body("").length() - 2);
     }
 
     static final class Message {
@@ -189,8 +194,11 @@ final class SharedContentReference {
         String source = source(kind, page);
         if (source.isEmpty()) return null;
         String cleanTitle = label(title, 140);
+        SocialVideoReference rich = kind == Kind.VIDEO && SocialVideoReference.isShitShowStory(url)
+                ? SocialVideoReference.fromItem(new NativeContentItem(NativeContentItem.KIND_MEDIA,
+                        cleanTitle, url, poster, "", creator, "")) : null;
         return new SharedContentReference(kind, url, cleanTitle.isEmpty() ? kind.label : cleanTitle,
-                poster(poster, source), label(creator, 80), source, null);
+                poster(poster, source), label(creator, 80), source, rich);
     }
 
     private static String source(Kind kind, URI page) {
@@ -227,6 +235,7 @@ final class SharedContentReference {
         if ((kind == Kind.VIDEO || kind == Kind.PHOTO)
                 && OnlyHavenRepository.isShareableMedia(url, kind == Kind.VIDEO)) return "onlyhaven";
         if (kind == Kind.PHOTO) {
+            if (MemeRepository.isShareablePage(url)) return "crazyshit";
             if (FapelloRepository.isPostUrl(url) || FapelloRepository.isPublicPhotoUrl(url)) return "fapello";
             if (WikiFeetRepository.isXPageUrl(url)) return "wikifeetx";
         }

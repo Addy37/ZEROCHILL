@@ -94,6 +94,38 @@ public class ShitTokShareSheetTest {
         }
     }
 
+    @Test public void profileAndCreatorUseLinkControlsWhilePhotoHasFileAndContextActions() {
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        activity.setTheme(R.style.Theme_CrazyShit);
+        SharedContentReference profile = SharedContentReference.member(SharedContentReferenceTest.MEMBER, "");
+        NativeContentItem creator = new NativeContentItem(NativeContentItem.KIND_CREATOR, "Creator",
+                "https://fapello.com/sample-creator/", "", "", "", "");
+        for (SharedContentReference reference : new SharedContentReference[]{profile, SharedContentReference.fromItem(creator)}) {
+            ShitTokShareSheet sheet = new ShitTokShareSheet(activity, reference);
+            sheet.show();
+            View root = sheet.getWindow().getDecorView();
+            assertNotNull(find(root, "Share Link"));
+            assertNull(find(root, "Share Video"));
+            assertNull(find(root, "Share Photo"));
+            sheet.dismissFromHost();
+        }
+        NativeContentItem photo = new NativeContentItem(NativeContentItem.KIND_IMAGE, "Photo",
+                "https://bunkr.cr/f/picture-token", "", "", "", "");
+        AtomicInteger calls = new AtomicInteger();
+        VideoActionSheet.Action favorite = VideoActionSheet.action(R.drawable.ic_action_heart_outline,
+                "Favorite", "", calls::incrementAndGet);
+        ShitTokShareSheet sheet = ShitTokShareSheet.open(activity, photo, null, SharedContentReference.fromItem(photo),
+                VideoActionSheet.section("GALLERY", favorite, favorite));
+        View root = sheet.getWindow().getDecorView();
+        assertNotNull(find(root, "Share Photo"));
+        assertNull(find(root, "Share Video"));
+        assertEquals(1, ((ViewGroup) find(root, "Favorite").getParent()).getChildCount());
+        assertTrue(find(root, "Favorite").performClick());
+        assertEquals(1, calls.get());
+        sheet.dismissFromHost();
+        activity.finish();
+    }
+
     private void assertCompactLayout(String qualifier, float fontScale) {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         activity.setTheme(R.style.Theme_CrazyShit);

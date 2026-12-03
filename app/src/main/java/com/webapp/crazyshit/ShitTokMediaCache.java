@@ -27,6 +27,8 @@ final class ShitTokMediaCache {
     private ShitTokMediaCache() {
     }
 
+    static synchronized SimpleCache existing() { return cache; }
+
     static synchronized SimpleCache get(Context context) {
         if (cache == null) {
             Context app = context.getApplicationContext();

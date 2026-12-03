@@ -1,5 +1,6 @@
 package com.webapp.crazyshit;
 
+import android.app.Activity;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -669,7 +670,7 @@ final class OnlyFapHubView extends FrameLayout {
         heroCard.setOnClickListener(v -> openHero());
         ShitTokShareSheet.attach(heroCard, () -> {
             HeroCandidate candidate = heroItem == null ? startupHero : heroItem;
-            return candidate == null ? null : SharedContentReference.fromItem(candidate.creator);
+            return candidate == null ? null : candidate.creator;
         });
         heroAction.setOnClickListener(v -> openHero());
 
@@ -1123,7 +1124,7 @@ final class OnlyFapHubView extends FrameLayout {
         frame.addView(image, new FrameLayout.LayoutParams(-1, -1));
         loadCreatorImage(image, group, avatarOverrides);
         wrapper.setOnClickListener(v -> listener.onOpenFavoriteCreator(group, image));
-        ShitTokShareSheet.attach(wrapper, () -> SharedContentReference.fromItem(group.item));
+        ShitTokShareSheet.attach(wrapper, () -> group.item);
 
         FrameLayout avatarWrap = new FrameLayout(getContext());
         FrameLayout.LayoutParams avatarParams =
@@ -2751,15 +2752,19 @@ final class OnlyFapHubView extends FrameLayout {
             holder.card.setOnClickListener(v -> listener.onOpenCreator(creator, holder.image));
             holder.card.setOnLongClickListener(v -> {
                 v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-                boolean saved = CreatorFavoriteStore.toggle(context, creator);
-                holder.favorite.setVisibility(saved ? View.VISIBLE : View.GONE);
-                ZeroChillToast.makeText(
-                        context,
-                        saved
-                                ? creator.title + " added to favorites."
-                                : creator.title + " removed from favorites.",
-                        ZeroChillToast.LENGTH_SHORT
-                ).show();
+                Activity activity = ShitTokShareSheet.activity(v);
+                if (activity == null) return false;
+                boolean saved = CreatorFavoriteStore.contains(context, creator);
+                ShitTokShareSheet.share(activity, creator, null, VideoActionSheet.section("CREATOR",
+                        VideoActionSheet.action(saved ? R.drawable.ic_action_heart_filled : R.drawable.ic_action_heart_outline,
+                                saved ? "Unfavorite" : "Favorite", "", () -> {
+                                    boolean updated = CreatorFavoriteStore.toggle(context, creator);
+                                    if (holder.getBindingAdapterPosition() == position)
+                                        holder.favorite.setVisibility(updated ? View.VISIBLE : View.GONE);
+                                    ZeroChillToast.makeText(context, creator.title + (updated
+                                            ? " added to favorites." : " removed from favorites."),
+                                            ZeroChillToast.LENGTH_SHORT).show();
+                                })));
                 return true;
             });
 

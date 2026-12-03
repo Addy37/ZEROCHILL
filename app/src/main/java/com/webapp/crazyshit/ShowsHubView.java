@@ -416,7 +416,7 @@ final class ShowsHubView extends FrameLayout {
         );
 
         heroCard.setOnClickListener(v -> openHero());
-        ShitTokShareSheet.attach(heroCard, () -> SharedContentReference.fromItem(heroItem));
+        ShitTokShareSheet.attach(heroCard, () -> heroItem);
         heroAction.setOnClickListener(v -> openHero());
         refreshContinueWatching();
         ColdTabSnapshot.installShows(this, scroll, heroImage,
@@ -1498,7 +1498,7 @@ final class ShowsHubView extends FrameLayout {
         @Override
         public void onBindViewHolder(@NonNull ContinueHolder holder, int position) {
             PlaybackHistoryStore.Item history = items.get(position);
-            ShitTokShareSheet.attach(holder.card, () -> SharedContentReference.fromHistory(history));
+            ShitTokShareSheet.attach(holder.card, () -> SharedContentReference.historyItem(history));
             holder.image.setTag(R.id.shows_watch_source_page, history.pageUrl);
             NativeContentItem item = new NativeContentItem(
                     NativeContentItem.KIND_MEDIA,
@@ -1653,7 +1653,7 @@ final class ShowsHubView extends FrameLayout {
         @Override
         public void onBindViewHolder(@NonNull RailHolder holder, int position) {
             NativeContentItem item = items.get(position);
-            ShitTokShareSheet.attach(holder.card, () -> SharedContentReference.fromItem(item));
+            ShitTokShareSheet.attach(holder.card, () -> item);
             holder.image.setTag(R.id.shows_watch_source_page, item.url);
             holder.title.setText(item.title);
             String provider = showSource ? WeeklyShowsFeed.sourceLabel(item) : "";

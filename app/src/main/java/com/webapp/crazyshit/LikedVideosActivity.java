@@ -315,7 +315,7 @@ public final class LikedVideosActivity extends Activity {
             }
             holder.itemView.setOnClickListener(v ->
                     LibraryPlayback.openSaved(LikedVideosActivity.this, item, -1L, false));
-            ShitTokShareSheet.attach(holder.itemView, () -> SharedContentReference.fromItem(item));
+            ShitTokShareSheet.attach(holder.itemView, () -> item);
         }
         @Override public int getItemCount() { return rows.size(); }
         @Override public void onViewRecycled(Holder holder) {

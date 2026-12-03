@@ -155,4 +155,41 @@ public class SharedContentReferenceTest {
         assertEquals(first.creator, decoded.reference.creator);
         return decoded.reference;
     }
+    @Test public void shitShowUsesTheRichVideoContractAndARestrictedCompatibilityFallback() throws Exception {
+        String page = "https://www.crazyshit.com/shitshow/sample-story/";
+        SharedContentReference story = SharedContentReference.fromItem(item("media", page, ""));
+        assertNotNull(story);
+        assertNotNull(story.legacyVideo);
+        assertEquals("crazyshit", story.legacyVideo.source);
+        assertEquals(page, story.legacyVideo.toJson().getString("page_url"));
+        String rejected = "{\"code\":\"22023\",\"message\":\"Invalid video share\"}";
+        assertTrue(ZeroChillSocialRepository.useShitShowCompatibilityShare(page, 400, rejected));
+        assertFalse(ZeroChillSocialRepository.useShitShowCompatibilityShare(page, 403, rejected));
+        assertFalse(ZeroChillSocialRepository.useShitShowCompatibilityShare(page, 400,
+                "{\"code\":\"22023\",\"message\":\"Invalid recipient\"}"));
+        for (String invalid : new String[]{
+                "https://crazyshit.com/shitshow/", "https://crazyshit.com/shitshow/id/extra",
+                "https://crazyshit.com/shitshow/id%2fextra", "https://crazyshit.com/shitshow/file.mp4",
+                "https://crazyshit.com/shitshow/id?raw=1", "https://crazyshit.com/shitshow/id#part",
+                "https://crazyshit.com:443/shitshow/id", "https://user@crazyshit.com/shitshow/id",
+                "https://other.crazyshit.com/shitshow/id", "https://crazyshit.com.invalid/shitshow/id"}) {
+            assertFalse(SocialVideoReference.isShitShowStory(invalid));
+            assertNull(SharedContentReference.fromItem(item("media", invalid, "")));
+            assertFalse(ZeroChillSocialRepository.useShitShowCompatibilityShare(invalid, 400, rejected));
+        }
+    }
+
+    @Test public void memeSharesTheExactPageAndCanResolveNonPlaceholderPhotoMetadata() {
+        String page = "https://crazyshit.com/memes/123-sample";
+        SharedContentReference meme = SharedContentReference.fromItem(item(NativeContentItem.KIND_MEME, page, ""));
+        assertNotNull(meme);
+        assertEquals(SharedContentReference.Kind.PHOTO, meme.kind);
+        assertEquals(page, meme.externalUrl());
+        assertNull(SharedContentReference.fromItem(item(NativeContentItem.KIND_MEME,
+                "https://crazyshit.com/memes/recent", "")));
+        org.jsoup.nodes.Document fixture = org.jsoup.Jsoup.parse(
+                "<meta property=og:image content=/logo.png><meta name=twitter:image content=/photo.jpg>", page);
+        assertEquals("https://crazyshit.com/photo.jpg", new MemeRepository().sharedPhoto(fixture));
+    }
+
 }

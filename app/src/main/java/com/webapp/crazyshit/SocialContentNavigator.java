@@ -166,7 +166,7 @@ final class SocialContentNavigator {
         }
     }
 
-    private static CrazyShitRepository.StreamInfo resolveShare(Activity activity,
+    static CrazyShitRepository.StreamInfo resolveShare(Activity activity,
             SharedContentReference reference) throws Exception {
         if (reference.source.equals("pawchive"))
             return new PawchiveRepository().resolveSharedAttachment(reference);
@@ -182,6 +182,9 @@ final class SocialContentNavigator {
                 if (!photo.isEmpty()) return new CrazyShitRepository.StreamInfo(photo, album, item.title, album);
             }
             return null;
+        }
+        if (reference.kind == SharedContentReference.Kind.PHOTO && MemeRepository.isShareablePage(reference.url)) {
+            return new MemeRepository().resolvePhoto(activity, reference.url);
         }
         // Resolve against the recipient's current configuration, independent of sender playback URLs.
         return resolver.resolve(activity, reference.url, null);

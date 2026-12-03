@@ -415,10 +415,16 @@ public final class DownloadedActivity extends Activity {
     }
 
     private void showDownloadMenu(View anchor, VideoDownloadStore.Entry entry) {
-        ZeroChillMenu menu = new ZeroChillMenu(this, anchor);
         if (entry.status == DownloadManager.STATUS_SUCCESSFUL) {
-            menu.getMenu().add("Play");
-        } else if (entry.status == DownloadManager.STATUS_FAILED) {
+            NativeContentItem content = entry.content == null
+                    ? OnlyFapVideoMetadata.basic(entry.title, entry.pageUrl, entry.imageUrl) : entry.content;
+            ShitTokShareSheet.share(this, content, null, VideoActionSheet.section("DOWNLOADS",
+                    VideoActionSheet.action(R.drawable.ic_player_play, "Play", "", () -> VideoDownloadStore.open(this, entry)),
+                    VideoActionSheet.action(android.R.drawable.ic_menu_delete, "Remove", "", () -> confirmRemove(entry))));
+            return;
+        }
+        ZeroChillMenu menu = new ZeroChillMenu(this, anchor);
+        if (entry.status == DownloadManager.STATUS_FAILED) {
             menu.getMenu().add("Retry");
         } else if (entry.id < 0L && entry.status == DownloadManager.STATUS_PAUSED) {
             menu.getMenu().add("Resume");
@@ -430,9 +436,7 @@ public final class DownloadedActivity extends Activity {
         menu.setOnMenuItemClickListener(item -> {
             String action = item.getTitle().toString();
             anchor.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-            if ("Play".equals(action)) {
-                VideoDownloadStore.open(this, entry);
-            } else if ("Retry".equals(action) || "Resume".equals(action)) {
+            if ("Retry".equals(action) || "Resume".equals(action)) {
                 VideoDownloadStore.retry(this, entry);
             } else if ("Pause".equals(action)) {
                 VideoDownloadStore.pause(this, entry);

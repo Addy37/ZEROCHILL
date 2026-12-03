@@ -15,7 +15,6 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.PopupMenu;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -301,20 +300,15 @@ public final class ZeroChillPublicProfileActivity extends Activity {
     private void showProfileMenu(View anchor) {
         ZeroChillSocialRepository.PublicProfile profile = currentProfile;
         if (profile == null || profile.currentUser || !sameRequest(loadedForAccount, profile.userId)) return;
-        PopupMenu menu = new PopupMenu(this, anchor, Gravity.END);
-        if (!blockedByMe && !relationshipBlocked) menu.getMenu().add(0, 3, 0, "Share profile");
-        menu.getMenu().add(0, 1, 1, blockedByMe ? "Unblock" : "Block");
-        menu.getMenu().add(0, 2, 2, "Report");
-        menu.setOnMenuItemClickListener(item -> {
-            if (item.getItemId() == 3) {
-                shareProfile();
-            } else if (requireSignedIn()) {
-                if (item.getItemId() == 1) confirmBlock(!blockedByMe);
-                else showReportDialog();
-            }
-            return true;
-        });
-        menu.show();
+        SharedContentReference reference = blockedByMe || relationshipBlocked
+                ? null : SharedContentReference.member(profile.userId, "");
+        ShitTokShareSheet.share(this, reference, VideoActionSheet.section("PROFILE",
+                VideoActionSheet.action(R.drawable.ic_action_block, blockedByMe ? "Unblock" : "Block", "", () -> {
+                    if (requireSignedIn()) confirmBlock(!blockedByMe);
+                }),
+                VideoActionSheet.action(R.drawable.ic_action_report, "Report", "", () -> {
+                    if (requireSignedIn()) showReportDialog();
+                })));
     }
 
     private void shareProfile() {
