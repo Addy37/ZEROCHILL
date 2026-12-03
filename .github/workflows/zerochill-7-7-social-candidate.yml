@@ -302,10 +302,8 @@ jobs:
             adb shell wm size 810x1800
             adb shell wm density 315
             python3 tools/verify_release_upgrade.py --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$PREVIOUS_CODE" --disable-emulator-launcher --output upgrade-results/stable
-            if [ "$BETA44_AVAILABLE" = 'true' ]; then
-              adb uninstall com.addy37.crazyshitunofficial
-              python3 tools/verify_release_upgrade.py --previous "$BETA44_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7006944 --disable-emulator-launcher --smart-cache-fixture --output upgrade-results/beta44
-            fi
+            # The emulator action executes each line in its own sh process.
+            if [ "$BETA44_AVAILABLE" = 'true' ]; then adb uninstall com.addy37.crazyshitunofficial && python3 tools/verify_release_upgrade.py --previous "$BETA44_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7006944 --disable-emulator-launcher --smart-cache-fixture --output upgrade-results/beta44; fi
             python3 tools/capture_beta_ui_audit.py --output audit-results || touch audit-results/SMOKE_FAILED
       - name: Upload the signed phone-test beta
         if: matrix.variant == 'signed'
