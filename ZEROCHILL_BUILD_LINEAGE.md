@@ -2,6 +2,25 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7.1 release regression recovery
+
+Approved Beta 4 was merged into main at
+`9e1e66877a07f4f6e40481c9d3dcfd988e772a38`. Stable publish run
+`47133184934` failed four of 2,339 release tests; no release was created.
+Recovery starts from that merged tree. Inbox pruning and grouping now share
+a single favorite-identity snapshot, including one stored-name read in catalog
+group construction. The Shows test exercises the shared sheet and a valid
+provider reference; account tests exercise the separate profile settings
+screen rather than removed inline controls.
+
+Beta 5 uses `7.7.1-beta.5` / `7007005` with the production signer and
+full Debug and Release unit suites, plus signed upgrade checks against
+stable 7.7.0 and exact Beta 4 (run `47123379657`, artifact
+`15730278965`, source `b0060fa460db95c6197b2ef2c6d7bb6ae3451f39`,
+archive `sha256:34de746406425175cb3c79e1b8798d3111b6177220988fd4d018600a31c6ded6`).
+Validation pending. Stable 7.7.1 stays at version code 7007100. No new
+backend or source configuration changes; staged ShitShow SQL remains pending.
+
 ## ZEROCHILL 7.7.1 Beta 4
 
 Continues draft PR #519 on `fix/sharing-consistency` from signed Beta 3

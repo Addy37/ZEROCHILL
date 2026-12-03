@@ -25,21 +25,21 @@ jobs:
       github.repository == 'Addy37/ZEROCHILL' &&
       ((github.event_name == 'pull_request' &&
         github.event.pull_request.head.repo.full_name == github.repository &&
-        (github.head_ref == 'feature/social-update-7.7' || github.head_ref == 'fix/sharing-consistency')) ||
+        (github.head_ref == 'feature/social-update-7.7' || github.head_ref == 'fix/7.7.1-release-regressions')) ||
        (github.event_name == 'workflow_dispatch' &&
-        (github.ref == 'refs/heads/feature/social-update-7.7' || github.ref == 'refs/heads/fix/sharing-consistency')))
+        (github.ref == 'refs/heads/feature/social-update-7.7' || github.ref == 'refs/heads/fix/7.7.1-release-regressions')))
     runs-on: ubuntu-latest
     timeout-minutes: 65
     env:
-      APP_VERSION_NAME: ${{ (github.head_ref == 'fix/sharing-consistency' || github.ref == 'refs/heads/fix/sharing-consistency') && '7.7.1-beta.4' || '7.7.0' }}
-      APP_VERSION_CODE: ${{ (github.head_ref == 'fix/sharing-consistency' || github.ref == 'refs/heads/fix/sharing-consistency') && '7007004' || '7007000' }}
-      PREVIOUS_VERSION: ${{ (github.head_ref == 'fix/sharing-consistency' || github.ref == 'refs/heads/fix/sharing-consistency') && '7.7.0' || '7.6.0' }}
-      PREVIOUS_CODE: ${{ (github.head_ref == 'fix/sharing-consistency' || github.ref == 'refs/heads/fix/sharing-consistency') && '7007000' || '7006000' }}
-      APPROVED_CODE: ${{ (github.head_ref == 'fix/sharing-consistency' || github.ref == 'refs/heads/fix/sharing-consistency') && '7007003' || '7006944' }}
-      APPROVED_RUN: ${{ (github.head_ref == 'fix/sharing-consistency' || github.ref == 'refs/heads/fix/sharing-consistency') && '47113191333' || '46990321522' }}
-      APPROVED_ARTIFACT: ${{ (github.head_ref == 'fix/sharing-consistency' || github.ref == 'refs/heads/fix/sharing-consistency') && '15723848117' || '15664856673' }}
-      APPROVED_SHA: ${{ (github.head_ref == 'fix/sharing-consistency' || github.ref == 'refs/heads/fix/sharing-consistency') && '57dd11bfe9f5c9a55828a8b1a0f4a550b0905cb6' || '42abed8c6fe988e2cc7a4875ad03879cb3dff081' }}
-      APPROVED_DIGEST: ${{ (github.head_ref == 'fix/sharing-consistency' || github.ref == 'refs/heads/fix/sharing-consistency') && 'sha256:35be934c5e57c7c78ef6b7e2c82bc5941fd05c808257ea3b6472a4d68d27f653' || 'sha256:fa7912dd7aa24869513ce1a346012aa752b93445fe042652c7dd371b66f3bdbc' }}
+      APP_VERSION_NAME: ${{ (github.head_ref == 'fix/7.7.1-release-regressions' || github.ref == 'refs/heads/fix/7.7.1-release-regressions') && '7.7.1-beta.5' || '7.7.0' }}
+      APP_VERSION_CODE: ${{ (github.head_ref == 'fix/7.7.1-release-regressions' || github.ref == 'refs/heads/fix/7.7.1-release-regressions') && '7007005' || '7007000' }}
+      PREVIOUS_VERSION: ${{ (github.head_ref == 'fix/7.7.1-release-regressions' || github.ref == 'refs/heads/fix/7.7.1-release-regressions') && '7.7.0' || '7.6.0' }}
+      PREVIOUS_CODE: ${{ (github.head_ref == 'fix/7.7.1-release-regressions' || github.ref == 'refs/heads/fix/7.7.1-release-regressions') && '7007000' || '7006000' }}
+      APPROVED_CODE: ${{ (github.head_ref == 'fix/7.7.1-release-regressions' || github.ref == 'refs/heads/fix/7.7.1-release-regressions') && '7007004' || '7006944' }}
+      APPROVED_RUN: ${{ (github.head_ref == 'fix/7.7.1-release-regressions' || github.ref == 'refs/heads/fix/7.7.1-release-regressions') && '47123379657' || '46990321522' }}
+      APPROVED_ARTIFACT: ${{ (github.head_ref == 'fix/7.7.1-release-regressions' || github.ref == 'refs/heads/fix/7.7.1-release-regressions') && '15730278965' || '15664856673' }}
+      APPROVED_SHA: ${{ (github.head_ref == 'fix/7.7.1-release-regressions' || github.ref == 'refs/heads/fix/7.7.1-release-regressions') && 'b0060fa460db95c6197b2ef2c6d7bb6ae3451f39' || '42abed8c6fe988e2cc7a4875ad03879cb3dff081' }}
+      APPROVED_DIGEST: ${{ (github.head_ref == 'fix/7.7.1-release-regressions' || github.ref == 'refs/heads/fix/7.7.1-release-regressions') && 'sha256:34de746406425175cb3c79e1b8798d3111b6177220988fd4d018600a31c6ded6' || 'sha256:fa7912dd7aa24869513ce1a346012aa752b93445fe042652c7dd371b66f3bdbc' }}
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref || github.ref_name }}
       ZEROCHILL_V7_TRAFFIC: 'true'
@@ -61,7 +61,7 @@ jobs:
       - name: Validate coordinated 7.7 release copy
         run: |
           # The phone-test build packages the coordinated 7.7.1 release copy.
-          if [ "$ZEROCHILL_SOURCE_BRANCH" = 'fix/sharing-consistency' ]; then
+          if [ "$ZEROCHILL_SOURCE_BRANCH" = 'fix/7.7.1-release-regressions' ]; then
             python3 tools/verify_release_7_5_notes.py 7.7.1 7007100
           else
             python3 tools/verify_release_7_5_notes.py "$APP_VERSION_NAME" "$APP_VERSION_CODE"
@@ -117,7 +117,7 @@ jobs:
             done
             test "$downloaded" = true
           done
-      - name: Run focused UI and upgrade-related regressions
+      - name: Run full recovery suites or focused UI regressions
         if: matrix.variant != 'signed'
         env:
           TEST_VARIANT: ${{ matrix.variant }}
@@ -128,18 +128,11 @@ jobs:
             release) task=:app:testReleaseUnitTest ;;
             *) exit 1 ;;
           esac
-          extra_tests=()
-          if [ "$ZEROCHILL_SOURCE_BRANCH" = 'fix/sharing-consistency' ]; then
-            extra_tests=(
-              --tests '*SharedContentReferenceTest' --tests '*SharedContentNavigationTest'
-              --tests '*ZeroChillMessageThreadUiTest' --tests '*ZeroChillVideoCardTest'
-              --tests '*ShitTokVideoShareTest' --tests '*ShitTokRefillSourcesTest'
-              --tests '*FavoriteCreatorNotificationConsistencyTest' --tests '*CreatorNotificationsTest'
-              --tests '*UpdateInboxStoreTest' --tests '*CreatorSystemNotificationPresenterTest'
-              --tests '*OnlyFapGalleryFavoritesTest' --tests '*SearchResultsPolishTest'
-            )
+          if [ "$ZEROCHILL_SOURCE_BRANCH" = 'fix/7.7.1-release-regressions' ]; then
+            gradle --no-daemon --console=plain --max-workers=3 "$task"
+            exit
           fi
-          gradle --no-daemon --console=plain --max-workers=3 "$task" "${extra_tests[@]}" \
+          gradle --no-daemon --console=plain --max-workers=3 "$task" \
             --tests '*PrimaryTabNavigationTest' \
             --tests '*ShitTokFocusModeViewportTest' --tests '*ShitTokSettledSwipeTest' \
             --tests '*ShowsHeroDesignTest' --tests '*ShowsHubStateTest' --tests '*ShowsWatchClippingTest' \

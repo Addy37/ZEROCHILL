@@ -83,7 +83,9 @@ public class ZeroChillAccountUiTest {
         assertNotNull(find(root, "@addy37test"));
         assertNotNull(find(root, "Here for creators."));
         assertNull(find(root, "YOUR IDENTITY"));
-        assertNotNull(find(root, "ACCOUNT & SECURITY"));
+        assertNull(find(root, "ACCOUNT & SECURITY"));
+        assertNotNull(findDescription(root, "Profile settings"));
+        assertTrue(findDescription(root, "Profile settings").isShown());
         assertNotNull(find(root, "SOCIAL"));
         assertNotNull(find(root, "View public profile"));
         assertNotNull(findType(root, ScrollView.class));
@@ -113,7 +115,7 @@ public class ZeroChillAccountUiTest {
         assertEquals(OWNER, launched.getStringExtra(ZeroChillPublicProfileActivity.EXTRA_USER_ID));
     }
 
-    @Test public void socialCardsReuseDestinationsBelowIdentityAndAboveAccountControls() throws Exception {
+    @Test public void socialCardsReuseDestinationsBelowIdentityWithSeparateAccountControls() throws Exception {
         ZeroChillAccountActivity activity = create(null);
         View root = activity.getWindow().getDecorView();
         View messages = findDescriptionPrefix(root, "Messages.");
@@ -132,8 +134,22 @@ public class ZeroChillAccountUiTest {
         View hero = findType(root, ProfilePresentation.Hero.class);
         assertTrue(content.indexOfChild(hero) >= 0);
         assertTrue(content.indexOfChild(hub) > content.indexOfChild(hero));
-        assertTrue(content.indexOfChild(hub) < content.indexOfChild(find(root, "ACCOUNT & SECURITY")));
-        assertTrue(content.indexOfChild(find(root, "SIGN OUT")) > content.indexOfChild(hub));
+        assertNull(find(root, "ACCOUNT & SECURITY"));
+        assertNull(find(root, "SIGN OUT"));
+        assertNull(find(root, "Sign out"));
+        View settings = findDescription(root, "Profile settings");
+        assertNotNull(settings);
+        assertTrue(settings.performClick());
+        assertEquals(ProfileAccountSettingsActivity.class.getName(), Shadows.shadowOf(activity)
+                .getNextStartedActivity().getComponent().getClassName());
+        ProfileAccountSettingsActivity accountSettings = Robolectric.buildActivity(ProfileAccountSettingsActivity.class)
+                .setup().get();
+        try {
+            View settingsRoot = accountSettings.getWindow().getDecorView();
+            assertNotNull(find(settingsRoot, "ACCOUNT & SECURITY"));
+            assertNotNull(find(settingsRoot, "Sign out"));
+            assertNotNull(findDescription(settingsRoot, "Change password"));
+        } finally { accountSettings.finish(); }
         View field = findDescription(root, "Display name");
         MemberProfilePanel panel = org.robolectric.util.ReflectionHelpers.getField(activity, "memberPanel");
         assertFalse(field.isShown());
