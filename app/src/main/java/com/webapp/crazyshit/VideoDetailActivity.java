@@ -2979,7 +2979,7 @@ public class VideoDetailActivity extends Activity {
     }
 
     private void sharePage() {
-        ShitTokShareSheet.share(this, currentContent(), shareStream());
+        showPlayerMenu();
     }
 
     private CrazyShitRepository.StreamInfo shareStream() {
@@ -2990,7 +2990,21 @@ public class VideoDetailActivity extends Activity {
         String saveTitle = FavoriteStore.contains(this, pageUrl)
                 ? "Remove from Watch Later"
                 : "Watch Later";
+        NativeContentItem target = currentContent();
         ArrayList<VideoActionSheet.Action> actions = new ArrayList<>();
+        actions.add(VideoActionSheet.action(R.drawable.ic_action_download, "Download",
+                "Save this video for offline playback", this::downloadCurrentVideo));
+        actions.add(VideoActionSheet.action(R.drawable.ic_more_library, saveTitle,
+                "Keep this video in your library", () -> toggleWatchLater(target)));
+        if (showsOrigin) actions.add(VideoActionSheet.action(R.drawable.ic_more_library, "Collections",
+                "Organize your saved content", () -> saveMenu.showCollections(this, target, () -> {
+                    if (!isFinishing() && !isDestroyed() && fullscreenControls != null && fullscreenChromeActive)
+                        fullscreenControls.show();
+                })));
+        actions.add(VideoActionSheet.action(R.drawable.ic_action_speed, "Speed",
+                "Choose from 0.5× to 2×", this::showSpeedMenu));
+        actions.add(VideoActionSheet.action(R.drawable.ic_more_view_style, "Fit / Fill / Zoom",
+                "Choose how the video fills the player", this::showResizeMenu));
         if (isBunkrAlbumWatch()) actions.add(VideoActionSheet.action(
                 R.drawable.ic_action_link, "Original filename", title,
                 () -> BunkrAlbumTitles.showOriginal(this, currentContent())));
@@ -3038,43 +3052,8 @@ public class VideoDetailActivity extends Activity {
             }
         }
 
-        ShitTokShareSheet.share(
-                this, currentContent(), shareStream(),
-                VideoActionSheet.section(
-                        "PLAYBACK",
-                        VideoActionSheet.action(
-                                R.drawable.ic_action_speed,
-                                "Playback speed",
-                                "Choose from 0.5× to 2×",
-                                this::showSpeedMenu
-                        ),
-                        VideoActionSheet.action(
-                                R.drawable.ic_more_view_style,
-                                "Fit / Fill / Zoom",
-                                "Choose how the video fills the player",
-                                this::showResizeMenu
-                        )
-                ),
-                VideoActionSheet.section(
-                        "SAVE",
-                        VideoActionSheet.action(
-                                R.drawable.ic_action_download,
-                                "Download",
-                                "Save this video for offline playback",
-                                this::downloadCurrentVideo
-                        ),
-                        VideoActionSheet.action(
-                                R.drawable.ic_more_library,
-                                saveTitle,
-                                "Keep this video in your library",
-                                this::toggleWatchLater
-                        )
-                ),
-                VideoActionSheet.section(
-                        "ACTIONS",
-                        actions.toArray(new VideoActionSheet.Action[0])
-                )
-        );
+        ShitTokShareSheet.share(this, target, shareStream(),
+                VideoActionSheet.section("VIDEO ACTIONS", actions.toArray(new VideoActionSheet.Action[0])));
     }
 
     private void downloadCurrentVideo() {

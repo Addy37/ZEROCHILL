@@ -30,12 +30,18 @@ final class PlayerSaveMenu {
     void show(Activity activity, NativeContentItem target, Runnable watchLater, Runnable closed) {
         if (target == null || target.url.trim().isEmpty() || isOpen()
                 || activity.isFinishing() || activity.isDestroyed()) return;
-        Runnable collections = () -> MediaCollectionPicker.show(activity, target, "", () ->
-                ZeroChillToast.makeText(activity, "Collections updated.", ZeroChillToast.LENGTH_SHORT).show(),
-                dialog -> track(dialog, closed));
+        Runnable collections = () -> showCollections(activity, target, closed);
         boolean saved = FavoriteStore.contains(activity, target.url);
         Dialog sheet = PlayerSaveSheet.show(activity, saved, choices(saved, watchLater, collections));
         if (sheet != null) track(sheet, closed);
+    }
+
+    void showCollections(Activity activity, NativeContentItem target, Runnable closed) {
+        if (target == null || target.url.trim().isEmpty()
+                || activity.isFinishing() || activity.isDestroyed()) return;
+        MediaCollectionPicker.show(activity, target, "", () ->
+                ZeroChillToast.makeText(activity, "Collections updated.", ZeroChillToast.LENGTH_SHORT).show(),
+                dialog -> track(dialog, closed));
     }
 
     private void track(Dialog dialog, Runnable closed) {

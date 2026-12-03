@@ -31,15 +31,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 65
     env:
-      APP_VERSION_NAME: ${{ (github.head_ref == 'fix/sharing-consistency' || github.ref == 'refs/heads/fix/sharing-consistency') && '7.7.1-beta.3' || '7.7.0' }}
-      APP_VERSION_CODE: ${{ (github.head_ref == 'fix/sharing-consistency' || github.ref == 'refs/heads/fix/sharing-consistency') && '7007003' || '7007000' }}
+      APP_VERSION_NAME: ${{ (github.head_ref == 'fix/sharing-consistency' || github.ref == 'refs/heads/fix/sharing-consistency') && '7.7.1-beta.4' || '7.7.0' }}
+      APP_VERSION_CODE: ${{ (github.head_ref == 'fix/sharing-consistency' || github.ref == 'refs/heads/fix/sharing-consistency') && '7007004' || '7007000' }}
       PREVIOUS_VERSION: ${{ (github.head_ref == 'fix/sharing-consistency' || github.ref == 'refs/heads/fix/sharing-consistency') && '7.7.0' || '7.6.0' }}
       PREVIOUS_CODE: ${{ (github.head_ref == 'fix/sharing-consistency' || github.ref == 'refs/heads/fix/sharing-consistency') && '7007000' || '7006000' }}
-      APPROVED_CODE: ${{ (github.head_ref == 'fix/sharing-consistency' || github.ref == 'refs/heads/fix/sharing-consistency') && '7007001' || '7006944' }}
-      APPROVED_RUN: ${{ (github.head_ref == 'fix/sharing-consistency' || github.ref == 'refs/heads/fix/sharing-consistency') && '47038467226' || '46990321522' }}
-      APPROVED_ARTIFACT: ${{ (github.head_ref == 'fix/sharing-consistency' || github.ref == 'refs/heads/fix/sharing-consistency') && '15687926811' || '15664856673' }}
-      APPROVED_SHA: ${{ (github.head_ref == 'fix/sharing-consistency' || github.ref == 'refs/heads/fix/sharing-consistency') && 'b56cea75d5b5af791fddb06ff412648a910b2513' || '42abed8c6fe988e2cc7a4875ad03879cb3dff081' }}
-      APPROVED_DIGEST: ${{ (github.head_ref == 'fix/sharing-consistency' || github.ref == 'refs/heads/fix/sharing-consistency') && 'sha256:43b1e4a3bee5ca4b1be52764f2eef4b42487928577f3dda1c9e7d58d301cdd80' || 'sha256:fa7912dd7aa24869513ce1a346012aa752b93445fe042652c7dd371b66f3bdbc' }}
+      APPROVED_CODE: ${{ (github.head_ref == 'fix/sharing-consistency' || github.ref == 'refs/heads/fix/sharing-consistency') && '7007003' || '7006944' }}
+      APPROVED_RUN: ${{ (github.head_ref == 'fix/sharing-consistency' || github.ref == 'refs/heads/fix/sharing-consistency') && '47113191333' || '46990321522' }}
+      APPROVED_ARTIFACT: ${{ (github.head_ref == 'fix/sharing-consistency' || github.ref == 'refs/heads/fix/sharing-consistency') && '15723848117' || '15664856673' }}
+      APPROVED_SHA: ${{ (github.head_ref == 'fix/sharing-consistency' || github.ref == 'refs/heads/fix/sharing-consistency') && '57dd11bfe9f5c9a55828a8b1a0f4a550b0905cb6' || '42abed8c6fe988e2cc7a4875ad03879cb3dff081' }}
+      APPROVED_DIGEST: ${{ (github.head_ref == 'fix/sharing-consistency' || github.ref == 'refs/heads/fix/sharing-consistency') && 'sha256:35be934c5e57c7c78ef6b7e2c82bc5941fd05c808257ea3b6472a4d68d27f653' || 'sha256:fa7912dd7aa24869513ce1a346012aa752b93445fe042652c7dd371b66f3bdbc' }}
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref || github.ref_name }}
       ZEROCHILL_V7_TRAFFIC: 'true'

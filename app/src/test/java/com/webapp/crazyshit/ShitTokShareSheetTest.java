@@ -52,6 +52,84 @@ public class ShitTokShareSheetTest {
         return new NativeContentItem(NativeContentItem.KIND_MEDIA, "Video", "https://crazyshit.com/cnt/medias/123", "", "", "", "");
     }
 
+    @Test public void contextualActionsUseOneRailAcrossFormerSections() {
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        activity.setTheme(R.style.Theme_CrazyShit);
+        AtomicInteger calls = new AtomicInteger();
+        VideoActionSheet.Action download = VideoActionSheet.action(R.drawable.ic_action_download,
+                "Download", "", calls::incrementAndGet);
+        VideoActionSheet.Action speed = VideoActionSheet.action(R.drawable.ic_action_speed,
+                "Speed", "", calls::incrementAndGet);
+        ShitTokShareSheet sheet = ShitTokShareSheet.open(activity, item(), null, SharedContentReference.fromItem(item()),
+                VideoActionSheet.section("SAVE", download),
+                VideoActionSheet.section("PLAYBACK", speed, download));
+        try {
+            View root = sheet.getWindow().getDecorView();
+            assertTrue(containsText(root, "VIDEO ACTIONS"));
+            assertFalse(containsText(root, "PLAYBACK"));
+            assertFalse(containsText(root, "SAVE"));
+            assertSame(find(root, "Download").getParent(), find(root, "Speed").getParent());
+            assertEquals(2, ((ViewGroup) find(root, "Download").getParent()).getChildCount());
+            assertTrue(find(root, "Download").performClick());
+            assertEquals(1, calls.get());
+        } finally { sheet.dismissFromHost(); activity.finish(); }
+    }
+
+    @org.robolectric.annotation.Implements(ZeroChillSessionStore.class)
+    public static class SignedInSession {
+        @org.robolectric.annotation.Implementation
+        protected static String currentUserId(Context context) { return "test-user"; }
+    }
+
+    @Test @Config(qualifiers = "w720dp-h360dp-land-xhdpi", shadows = SignedInSession.class)
+    public void landscapeRecipientsAndShareButtonsUseTwoColumnsWithFullWidthActionRail() {
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        activity.setTheme(R.style.Theme_CrazyShit);
+        ShitTokShareSheet sheet = ShitTokShareSheet.open(activity, item(), null, SharedContentReference.fromItem(item()),
+                VideoActionSheet.section("SAVE", VideoActionSheet.action(R.drawable.ic_action_download,
+                        "Download", "", () -> {})));
+        try {
+            View root = sheet.getWindow().getDecorView();
+            ViewGroup share = ReflectionHelpers.getField(sheet, "shareContent");
+            ViewGroup content = ReflectionHelpers.getField(sheet, "content");
+            View recipients = ReflectionHelpers.getField(sheet, "recipients");
+            assertNotSame(content, share);
+            assertSame(recipients.getParent(), share.getParent());
+            assertSame(content.getParent(), ((View) share.getParent()).getParent());
+            assertEquals(android.widget.LinearLayout.VERTICAL,
+                    ((android.widget.LinearLayout) find(root, "Share Video").getParent()).getOrientation());
+            assertNotNull(find(root, "Download"));
+            find(root, "Search recipients").performClick();
+            assertEquals(View.GONE, share.getVisibility());
+            assertEquals(View.GONE, content.getVisibility());
+            find(root, "Back to share actions").performClick();
+            assertEquals(View.VISIBLE, share.getVisibility());
+            assertEquals(View.VISIBLE, content.getVisibility());
+        } finally { sheet.dismissFromHost(); activity.finish(); }
+    }
+
+    @Test public void showsShareAndPlayerMenuExposeTheSameActions() {
+        VideoDetailActivity activity = Robolectric.buildActivity(VideoDetailActivity.class).get();
+        activity.setTheme(R.style.Theme_CrazyShit);
+        ReflectionHelpers.setField(activity, "showsOrigin", true);
+        ReflectionHelpers.setField(activity, "pageUrl", item().url);
+        ReflectionHelpers.setField(activity, "title", item().title);
+        for (String field : new String[]{"mediaUrl", "mediaReferer", "posterUrl", "views", "uploader", "comments"})
+            ReflectionHelpers.setField(activity, field, "");
+        for (String entry : new String[]{"sharePage", "showPlayerMenu"}) {
+            ReflectionHelpers.callInstanceMethod(activity, entry);
+            android.app.Dialog dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            assertTrue(dialog instanceof ShitTokShareSheet);
+            try {
+                View root = dialog.getWindow().getDecorView();
+                ViewGroup rail = (ViewGroup) find(root, "Download").getParent();
+                for (String label : new String[]{"Watch Later", "Collections", "Speed", "Fit / Fill / Zoom", "Comments"})
+                    assertSame(label, rail, find(root, label).getParent());
+            } finally { ((ShitTokShareSheet) dialog).dismissFromHost(); }
+        }
+        activity.finish();
+    }
+
     @Test public void galleryShareUsesTheSameLinkActionsAndCanonicalExternalUrl() {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         activity.setTheme(R.style.Theme_CrazyShit);

@@ -2,6 +2,23 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7.1 Beta 4
+
+Continues draft PR #519 on `fix/sharing-consistency` from signed Beta 3
+`57dd11bfe9f5c9a55828a8b1a0f4a550b0905cb6`. Candidate version
+`7.7.1-beta.4` / `7007004` retains the production package and signer;
+the upgrade checks target stable 7.7.0 and exact Beta 3, run
+`47113191333`, artifact `15723848117`, archive digest
+`sha256:35be934c5e57c7c78ef6b7e2c82bc5941fd05c808257ea3b6472a4d68d27f653`.
+
+Shows Share and player menu now use the same contextual actions. Former
+action sections are consolidated into one horizontal media-specific rail.
+Wide landscape sheets place recipients beside stacked sharing controls
+and retain a full-width action rail; search and compact screens retain
+the vertical fallback. Existing sharing, player, notification and backend
+logic is retained. Regression tests and signed candidate checks are pending.
+No merge, publication or backend deployment authorized.
+
 ## ZEROCHILL 7.7.1 Beta 3
 
 Continues draft PR #519 on `fix/sharing-consistency` from signed Beta 1 source
