@@ -35,11 +35,15 @@ final class CreatorCatalog {
     }
 
     static List<NativeContentItem> all(Context context) {
+        return all(context, CreatorFavoriteStore.names(context));
+    }
+
+    private static List<NativeContentItem> all(Context context, Set<String> favorites) {
         LinkedHashMap<String, NativeContentItem> result = read(context);
         // Older versions saved favorite names only. Keep every one usable after upgrading.
         Set<String> known = new java.util.HashSet<>();
         for (NativeContentItem item : result.values()) known.add(CreatorFavoriteStore.key(item));
-        for (String name : CreatorFavoriteStore.names(context)) {
+        for (String name : favorites) {
             if (!known.contains(name)) result.put(name, unresolvedFavorite(name));
         }
         List<NativeContentItem> items = new ArrayList<>(result.size());
@@ -112,7 +116,7 @@ final class CreatorCatalog {
     static List<FavoriteGroup> favoriteGroups(Context context) {
         Set<String> favorites = CreatorFavoriteStore.names(context);
         if (favorites.isEmpty()) return new ArrayList<>();
-        Map<String, NativeContentItem> byStoredKey = favoriteCandidates(all(context));
+        Map<String, NativeContentItem> byStoredKey = favoriteCandidates(all(context, favorites));
         LinkedHashMap<String, FavoriteGroup> automatic = new LinkedHashMap<>();
         for (String raw : favorites) {
             String identity = CreatorIdentity.reviewed(raw) ? CreatorIdentity.key(raw) : "raw:" + raw;

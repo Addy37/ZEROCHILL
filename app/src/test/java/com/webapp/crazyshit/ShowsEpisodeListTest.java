@@ -318,18 +318,25 @@ public class ShowsEpisodeListTest {
         NativeFeedBrowserActivity browser = Robolectric.buildActivity(NativeFeedBrowserActivity.class).get();
         browser.setTheme(R.style.Theme_CrazyShit);
         ReflectionHelpers.setField(browser, "showDetailsMode", true);
-        NativeContentItem item = episode("menu");
+        NativeContentItem item = new NativeContentItem(NativeContentItem.KIND_MEDIA, "Episode menu",
+                "https://crazyshit.com/cnt/medias/123", "", "123", "", "", "Long episode description");
         FavoriteStore.remove(browser, item.url);
         ReflectionHelpers.callInstanceMethod(browser, "showVideoItemMenu",
                 ReflectionHelpers.ClassParameter.from(NativeContentItem.class, item));
         android.app.Dialog sheet = org.robolectric.shadows.ShadowDialog.getLatestDialog();
         String text = dialogText(sheet.getWindow().getDecorView());
-        assertTrue(text.contains(item.title));
-        for (String action : new String[] {"Download", "Watch Later", "Comments", "Share", "Play Next"})
+        assertTrue(sheet instanceof ShitTokShareSheet);
+        SharedContentReference reference = ReflectionHelpers.getField(sheet, "reference");
+        assertNotNull(reference);
+        assertEquals(item.title, reference.title);
+        assertEquals(item.url, reference.externalUrl());
+        for (String action : new String[] {"Download", "Watch Later", "Comments", "Share Video", "Copy Link", "Play Next"})
             assertTrue(action + " missing: " + text, text.contains(action));
+        assertTrue(text.contains("VIDEO ACTIONS"));
+        assertFalse(text.contains("SAVE"));
         assertFalse(text.contains("Open source website"));
         assertFalse(text.contains("Video details"));
-        assertFalse(text.contains("Video actions"));
+        assertFalse(text.contains("Video actions")); // no legacy menu heading
         sheet.dismiss();
         FavoriteStore.add(browser, item);
         ReflectionHelpers.callInstanceMethod(browser, "showVideoItemMenu",

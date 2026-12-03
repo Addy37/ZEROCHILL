@@ -480,9 +480,12 @@ final class UpdateInboxStore {
 
     static List<Entry> allForAccount(Context context, String accountId) {
         ArrayList<Entry> visible = new ArrayList<>();
+        FavoriteCreatorMatcher favorites;
         synchronized (LOCK) {
             ArrayList<Entry> entries = readLocked(context);
-            if (pruneNonFavoriteContent(context, entries)) writeLocked(context, entries);
+            favorites = entries.stream().anyMatch(entry -> entry != null && CATEGORY_ONLYFAP.equals(entry.category))
+                    ? new FavoriteCreatorMatcher(context) : null;
+            if (pruneNonFavoriteContent(entries, favorites)) writeLocked(context, entries);
             String current = clean(accountId);
             for (Entry entry : entries) {
                 if (CATEGORY_SOCIAL.equals(entry.category)
@@ -494,7 +497,7 @@ final class UpdateInboxStore {
         }
         // Entries were decoded into this call's own snapshot. Grouping does not
         // mutate storage and must not hold the inbox lock during catalog work.
-        return groupCreators(context, visible);
+        return groupCreators(visible, favorites);
     }
 
     static List<Entry> filtered(Context context, String category) {
@@ -610,9 +613,13 @@ final class UpdateInboxStore {
     private static List<Entry> groupCreators(Context context, List<Entry> entries) {
         if (entries.stream().noneMatch(entry -> CATEGORY_ONLYFAP.equals(entry.category)))
             return new ArrayList<>(entries);
+        return groupCreators(entries, new FavoriteCreatorMatcher(context));
+    }
+
+    private static List<Entry> groupCreators(List<Entry> entries, FavoriteCreatorMatcher favorites) {
+        if (favorites == null) return new ArrayList<>(entries);
         ArrayList<Entry> result = new ArrayList<>();
         LinkedHashMap<String, Entry> creators = new LinkedHashMap<>();
-        FavoriteCreatorMatcher favorites = new FavoriteCreatorMatcher(context);
         for (Entry entry : entries) {
             if (!CATEGORY_ONLYFAP.equals(entry.category)) { result.add(entry); continue; }
             CreatorCatalog.FavoriteGroup favorite = favorites.find(entry.creatorName);
@@ -888,7 +895,13 @@ final class UpdateInboxStore {
     }
 
     private static boolean pruneNonFavoriteContent(Context context, ArrayList<Entry> entries) {
-        FavoriteCreatorMatcher favorites = new FavoriteCreatorMatcher(context);
+        FavoriteCreatorMatcher favorites = entries.stream()
+                .anyMatch(entry -> entry != null && CATEGORY_ONLYFAP.equals(entry.category))
+                ? new FavoriteCreatorMatcher(context) : null;
+        return pruneNonFavoriteContent(entries, favorites);
+    }
+
+    private static boolean pruneNonFavoriteContent(ArrayList<Entry> entries, FavoriteCreatorMatcher favorites) {
         boolean changed = false;
         java.util.Iterator<Entry> iterator = entries.iterator();
         while (iterator.hasNext()) {
@@ -901,7 +914,7 @@ final class UpdateInboxStore {
             if (CATEGORY_APP.equals(entry.category) || CATEGORY_SOCIAL.equals(entry.category)) continue;
             boolean keepFavoriteCreator = CATEGORY_ONLYFAP.equals(entry.category)
                     && !entry.creatorName.isEmpty()
-                    && favorites.find(entry.creatorName) != null;
+                    && favorites != null && favorites.find(entry.creatorName) != null;
             if (!keepFavoriteCreator) {
                 iterator.remove();
                 changed = true;
