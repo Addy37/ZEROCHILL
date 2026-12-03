@@ -63,6 +63,19 @@ public class FavoriteCreatorNotificationConsistencyTest {
         assertEquals(2, UpdateInboxStore.all(app).size()); // pruning uses the same aliases
     }
 
+    @Test public void nameOnlyFavoriteUsesTheStoredIdentityWithoutCatalogMetadata() {
+        CreatorFavoriteStore.mergeNames(app, Collections.singleton("Legacy Favorite"));
+        List<NotificationCoordinator.SourceAlert> accepted = UpdateInboxStore.record(app,
+                Collections.singletonList(alert("legacy favorite", post(150))));
+        assertEquals(1, accepted.size());
+        assertEquals("Legacy Favorite", UpdateInboxStore.all(app).get(0).creatorName);
+        assertEquals(Collections.singletonList("Legacy Favorite · 1 new item"),
+                CreatorSystemNotificationPresenter.notificationLines(app, accepted));
+
+        app.getSharedPreferences("creator_favorites", Context.MODE_PRIVATE).edit().clear().commit();
+        assertTrue(UpdateInboxStore.all(app).isEmpty());
+    }
+
     @Test public void manualMergeKeepsMemberIdentityAndSinglePresenterGroup() {
         favorite("Belle Delphine", "Belle Delphine");
         favorite("Creator Two", "Creator Two");
