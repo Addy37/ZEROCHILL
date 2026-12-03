@@ -186,6 +186,9 @@ object SettingsComposeScreen {
             val hubScroll = rememberScrollState()
             if (current != null) {
                 key(current.title, navigation.target) {
+                    val groups = groupedItems(current, navigation.target)
+                    val motion = ZeroChillMotion.animationsEnabled(activity)
+                    val entrance = rememberSubmenuEntrance(motion, groups.values.sumOf { it.size })
                     OneHandedPage(current.title, current.summary, current.icon, accent,
                         onBack = activity::navigateBack) {
                         if (current.title == "Notifications") Text(
@@ -193,7 +196,8 @@ object SettingsComposeScreen {
                             color = Secondary, fontSize = 13.sp, lineHeight = 18.sp,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                         )
-                        groupedItems(current, navigation.target).forEach { (label, items) ->
+                        groups.forEach { (label, items) ->
+                            val motionIndex = groups.entries.takeWhile { it.key != label }.sumOf { it.value.size }
                             val destructive = label == "Clear local data"
                             if (label.isNotBlank()) Text(label,
                                 color = if (destructive) Color(0xFFFF9C9C) else accent,
@@ -201,7 +205,7 @@ object SettingsComposeScreen {
                                 modifier = Modifier.padding(start = 12.dp, bottom = 7.dp, top = 4.dp))
                             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Surface)) {
                                 items.forEachIndexed { index, item ->
-                                    SettingRow(item, accent, destructive)
+                                    SettingRow(item, accent, destructive, Modifier.submenuEntrance(entrance, motionIndex + index, motion))
                                     if (index != items.lastIndex) SettingsDivider()
                                 }
                             }
@@ -247,7 +251,7 @@ object SettingsComposeScreen {
                         LaunchedEffect(navigation.target) {
                             if (ZeroChillMotion.animationsEnabled(activity)) {
                                 fade.snapTo(.76f)
-                                fade.animateTo(1f, tween(150))
+                                fade.animateTo(1f, tween(260))
                             }
                         }
                         Column(
@@ -266,7 +270,7 @@ object SettingsComposeScreen {
                                 )
                                 val query = navigation.query.trim()
                                 if (query.isEmpty()) {
-                                    SettingsHub(available, accent) { section ->
+                                    SettingsHub(available, accent, ZeroChillMotion.animationsEnabled(activity)) { section ->
                                         val direct = section.directAction
                                         if (direct != null) direct.run() else navigation.open(section.title)
                                     }
@@ -378,20 +382,24 @@ object SettingsComposeScreen {
 
 
     @Composable
-    private fun SettingsHub(sections: List<Section>, accent: Color, open: (Section) -> Unit) {
+    private fun SettingsHub(sections: List<Section>, accent: Color, motion: Boolean, open: (Section) -> Unit) {
         val columns = columnsFor(LocalConfiguration.current.screenWidthDp, LocalDensity.current.fontScale)
+        val featured = sections.filter { it.featured }
+        val rows = sections.filterNot { it.featured }.chunked(columns)
+        val entrance = rememberSubmenuEntrance(motion, featured.size + rows.size)
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            sections.filter { it.featured }.forEach { section ->
-                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Surface)) {
+            featured.forEachIndexed { index, section ->
+                Box(Modifier.fillMaxWidth().submenuEntrance(entrance, index, motion).clip(RoundedCornerShape(22.dp)).background(Surface)) {
                     HubRow("Your profile", section.summary, section.icon, accent) { open(section) }
                 }
             }
-            sections.filterNot { it.featured }.chunked(columns).forEach { row ->
+            rows.forEachIndexed { index, row ->
+                val reveal = Modifier.submenuEntrance(entrance, featured.size + index, motion)
                 if (columns == 1) {
-                    CategoryCard(row.first(), accent, Modifier.fillMaxWidth()) { open(row.first()) }
+                    CategoryCard(row.first(), accent, Modifier.fillMaxWidth().then(reveal)) { open(row.first()) }
                 } else {
                     Row(
-                        Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                        Modifier.fillMaxWidth().height(IntrinsicSize.Min).then(reveal),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         row.forEach { section ->
@@ -447,7 +455,7 @@ object SettingsComposeScreen {
     }
 
     @Composable
-    private fun SettingRow(item: Item, accent: Color, destructive: Boolean = false) {
+    private fun SettingRow(item: Item, accent: Color, destructive: Boolean = false, modifier: Modifier = Modifier) {
         val isToggle = item.onChange != null
         val clickModifier = if (isToggle) {
             Modifier.clickable { item.toggle(item.checked != true) }
@@ -456,7 +464,7 @@ object SettingsComposeScreen {
         }
 
         Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).then(clickModifier)
+            modifier = modifier.fillMaxWidth().heightIn(min = 64.dp).then(clickModifier)
                 .padding(horizontal = 16.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),

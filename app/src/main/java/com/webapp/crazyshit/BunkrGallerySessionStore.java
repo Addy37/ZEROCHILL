@@ -94,6 +94,8 @@ final class BunkrGallerySessionStore {
         int committedCount;
         boolean endReached;
         String cursor = "";
+        boolean reconciliationDirty;
+        final Map<String, Integer> mediaPositions = new java.util.HashMap<>();
 
         Session(String title, String albumUrl, String creatorQuery) {
             this.title = title == null ? "OnlyFap gallery" : title;
@@ -107,6 +109,11 @@ final class BunkrGallerySessionStore {
 
     static synchronized String create(String title, String albumUrl) {
         return createInternal(title, albumUrl, "");
+    }
+
+    static synchronized void discardProfile(String id) {
+        Session session = SESSIONS.get(id);
+        if (session != null && session.creatorQuery.isEmpty() && !isPinned(id)) SESSIONS.remove(id);
     }
 
     static synchronized String createCreator(String title, String albumUrl, String creatorQuery) {
@@ -199,6 +206,7 @@ final class BunkrGallerySessionStore {
         Session session = SESSIONS.get(id);
         if (session == null) return;
         session.items.clear();
+        session.mediaPositions.clear();
         addUnique(session.items, items);
         session.committedCount = session.items.size();
         session.currentPage = Math.max(0, currentPage);
@@ -219,6 +227,52 @@ final class BunkrGallerySessionStore {
         session.currentPage = Math.max(session.currentPage, currentPage);
         session.endReached = endReached;
         return session.items.size() - before;
+    }
+
+    static final class Reconciliation {
+        int added;
+        boolean dirty;
+        boolean capped;
+    }
+
+    /** Keep the original order and URL identity while reconciling current source metadata. */
+    static synchronized Reconciliation reconcileItems(String id, List<NativeContentItem> items, int limit) {
+        Session session = SESSIONS.get(id);
+        Reconciliation result = new Reconciliation();
+        if (session == null) return result;
+        if (session.mediaPositions.size() != session.items.size()) {
+            session.mediaPositions.clear();
+            for (int i = 0; i < session.items.size(); i++) session.mediaPositions.put(session.items.get(i).url, i);
+        }
+        for (NativeContentItem incoming : items) {
+            if (incoming == null || incoming.url.isEmpty()) continue;
+            Integer position = session.mediaPositions.get(incoming.url);
+            if (position != null) {
+                NativeContentItem existing = session.items.get(position);
+                NativeContentItem merged = existing.withRefreshedArtwork(incoming);
+                if (merged != existing) {
+                    session.items.set(position, merged);
+                    session.reconciliationDirty = true;
+                }
+                continue;
+            }
+            if (session.items.size() >= limit) {
+                result.capped = true;
+                continue;
+            }
+            session.mediaPositions.put(incoming.url, session.items.size());
+            session.items.add(incoming);
+            result.added++;
+            session.reconciliationDirty = true;
+        }
+        session.committedCount = session.items.size();
+        result.dirty = session.reconciliationDirty;
+        return result;
+    }
+
+    static synchronized void reconciliationSaved(String id) {
+        Session session = SESSIONS.get(id);
+        if (session != null) session.reconciliationDirty = false;
     }
 
     static synchronized void updatePaging(String id, int currentPage, boolean endReached) {

@@ -24,6 +24,7 @@ import java.util.concurrent.Executors;
 /** Creator identity and favorite action shared by the gallery header. */
 final class CreatorProfileHeader extends LinearLayout {
     private final NativeContentItem creator;
+    private final CreatorCatalog.FavoriteGroup artworkGroup;
     private final TextView favorite;
     static final int HERO_HEIGHT_DP = 336;
     static final int OVERLAY_HEIGHT_DP = 56;
@@ -100,6 +101,7 @@ final class CreatorProfileHeader extends LinearLayout {
         creator = matching == null ? found : matching;
         CreatorCatalog.FavoriteGroup mergedGroup =
                 CreatorMergeUi.findManualGroup(context, galleryCacheKey);
+        artworkGroup = mergedGroup == null ? CreatorCoverArtwork.singleGroup(creator) : mergedGroup;
 
         FrameLayout hero = new FrameLayout(context);
         hero.setBackgroundColor(Color.rgb(13, 15, 18));
@@ -306,14 +308,9 @@ final class CreatorProfileHeader extends LinearLayout {
     }
 
     private void loadAvatar(ImageView avatar) {
-        if (creator.imageUrl.isEmpty()) return;
-        Glide.with(avatar)
-                .load(withReferer(creator.imageUrl, creator.url))
-                .circleCrop()
-                .transition(ThumbnailFades.avatar())
-                .placeholder(R.drawable.ic_more_account)
-                .error(R.drawable.ic_more_account)
-                .into(avatar);
+        CreatorCoverArtwork.bind(avatar, artworkGroup,
+                CreatorCoverArtwork.localOverride(getContext(), creator),
+                true, true, "gallery-header-avatar", () -> !detached, null);
     }
 
     void bindCompactFavorite(FrameLayout action,FrameLayout avatarAction) {
@@ -402,7 +399,10 @@ final class CreatorProfileHeader extends LinearLayout {
         detached = true;
         if (favoritePreferences != null) favoritePreferences.unregisterOnSharedPreferenceChangeListener(favoriteListener);
         heroIo.shutdownNow();
-        if (compactAvatar != null) Glide.with(compactAvatar).clear(compactAvatar);
+        if (compactAvatar != null) {
+            CreatorCoverArtwork.cancel(compactAvatar);
+            Glide.with(compactAvatar).clear(compactAvatar);
+        }
         rotation.close();
         super.onDetachedFromWindow();
     }

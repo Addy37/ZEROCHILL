@@ -27,7 +27,7 @@ import java.util.List;
 @SuppressWarnings("deprecation")
 public final class WhatsNewDialog extends DialogFragment {
     static final String TAG = "zerochill_whats_new";
-    static final String NOTES_REVISION = "7.0-personalization-v1";
+    static final String NOTES_REVISION = "7.7-social-v1";
     private boolean closing;
     private boolean customizing;
 

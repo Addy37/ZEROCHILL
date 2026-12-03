@@ -245,7 +245,7 @@ public class CreatorPlayerQolTest {
             androidx.media3.exoplayer.ExoPlayer actual = new androidx.media3.exoplayer.ExoPlayer.Builder(host).build();
             actual.seekTo(23_456L);
             adapter.activateVideo(0, actual);
-            adapter.onVideoFirstFrame(0, actual);
+            adapter.onVideoFirstFrame(adapter.itemAt(0).url, actual);
             layout(list, 360, 800);
             BunkrGalleryPagerAdapter.Holder holder = (BunkrGalleryPagerAdapter.Holder) list.findViewHolderForAdapterPosition(0);
             assertNotNull(holder);

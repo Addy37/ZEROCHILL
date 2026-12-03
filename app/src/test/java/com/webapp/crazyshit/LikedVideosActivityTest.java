@@ -90,6 +90,36 @@ public class LikedVideosActivityTest {
             }
         } finally { controller.pause().stop().destroy(); }
     }
+    @Test public void likedGalleryVideoOpensWithSavedPositionAndOriginalAlbum() throws Exception {
+        String album = "https://www.erome.com/a/AbCd12";
+        NativeContentItem item = new NativeContentItem(NativeContentItem.KIND_MEDIA, "Saved gallery clip",
+                album + "#VideoToken", "", "", "", "")
+                .withSourceMedia("https://v1.erome.com/123/AbCd12/VideoToken_720p.mp4", album);
+        java.util.concurrent.Executor previousIo = LibraryPlayback.playbackIo;
+        LibraryPlayback.playbackIo = Runnable::run;
+        try (ActivityController<LikedVideosActivity> controller = Robolectric.buildActivity(LikedVideosActivity.class).setup()) {
+            LikedVideosActivity activity = controller.get();
+            settle(activity);
+            PlaybackHistoryStore.record(activity, item, 41_000L, 100_000L, false, false);
+            PlaybackHistoryStore.awaitPendingWritesForTests();
+            ((View) ReflectionHelpers.getField(activity, "refresh")).performClick();
+            calls.get(0).complete(new SocialContentContextStore.LikedPage(
+                    Collections.singletonList(item), 0, 1, false), null);
+            shadowOf(Looper.getMainLooper()).idle();
+            RecyclerView list = ReflectionHelpers.getField(activity, "recycler");
+            list.measure(View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(900, View.MeasureSpec.EXACTLY));
+            list.layout(0, 0, 600, 900);
+            assertTrue(list.findViewHolderForAdapterPosition(1).itemView.performClick());
+            android.content.Intent playback = shadowOf(activity).getNextStartedActivity();
+            assertEquals(BunkrGalleryActivity.class.getName(), playback.getComponent().getClassName());
+            assertEquals(item.url, playback.getStringExtra(BunkrGalleryActivity.EXTRA_INITIAL_URL));
+            assertEquals(album, playback.getStringExtra(BunkrGalleryActivity.EXTRA_ALBUM_URL));
+            assertTrue(playback.getBooleanExtra(SavedGalleryMedia.EXTRA_RESUME_PLAYBACK, false));
+            assertEquals(41_000L, playback.getLongExtra(PlayerActivity.EXTRA_START_POSITION, -1L));
+        } finally { LibraryPlayback.playbackIo = previousIo; }
+    }
+
     @Test public void accountChangeDropsCachedRowsAndDiscardsOldResponse() throws Exception {
         Context context = org.robolectric.RuntimeEnvironment.getApplication();
         SocialContentContextStore.confirmLike(context, owner, "https://fixture.invalid/a", true);

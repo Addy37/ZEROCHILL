@@ -261,7 +261,7 @@ public class FavoritesActivity extends Activity {
         sectionScroll[index] = scroll;
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(dp(12), dp(6), dp(12), dp(24));
+        list.setPadding(dp(2), dp(6), dp(2), dp(24));
         listContainers[index] = list;
         scroll.addView(list, new ScrollView.LayoutParams(-1, -2));
         page.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
@@ -427,9 +427,11 @@ public class FavoritesActivity extends Activity {
 
         LibraryAspectMediaCard card = new LibraryAspectMediaCard(this);
         card.setCardBackgroundColor(UiPalette.SURFACE);
-        card.setRadius(dp(16));
         card.setCardElevation(0f);
         LibraryDestinationChrome.styleMediaCard(this, card);
+        card.setRadius(0f);
+        card.setPreventCornerOverlap(false);
+        card.setUseCompatPadding(false);
 
         FrameLayout media = new FrameLayout(this);
         card.addView(media, new MaterialCardView.LayoutParams(-1, -1));
@@ -648,6 +650,7 @@ public class FavoritesActivity extends Activity {
                 ? OnlyFapVideoMetadata.basic(item.title, item.url, "") : item.content, item.title);
         TextView title = captionTitle(label);
         if (mediaFavorites && item.content != null && item.content.isImage()) {
+            title.setMinHeight(dp(48));
             title.setFocusable(true);
             title.setClickable(true);
             title.setContentDescription("Open gallery for " + title.getText());
@@ -765,7 +768,7 @@ public class FavoritesActivity extends Activity {
             row.setOrientation(LinearLayout.HORIZONTAL);
             for (int j = 0; j < columns; j++) {
                 LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, -2, 1f);
-                cell.setMargins(j == 0 ? 0 : dp(4), 0, j == columns - 1 ? 0 : dp(4), 0);
+                cell.setMargins(j == 0 ? 0 : dp(1), 0, j == columns - 1 ? 0 : dp(1), 0);
                 row.addView(i + j < cards.size() ? cards.get(i + j) : new View(this), cell);
             }
             LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2);
@@ -784,7 +787,8 @@ public class FavoritesActivity extends Activity {
         LibraryAspectMediaCard card = new LibraryAspectMediaCard(this);
         card.setUniform(true);
         LibraryDestinationChrome.styleMediaCard(this, card);
-        card.setRadius(dp(16));
+        card.setRadius(0f);
+        card.setUseCompatPadding(false);
         card.setPreventCornerOverlap(false);
         card.setClipToOutline(true);
         return card;
@@ -1050,10 +1054,13 @@ public class FavoritesActivity extends Activity {
 
     private void confirmClear() {
         boolean watchLater = tab == TAB_WATCH_LATER;
+        String clearSaved = MemberBookmarkSync.enabled(this)
+                ? "Clear device-only Watch Later saves. Synced bookmarks will still be available."
+                : "This removes every saved Watch Later item from this device.";
         new ZeroChillDialog.Builder(this).destructive()
                 .setTitle(watchLater ? (mediaFavorites ? "Clear Favorites?" : "Clear Watch Later?") : "Clear watch history?")
                 .setMessage(watchLater
-                        ? (mediaFavorites ? "This removes every media favorite from this device." : "This removes every saved Watch Later item from this device.")
+                        ? (mediaFavorites ? "This removes every media favorite from this device." : clearSaved)
                         : "This clears History and Continue Watching from this device.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Clear", (dialog, which) -> {

@@ -37,7 +37,7 @@ final class SmartCacheStorage {
     private static long bytes(File directory, String suffix) {
         File[] files = directory.listFiles((dir, name) -> name.endsWith(suffix));
         long total = 0;
-        if (files != null) for (File file : files) total += file.length();
+        if (files != null) for (File file : files) if (file.isFile()) total += file.length();
         return total;
     }
 
@@ -62,6 +62,14 @@ final class SmartCacheStorage {
         return "";
     }
 
+    static boolean stillBlocked(Context context, String reason, long oldLimit, long oldUsed, long oldFree) {
+        if ("Smart Cache storage limit reached".equals(reason)) {
+            long current = limit(context);
+            return current > 0 && current <= oldLimit && used(context) >= oldUsed;
+        }
+        return context.getNoBackupFilesDir().getUsableSpace() <= Math.max(RESERVE, oldFree);
+    }
+
     static boolean belowDeviceReserve(Context context) {
         return context.getNoBackupFilesDir().getUsableSpace() < RESERVE;
     }
@@ -82,14 +90,27 @@ final class SmartCacheStorage {
         synchronized (LOCK) {
             File directory = new File(context.getNoBackupFilesDir(), "prepared_gallery_indexes");
             File target = new File(directory, session + ".json");
-            if (!target.isFile()) return true;
-            File[] indexes = directory.listFiles((dir, name) -> name.endsWith(".json"));
-            if (indexes == null) return false;
+            File backup = new File(directory, target.getName() + ".bak");
+            if (new File(directory, target.getName() + ".new").exists()) return false;
+            if (!target.isFile() && !backup.isFile()) return true;
+            File[] entries = directory.listFiles();
+            if (entries == null) return false;
+            java.util.HashSet<File> indexes = new java.util.HashSet<>();
+            for (File entry : entries) {
+                String name = entry.getName();
+                // An interrupted AtomicFile write may contain references absent from its base.
+                if (name.endsWith(".json.new")) return false;
+                if (name.endsWith(".json")) indexes.add(entry);
+                if (name.endsWith(".json.bak"))
+                    indexes.add(new File(directory, name.substring(0, name.length() - 4)));
+            }
             java.util.HashSet<String> candidates = new java.util.HashSet<>();
             java.util.HashSet<String> retained = new java.util.HashSet<>();
             try {
                 for (File index : indexes) {
-                    if (index.length() > 16L * 1024 * 1024) return false;
+                    File indexBackup = new File(directory, index.getName() + ".bak");
+                    if (index.length() > 16L * 1024 * 1024
+                            || indexBackup.length() > 16L * 1024 * 1024) return false;
                     org.json.JSONObject data = new org.json.JSONObject(new String(
                             new android.util.AtomicFile(index).readFully(), java.nio.charset.StandardCharsets.UTF_8));
                     org.json.JSONArray items = data.optJSONArray("items");
@@ -99,8 +120,11 @@ final class SmartCacheStorage {
                         org.json.JSONObject encoded = items.optJSONObject(i);
                         if (encoded == null) return false;
                         NativeContentItem item = ContentItemCodec.decode(encoded);
-                        if (PreparedGalleryThumbnails.eligible(item))
-                            destination.add(PreparedGalleryThumbnails.file(context, item).getName());
+                        if (PreparedGalleryThumbnails.eligible(item)) {
+                            File preview = PreparedGalleryThumbnails.file(context, item);
+                            destination.add(preview.getName());
+                            destination.add(PreparedGalleryThumbnails.landscapeFile(preview).getName());
+                        }
                     }
                 }
             } catch (Exception unreadable) { return false; }
@@ -114,6 +138,8 @@ final class SmartCacheStorage {
                 long size = file.length();
                 if (file.isFile() && file.delete()) record(size, 0);
             }
+            // AtomicFile may have restored a backup while scanning. Recount on next use.
+            used = -1;
             return true;
         }
     }

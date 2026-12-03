@@ -7,6 +7,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.LayoutInflater;
+import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
@@ -16,6 +17,7 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.core.view.ViewCompat;
 import androidx.media3.common.Player;
+import androidx.media3.common.VideoSize;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
 import androidx.recyclerview.widget.RecyclerView;
@@ -82,15 +84,20 @@ final class BunkrGalleryPagerAdapter
     private int activeVideoPosition = RecyclerView.NO_POSITION;
     private Player activePlayer;
     private boolean videoFullscreen;
+    private boolean viewerActive;
+    private boolean pagerMoving;
     private String sharedElementUrl = "";
     private String sharedElementName = "";
     private boolean sharedElementDelivered;
+    private boolean sharedMessagePlayback;
 
     BunkrGalleryPagerAdapter(Context context, Listener listener) {
         this.context = context.getApplicationContext();
         this.listener = listener;
         setHasStableIds(true);
     }
+
+    void setSharedMessagePlayback(boolean enabled) { sharedMessagePlayback = enabled; }
 
     void setInitialSharedElement(String itemUrl, String transitionName) {
         sharedElementUrl = value(itemUrl);
@@ -100,6 +107,7 @@ final class BunkrGalleryPagerAdapter
     }
 
     void replace(List<NativeContentItem> incoming, Map<String, String> resolved) {
+        clearCurrentAmbient();
         items.clear();
         if (incoming != null) items.addAll(incoming);
         resolvedUrls.clear();
@@ -204,7 +212,56 @@ final class BunkrGalleryPagerAdapter
     void setVideoFullscreen(boolean fullscreen) {
         if (videoFullscreen == fullscreen) return;
         videoFullscreen = fullscreen;
+        refreshVideoAmbient(activePlayer);
         if (activeVideoPosition != RecyclerView.NO_POSITION) notifyItemChanged(activeVideoPosition, STATE_PAYLOAD);
+    }
+
+    void setViewerActive(boolean active) {
+        if (viewerActive == active) return;
+        viewerActive = active;
+        refreshVideoAmbient(activePlayer);
+    }
+
+    void setPagerMoving(boolean moving) {
+        if (pagerMoving == moving) return;
+        pagerMoving = moving;
+        refreshVideoAmbient(activePlayer);
+    }
+
+    void refreshVideoAmbient(Player player) {
+        if (player == null || player != activePlayer) return;
+        Holder holder = attachedHolder(activeVideoPosition);
+        if (holder != null) updateVideoAmbient(holder);
+    }
+
+    private void clearCurrentAmbient() {
+        Holder holder = attachedHolder(activeVideoPosition);
+        if (holder != null) holder.clearAmbient();
+    }
+
+    private void updateVideoAmbient(Holder holder) {
+        NativeContentItem item = itemAt(activeVideoPosition);
+        Player player = holder.playerView.getPlayer();
+        if (item == null || !item.url.equals(holder.boundUrl) || player == null || player != activePlayer
+                || revealsStopped || sharedElementOpening || !activeVideoFrameRendered) {
+            holder.clearAmbient();
+            return;
+        }
+        if (!GalleryVideoAmbient.hasUnusedSpace(player.getVideoSize(),
+                holder.playerView.getWidth(), holder.playerView.getHeight())) {
+            if (holder.ambient != null) holder.ambient.hide();
+            return;
+        }
+        if (holder.ambient == null) {
+            FrameLayout root = (FrameLayout) holder.itemView;
+            holder.ambient = new GalleryVideoAmbient(root.getContext());
+            root.addView(holder.ambient, 0, new FrameLayout.LayoutParams(-1, -1));
+        }
+        View surface = holder.playerView.getVideoSurfaceView();
+        TextureView texture = surface instanceof TextureView ? (TextureView) surface : null;
+        String posterUrl = value(item.imageUrl);
+        holder.ambient.present(player, texture, viewerActive, videoFullscreen, pagerMoving,
+                posterUrl, () -> imageModel(item, posterUrl));
     }
 
     NativeContentItem itemAt(int position) {
@@ -298,6 +355,7 @@ final class BunkrGalleryPagerAdapter
     }
 
     void activateVideo(int position, Player player) {
+        clearCurrentAmbient();
         int old = activeVideoPosition;
         activeVideoPosition = position;
         activePlayer = player;
@@ -307,9 +365,18 @@ final class BunkrGalleryPagerAdapter
         if (position >= 0 && position < items.size()) notifyItemChanged(position, STATE_PAYLOAD);
     }
 
-    void onVideoFirstFrame(int position, Player player) {
-        if (revealsStopped || player == null || player != activePlayer || position != activeVideoPosition) return;
+    private boolean acceptsVideoEvent(String url, Player player) {
+        NativeContentItem active = itemAt(activeVideoPosition);
+        return !revealsStopped && player != null && player == activePlayer
+                && active != null && active.url.equals(url);
+    }
+
+    void onVideoFirstFrame(String url, Player player) {
+        if (!acceptsVideoEvent(url, player)) return;
         activeVideoFrameRendered = true;
+        int position = activeVideoPosition;
+        Holder holder = attachedHolder(position);
+        if (holder != null) updateState(holder, position);
         notifyItemChanged(position, STATE_PAYLOAD);
         NativeContentItem item = itemAt(position);
         if (item != null && PawchiveRepository.isDirectMedia(item.url) && attachedList != null) {
@@ -349,14 +416,14 @@ final class BunkrGalleryPagerAdapter
         else PawchiveMediaRequests.trace(item.url, "capture returned null");
     }
 
-    void onVideoBuffering(int position, Player player, boolean buffering) {
-        if (revealsStopped || player == null || player != activePlayer || position != activeVideoPosition) return;
-        if (activeVideoBuffering == buffering) return;
+    void onVideoBuffering(String url, Player player, boolean buffering) {
+        if (!acceptsVideoEvent(url, player) || activeVideoBuffering == buffering) return;
         activeVideoBuffering = buffering;
-        notifyItemChanged(position, STATE_PAYLOAD);
+        notifyItemChanged(activeVideoPosition, STATE_PAYLOAD);
     }
 
     void clearActiveVideo() {
+        clearCurrentAmbient();
         int old = activeVideoPosition;
         activeVideoPosition = RecyclerView.NO_POSITION;
         activePlayer = null;
@@ -368,7 +435,13 @@ final class BunkrGalleryPagerAdapter
     void finishOpeningTransition() {
         sharedElementOpening = false;
         int initial = indexOfUrl(sharedElementUrl);
-        if (initial >= 0 && !resolvedUrl(initial).isEmpty()) notifyItemChanged(initial);
+        NativeContentItem openingItem = itemAt(initial);
+        // A shared video already has its final poster. A full rebind here can
+        // disturb the named ImageView while Android is restoring its visibility.
+        if (initial >= 0 && !resolvedUrl(initial).isEmpty()
+                && !(sharedMessagePlayback && openingItem != null && openingItem.isVideo())) {
+            notifyItemChanged(initial);
+        }
         if (attachedList == null) return;
         for (int i = 0; i < attachedList.getChildCount(); i++) {
             RecyclerView.ViewHolder raw = attachedList.getChildViewHolder(attachedList.getChildAt(i));
@@ -381,6 +454,7 @@ final class BunkrGalleryPagerAdapter
 
     void stopReveals() {
         revealsStopped = true;
+        clearCurrentAmbient();
         if (attachedList == null) return;
         for (int i = 0; i < attachedList.getChildCount(); i++) {
             RecyclerView.ViewHolder holder = attachedList.getChildViewHolder(attachedList.getChildAt(i));
@@ -393,12 +467,38 @@ final class BunkrGalleryPagerAdapter
         RecyclerView.ViewHolder raw = list.findViewHolderForAdapterPosition(position);
         if (!(raw instanceof Holder)) return null;
         Holder holder = (Holder) raw;
-        if (holder.image.getDrawable() == null || holder.image.getDrawable() instanceof ColorDrawable
-                || !sharedElementName.equals(ViewCompat.getTransitionName(holder.image))) return null;
-        // Preserve the already loaded poster. notifyItemChanged here would restart
-        // Glide and briefly clear the drawable just as Android captures the return.
+        NativeContentItem current = itemAt(position);
+        boolean messageReturn = sharedMessagePlayback && current != null
+                && current.url.equals(sharedElementUrl) && current.url.equals(holder.boundUrl)
+                && GalleryMediaTransition.isMessageTransitionName(sharedElementName);
+        if (!messageReturn && (holder.image.getDrawable() == null
+                || holder.image.getDrawable() instanceof ColorDrawable
+                || !sharedElementName.equals(ViewCompat.getTransitionName(holder.image)))) return null;
+        // For a shared message, shrink the last visible video frame rather than
+        // flashing its old poster before the return animation.
+        if (sharedMessagePlayback && activeVideoFrameRendered
+                && activeVideoPosition == position) {
+            View surface = holder.playerView.getVideoSurfaceView();
+            if (surface instanceof TextureView && ((TextureView) surface).isAvailable()) {
+                try {
+                    int width = surface.getWidth(), height = surface.getHeight();
+                    if (width > 0 && height > 0) {
+                        float scale = Math.min(1f, 720f / Math.max(width, height));
+                        android.graphics.Bitmap frame = ((TextureView) surface).getBitmap(
+                                Math.max(1, Math.round(width * scale)),
+                                Math.max(1, Math.round(height * scale)));
+                        if (frame != null) holder.image.setImageDrawable(
+                                new android.graphics.drawable.BitmapDrawable(holder.image.getResources(), frame));
+                    }
+                } catch (RuntimeException ignored) { /* Keep the loaded poster as fallback. */ }
+            }
+        }
+        if (holder.image.getDrawable() == null || holder.image.getDrawable() instanceof ColorDrawable) return null;
+        if (messageReturn) ViewCompat.setTransitionName(holder.image, sharedElementName);
+        // Do not rebind the holder while Android captures the shared return.
         activeVideoPosition = RecyclerView.NO_POSITION;
         activePlayer = null;
+        holder.clearAmbient();
         holder.reveal.cancelAndSettle();
         holder.reveal.showPoster();
         holder.controls.release();
@@ -427,7 +527,7 @@ final class BunkrGalleryPagerAdapter
         // TextureView keeps video in the same composition as the loading poster.
         PlayerView playerView = (PlayerView) LayoutInflater.from(parent.getContext())
                 .inflate(R.layout.view_shows_fullscreen_player, root, false);
-        playerView.setBackgroundColor(Color.BLACK);
+        playerView.setBackgroundColor(Color.TRANSPARENT);
         playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
         playerView.setUseController(true);
         playerView.setControllerAutoShow(false);
@@ -483,8 +583,12 @@ final class BunkrGalleryPagerAdapter
 
         BunkrMaintenanceUi.Badge maintenance = BunkrMaintenanceUi.addBadge(
                 root, Gravity.CENTER_VERTICAL | Gravity.END);
-        return new Holder(root, image, playerView, play, loadingDots, failure, controls, gestures,
-                maintenance);
+        Holder holder = new Holder(root, image, playerView, play, loadingDots, failure, controls,
+                gestures, maintenance);
+        playerView.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            if (r - l != oldR - oldL || b - t != oldB - oldT) updateVideoAmbient(holder);
+        });
+        return holder;
     }
 
     @Override
@@ -492,6 +596,7 @@ final class BunkrGalleryPagerAdapter
         NativeContentItem item = items.get(position);
         boolean sameItem = item.url.equals(holder.boundUrl);
         if (!sameItem) {
+            holder.clearAmbient();
             holder.reveal.cancelAndSettle();
             holder.boundUrl = item.url;
             holder.requestedImageUrl = "";
@@ -576,7 +681,7 @@ final class BunkrGalleryPagerAdapter
                                     updateState(holder, current);
                                 });
                                 // Glide must not replace a successful thumbnail/owned snapshot with black.
-                                return item.isImage() && holder.hasUsableImage;
+                                return (item.isImage() || sharedMessagePlayback) && holder.hasUsableImage;
                             }
 
                             @Override
@@ -590,6 +695,7 @@ final class BunkrGalleryPagerAdapter
                                 if (holder.imageRequest != request || !item.url.equals(holder.boundUrl)) return true;
                                 holder.imageLoading = false;
                                 holder.hasUsableImage = true;
+                                if (sharedMessagePlayback) holder.image.post(() -> deliverSharedElement(holder, item));
                                 GalleryDiagnostics.imageReady(fullImage ? "viewer_original" : "viewer_preview",
                                         item, preview, resource.getIntrinsicWidth(), resource.getIntrinsicHeight());
                                 listener.onArtworkReady(holder.getBindingAdapterPosition());
@@ -637,22 +743,7 @@ final class BunkrGalleryPagerAdapter
 
         if (!sharedElementName.isEmpty() && item.url.equals(sharedElementUrl)) {
             ViewCompat.setTransitionName(holder.image, sharedElementName);
-            if (!sharedElementDelivered) {
-                holder.image.post(() -> {
-                    int current = holder.getBindingAdapterPosition();
-                    if (sharedElementDelivered
-                            || current == RecyclerView.NO_POSITION
-                            || current >= items.size()
-                            || !item.url.equals(items.get(current).url)
-                            || !item.url.equals(sharedElementUrl)
-                            || !sharedElementName.equals(
-                                    ViewCompat.getTransitionName(holder.image))) {
-                        return;
-                    }
-                    sharedElementDelivered = true;
-                    listener.onSharedElementReady(holder.image);
-                });
-            }
+            if (!sharedElementDelivered) holder.image.post(() -> deliverSharedElement(holder, item));
         }
 
         holder.itemView.setContentDescription(
@@ -689,6 +780,18 @@ final class BunkrGalleryPagerAdapter
         holder.failure.setOnClickListener(openItem);
     }
 
+    private void deliverSharedElement(Holder holder, NativeContentItem item) {
+        int current = holder.getBindingAdapterPosition();
+        if (sharedElementDelivered || revealsStopped || !sharedElementOpening
+                || current == RecyclerView.NO_POSITION || current >= items.size()
+                || !item.url.equals(items.get(current).url)
+                || !item.url.equals(sharedElementUrl)
+                || !sharedElementName.equals(ViewCompat.getTransitionName(holder.image))) return;
+        if (sharedMessagePlayback && !holder.hasUsableImage) return;
+        sharedElementDelivered = true;
+        listener.onSharedElementReady(holder.image);
+    }
+
     @Override
     public void onBindViewHolder(@NonNull Holder holder, int position, @NonNull List<Object> payloads) {
         if (!payloads.isEmpty() && items.get(position).url.equals(holder.boundUrl)) {
@@ -701,6 +804,7 @@ final class BunkrGalleryPagerAdapter
         if (item == null || !item.url.equals(holder.boundUrl)) return;
         boolean active = item.isVideo() && position == activeVideoPosition && activePlayer != null;
         holder.maintenance.bind(active ? null : item);
+        if (active) holder.playerView.setVisibility(View.VISIBLE);
         if (holder.playerView.getPlayer() != (active ? activePlayer : null)) {
             holder.controls.release();
             holder.gestures.cancel();
@@ -709,17 +813,15 @@ final class BunkrGalleryPagerAdapter
         }
         holder.playerView.setVisibility(active ? View.VISIBLE : View.GONE);
         android.widget.ImageButton fullscreen = holder.playerView.findViewById(R.id.shows_fullscreen_toggle);
-        androidx.media3.common.VideoSize size = active ? activePlayer.getVideoSize() : null;
+        VideoSize size = active ? activePlayer.getVideoSize() : null;
         boolean landscapeVideo = size != null && size.width > 0 && size.height > 0
                 && size.width * size.pixelWidthHeightRatio >= size.height;
         fullscreen.setVisibility(landscapeVideo ? View.VISIBLE : View.GONE);
         fullscreen.setImageResource(videoFullscreen ? R.drawable.ic_action_fullscreen_exit : R.drawable.ic_action_fullscreen);
         fullscreen.setContentDescription(videoFullscreen ? "Exit fullscreen" : "Fullscreen");
-        if (active && activeVideoFrameRendered) {
-            if (!activeVideoBuffering || holder.reveal.isVideoRevealed()) {
-                holder.reveal.revealVideo(!revealsStopped);
-            }
-        } else holder.reveal.showPoster();
+        if (active && activeVideoFrameRendered) holder.reveal.revealVideo(!revealsStopped);
+        else holder.reveal.showPoster();
+        updateVideoAmbient(holder);
         boolean failedItem = failed.contains(item.url) && !active;
         boolean previewOnly = failedItem && item.isImage() && holder.hasUsableImage
                 && PawchiveRepository.isDirectMedia(item.url);
@@ -747,7 +849,8 @@ final class BunkrGalleryPagerAdapter
         holder.reveal.setVideoLoading(videoLoading);
         holder.play.setVisibility(item.isVideo() && !active && !videoLoading && !showFailure
                 ? View.VISIBLE : View.GONE);
-        holder.reveal.setLoading(!revealsStopped && !showFailure && (openingPreview
+        holder.reveal.setLoading(!(sharedMessagePlayback && item.isVideo())
+                && !revealsStopped && !showFailure && (openingPreview
                 || awaitingFullImage || loading.contains(item.url)
                 || (!active && holder.imageLoading)
                 || (active && (!activeVideoFrameRendered || activeVideoBuffering))));
@@ -765,6 +868,7 @@ final class BunkrGalleryPagerAdapter
     }
 
     @Override public void onViewDetachedFromWindow(@NonNull Holder holder) {
+        if (holder.ambient != null) holder.ambient.hide();
         holder.reveal.cancelAndSettle();
         super.onViewDetachedFromWindow(holder);
     }
@@ -777,6 +881,7 @@ final class BunkrGalleryPagerAdapter
 
     @Override
     public void onViewRecycled(@NonNull Holder holder) {
+        holder.clearAmbient();
         holder.reveal.cancelAndSettle();
         holder.imageRequest++;
         holder.boundUrl = "";
@@ -868,6 +973,7 @@ final class BunkrGalleryPagerAdapter
         final TextView failure;
         final BunkrMaintenanceUi.Badge maintenance;
         final GalleryMediaReveal reveal;
+        GalleryVideoAmbient ambient;
         String boundUrl = "";
         String requestedImageUrl = "";
         int imageRequest;
@@ -895,6 +1001,10 @@ final class BunkrGalleryPagerAdapter
             this.failure = failure;
             this.maintenance = maintenance;
             this.reveal = new GalleryMediaReveal(image, loadingDots);
+        }
+
+        void clearAmbient() {
+            if (ambient != null) ambient.clear();
         }
     }
 }

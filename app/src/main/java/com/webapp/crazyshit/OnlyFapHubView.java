@@ -202,7 +202,10 @@ final class OnlyFapHubView extends FrameLayout {
                 ? "Some creators could not load. Tap to retry."
                 : "No creators available for " + mode.label + ". Tap to retry.");
         loadingLabel.setMinimumHeight(dp(48));
-        loadingLabel.setVisibility(failed || itemCount() == 0 ? View.VISIBLE : View.GONE);
+        boolean canRetry = failed || itemCount() == 0;
+        loadingLabel.setVisibility(canRetry ? View.VISIBLE : View.GONE);
+        loadingLabel.setClickable(canRetry);
+        loadingLabel.setFocusable(canRetry);
         refreshHeroCandidates();
         applyPendingRestoreState();
         if (discoverCandidates.isEmpty() && (!active || heroDiscoveryExhausted)) showPreferenceEmptyState();
@@ -631,14 +634,16 @@ final class OnlyFapHubView extends FrameLayout {
                 12f,
                 ZeroChillUi.color(context, R.color.zc_text_muted)
         );
-        loadingLabel.setGravity(Gravity.CENTER_HORIZONTAL);
+        loadingLabel.setGravity(Gravity.CENTER);
         loadingLabel.setOnClickListener(v -> {
-            if (shelvesFinished && discoveryPreference != ContentPreference.ALL && preferenceChanged != null)
+            if (shelvesFinished && preferenceChanged != null)
                 preferenceChanged.run();
         });
+        loadingLabel.setClickable(false);
+        loadingLabel.setFocusable(false);
         LinearLayout.LayoutParams loadingParams = new LinearLayout.LayoutParams(-1, -2);
         loadingParams.setMargins(0, 0, 0, dp(10));
-        body.addView(loadingLabel, loadingParams);
+        body.addView(loadingLabel, 0, loadingParams);
 
         trendingShelf = addCreatorShelf(
                 "Discover",
@@ -788,6 +793,8 @@ final class OnlyFapHubView extends FrameLayout {
             heroAction.setVisibility(View.GONE);
         }
         loadingLabel.setMinimumHeight(0);
+        loadingLabel.setClickable(false);
+        loadingLabel.setFocusable(false);
         loadingLabel.setText("Loading creators…");
         loadingLabel.setVisibility(View.VISIBLE);
         refreshFavorites();
@@ -896,9 +903,13 @@ final class OnlyFapHubView extends FrameLayout {
         refreshDiscoverShelf();
         refreshHeroCandidates();
         if (heroItems.size() < HERO_MAX_ITEMS) requestHeroCandidates();
-        loadingLabel.setVisibility(itemCount() == 0 ? View.VISIBLE : View.GONE);
-        if (itemCount() == 0) {
-            loadingLabel.setText("OnlyFap creators could not load right now.");
+        boolean empty = itemCount() == 0;
+        loadingLabel.setVisibility(empty ? View.VISIBLE : View.GONE);
+        loadingLabel.setClickable(empty);
+        loadingLabel.setFocusable(empty);
+        if (empty) {
+            loadingLabel.setMinimumHeight(dp(48));
+            loadingLabel.setText("OnlyFap creators could not load. Tap to retry.");
         }
         applyPendingRestoreState();
     }
@@ -2421,7 +2432,7 @@ final class OnlyFapHubView extends FrameLayout {
 
         String url = creator == null ? "" : clean(creator.imageUrl);
         if (url.isEmpty()) {
-            image.setImageResource(R.drawable.ic_more_account);
+            image.setImageDrawable(null);
             return;
         }
         try {
@@ -2435,10 +2446,7 @@ final class OnlyFapHubView extends FrameLayout {
                             ))
                             .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
                             .dontAnimate()
-                            .transition(SharedArtworkReveal.artwork("onlyfap-avatar", creator.url, true))
-                            .placeholder(new ColorDrawable(
-                                    ZeroChillUi.color(getContext(), R.color.zc_surface_pressed)))
-                            .error(R.drawable.ic_more_account);
+                            .transition(SharedArtworkReveal.artwork("onlyfap-avatar", creator.url, true));
             if (avatarOverride == null) {
                 request.circleCrop();
                 if (PawchiveRepository.isProfile(creator.url))
@@ -2447,7 +2455,7 @@ final class OnlyFapHubView extends FrameLayout {
             }
             request.into(image);
         } catch (Exception ignored) {
-            image.setImageResource(R.drawable.ic_more_account);
+            image.setImageDrawable(null);
         }
     }
 

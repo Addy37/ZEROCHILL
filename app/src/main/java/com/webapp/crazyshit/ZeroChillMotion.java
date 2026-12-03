@@ -6,6 +6,7 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.animation.PathInterpolator;
 
 /** Bounded motion that preserves content state and respects Android's animator setting. */
@@ -16,7 +17,55 @@ final class ZeroChillMotion {
     static final long MEDIA_MS = 250L;
     static final PathInterpolator EASE_OUT = new PathInterpolator(0.2f, 0f, 0f, 1f);
 
+    static final int STAGGER_MAX = 8;
+    static final int STAGGER_STEP_MS = 55;
+    static final int STAGGER_ROW_MS = 300;
+    static final int STAGGER_DISTANCE_DP = 14;
+
     private ZeroChillMotion() {}
+
+    static int staggerDuration(int count) {
+        return STAGGER_ROW_MS + Math.max(0, Math.min(STAGGER_MAX, count) - 1) * STAGGER_STEP_MS;
+    }
+
+    static float staggerProgress(float elapsed, int index) {
+        if (index < 0 || index >= STAGGER_MAX) return 1f;
+        float t = Math.max(0f, Math.min(1f, (elapsed - index * STAGGER_STEP_MS) / STAGGER_ROW_MS));
+        return t * t * (3f - 2f * t);
+    }
+
+    /** Only animate a bounded number of static controls, never recycled media tiles. */
+    static void staggerChildren(ViewGroup group, int first) {
+        if (group == null || !animationsEnabled(group.getContext())) return;
+        java.util.ArrayList<View> views = new java.util.ArrayList<>();
+        for (int i = Math.max(0, first); i < group.getChildCount() && views.size() < STAGGER_MAX; i++) {
+            View child = group.getChildAt(i);
+            if (child.getVisibility() == View.VISIBLE) views.add(child);
+        }
+        staggerEntrance(views.toArray(new View[0]));
+    }
+
+    static void staggerEntrance(View... views) { staggerEntrance(false, views); }
+
+    static void staggerEntrance(boolean returning, View... views) {
+        int index = 0;
+        for (View view : views) {
+            if (view == null || view.getVisibility() != View.VISIBLE || !animationsEnabled(view.getContext())) continue;
+            if (index == STAGGER_MAX) break;
+            // A transient drawing transform never overwrites enabled/disabled
+            // alpha or layout properties when asynchronous controls update.
+            float distance = STAGGER_DISTANCE_DP * view.getResources().getDisplayMetrics().density;
+            android.view.animation.AnimationSet motion = new android.view.animation.AnimationSet(true);
+            motion.addAnimation(new android.view.animation.AlphaAnimation(0f, 1f));
+            motion.addAnimation(new android.view.animation.TranslateAnimation(0f, 0f, returning ? -distance : distance, 0f));
+            motion.setDuration(STAGGER_ROW_MS);
+            motion.setStartOffset(index++ * STAGGER_STEP_MS);
+            motion.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+            motion.setFillBefore(true);
+            motion.setFillAfter(false);
+            view.startAnimation(motion);
+        }
+    }
 
     static boolean animationsEnabled(Context context) {
         return ValueAnimator.areAnimatorsEnabled()

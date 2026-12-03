@@ -551,6 +551,31 @@ final class PawchiveRepository {
         }
     }
 
+    static final class RateLimited extends IOException {
+        final long delayMs;
+
+        RateLimited(String header) {
+            super("Pawchive HTTP 429");
+            delayMs = retryAfter(header, System.currentTimeMillis());
+        }
+    }
+
+    static long retryAfter(String header, long now) {
+        if (header == null || header.trim().isEmpty()) return 0;
+        try {
+            long seconds = Long.parseLong(header.trim());
+            return Math.max(0, Math.min(SmartCacheAutomationPolicy.WEEK / 1000, seconds)) * 1000;
+        } catch (NumberFormatException ignored) {
+            try {
+                long until = java.time.ZonedDateTime.parse(header.trim(),
+                        java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli();
+                return Math.max(0, Math.min(SmartCacheAutomationPolicy.WEEK, until - now));
+            } catch (java.time.DateTimeException | ArithmeticException malformed) {
+                return 0;
+            }
+        }
+    }
+
     private static String request(String route) throws IOException {
         HttpURLConnection connection = (HttpURLConnection) new URL(BASE + route).openConnection();
         try {
@@ -560,6 +585,7 @@ final class PawchiveRepository {
             connection.setRequestMethod("GET");
             connection.setRequestProperty("Accept", "application/json");
             int status = connection.getResponseCode();
+            if (status == 429) throw new RateLimited(connection.getHeaderField("Retry-After"));
             if (status != 200) throw new IOException("Pawchive HTTP " + status);
             try (InputStream in = connection.getInputStream();
                  ByteArrayOutputStream out = new ByteArrayOutputStream()) {

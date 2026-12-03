@@ -1,0 +1,306 @@
+name: ZEROCHILL 7.7 signed social beta
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: zerochill-7-7-social-${{ github.event.pull_request.number || '516' }}
+  cancel-in-progress: true
+
+jobs:
+  candidate:
+    name: Social beta (${{ matrix.variant }})
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [debug, release, signed]
+    if: >-
+      github.repository == 'Addy37/ZEROCHILL' &&
+      ((github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.head_ref == 'feature/social-update-7.7') ||
+       (github.event_name == 'workflow_dispatch' &&
+        github.ref == 'refs/heads/feature/social-update-7.7'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    env:
+      APP_VERSION_NAME: '7.7.0'
+      APP_VERSION_CODE: '7007000'
+      ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref || github.ref_name }}
+      ZEROCHILL_V7_TRAFFIC: 'true'
+      SUPABASE_URL: https://aavjpykssueavbseqdlf.supabase.co
+      SUPABASE_PUBLISHABLE_KEY: sb_publishable_oSQALszxzeeHxDwEeclucA_5dGEpOLs
+      FEEDBACK_ANON_KEY: sb_publishable_oSQALszxzeeHxDwEeclucA_5dGEpOLs
+      FEEDBACK_ENDPOINT: https://aavjpykssueavbseqdlf.supabase.co/functions/v1/dynamic-api
+      SOURCE_CONFIG_ENDPOINT: https://aavjpykssueavbseqdlf.supabase.co/functions/v1/app-config
+      ANALYTICS_ENDPOINT: ''
+      ANALYTICS_V2_ENDPOINT: ''
+      ROBOLECTRIC_FIXTURE_DIR: ${{ github.workspace }}/.robolectric-sdk-jars
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - name: Verify source includes current main
+        run: bash tools/verify-android-build-lineage.sh "$RUNNER_TEMP/BUILD_LINEAGE.txt"
+      - name: Validate coordinated 7.7 release copy
+        run: python3 tools/verify_release_7_5_notes.py "$APP_VERSION_NAME" "$APP_VERSION_CODE"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            21
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Install the Android build tools
+        run: sdkmanager 'platforms;android-35' 'platforms;android-36' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.11.1'
+          cache-provider: basic
+      - name: Restore verified Robolectric fixture cache
+        if: matrix.variant != 'signed'
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.ROBOLECTRIC_FIXTURE_DIR }}
+          key: robolectric-4.16-instrumented-api28-29-35-36-v1-${{ runner.os }}
+      - name: Prepare the Robolectric Android fixtures
+        if: matrix.variant != 'signed'
+        run: |
+          set -euo pipefail
+          mkdir -p "$ROBOLECTRIC_FIXTURE_DIR"
+          cd "$ROBOLECTRIC_FIXTURE_DIR"
+          # Robolectric 4.16 fixtures for API 28, 29, 35 and 36.
+          # Verify restored files and resolve missing/corrupt fixtures before test workers start.
+          for version in 9-robolectric-4913185-2-i7 10-robolectric-5803371-i7 15-robolectric-13954326-i7 16-robolectric-13921718-i7; do
+            jar="android-all-instrumented-$version.jar"
+            if test -s "$jar" && test -s "$jar.sha512" &&
+              printf '%s  %s\n' "$(cat "$jar.sha512")" "$jar" | sha512sum --check; then
+              continue
+            fi
+            rm -f "$jar" "$jar.sha512"
+            downloaded=false
+            for mirror in https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2; do
+              path="$mirror/org/robolectric/android-all-instrumented/$version/$jar"
+              if curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 --retry-max-time 90 --connect-timeout 15 --max-time 90 "$path.sha512" -o "$jar.sha512.tmp" &&
+                curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 --retry-max-time 90 --connect-timeout 15 --max-time 90 "$path" -o "$jar.tmp" &&
+                printf '%s  %s\n' "$(cat "$jar.sha512.tmp")" "$jar.tmp" | sha512sum --check; then
+                mv "$jar.sha512.tmp" "$jar.sha512"
+                mv "$jar.tmp" "$jar"
+                downloaded=true
+                break
+              fi
+              rm -f "$jar.sha512.tmp" "$jar.tmp"
+            done
+            test "$downloaded" = true
+          done
+      - name: Run focused UI and upgrade-related regressions
+        if: matrix.variant != 'signed'
+        env:
+          TEST_VARIANT: ${{ matrix.variant }}
+        run: |
+          export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Drobolectric.offline=true -Drobolectric.dependency.dir=$ROBOLECTRIC_FIXTURE_DIR"
+          case "$TEST_VARIANT" in
+            debug) task=:app:testDebugUnitTest ;;
+            release) task=:app:testReleaseUnitTest ;;
+            *) exit 1 ;;
+          esac
+          gradle --no-daemon --console=plain --max-workers=3 "$task" \
+            --tests '*PrimaryTabNavigationTest' \
+            --tests '*ShitTokFocusModeViewportTest' --tests '*ShitTokSettledSwipeTest' \
+            --tests '*ShowsHeroDesignTest' --tests '*ShowsHubStateTest' --tests '*ShowsWatchClippingTest' \
+            --tests '*SearchScopeTest' --tests '*SpotlightSearchTest' --tests '*SearchOverlayTest' \
+            --tests '*OnlyFapDiscoverLifecycleTest' --tests '*OnlyFapGenderShelvesTest' --tests '*OnlyFapFavoriteAvatarTest' \
+            --tests '*FavoriteImageNavigationTest' --tests '*GuidedExperienceTest' --tests '*StartupWizardUiTest' \
+            --tests '*SettingsCompactSwitchTest' --tests '*ZeroChillSocialPushRoutingTest' \
+            --tests '*NotificationCenterUiTest' \
+            --tests '*MemberProfilePanelTest' \
+            --tests '*ZeroChillPublicProfileUiTest' \
+            --tests '*ProfileAccountIsolationTest' \
+            --tests '*ProfileSharingEditorTest' \
+            --tests '*ProfileSetupActivityTest' \
+            --tests '*ShitTokShareSheetTest' --tests '*SocialVideoReferenceTest' \
+            --tests '*WhatsNewTest' --tests '*ReleaseNotesSummaryTest' \
+            --tests '*LibraryCollectionTest' \
+            --tests '*LibraryProfileTest' \
+            --tests '*MediaCollectionStoreTest' \
+            --tests '*SocialContentNavigationTest' --tests '*SocialShareRecipientsViewTest' \
+            --tests '*GalleryIndexRecoveryTest' \
+            --tests '*GalleryIndexQueueTest' --tests '*SmartCache*Test' \
+            --tests '*PreparedGalleryIntegrityTest' --tests '*CreatorGalleryIdentityIntegrationTest' \
+            --tests '*PawchiveRepositoryTest' \
+            --tests '*LibrarySubmenuTest' \
+            --tests '*MoreMenuLayoutTest' \
+            --tests '*SettingsComposeScreenModelTest' \
+            --tests '*ZeroChillSocialSettingsUiTest' \
+            --tests '*OnlyFapViewerChromeTest' \
+            --tests '*ProfileMediaViewerTest' \
+            --tests '*LibraryPlaybackTest' \
+            --tests '*LikedVideosActivityTest' \
+            --tests '*OnlyFapLibraryPlaybackTest' \
+            --tests '*CreatorPlayerQolTest' \
+            --tests '*GalleryMediaRevealTest' \
+            --tests '*GalleryVideoAmbientTest' \
+            --tests '*ShitTokAmbientSamplingTest' \
+            --tests '*GalleryViewerMenuPlacementTest' \
+            --tests '*CreatorGalleryTransitionTest' \
+            --tests '*GalleryViewerLifecycleTest' \
+            --tests '*FavoriteCreatorsScrollTest' \
+            --tests '*CreatorAvatar*Test' \
+            --tests '*CreatorMergedGallery*Test' \
+            --tests '*OnlyFapGalleryLayoutTest' \
+            --tests '*LibraryMixedMediaGridTest' \
+            --tests '*LibraryOverlayActionCardTest' \
+            --tests '*LibraryDestinationChromeTest' \
+            --tests '*BunkrGalleryResolutionLifecycleTest' \
+            --tests '*GalleryLandscapeArtworkTest' \
+            --tests '*GalleryThumbnailPipelineTest' \
+            --tests '*GalleryRevealImageViewTest' \
+            --tests '*GallerySnapshotTest'
+      - name: Restore existing production signing identity
+        if: matrix.variant == 'signed'
+        env:
+          SIGNING_BUNDLE: ${{ secrets.ANDROID_SIGNING_BUNDLE }}
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, pathlib
+          raw = os.environ.get('SIGNING_BUNDLE', '')
+          if not raw:
+              raise SystemExit('Missing existing ANDROID_SIGNING_BUNDLE')
+          data = json.loads(raw.replace('\r', '').replace('\n', ''))
+          for key in ('keystore_base64', 'store_password', 'key_alias', 'key_password'):
+              if not data.get(key):
+                  raise SystemExit('Missing signing item: ' + key)
+          for key in ('store_password', 'key_alias', 'key_password'):
+              print('::add-mask::' + data[key])
+          path = pathlib.Path(os.environ['RUNNER_TEMP']) / 'zerochill-social-beta.jks'
+          path.write_bytes(base64.b64decode(data['keystore_base64']))
+          path.chmod(0o600)
+          with open(os.environ['GITHUB_ENV'], 'a') as output:
+              for key, value in {
+                  'ANDROID_KEYSTORE_PATH': str(path),
+                  'ANDROID_KEYSTORE_PASSWORD': data['store_password'],
+                  'ANDROID_KEY_ALIAS': data['key_alias'],
+                  'ANDROID_KEY_PASSWORD': data['key_password'],
+              }.items():
+                  output.write(key + '=' + value + '\n')
+          PY
+      - name: Assemble the signed beta
+        if: matrix.variant == 'signed'
+        run: gradle --no-daemon --console=plain --max-workers=3 :app:assembleRelease
+      - name: Verify the APK against the published 7.6.0 package and signer
+        if: matrix.variant == 'signed'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash tools/verify-android-build-lineage.sh "$RUNNER_TEMP/BUILD_LINEAGE.txt"
+          gh release download v7.6.0 --pattern ZeroChill.apk --dir "$RUNNER_TEMP/previous"
+          mkdir -p candidate
+          safe_ref="${ZEROCHILL_SOURCE_BRANCH//\//-}"
+          apk="candidate/ZeroChill-${APP_VERSION_NAME}-${safe_ref}-${ZEROCHILL_SOURCE_SHA:0:8}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          python3 tools/verify_release_candidate.py \
+            --apk "$apk" --previous "$RUNNER_TEMP/previous/ZeroChill.apk" \
+            --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
+            --source-sha "$ZEROCHILL_SOURCE_SHA" --source-branch "$ZEROCHILL_SOURCE_BRANCH" \
+            --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" \
+            --previous-version 7.6.0 --previous-code 7006000 --approved-code 7006944 --output candidate/VALIDATION.json
+          cp "$RUNNER_TEMP/BUILD_LINEAGE.txt" candidate/
+          (cd candidate && sha256sum *.apk > SHA256SUMS.txt)
+          printf 'CANDIDATE_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$apk" >> "$GITHUB_ENV"
+      - name: Confirm the exact Beta 44 artifact
+        if: matrix.variant == 'signed'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/Addy37/ZEROCHILL/actions/artifacts/15664856673 \
+            --jq '.workflow_run.id == 46990321522 and .workflow_run.head_sha == "42abed8c6fe988e2cc7a4875ad03879cb3dff081" and .digest == "sha256:fa7912dd7aa24869513ce1a346012aa752b93445fe042652c7dd371b66f3bdbc" and (.expired | not)' |
+            grep -Fx true
+      - uses: actions/download-artifact@v4
+        if: matrix.variant == 'signed'
+        with:
+          repository: ${{ github.repository }}
+          run-id: '46990321522'
+          github-token: ${{ github.token }}
+          artifact-ids: '15664856673'
+          path: beta44
+          merge-multiple: true
+      - name: Verify the Beta 44 upgrade baseline
+        if: matrix.variant == 'signed'
+        run: |
+          set -euo pipefail
+          test -s beta44/SHA256SUMS.txt
+          (cd beta44 && sha256sum -c SHA256SUMS.txt)
+          mapfile -t apks < <(find beta44 -maxdepth 1 -type f -name '*.apk')
+          test "${#apks[@]}" -eq 1
+          printf 'BETA44_APK=%s/%s\n' "$GITHUB_WORKSPACE" "${apks[0]}" >> "$GITHUB_ENV"
+      - name: Enable Android emulator acceleration
+        if: matrix.variant == 'signed'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Provision and check the emulator system image
+        if: matrix.variant == 'signed'
+        run: |
+          set -euo pipefail
+          image="system-images;android-35;google_apis;x86_64"
+          path="$ANDROID_HOME/system-images/android-35/google_apis/x86_64"
+          for attempt in 1 2 3; do
+            if sdkmanager --install "$image" && test -s "$path/system.img" && test -s "$path/package.xml"; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 5))"; fi
+          done
+          exit 1
+      - name: Check installation over the signed 7.6.0 and Beta 44 APKs
+        if: matrix.variant == 'signed'
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swangle -noaudio -no-boot-anim -no-snapshot
+          script: |
+            adb shell wm size 810x1800
+            adb shell wm density 315
+            python3 tools/verify_release_upgrade.py --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7006000 --disable-emulator-launcher --output upgrade-results/stable
+            adb uninstall com.addy37.crazyshitunofficial
+            python3 tools/verify_release_upgrade.py --previous "$BETA44_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7006944 --disable-emulator-launcher --smart-cache-fixture --output upgrade-results/beta44
+            python3 tools/capture_beta_ui_audit.py --output audit-results || touch audit-results/SMOKE_FAILED
+      - name: Upload the signed phone-test beta
+        if: matrix.variant == 'signed'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZeroChill-${{ env.APP_VERSION_NAME }}-signed-${{ github.event.pull_request.head.sha || github.sha }}
+          path: candidate/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Check offline UI smoke results
+        if: matrix.variant == 'signed'
+        run: test ! -e audit-results/SMOKE_FAILED
+      - name: Upload test and upgrade evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZeroChill-${{ env.APP_VERSION_NAME }}-${{ matrix.variant }}-evidence-${{ github.event.pull_request.head.sha || github.sha }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            app/build/test-results/**/TEST-*.xml
+            upgrade-results/
+            audit-results/

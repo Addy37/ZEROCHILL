@@ -158,6 +158,17 @@ public final class NativeContentItem {
                 creatorProfileUrls, mediaUrl, pageUrl, galleryDetail);
     }
 
+    NativeContentItem withRefreshedArtwork(NativeContentItem item) {
+        if (!kind.equals(item.kind)) return this;
+        String artwork = item.imageUrl.isEmpty() ? imageUrl : item.imageUrl;
+        String media = item.sourceMediaUrl.isEmpty() ? sourceMediaUrl : item.sourceMediaUrl;
+        String page = item.sourcePageUrl.isEmpty() ? sourcePageUrl : item.sourcePageUrl;
+        if (artwork.equals(imageUrl) && media.equals(sourceMediaUrl) && page.equals(sourcePageUrl)) return this;
+        return new NativeContentItem(kind, title, url, artwork, views, uploader, comments,
+                description, searchQuery, publishedAtMillis, aspectRatioHint, creatorAliases,
+                creatorProfileUrls, media, page, galleryDetail);
+    }
+
     /** Album or creator totals already known. Never a count of one loaded page. */
     NativeContentItem withGalleryDetail(String detail) {
         String safe = detail == null ? "" : detail;

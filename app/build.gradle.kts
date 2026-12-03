@@ -188,6 +188,8 @@ dependencies {
     implementation("androidx.work:work-runtime:2.11.2")
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("org.jsoup:jsoup:1.23.1")
+    // Android has no platform WebSocket client. Use the existing HTTP stack for REST.
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.github.bumptech.glide:glide:4.16.0")
     implementation("com.github.bumptech.glide:avif-integration:4.16.0")
 

@@ -313,7 +313,10 @@ final class LibraryHubView extends ScrollView {
     }
 
     private void clearImages(View view) {
-        if (view instanceof ImageView) Glide.with(view).clear(view);
+        if (view instanceof ImageView) {
+            CreatorCoverArtwork.cancel((ImageView) view);
+            Glide.with(view).clear(view);
+        }
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
             for (int i = 0; i < group.getChildCount(); i++) clearImages(group.getChildAt(i));
@@ -416,6 +419,8 @@ final class LibraryHubView extends ScrollView {
         if (active) {
             AppearanceTheme.prefs(activity).registerOnSharedPreferenceChangeListener(accentChange);
             recolorSectionActions();
+            MemberBookmarkSync.request(activity, false);
+            MemberCollectionSync.request(activity);
         } else {
             AppearanceTheme.prefs(activity).unregisterOnSharedPreferenceChangeListener(accentChange);
         }
@@ -968,43 +973,11 @@ final class LibraryHubView extends ScrollView {
             CreatorCatalog.FavoriteGroup group,
             List<CreatorAvatarOverrideStore.Override> avatarOverrides
     ) {
-        NativeContentItem creator = group == null ? null : group.item;
-        CreatorAvatarOverrideStore.Override avatarOverride =
-                group != null && group.customAvatar
-                        ? CreatorAvatarOverrideStore.find(
-                                avatarOverrides,
-                                group.relationshipKeys
-                        )
-                        : null;
-        if (avatarOverride != null) {
-            image.setAvatarCrop(
-                    avatarOverride.focusX,
-                    avatarOverride.focusY,
-                    avatarOverride.zoom
-            );
-        } else {
-            image.clearAvatarCrop();
-        }
-
-        String url = creator == null ? "" : clean(creator.imageUrl);
-        if (url.isEmpty() || (avatarOverride == null && WikiFeetRepository.isRetiredItem(creator))) return;
-        try {
-            com.bumptech.glide.RequestBuilder<android.graphics.drawable.Drawable> request =
-                    Glide.with(image)
-                            .load(remoteImage(
-                                    url,
-                                    clean(creator.uploader).isEmpty()
-                                            ? clean(creator.url)
-                                            : clean(creator.uploader)
-                            ))
-                            .onlyRetrieveFromCache(true)
-                            .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
-                            .dontAnimate()
-                            .transition(SharedArtworkReveal.artwork("library-avatar", creator.url, true));
-            if (avatarOverride == null) request = request.circleCrop();
-            request.into(image);
-        } catch (Exception ignored) {
-        }
+        if (group == null || group.item == null) return;
+        CreatorAvatarOverrideStore.Override avatarOverride = group.customAvatar
+                ? CreatorAvatarOverrideStore.find(avatarOverrides, group.relationshipKeys) : null;
+        CreatorCoverArtwork.bind(image, group, avatarOverride, true, false, "library-avatar",
+                () -> !closed, null);
     }
 
     private void requestThumbnail(String pageUrl) {

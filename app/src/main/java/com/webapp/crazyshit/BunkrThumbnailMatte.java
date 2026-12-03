@@ -18,6 +18,10 @@ final class BunkrThumbnailMatte extends BitmapTransformation {
 
     @Override protected Bitmap transform(@NonNull BitmapPool pool, @NonNull Bitmap bitmap,
             int outWidth, int outHeight) {
+        return trim(bitmap);
+    }
+
+    static Bitmap trim(Bitmap bitmap) {
         if (bitmap.getWidth() < 48 || bitmap.getHeight() < 48) return bitmap;
         int[] sides = margins(bitmap, true, 0, bitmap.getHeight());
         int[] ends = margins(bitmap, false, sides[0], bitmap.getWidth() - sides[1]);

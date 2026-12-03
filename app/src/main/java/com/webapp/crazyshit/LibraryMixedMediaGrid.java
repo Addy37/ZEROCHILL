@@ -90,7 +90,7 @@ final class LibraryMixedMediaGrid extends LinearLayout {
                 LibraryAspectMediaCard card = findAspectCard(entry.view);
                 if (card != null) card.setUniform(true);
                 LayoutParams cell = new LayoutParams(0, -2, 1f);
-                cell.setMargins(dp(4), 0, dp(4), 0);
+                cell.setMargins(dp(1), 0, dp(1), 0);
                 current.addView(entry.view, cell);
             }
             if (current != null) while (current.getChildCount() < columns)
@@ -99,14 +99,14 @@ final class LibraryMixedMediaGrid extends LinearLayout {
         }
         for (Entry entry : entries) {
             LibraryAspectMediaCard mediaCard = findAspectCard(entry.view);
-            if (mediaCard != null) mediaCard.setPortrait(entry.portrait);
+            if (mediaCard != null) { mediaCard.setUniform(false); mediaCard.setPortrait(entry.portrait); }
             if (entry.portrait) {
                 if (pendingPortrait == null) {
                     pendingPortrait = row();
                     addView(pendingPortrait, rowParams());
                 }
                 LinearLayout.LayoutParams params = new LayoutParams(0, -2, 1f);
-                params.setMargins(dp(4), 0, dp(4), 0);
+                params.setMargins(dp(1), 0, dp(1), 0);
                 pendingPortrait.addView(entry.view, params);
                 if (pendingPortrait.getChildCount() >= 2) pendingPortrait = null;
             } else {
@@ -114,7 +114,7 @@ final class LibraryMixedMediaGrid extends LinearLayout {
                 LinearLayout fullRow = row();
                 addView(fullRow, rowParams());
                 LinearLayout.LayoutParams params = new LayoutParams(-1, -2);
-                params.setMargins(dp(4), 0, dp(4), 0);
+                params.setMargins(dp(1), 0, dp(1), 0);
                 fullRow.addView(entry.view, params);
             }
         }
@@ -148,7 +148,7 @@ final class LibraryMixedMediaGrid extends LinearLayout {
 
     private LayoutParams rowParams() {
         LayoutParams params = new LayoutParams(-1, -2);
-        params.setMargins(0, dp(5), 0, dp(9));
+        params.setMargins(0, dp(1), 0, dp(1));
         return params;
     }
 

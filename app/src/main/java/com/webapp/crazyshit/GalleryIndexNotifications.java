@@ -8,24 +8,35 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
+import android.os.SystemClock;
 import androidx.core.app.NotificationCompat;
 import androidx.work.ForegroundInfo;
 import org.json.JSONObject;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 
-/** Silent private notifications. Keep the separate foreground worker IDs and existing channel. */
+/** One live summary; stable private foreground children retain WorkManager ownership. */
 final class GalleryIndexNotifications {
     static final String EXTRA_OPEN_QUEUE="open_gallery_index_queue";
+    static final String EXTRA_STOP_BATCH="smart_cache_stop_batch";
     static final String PAUSE="com.webapp.crazyshit.smart_cache.PAUSE";
     static final String RESUME="com.webapp.crazyshit.smart_cache.RESUME";
-    private static final String CHANNEL="gallery_index_progress", GROUP="gallery_index_tasks";
-    private static final int SUMMARY_ID=93400;
-    // Avoid Android's per-app notification update throttling during multi-creator batches.
-    private static final long MIN_UPDATE_MS=750;
-    private static long lastSummary;
-    private static String lastSummaryState="";
-    private static final long[] lastChild=new long[GalleryIndexQueue.MAX_ACTIVE];
-    private static final String[] lastChildState=new String[GalleryIndexQueue.MAX_ACTIVE];
+    private static final String CHANNEL="gallery_index_progress",GROUP="gallery_index_tasks";
+    static final int SUMMARY_ID = 93400;
+    private static final int FOREGROUND_PREFIX = 0x53400000;
+    private static final int FOREGROUND_MASK = 0x000fffff;
+    private static final ScheduledExecutorService IO=Executors.newSingleThreadScheduledExecutor();
+    private static final Object LOCK=new Object();
+    private static List<JSONObject> latest=new ArrayList<>();
+    private static JSONObject terminal;
+    private static ScheduledFuture<?> scheduled;
+    private static boolean lastActive, requestActive, requestKnown, urgent;
+    private static long lastPost=-1;
+    private static String lastBatch="",lastSignature="";
     private GalleryIndexNotifications(){}
 
     private static NotificationManager manager(Context c){
@@ -42,107 +53,177 @@ final class GalleryIndexNotifications {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP);
         return PendingIntent.getActivity(c,SUMMARY_ID,intent,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
     }
+    private static PendingIntent stop(Context c,String batch){
+        Intent intent=new Intent(c,SmartCacheActivity.class).putExtra(EXTRA_STOP_BATCH,batch)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        return PendingIntent.getActivity(c,SUMMARY_ID+20,intent,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+    }
     private static NotificationCompat.Builder builder(Context c){
         return new NotificationCompat.Builder(c,CHANNEL).setSmallIcon(R.drawable.ic_smart_cache_mono)
                 .setColor(AppearanceTheme.accent(c)).setContentIntent(open(c)).setOnlyAlertOnce(true).setSilent(true)
+                .setShowWhen(false).setPriority(NotificationCompat.PRIORITY_LOW)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setGroup(GROUP).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY);
     }
-    private static void actions(Context c,NotificationCompat.Builder b,boolean paused){
-        b.addAction(0,"View dashboard",open(c));
+    private static void actions(Context c,NotificationCompat.Builder b,boolean paused,String batch){
         Intent intent=new Intent(c,SmartCacheNotificationReceiver.class).setAction(paused?RESUME:PAUSE);
-        PendingIntent action=PendingIntent.getBroadcast(c,paused?SUMMARY_ID+11:SUMMARY_ID+10,intent,
+        PendingIntent action=PendingIntent.getBroadcast(c,paused?SUMMARY_ID+31:SUMMARY_ID+30,intent,
                 PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         b.addAction(0,paused?"Resume":"Pause",action);
+        b.addAction(0,"Dashboard",open(c));
+        if(!batch.isEmpty())b.addAction(0,"Stop",stop(c,batch));
     }
-    private static String number(int count){return java.text.NumberFormat.getIntegerInstance().format(count);}
-    private static String galleries(int count){return number(count)+(count==1?" gallery":" galleries");}
+    private static String number(int count){return java.text.NumberFormat.getIntegerInstance().format(Math.max(0,count));}
     private static String previews(int ready,int total){
-        return number(Math.max(0,Math.min(ready,total)))+" of "+number(total)+" previews · "+SmartCachePresentation.percent(ready,total)+"%";
+        return number(Math.max(0,Math.min(ready,total)))+" of "+number(total)+" previews";
     }
-    static Notification progress(Context c,String title,String status,int items,int ready,int total){
-        boolean paused=SmartCachePolicy.enabled(c,SmartCachePolicy.PAUSED);
-        boolean known="Preparing thumbnails".equals(status)&&total>0;
-        String label=paused?"Preparation paused":known?previews(ready,total):number(Math.max(0,items))+" items found";
-        NotificationCompat.Builder b=builder(c).setContentTitle(title).setContentText(label).setOngoing(true);
-        if(!paused)b.setProgress(known?total:0,known?Math.max(0,Math.min(ready,total)):0,!known);
-        return b.build();
+    private static Notification progress(Context c,String title,String status,int items,int ready,int total){
+        String detail = "Preparing thumbnails".equals(status) && total > 0
+                ? previews(ready, total) : number(items) + " items found";
+        return builder(c).setContentTitle(title).setContentText(status + " · " + detail)
+                .setOngoing(true).build();
     }
-    static ForegroundInfo foreground(Context c,int lane,String title,String status,int items,int ready,int total){
+
+    static int foregroundId(java.util.UUID workId) {
+        return FOREGROUND_PREFIX | (workId.hashCode() & FOREGROUND_MASK);
+    }
+
+    static int nextForegroundId(int id) {
+        return FOREGROUND_PREFIX | ((id + 1) & FOREGROUND_MASK);
+    }
+
+    static ForegroundInfo foreground(Context c,int id,String title,String status,int items,int ready,int total){
         manager(c);
-        return new ForegroundInfo(SUMMARY_ID+1+lane,progress(c,title,status,items,ready,total),
+        return new ForegroundInfo(id,progress(c,title,status,items,ready,total),
                 Build.VERSION.SDK_INT>=29?ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC:0);
     }
+
+    /** Run once at process startup. WorkManager owns foreground notifications during normal operation. */
+    static void removeOrphans(Context c) {
+        Context app = c.getApplicationContext();
+        IO.execute(() -> {
+            try {
+                NotificationManager manager = app.getSystemService(NotificationManager.class);
+                if (manager == null) return;
+                for (android.service.notification.StatusBarNotification posted : manager.getActiveNotifications()) {
+                    int id = posted.getId();
+                    // These retired IDs are never used by a new WorkManager request.
+                    boolean legacyChild = id > SUMMARY_ID && id <= SUMMARY_ID + GalleryIndexQueue.MAX_ACTIVE;
+                    boolean oldSummary = id == SUMMARY_ID && !lastActive
+                            && (posted.getNotification().flags & Notification.FLAG_ONGOING_EVENT) != 0;
+                    if (oldSummary || legacyChild) manager.cancel(id);
+                }
+            } catch (RuntimeException ignored) { }
+        });
+    }
+
+    /** Called while the queue may hold its lock. Publish the snapshot off the worker thread. */
     static void update(Context c,JSONObject changed,List<JSONObject> records){
-        try{
-            NotificationManager manager=manager(c);if(manager==null)return;
-            JSONObject[] running=new JSONObject[GalleryIndexQueue.MAX_ACTIVE];
-            for(JSONObject task:records){
-                int lane=task.optInt("lane",-1);
-                if(lane<0||lane>=running.length)continue;
-                String status=task.optString("status");
-                if(SmartCacheNotificationState.running(status))running[lane]=task;
+        Context app = c.getApplicationContext();
+        List<JSONObject> live = new ArrayList<>();
+        for (JSONObject task : records) if (GalleryIndexWorker.running(task)) live.add(task);
+        boolean active = !live.isEmpty();
+        boolean completed = completion(changed) && GalleryIndexWorker.claimed(changed);
+        synchronized (LOCK) {
+            latest = live;
+            if (completed) terminal = changed;
+            boolean major = !requestKnown || requestActive != active || (completed && !active);
+            requestKnown = true;
+            requestActive = active;
+            urgent |= major;
+            if (scheduled != null && !scheduled.isDone()) {
+                if (!major) return;
+                scheduled.cancel(false);
             }
-            long now=android.os.SystemClock.elapsedRealtime();
-            for(int lane=0;lane<running.length;lane++){
-                if(changed!=null&&changed.optInt("lane",-1)!=lane)continue;
-                JSONObject task=running[lane];
-                int id=SUMMARY_ID+1+lane;
-                if(task==null){manager.cancel(id);lastChildState[lane]=null;continue;}
-                String childState=task.optString("token")+":"+task.optString("status")+":"+SmartCachePolicy.enabled(c,SmartCachePolicy.PAUSED);
-                if(changed!=null&&childState.equals(lastChildState[lane])&&now-lastChild[lane]<MIN_UPDATE_MS)continue;
-                manager.notify(id,progress(c,task.optString("title"),task.optString("status"),
-                        task.optInt("items"),task.optInt("ready"),task.optInt("total")));
-                lastChild[lane]=now;lastChildState[lane]=childState;
+            long delay = SmartCacheNotificationCadence.delay(SystemClock.elapsedRealtime(), lastPost, major);
+            scheduled = IO.schedule(() -> publish(app), delay, TimeUnit.MILLISECONDS);
+        }
+    }
+
+    private static void publish(Context c) {
+        List<JSONObject> live;
+        JSONObject ended;
+        synchronized (LOCK) {
+            long now = SystemClock.elapsedRealtime();
+            long delay = SmartCacheNotificationCadence.delay(now, lastPost, urgent);
+            if (delay > 0) {
+                scheduled = IO.schedule(() -> publish(c), delay, TimeUnit.MILLISECONDS);
+                return;
             }
-            SmartCacheNotificationState state=new SmartCacheNotificationState();
-            for(JSONObject task:records)state.add(task.optString("status"),task.optString("detail"),
-                    task.optBoolean("refreshPending"),task.optInt("items"),task.optInt("ready"),task.optInt("total"));
-            if(state.active>0){
-                boolean paused=SmartCachePolicy.enabled(c,SmartCachePolicy.PAUSED);
-                boolean blocked=paused||state.allBlocked();
-                String heading = paused ? "Preparation paused" : state.allBlocked() ? "Waiting to prepare galleries"
-                        : state.refreshing == state.active ? "Checking for new content" : "Preparing galleries";
-                String label;
-                if(paused)label=galleries(state.active)+" · Paused";
-                else if(state.allBlocked())label=state.waitReason();
-                else if(state.determinate())label=previews(state.ready,state.total);
-                else if(state.observedReady>0)label=number(state.observedReady)+" previews ready";
-                else label=number(state.items)+" items found";
-                NotificationCompat.Builder b=builder(c).setGroupSummary(true).setContentTitle(heading)
-                        .setContentText(label)
-                        .setSubText(galleries(state.active)+" · "+(paused?"Paused":blocked?state.waitReason():SmartCacheAdaptive.status().detail)).setOngoing(true);
-                if(!blocked)b.setProgress(state.determinate()?state.total:0,state.determinate()?state.ready:0,!state.determinate());
-                String summaryState=state.active+":"+state.known+":"+blocked+":"+heading+":"+paused+":"+SmartCacheAdaptive.status().detail;
-                if(changed==null||!summaryState.equals(lastSummaryState)||now-lastSummary>=MIN_UPDATE_MS){
-                    actions(c,b,paused);manager.notify(SUMMARY_ID,b.build());
-                    lastSummary=now;lastSummaryState=summaryState;
+            lastPost = now;
+            urgent = false;
+            scheduled = null;
+            live = latest;
+            ended = terminal;
+            terminal = null;
+        }
+        try {
+            NotificationManager manager = manager(c);
+            if (manager == null) return;
+            boolean paused = GalleryIndexWorker.paused(c);
+            SmartCacheBatch.Snapshot batch = SmartCacheBatch.snapshot(c);
+            String batchId = "";
+            SmartCacheNotificationState state = new SmartCacheNotificationState();
+            ArrayList<JSONObject> running = new ArrayList<>();
+            for (JSONObject task : live) {
+                if (!GalleryIndexWorker.running(task)) continue;
+                state.add(task.optString("status"), task.optString("detail"), task.optBoolean("refreshPending"),
+                        task.optInt("items"), task.optInt("ready"), task.optInt("total"));
+                running.add(task);
+                if (batch != null && !batch.stopped && batch.id.equals(task.optString("batchId"))) batchId = batch.id;
+            }
+            if (state.active > 0) {
+                String heading = paused ? "Pausing Smart Cache" : state.refreshing == state.active
+                        ? "Checking for new content" : "Preparing galleries";
+                String label = state.determinate() ? previews(state.ready, state.total)
+                        : state.observedReady > 0 ? number(state.observedReady) + " previews ready" : number(state.items) + " items found";
+                String count = number(state.active) + " preparing";
+                NotificationCompat.InboxStyle expanded = new NotificationCompat.InboxStyle().setBigContentTitle(heading)
+                        .addLine(label).addLine(count);
+                running.sort(java.util.Comparator.comparing(task -> task.optString("key")));
+                StringBuilder signature = new StringBuilder(heading).append('|').append(label).append('|').append(count);
+                for (int i = 0; i < Math.min(3, running.size()); i++) {
+                    JSONObject task = running.get(i);
+                    String line = task.optString("title", "Gallery") + " · "
+                            + ("Preparing thumbnails".equals(task.optString("status")) && task.optInt("total") > 0
+                                ? previews(task.optInt("ready"), task.optInt("total")) : number(task.optInt("items")) + " items found");
+                    expanded.addLine(line);
+                    signature.append('|').append(line);
                 }
-            }else{
-                // Reconciliation must never resurrect a completion the user already dismissed.
-                if(changed==null){
-                    boolean stale=false;
-                    for(android.service.notification.StatusBarNotification posted:manager.getActiveNotifications())
-                        if(posted.getId()==SUMMARY_ID&&(posted.getNotification().flags&Notification.FLAG_ONGOING_EVENT)!=0)stale=true;
-                    if(!stale)return;
-                    for(JSONObject task:records)if(!GalleryIndexWorker.active(task)
-                            &&(changed==null||task.optLong("lastUpdated",task.optLong("created"))>=changed.optLong("lastUpdated",changed.optLong("created"))))changed=task;
+                if (running.size() > 3) expanded.setSummaryText("+" + (running.size() - 3) + " more preparing");
+                signature.append('|').append(batchId);
+                if (!signature.toString().equals(lastSignature) || !lastActive) {
+                    NotificationCompat.Builder b = builder(c).setGroupSummary(true).setContentTitle(heading)
+                            .setContentText(label + " · " + count).setStyle(expanded).setOngoing(true);
+                    if (!paused) b.setProgress(state.total, state.ready, !state.determinate());
+                    actions(c, b, paused, batchId);
+                    manager.notify(SUMMARY_ID, b.build());
+                    lastSignature = signature.toString();
                 }
-                if(changed==null){manager.cancel(SUMMARY_ID);return;}
-                int items=changed.optInt("items"),ready=changed.optInt("ready"),total=changed.optInt("total");
-                String status=changed.optString("status");
-                boolean loaded=SmartCachePresentation.browsable(status,items);
-                boolean missing=total>0&&ready<total;
-                String heading=SmartCacheNotificationState.completionHeading(status,items);
-                String detail=loaded?SmartCachePresentation.loaded(items)+(missing?" · "+number(total-ready)+" previews missing":""):"Open Smart Cache to view your galleries";
-                NotificationCompat.Builder b=builder(c).setGroupSummary(true)
-                        .setContentTitle(heading).setContentText(detail)
-                        .setStyle(new NotificationCompat.BigTextStyle().bigText(detail))
-                        .setProgress(0,0,false).setAutoCancel(true).setOngoing(false)
-                        .addAction(0,loaded?"Start browsing":"View Smart Cache",open(c));
-                manager.notify(SUMMARY_ID,b.build());
-                lastSummaryState="";lastSummary=now;
+                lastActive = true;
+                lastBatch = batchId;
+            } else {
+                if (!paused && completion(ended) && !GalleryIndexWorker.hasQueuedRecords(c)) {
+                    boolean batchDone = batch != null && batch.id.equals(lastBatch)
+                            && batch.pending + batch.running == 0 && !batch.stopped;
+                    String heading = batchDone ? "Smart Cache scan finished"
+                            : SmartCacheNotificationState.completionHeading(ended.optString("status"), ended.optInt("items"));
+                    String detail = batchDone ? number(batch.done) + " of " + number(batch.total) + " completed"
+                            : ended.optString("detail", "Open Smart Cache to view your galleries");
+                    manager.notify(SUMMARY_ID, builder(c).setGroupSummary(true).setContentTitle(heading).setContentText(detail)
+                            .setStyle(new NotificationCompat.BigTextStyle().bigText(detail)).setAutoCancel(true).setOngoing(false)
+                            .addAction(0,"Dashboard",open(c)).build());
+                } else if (lastActive) manager.cancel(SUMMARY_ID);
+                lastActive = false;
+                lastBatch = "";
+                lastSignature = "";
             }
-        }catch(RuntimeException ignored){/* Notification permission or platform limitations. */}
+        } catch (RuntimeException ignored) { /* Notification permission or platform limitations. */ }
+    }
+
+    static boolean completion(JSONObject record) {
+        if (record == null) return false;
+        String status = record.optString("status");
+        return "Ready".equals(status) || "Partial".equals(status) || "Failed".equals(status);
     }
 }

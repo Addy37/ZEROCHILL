@@ -1037,7 +1037,7 @@ public final class ChaosFeedView extends FrameLayout {
         }
         updateSourceControlVisibility();
         setFeedPagingEnabled(active && hostResumed && !searchCoverActive && !pendingCategoryActivation);
-        if (shareSheet != null) shareSheet.dismiss();
+        if (shareSheet != null && !shareSheet.hasShareDraft()) shareSheet.dismiss();
         if (actionDialog != null) actionDialog.dismiss();
         saveMenu.dismiss();
         resetTemporaryPinch();
@@ -1115,7 +1115,7 @@ public final class ChaosFeedView extends FrameLayout {
         categoryWaitingVisible = false;
         categorySelectionVersion++;
         removeCallbacks(showCategoryWait);
-        if (shareSheet != null) shareSheet.dismiss();
+        if (shareSheet != null) shareSheet.dismissFromHost();
         if (actionDialog != null) actionDialog.dismiss();
         saveMenu.dismiss();
         searchCoverActive = false;

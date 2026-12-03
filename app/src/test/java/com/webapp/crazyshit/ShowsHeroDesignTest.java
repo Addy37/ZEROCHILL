@@ -1,6 +1,8 @@
 package com.webapp.crazyshit;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
@@ -200,7 +202,17 @@ public class ShowsHeroDesignTest {
         dotsField.setAccessible(true);
         LinearLayout dots = (LinearLayout) dotsField.get(hub);
         assertEquals(2, dots.getChildCount());
-        assertTrue(dots.getChildAt(1).performClick());
+        View secondDot = dots.getChildAt(1);
+        assertTrue(dots.getChildAt(0).isSelected());
+        assertFalse(secondDot.isSelected());
+        assertEquals("Show Second", secondDot.getContentDescription().toString());
+        assertTrue(secondDot.performClick());
+        assertSame(secondDot, dots.getChildAt(1));
+        assertTrue(secondDot.isSelected());
+        assertFalse(dots.getChildAt(0).isSelected());
+        Field actionField = ShowsHubView.class.getDeclaredField("heroAction");
+        actionField.setAccessible(true);
+        assertEquals("Open Second", ((View) actionField.get(hub)).getContentDescription().toString());
 
         Field imageField = ShowsHubView.class.getDeclaredField("heroImage");
         imageField.setAccessible(true);

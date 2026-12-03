@@ -189,10 +189,10 @@ public class GalleryMediaRevealTest {
         assertTrue(root.indexOfChild(holder.image) > root.indexOfChild(holder.playerView));
         assertEquals(View.VISIBLE, holder.image.getVisibility());
         assertEquals(View.VISIBLE, holder.playerView.getVisibility());
-        adapter.onVideoBuffering(0, player, false); // STATE_READY alone cannot remove the poster.
+        adapter.onVideoBuffering(adapter.itemAt(0).url, player, false); // STATE_READY alone cannot remove the poster.
         adapter.onBindViewHolder(holder, 0, Collections.singletonList(new Object()));
         assertEquals(View.VISIBLE, holder.image.getVisibility());
-        adapter.onVideoFirstFrame(0, player);
+        adapter.onVideoFirstFrame(adapter.itemAt(0).url, player);
         adapter.onBindViewHolder(holder, 0, Collections.singletonList(new Object()));
         assertEquals(View.GONE, holder.image.getVisibility());
         int request = holder.imageRequest;
@@ -206,19 +206,41 @@ public class GalleryMediaRevealTest {
         player.release();
     }
 
+    @Test public void firstFrameRevealsTheMovedVideoAfterAlbumExpansion() {
+        setMotion(false);
+        BunkrGalleryPagerAdapter adapter = adapter(NativeContentItem.KIND_MEDIA);
+        NativeContentItem video = adapter.itemAt(0);
+        NativeContentItem photo = new NativeContentItem(NativeContentItem.KIND_IMAGE,
+                "Preceding photo", "https://example.test/photo", "", "", "", "");
+        Player player = new IdlePlayer();
+        adapter.activateVideo(0, player);
+        assertEquals(1, adapter.spliceContext(java.util.Arrays.asList(photo, video), video.url));
+        assertEquals(1, adapter.indexOfUrl(video.url));
+        BunkrGalleryPagerAdapter.Holder holder = adapter.onCreateViewHolder(new FrameLayout(activity), 0);
+        adapter.onBindViewHolder(holder, 1);
+        holder.image.setImageDrawable(bitmap());
+        assertEquals(View.VISIBLE, holder.image.getVisibility());
+        adapter.onVideoFirstFrame(video.url, player);
+        adapter.onBindViewHolder(holder, 1, Collections.singletonList(new Object()));
+        assertEquals(View.GONE, holder.image.getVisibility());
+        assertSame(player, holder.playerView.getPlayer());
+        adapter.onViewRecycled(holder);
+        player.release();
+    }
+
     @Test public void staleVideoFrameAndBufferingCallbacksCannotRevealNewPlayerOrExitedViewer() {
         BunkrGalleryPagerAdapter adapter = adapter(NativeContentItem.KIND_MEDIA);
         Player old = new IdlePlayer();
         Player current = new IdlePlayer();
         adapter.activateVideo(0, old);
         adapter.activateVideo(0, current);
-        adapter.onVideoFirstFrame(0, old);
-        adapter.onVideoFirstFrame(1, current);
-        adapter.onVideoBuffering(0, old, false);
+        adapter.onVideoFirstFrame(adapter.itemAt(0).url, old);
+        adapter.onVideoFirstFrame("https://example.test/wrong-video", current);
+        adapter.onVideoBuffering(adapter.itemAt(0).url, old, false);
         assertFalse(ReflectionHelpers.getField(adapter, "activeVideoFrameRendered"));
         assertTrue(ReflectionHelpers.getField(adapter, "activeVideoBuffering"));
         adapter.stopReveals();
-        adapter.onVideoFirstFrame(0, current);
+        adapter.onVideoFirstFrame(adapter.itemAt(0).url, current);
         assertFalse(ReflectionHelpers.getField(adapter, "activeVideoFrameRendered"));
         old.release();
         current.release();
@@ -412,7 +434,7 @@ public class GalleryMediaRevealTest {
         assertFalse(image.hasLoadingBlur());
     }
 
-    @Test public void textureVideoKeepsBlurredPosterUntilFrameAndReadyThenRetainsFrameOnRebuffer() {
+    @Test public void textureVideoDropsBlurredPosterOnFirstFrameEvenWhileBuffering() {
         setMotion(false);
         BunkrGalleryPagerAdapter adapter = adapter(NativeContentItem.KIND_MEDIA);
         BunkrGalleryPagerAdapter.Holder holder = holder(adapter);
@@ -423,14 +445,15 @@ public class GalleryMediaRevealTest {
         adapter.activateVideo(0, player);
         adapter.onBindViewHolder(holder, 0, Collections.singletonList(new Object()));
         assertTrue(holder.image.hasLoadingBlur());
-        adapter.onVideoFirstFrame(0, player);
-        adapter.onBindViewHolder(holder, 0, Collections.singletonList(new Object()));
-        assertEquals(View.VISIBLE, holder.image.getVisibility());
-        adapter.onVideoBuffering(0, player, false);
+        adapter.onVideoFirstFrame(adapter.itemAt(0).url, player);
         adapter.onBindViewHolder(holder, 0, Collections.singletonList(new Object()));
         assertEquals(View.GONE, holder.image.getVisibility());
         assertFalse(holder.image.hasLoadingBlur());
-        adapter.onVideoBuffering(0, player, true);
+        adapter.onVideoBuffering(adapter.itemAt(0).url, player, false);
+        adapter.onBindViewHolder(holder, 0, Collections.singletonList(new Object()));
+        assertEquals(View.GONE, holder.image.getVisibility());
+        assertFalse(holder.image.hasLoadingBlur());
+        adapter.onVideoBuffering(adapter.itemAt(0).url, player, true);
         adapter.onBindViewHolder(holder, 0, Collections.singletonList(new Object()));
         idle(300);
         assertEquals(View.GONE, holder.image.getVisibility());
@@ -532,13 +555,13 @@ public class GalleryMediaRevealTest {
         Player player = new IdlePlayer();
         adapter.activateVideo(0, player);
         adapter.setLoading(0, false);
-        adapter.onVideoBuffering(0, player, false);
+        adapter.onVideoBuffering(adapter.itemAt(0).url, player, false);
         adapter.onBindViewHolder(holder, 0, Collections.singletonList(new Object()));
         assertEquals(View.VISIBLE, holder.loadingDots.getVisibility()); // READY without a frame.
-        adapter.onVideoFirstFrame(0, player);
+        adapter.onVideoFirstFrame(adapter.itemAt(0).url, player);
         adapter.onBindViewHolder(holder, 0, Collections.singletonList(new Object()));
         assertEquals(View.GONE, holder.loadingDots.getVisibility());
-        adapter.onVideoBuffering(0, player, true);
+        adapter.onVideoBuffering(adapter.itemAt(0).url, player, true);
         adapter.onBindViewHolder(holder, 0, Collections.singletonList(new Object()));
         idle(300);
         assertEquals(View.VISIBLE, holder.loadingDots.getVisibility());

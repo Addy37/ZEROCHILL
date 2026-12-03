@@ -86,8 +86,17 @@ final class MediaCollectionStore {
     }
 
     private static void save(Context context, List<Group> groups) throws Exception {
+        Map<String, Group> previous = new HashMap<>();
+        for (Group group : load(context)) previous.put(group.id, group);
+        Set<String> changed = new HashSet<>();
+        for (Group group : groups) {
+            Group old = previous.remove(group.id);
+            if (old == null || !old.name.equals(group.name) || !old.urls.equals(group.urls)) changed.add(group.id);
+        }
+        changed.addAll(previous.keySet());
         context.getSharedPreferences("watch_later", Context.MODE_PRIVATE).edit()
                 .putString(KEY, encode(groups).toString()).apply();
+        MemberCollectionSync.localChanges(context, changed);
     }
 
     static Group find(Context context, String id) {
@@ -181,13 +190,17 @@ final class MediaCollectionStore {
     }
 
     // Use the same SharedPreferences editor as FavoriteStore, so unfavoriting cannot leave stale membership.
-    static void prune(Context context, android.content.SharedPreferences.Editor editor, List<FavoriteStore.Item> favorites) {
+    static Set<String> prune(Context context, android.content.SharedPreferences.Editor editor, List<FavoriteStore.Item> favorites) {
         List<Group> groups = load(context);
         Set<String> allowed = new HashSet<>();
         for (FavoriteStore.Item item : favorites) if (item.mediaFavorite) allowed.add(item.url);
-        boolean changed = false;
-        for (Group group : groups) changed |= group.urls.retainAll(allowed);
-        if (changed) try { editor.putString(KEY, encode(groups).toString()); } catch (Exception ignored) { }
+        Set<String> changed = new HashSet<>();
+        for (Group group : groups) if (group.urls.retainAll(allowed)) changed.add(group.id);
+        if (!changed.isEmpty()) {
+            try { editor.putString(KEY, encode(groups).toString()); }
+            catch (Exception ignored) { return Collections.emptySet(); }
+        }
+        return changed;
     }
 
     static JSONArray merge(JSONArray incoming, List<Group> local, Set<String> allowed) throws Exception {

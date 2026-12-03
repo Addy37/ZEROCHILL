@@ -98,6 +98,168 @@ public class CreatorGalleryIdentityIntegrationTest {
         assertEquals(java.util.Arrays.asList(first, later), output);
     }
 
+    @Test public void deepSweepKeepsPagingPastRepeatedNonchronologicalMedia() {
+        BunkrCreatorGalleryRepository gallery = new BunkrCreatorGalleryRepository();
+        Object state = inner("State", ReflectionHelpers.ClassParameter.from(String.class, "Fixture Creator"));
+        ReflectionHelpers.setField(state, "deepSweep", true);
+        ReflectionHelpers.setField(state, "reconcileSweep", true);
+        Object cursor = inner("AlbumCursor",
+                ReflectionHelpers.ClassParameter.from(String.class, "https://bunkr.cr/a/fixture"));
+        NativeContentItem first = new NativeContentItem(NativeContentItem.KIND_IMAGE,
+                "first", "https://example.com/first.jpg", "", "", "", "");
+        NativeContentItem later = new NativeContentItem(NativeContentItem.KIND_IMAGE,
+                "later", "https://example.com/later.jpg", "", "", "", "");
+        ArrayList<NativeContentItem> output = new ArrayList<>();
+        Deque<?> pending = ReflectionHelpers.getField(state, "pending");
+
+        for (int i = 0; i < 5; i++) {
+            applyAlbum(gallery, state, cursor, output, first);
+            assertEquals(cursor, pending.removeFirst());
+        }
+        applyAlbum(gallery, state, cursor, output, later);
+        assertEquals(java.util.Arrays.asList(first, later), output);
+    }
+
+    @Test public void completedCheckStopsOnlyTheKnownAlbumAndReturnsItsMetadata() {
+        BunkrCreatorGalleryRepository gallery = new BunkrCreatorGalleryRepository();
+        Object state = inner("State", ReflectionHelpers.ClassParameter.from(String.class, "Fixture Creator"));
+        ReflectionHelpers.setField(state, "reconcileSweep", true);
+        ReflectionHelpers.setField(state, "knownMedia", Collections.singleton("https://example.com/first.jpg"));
+        Object knownAlbum = inner("AlbumCursor",
+                ReflectionHelpers.ClassParameter.from(String.class, "https://bunkr.cr/a/fixture"));
+        Object otherAlbum = inner("AlbumCursor",
+                ReflectionHelpers.ClassParameter.from(String.class, "https://bunkr.cr/a/other"));
+        NativeContentItem refreshed = new NativeContentItem(NativeContentItem.KIND_IMAGE,
+                "updated title", "https://example.com/first.jpg", "", "", "", "");
+        NativeContentItem newItem = new NativeContentItem(NativeContentItem.KIND_IMAGE,
+                "new", "https://example.com/new.jpg", "", "", "", "");
+        ArrayList<NativeContentItem> output = new ArrayList<>();
+        Deque<?> pending = ReflectionHelpers.getField(state, "pending");
+
+        applyAlbum(gallery, state, knownAlbum, output, refreshed);
+        assertTrue(pending.isEmpty());
+        assertFalse((Boolean) ReflectionHelpers.getField(state, "coverageLimited"));
+        applyAlbum(gallery, state, otherAlbum, output, newItem);
+        assertEquals(otherAlbum, pending.removeFirst());
+        assertEquals(java.util.Arrays.asList(refreshed, newItem), output);
+    }
+
+    @Test public void incompleteAndDeepChecksContinueAcrossKnownAlbumPage() {
+        for (String mode : java.util.Arrays.asList("deepSweep", "indexIncomplete")) {
+            BunkrCreatorGalleryRepository gallery = new BunkrCreatorGalleryRepository();
+            Object state = inner("State", ReflectionHelpers.ClassParameter.from(String.class, "Fixture Creator"));
+            ReflectionHelpers.setField(state, "reconcileSweep", true);
+            ReflectionHelpers.setField(state, mode, true);
+            ReflectionHelpers.setField(state, "knownMedia", Collections.singleton("https://example.com/first.jpg"));
+            Object cursor = inner("AlbumCursor",
+                    ReflectionHelpers.ClassParameter.from(String.class, "https://bunkr.cr/a/fixture"));
+            NativeContentItem known = new NativeContentItem(NativeContentItem.KIND_IMAGE,
+                    "known", "https://example.com/first.jpg", "", "", "", "");
+            Deque<?> pending = ReflectionHelpers.getField(state, "pending");
+            applyAlbum(gallery, state, cursor, new ArrayList<>(), known);
+            assertEquals(cursor, pending.removeFirst());
+        }
+    }
+
+    @Test public void fapelloKnownFrontierKeepsTheProcessedPageWithoutMarkingCoverageLimited() {
+        BunkrCreatorGalleryRepository gallery = new BunkrCreatorGalleryRepository();
+        Object state = inner("State", ReflectionHelpers.ClassParameter.from(String.class, "Fixture Creator"));
+        ReflectionHelpers.setField(state, "reconcileSweep", true);
+        ReflectionHelpers.setField(state, "knownMedia", Collections.singleton("https://fapello.com/fixture/1/"));
+        Object cursor = inner("FapelloCursor", ReflectionHelpers.ClassParameter.from(
+                FapelloRepository.Model.class, new FapelloRepository.Model(
+                        "Fixture", "https://fapello.com/fixture/", "")));
+        NativeContentItem refreshed = new NativeContentItem(NativeContentItem.KIND_IMAGE,
+                "new title", "https://fapello.com/fixture/1/", "", "", "", "");
+        FapelloRepository.MediaPage media = new FapelloRepository.MediaPage(
+                Collections.singletonList(refreshed), true, "");
+        Object page = inner("FapelloPage",
+                ReflectionHelpers.ClassParameter.from((Class) cursor.getClass(), cursor),
+                ReflectionHelpers.ClassParameter.from(FapelloRepository.MediaPage.class, media),
+                ReflectionHelpers.ClassParameter.from(Exception.class, null));
+        ArrayList<NativeContentItem> output = new ArrayList<>();
+        ReflectionHelpers.callInstanceMethod(gallery, "applyFapelloPage",
+                ReflectionHelpers.ClassParameter.from((Class) state.getClass(), state),
+                ReflectionHelpers.ClassParameter.from(ArrayList.class, output),
+                ReflectionHelpers.ClassParameter.from((Class) page.getClass(), page));
+
+        assertEquals(Collections.singletonList(refreshed), output);
+        assertTrue(((Deque<?>) ReflectionHelpers.getField(state, "fapelloPending")).isEmpty());
+        assertFalse((Boolean) ReflectionHelpers.getField(state, "indexIncomplete"));
+    }
+
+    @Test public void invalidSweepCursorCannotSilentlyRestartSourceCheck() {
+        BunkrCreatorGalleryRepository gallery = new BunkrCreatorGalleryRepository();
+        try {
+            gallery.fetchReconcilePage(null, "Fixture Creator", "", "Fixture Creator",
+                    Collections.emptyList(), Collections.emptyList(), Collections.emptyList(),
+                    Collections.emptyList(), "{}", true, () -> true);
+            org.junit.Assert.fail("Invalid cursor must be reported before fetching sources");
+        } catch (java.io.IOException expected) {
+            assertTrue(expected.getMessage().contains("cursor"));
+        }
+    }
+
+    @Test @Config(shadows = SweepAlbums.class)
+    public void deepSweepSearchesBeyondShallowDiscoveryWindow() {
+        BunkrCreatorGalleryRepository gallery = new BunkrCreatorGalleryRepository();
+        Object check = inner("State", ReflectionHelpers.ClassParameter.from(String.class, "Fixture Creator"));
+        Object deep = inner("State", ReflectionHelpers.ClassParameter.from(String.class, "Fixture Creator"));
+        for (Object state : java.util.Arrays.asList(check, deep)) {
+            java.util.Set<String> queries = ReflectionHelpers.getField(state, "discoveryQueries");
+            queries.add("Fixture Creator");
+            ReflectionHelpers.setField(state, "nextSearchPage", 5);
+            ReflectionHelpers.setField(state, "reconcileSweep", true);
+        }
+        ReflectionHelpers.setField(deep, "deepSweep", true);
+
+        loadAlbums(gallery, check);
+        loadAlbums(gallery, deep);
+
+        assertTrue((Boolean) ReflectionHelpers.getField(check, "searchFinished"));
+        assertTrue((Boolean) ReflectionHelpers.getField(check, "coverageLimited"));
+        assertFalse((Boolean) ReflectionHelpers.getField(deep, "searchFinished"));
+        assertFalse((Boolean) ReflectionHelpers.getField(deep, "coverageLimited"));
+    }
+
+    @Test public void sweepCursorRetainsRetryPositionWithoutDuplicatingMediaHistory() throws Exception {
+        BunkrCreatorGalleryRepository gallery = new BunkrCreatorGalleryRepository();
+        Object state = inner("State", ReflectionHelpers.ClassParameter.from(String.class, "Fixture Creator"));
+        ReflectionHelpers.setField(state, "reconcileSweep", true);
+        ReflectionHelpers.setField(state, "deepSweep", true);
+        ReflectionHelpers.setField(state, "bunkrSearchFailures", 1);
+        Object album = inner("AlbumCursor",
+                ReflectionHelpers.ClassParameter.from(String.class, "https://bunkr.cr/a/fixture"));
+        ReflectionHelpers.setField(album, "failures", 1);
+        ReflectionHelpers.setField(album, "nextPage", 7);
+        Deque<Object> pending = ReflectionHelpers.getField(state, "pending");
+        pending.add(album);
+        java.util.Set<String> seen = ReflectionHelpers.getField(state, "loadedMediaUrls");
+        seen.add("https://example.com/existing.jpg");
+
+        String cursor = ReflectionHelpers.callInstanceMethod(gallery, "encodeCursor",
+                ReflectionHelpers.ClassParameter.from((Class) state.getClass(), state));
+        assertFalse(new JSONObject(cursor).has("media"));
+        Object restored = ReflectionHelpers.callInstanceMethod(gallery, "decodeCursor",
+                ReflectionHelpers.ClassParameter.from(String.class, cursor),
+                ReflectionHelpers.ClassParameter.from(String.class, "Fixture Creator"));
+        assertEquals(1, (int) ReflectionHelpers.getField(restored, "bunkrSearchFailures"));
+        Deque<?> restoredPending = ReflectionHelpers.getField(restored, "pending");
+        assertEquals(7, (int) ReflectionHelpers.getField(restoredPending.peek(), "nextPage"));
+        assertEquals(1, (int) ReflectionHelpers.getField(restoredPending.peek(), "failures"));
+    }
+
+    @Test public void source429RequestsCooldown() {
+        Object state = inner("State", ReflectionHelpers.ClassParameter.from(String.class, "Fixture Creator"));
+        ReflectionHelpers.setField(state, "reconcileSweep", true);
+        ReflectionHelpers.callStaticMethod(BunkrCreatorGalleryRepository.class, "markRateLimit",
+                ReflectionHelpers.ClassParameter.from((Class) state.getClass(), state),
+                ReflectionHelpers.ClassParameter.from(Throwable.class, new FapelloSourceException(
+                        FapelloSourceException.Reason.RATE_LIMITED, 429, "Fapello HTTP 429")));
+        assertTrue((Boolean) ReflectionHelpers.getField(state, "sourceUnavailable"));
+        assertTrue((Long) ReflectionHelpers.getField(state, "retryAfterMs") >= 120000L);
+    }
+
     @Test @Config(shadows = FapelloRecovery.class)
     public void selectedProfile404RecoversMediaWithoutFuzzyMatching() {
         FapelloRecovery.lookups = 0;
@@ -170,6 +332,20 @@ public class CreatorGalleryIdentityIntegrationTest {
                     "Haesicks and Other Creator", "https://bunkr.cr/a/unrelated", "", "", "", ""),
                     album("Haesicks Part 2"));
         }
+    }
+
+    @Implements(value = BunkrRepository.class, isInAndroidSdk = false)
+    public static class SweepAlbums {
+        @Implementation protected List<NativeContentItem> searchAlbums(Context context, String query, int page) {
+            return Collections.singletonList(album("Fixture Creator Part 1"));
+        }
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static void loadAlbums(BunkrCreatorGalleryRepository gallery, Object state) {
+        ReflectionHelpers.callInstanceMethod(gallery, "loadAlbumsIfNeeded",
+                ReflectionHelpers.ClassParameter.from(Context.class, null),
+                ReflectionHelpers.ClassParameter.from((Class) state.getClass(), state));
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})

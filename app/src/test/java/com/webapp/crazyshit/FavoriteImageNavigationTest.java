@@ -137,6 +137,8 @@ public class FavoriteImageNavigationTest {
             activity.setContentView(card);
             View name = GlassMenuTestSupport.description(card, "Open gallery for " + NAME);
             assertNotNull(name);
+            assertEquals(Math.round(48 * activity.getResources().getDisplayMetrics().density),
+                    ((TextView) name).getMinHeight());
             assertTrue(name.performClick());
             assertGallery(shadowOf(activity).getNextStartedActivity(), NAME, PROFILE,
                     OnlyFapGalleryActivity.class);

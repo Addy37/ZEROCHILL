@@ -48,6 +48,7 @@ final class ZeroChillPushNotificationPresenter {
     private static final String APP_PREFS = "app_prefs";
     private static final String GROUP_MESSAGES = "zerochill_direct_messages";
     private static final String GROUP_SOCIAL = "zerochill_social";
+    private static final String FOLLOW_ALERT_TAG = "zerochill_follow:";
     private static final int MAX_PREVIEW_MESSAGES = 6;
     private static SharedPreferences.OnSharedPreferenceChangeListener appPrefsListener;
 
@@ -266,6 +267,11 @@ final class ZeroChillPushNotificationPresenter {
             String socialType,
             String actorName
     ) {
+        showSocialActivity(context, eventId, entryId, socialType, actorName, "");
+    }
+
+    static void showSocialActivity(Context context, String eventId, String entryId,
+                                   String socialType, String actorName, String owner) {
         Context app = context.getApplicationContext();
         if (clean(eventId).isEmpty() || clean(entryId).isEmpty() || !isSocialType(socialType) || !canPost(app)) return;
         if (!ZeroChillAccountRepository.hasStoredSession(app)) return;
@@ -274,8 +280,14 @@ final class ZeroChillPushNotificationPresenter {
         createSocialChannel(app);
         String name = cleanSenderName(actorName);
         boolean reply = ZeroChillSocialRepository.SocialActivity.TYPE_REPLY.equals(socialType);
-        String action = reply ? "Replied to your comment" : "Liked your comment";
-        PendingIntent open = socialPendingIntent(app, entryId, eventId);
+        boolean request = ZeroChillSocialRepository.SocialActivity.TYPE_FOLLOW_REQUEST.equals(socialType);
+        boolean approved = ZeroChillSocialRepository.SocialActivity.TYPE_FOLLOW_APPROVED.equals(socialType);
+        boolean relationshipAlert = request || approved;
+        if (relationshipAlert && !ownsFollowAlert(app, owner)) return;
+        String action = request ? "Requested to follow you" : approved ? "Approved your follow request"
+                : ZeroChillSocialRepository.SocialActivity.TYPE_FOLLOW.equals(socialType)
+                ? "Followed you" : reply ? "Replied to your comment" : "Liked your comment";
+        PendingIntent open = socialPendingIntent(app, request ? "" : entryId, eventId, owner);
 
         Notification publicVersion = new NotificationCompat.Builder(app, CHANNEL_SOCIAL)
                 .setSmallIcon(R.drawable.ic_notification_crazyshit)
@@ -299,11 +311,40 @@ final class ZeroChillPushNotificationPresenter {
                 .setPublicVersion(publicVersion)
                 .setGroup(GROUP_SOCIAL)
                 .setOnlyAlertOnce(true)
+                .setTimeoutAfter(request ? 3_600_000L : 0L)
                 .setShowWhen(true)
                 .setWhen(System.currentTimeMillis())
                 .build();
 
-        NotificationManagerCompat.from(app).notify(socialNotificationId(eventId), notification);
+        NotificationManagerCompat manager = NotificationManagerCompat.from(app);
+        int id = socialNotificationId(eventId);
+        if (!relationshipAlert) {
+            manager.notify(id, notification);
+        } else if (ownsFollowAlert(app, owner)) {
+            String tag = FOLLOW_ALERT_TAG + owner;
+            manager.notify(tag, id, notification);
+            if (!ownsFollowAlert(app, owner)) manager.cancel(tag, id);
+        }
+    }
+
+    private static boolean ownsFollowAlert(Context context, String owner) {
+        return !owner.isEmpty() && owner.equals(ZeroChillSessionStore.currentUserId(context));
+    }
+
+    static void cancelFollowRequest(Context context, String owner, String requestId) {
+        NotificationManagerCompat.from(context).cancel(FOLLOW_ALERT_TAG + owner,
+                socialNotificationId("follow_request:" + requestId));
+    }
+
+    static void clearFollowAlerts(Context context, String keepOwner) {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        if (manager == null) return;
+        for (android.service.notification.StatusBarNotification notice : manager.getActiveNotifications()) {
+            String tag = notice.getTag();
+            if (tag != null && tag.startsWith(FOLLOW_ALERT_TAG) && !tag.equals(FOLLOW_ALERT_TAG + keepOwner)) {
+                manager.cancel(tag, notice.getId());
+            }
+        }
     }
 
     static Intent messageIntent(Context context, String senderId) {
@@ -452,13 +493,14 @@ final class ZeroChillPushNotificationPresenter {
         );
     }
 
-    private static PendingIntent socialPendingIntent(Context context, String entryId, String eventId) {
-        return PendingIntent.getActivity(
-                context,
-                socialNotificationId(eventId),
-                socialIntent(context, entryId),
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-        );
+    private static PendingIntent socialPendingIntent(Context context, String entryId, String eventId, String owner) {
+        Intent intent = socialIntent(context, entryId);
+        if (!owner.isEmpty()) {
+            intent.setData(android.net.Uri.parse("zerochill://follow-alert/" + owner + "/" + eventId));
+            if (entryId.isEmpty()) intent.putExtra(UpdateInboxActivity.EXTRA_FOLLOW_REQUESTS, owner);
+        }
+        return PendingIntent.getActivity(context, socialNotificationId(eventId), intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
     private static boolean canPost(Context context) {
@@ -512,7 +554,9 @@ final class ZeroChillPushNotificationPresenter {
 
     private static boolean isSocialType(String value) {
         return ZeroChillSocialRepository.SocialActivity.TYPE_REPLY.equals(value)
-                || ZeroChillSocialRepository.SocialActivity.TYPE_LIKE.equals(value);
+                || ZeroChillSocialRepository.SocialActivity.TYPE_LIKE.equals(value)
+                || ZeroChillSocialRepository.SocialActivity.opensProfile(value)
+                || ZeroChillSocialRepository.SocialActivity.TYPE_FOLLOW_REQUEST.equals(value);
     }
 
     private static String clean(String value) {

@@ -14,6 +14,23 @@ import org.robolectric.util.ReflectionHelpers;
 @RunWith(RobolectricTestRunner.class)
 @Config(application = Application.class, sdk = 35)
 public class SettingsCompactSwitchTest {
+    @Test public void settingsSearchKeepsQueryAndTargetAcrossRecreation() {
+        try (var controller = Robolectric.buildActivity(SettingsActivity.class).setup()) {
+            SettingsComposeScreen.Navigation navigation = ReflectionHelpers.getField(controller.get(), "navigation");
+            navigation.setQuery("creator updates");
+
+            SettingsActivity recreated = controller.recreate().get();
+            navigation = ReflectionHelpers.getField(recreated, "navigation");
+            assertEquals("creator updates", navigation.getQuery());
+            navigation.open("Notifications", "Check creator updates");
+
+            recreated = controller.recreate().get();
+            navigation = ReflectionHelpers.getField(recreated, "navigation");
+            assertEquals("Notifications", navigation.getPage());
+            assertEquals("Check creator updates", navigation.getTarget());
+        }
+    }
+
     @Test public void settingsChoicesAreBottomAnchoredAndKeepTheirCallbacks() {
         android.app.Activity activity = Robolectric.buildActivity(android.app.Activity.class).setup().get();
         java.util.concurrent.atomic.AtomicInteger choice = new java.util.concurrent.atomic.AtomicInteger(-1);

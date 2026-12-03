@@ -101,5 +101,4 @@ final class GalleryMediaReveal {
         }
     }
 
-    boolean isVideoRevealed() { return videoRevealed; }
 }

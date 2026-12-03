@@ -160,6 +160,30 @@ public class LibraryProfileTest {
         assertTrue(PlaybackHistoryStore.load(activity).isEmpty());
     }
 
+    @Test public void profileLikesHideOnlyUnresolvedRowsAndRecoverOlderHistory() throws Exception {
+        String oldUrl = "https://fixture.invalid/old-like";
+        String missingUrl = "https://fixture.invalid/missing-like";
+        String oldKey = ZeroChillSocialRepository.contentKey(oldUrl);
+        String missingKey = ZeroChillSocialRepository.contentKey(missingUrl);
+        JSONArray rows = new JSONArray().put(new JSONObject().put("content_key", oldKey))
+                .put(new JSONObject().put("content_key", missingKey));
+        String before = rows.toString();
+        assertTrue(ProfileContent.remote(activity, owner, "liked", rows).isEmpty());
+        PlaybackHistoryStore.record(activity, "Recovered video", oldUrl, "", 60_000, 180_000, false, true);
+        PlaybackHistoryStore.awaitPendingWritesForTests();
+        List<ProfileContent.Tile> tiles = ProfileContent.remote(activity, owner, "liked", rows);
+        assertEquals(1, tiles.size());
+        assertEquals(oldKey, tiles.get(0).key);
+        assertEquals(oldUrl, tiles.get(0).media.url);
+        assertTrue("Missing poster does not hide a playable video", tiles.get(0).media.imageUrl.isEmpty());
+        assertEquals(before, rows.toString());
+        assertEquals(2, ProfileContent.remote(activity, owner, "saved", rows).size());
+
+        SocialContentContextStore.confirmLike(activity, owner, missingUrl, true);
+        tiles = ProfileContent.remote(activity, owner, "liked", rows);
+        assertEquals("Known liked URL can recover a previously hidden row", 2, tiles.size());
+    }
+
     @Test public void profileUsesOnlyMatchingCachedIdentityAndRoutesToExistingAccount() {
         activity.getSharedPreferences(AccountProfileCache.PREFS, 0).edit().putString("owner", owner)
                 .putString("name", "Addy").commit();

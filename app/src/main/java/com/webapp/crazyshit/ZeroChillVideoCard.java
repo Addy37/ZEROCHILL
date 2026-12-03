@@ -2,11 +2,20 @@ package com.webapp.crazyshit;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Color;
 import android.net.Uri;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.webkit.CookieManager;
 import android.webkit.WebSettings;
 import android.widget.TextView;
 import org.json.JSONObject;
+
+import com.bumptech.glide.Glide;
 
 /** Versioned card in the existing DM body contract. Contains no tokens or expiring CDN URL. */
 final class ZeroChillVideoCard {
@@ -61,7 +70,90 @@ final class ZeroChillVideoCard {
 
     static String preview(String body) {
         NativeContentItem card = decode(body);
-        return card == null ? body : "Video · " + card.title;
+        if (card != null) return "Video · " + card.title;
+        return SocialVideoReference.isLegacyShare(body) ? SocialVideoReference.LEGACY_HEADING : body;
+    }
+
+    static final class Rich extends LinearLayout {
+        private final Activity activity;
+        private final ImageView thumbnail;
+        private final TextView title;
+        private final TextView provider;
+
+        Rich(Activity activity) {
+            super(activity);
+            this.activity = activity;
+            setOrientation(VERTICAL);
+            setFocusable(true);
+            setBackground(ZeroChillUi.rounded(activity, AppearanceTheme.raised(activity),
+                    AppearanceTheme.outline(activity), R.dimen.zc_radius_medium));
+            setClipToOutline(true);
+
+            FrameLayout artwork = new FrameLayout(activity);
+            artwork.setBackgroundColor(Color.BLACK);
+            thumbnail = new ImageView(activity);
+            thumbnail.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            artwork.addView(thumbnail, new FrameLayout.LayoutParams(-1, -1));
+            ImageView play = new ImageView(activity);
+            play.setImageResource(android.R.drawable.ic_media_play);
+            play.setColorFilter(Color.WHITE);
+            play.setBackground(ZeroChillUi.rounded(activity, 0xCC161619, 0x88FFFFFF, R.dimen.zc_radius_large));
+            play.setPadding(dp(7), dp(7), dp(7), dp(7));
+            artwork.addView(play, new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER));
+            artwork.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            addView(artwork, new LayoutParams(-1, dp(106)));
+
+            title = BrowseUi.text(activity, "", 14, AppearanceTheme.primaryText(activity));
+            title.setTypeface(null, android.graphics.Typeface.BOLD);
+            title.setMaxLines(2);
+            title.setEllipsize(TextUtils.TruncateAt.END);
+            title.setPadding(dp(10), dp(7), dp(10), 0);
+            title.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            addView(title);
+            provider = BrowseUi.text(activity, "", 12, AppearanceTheme.secondaryText(activity));
+            provider.setPadding(dp(10), dp(3), dp(10), dp(8));
+            provider.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            addView(provider);
+            ZeroChillMotion.installPressFeedback(this);
+        }
+
+        void bind(SocialVideoReference video, int width) {
+            bind(video, width, "");
+        }
+
+        void bind(SocialVideoReference video, int width, String messageId) {
+            String name = video == null || video.thumbnailUrl.isEmpty()
+                    ? "" : GalleryMediaTransition.messageTransitionName(messageId);
+            androidx.core.view.ViewCompat.setTransitionName(thumbnail, name.isEmpty() ? null : name);
+            if (video == null) {
+                Glide.with(thumbnail).clear(thumbnail);
+                setVisibility(GONE);
+                setOnClickListener(null);
+                setOnLongClickListener(null);
+                setContentDescription(null);
+                return;
+            }
+            setVisibility(VISIBLE);
+            LayoutParams params = (LayoutParams) getLayoutParams();
+            params.width = Math.min(width, dp(240));
+            setLayoutParams(params);
+            title.setText(video.title);
+            provider.setText(video.providerName() + " · Video");
+            setContentDescription("Play " + video.title + " from " + video.providerName());
+            com.bumptech.glide.RequestManager images = Glide.with(thumbnail);
+            if (video.thumbnailUrl.isEmpty()) {
+                images.clear(thumbnail);
+                thumbnail.setImageDrawable(null);
+            } else {
+                images.load(video.thumbnailUrl).centerCrop().into(thumbnail);
+            }
+            setOnClickListener(v -> SocialContentNavigator.openSharedVideo(activity, video,
+                    thumbnail, name));
+        }
+
+        private int dp(int value) {
+            return BrowseUi.dp(activity, value);
+        }
     }
 
     /** Reset the recycled text view for ordinary messages as well as cards. */

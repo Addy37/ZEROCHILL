@@ -16,3 +16,12 @@ create table public.app_feedback(created_at timestamptz);
 create table public.feedback_messages(created_at timestamptz);
 create function public.rls_auto_enable() returns event_trigger language plpgsql as $$ begin end $$;
 create function public.set_feedback_updated_at() returns trigger language plpgsql as $$ begin return new; end $$;
+-- Capture the existing DM webhook locally without letting a fixture reach Firebase.
+create schema vault;
+create table vault.decrypted_secrets(name text primary key, decrypted_secret text);
+create schema net;
+create table net.queued_posts(url text, body jsonb);
+create function net.http_post(url text, body jsonb, headers jsonb, timeout_milliseconds integer)
+returns bigint language sql as $$
+    insert into net.queued_posts values (url, body) returning 1::bigint;
+$$;

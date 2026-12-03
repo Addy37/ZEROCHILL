@@ -15,14 +15,18 @@ final class SmartCacheProgressView extends View {
     private long changeAt;
     private boolean complete;
     private boolean moving, ring;
+    private boolean compactRing, blocked;
+    private final Path bolt = new Path();
     SmartCacheProgressView(Context context) {
         super(context);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         paint.setStrokeCap(Paint.Cap.ROUND);
     }
     void setRing(boolean enabled) { ring=enabled; invalidate(); }
+    void setCompactRing() { compactRing = true; invalidate(); }
+    void setBlocked(boolean value) { if (blocked != value) { blocked = value; invalidate(); } }
     void setComplete(boolean value){if(complete!=value){complete=value;invalidate();}}
-    void resetProgress(){fraction=previousFraction=-1;moving=false;complete=false;changeAt=0;invalidate();}
+    void resetProgress(){fraction=previousFraction=-1;moving=false;complete=false;blocked=false;changeAt=0;invalidate();}
     private float displayedFraction(long now){
         if(!ring||previousFraction<0||fraction<0||!ZeroChillMotion.animationsEnabled(getContext()))return fraction;
         float t=Math.max(0f,Math.min(1f,(now-changeAt)/260f));
@@ -42,6 +46,42 @@ final class SmartCacheProgressView extends View {
                 && getWindowVisibility()==VISIBLE && getLocalVisibleRect(visible);
         float phase=animate ? (SystemClock.uptimeMillis()%1600L)/1600f : .5f;
         paint.setShader(null);
+        if (ring && compactRing) {
+            float x = getWidth() / 2f, y = getHeight() / 2f;
+            if (!complete && !blocked) {
+                float radius = Math.min(11 * d, Math.min(x, y) - 2 * d);
+                if (radius > 0) {
+                    bounds.set(x-radius, y-radius, x+radius, y+radius);
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(1.5f * d);
+                    paint.setColor(ColorUtils.setAlphaComponent(accent, 70));
+                    canvas.drawOval(bounds, paint);
+                    float drawn = displayedFraction(SystemClock.uptimeMillis());
+                    float sweep = drawn >= 0 ? 360 * drawn : moving ? 105 : 0;
+                    if (sweep > 0) {
+                        paint.setColor(accent);
+                        canvas.drawArc(bounds, drawn >= 0 ? -90 : phase*360-90, sweep, false, paint);
+                    }
+                }
+            }
+            // 14dp filled bolt; only active work gets an animated ring.
+            bolt.reset();
+            bolt.moveTo(x + 1.5f*d, y - 7*d);
+            bolt.lineTo(x - 5.5f*d, y + 1*d);
+            bolt.lineTo(x - .5f*d, y + 1*d);
+            bolt.lineTo(x - 2*d, y + 7*d);
+            bolt.lineTo(x + 5.5f*d, y - 2*d);
+            bolt.lineTo(x + .5f*d, y - 2*d);
+            bolt.close();
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(blocked ? ColorUtils.setAlphaComponent(AppearanceTheme.mutedText(getContext()), 160)
+                    : complete ? ColorUtils.setAlphaComponent(accent, 155) : accent);
+            canvas.drawPath(bolt, paint);
+            if (!complete && !blocked && (animate || (previousFraction >= 0 && fraction >= 0
+                    && previousFraction != fraction && SystemClock.uptimeMillis()-changeAt < 260
+                    && ZeroChillMotion.animationsEnabled(getContext()) && isShown()))) postInvalidateDelayed(33);
+            return;
+        }
         if(ring){
             float radius=Math.min(getWidth(),getHeight())/2f-2*d;
             if(radius<=0)return;

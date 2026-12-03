@@ -166,14 +166,16 @@ public class WhatsNewTest {
         WhatsNewDialog fragment = (WhatsNewDialog) activity.getFragmentManager().findFragmentByTag(WhatsNewDialog.TAG);
         java.util.List<String> notes = WhatsNewDialog.notes(activity, "7.0-test");
         assertEquals(java.util.Arrays.asList(
-                "Smart Cache: Prepare creator galleries in the background with adaptive Turbo.",
-                "Spotlight: Category filters for OnlyHaven and Erome.",
-                "Settings: Redesigned sections and easier access to Help & support.",
-                "Guided experience: Smart Cache tips and a simpler startup tour.",
-                "Feedback: Refreshed layout, saved drafts and clearer ratings.",
-                "Navigation: New animations for four main tabs."
+                "Profiles: Showcase creators, liked videos, collections and synced Watch Later.",
+                "Friends: Follow members, approve requests and manage your connections.",
+                "Privacy: Choose who can see each profile section, with a guided setup.",
+                "Messaging: Share videos with friends and play them in the native viewer.",
+                "Smart Cache: Improved pause, recovery, previews and incremental updates.",
+                "Library: Smoother scrolling, updated galleries and unified media controls.",
+                "Account settings: Easier access to privacy, security and Sign Out.",
+                "UI polish: Refined animations, notifications and navigation."
         ), notes);
-        assertEquals("Smarter gallery caching, simpler Settings, better Spotlight filters and animated navigation.", WhatsNewDialog.summary(activity, "7.6.0"));
+        assertEquals("Your profile. Your friends. Your rules. Share videos, control your privacy, and enjoy smoother galleries with a more reliable Smart Cache.", WhatsNewDialog.summary(activity, "7.7.0"));
         assertNotNull(find(fragment.getDialog().getWindow().getDecorView(),
                 WhatsNewDialog.summary(activity, BuildConfig.VERSION_NAME)));
         assertEquals(notes, WhatsNewDialog.notes(activity, "6.0.1-dev"));

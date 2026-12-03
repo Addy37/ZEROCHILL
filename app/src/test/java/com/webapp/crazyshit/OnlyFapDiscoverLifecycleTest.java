@@ -19,11 +19,37 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(application = Application.class)
 public class OnlyFapDiscoverLifecycleTest {
+    @Test
+    public void emptyAllShelfCanRetryAndLoadingDoesNotOfferRetry() {
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        OnlyFapHubView hub = new OnlyFapHubView(activity, new OnlyFapHubView.Listener() {
+            @Override public void onOpenCreator(NativeContentItem creator) { }
+            @Override public void onSearch() { }
+            @Override public void onViewAllFavorites() { }
+        });
+        hub.close();
+        hub.clear();
+        int[] retries = {0};
+        hub.setPreferenceChanged(() -> retries[0]++);
+        View state = org.robolectric.util.ReflectionHelpers.getField(hub, "loadingLabel");
+        assertFalse(state.isClickable());
+        hub.finishLoading();
+        assertTrue(state.isClickable());
+        assertTrue(state.isFocusable());
+        assertEquals(state, ((ViewGroup) state.getParent()).getChildAt(0));
+        state.performClick();
+        assertEquals(1, retries[0]);
+        hub.clear();
+        assertFalse(state.isClickable());
+    }
+
     @Test
     public void discoverPublishesOnceAfterProgressiveShelvesAndRemainsStable() {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();

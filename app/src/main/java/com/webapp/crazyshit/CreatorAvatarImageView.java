@@ -109,13 +109,13 @@ final class CreatorAvatarImageView extends ImageView {
     @Override
     public void setImageDrawable(Drawable drawable) {
         super.setImageDrawable(drawable);
-        if (cropEnabled) post(this::applyCrop);
+        applyCrop();
     }
 
     @Override
     protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
         super.onSizeChanged(width, height, oldWidth, oldHeight);
-        if (cropEnabled) post(this::applyCrop);
+        applyCrop();
     }
 
     private void applyCrop() {

@@ -40,9 +40,15 @@ public final class ZeroChillFirebaseMessagingService extends FirebaseMessagingSe
             return;
         }
 
+        if ("follow_request".equals(type) || "follow_approved".equals(type)) {
+            FollowAlertWorker.enqueue(this, currentUserId, type, clean(data.get("event_id")));
+            return;
+        }
+
         String socialType;
         if ("comment_reply".equals(type)) socialType = ZeroChillSocialRepository.SocialActivity.TYPE_REPLY;
         else if ("comment_like".equals(type)) socialType = ZeroChillSocialRepository.SocialActivity.TYPE_LIKE;
+        else if ("new_follower".equals(type)) socialType = ZeroChillSocialRepository.SocialActivity.TYPE_FOLLOW;
         else return;
 
         String eventId = clean(data.get("event_id"));

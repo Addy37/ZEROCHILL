@@ -78,7 +78,7 @@ public final class LikedVideosActivity extends Activity {
                 () -> LibraryGridGesture.apply(recycler, galleryLayout.getSpanCount() + 1),
                 () -> LibraryGridGesture.apply(recycler, galleryLayout.getSpanCount() - 1)));
         recycler.setClipToPadding(false);
-        recycler.setPadding(dp(12), 0, dp(12), dp(24));
+        recycler.setPadding(dp(2), 0, dp(2), dp(24));
         root.addView(recycler, new LinearLayout.LayoutParams(-1, 0, 1));
         more = BrowseUi.action(this, "Load more", "Load more liked videos", v -> loadPage(nextOffset));
         more.setVisibility(View.GONE);
@@ -243,12 +243,13 @@ public final class LikedVideosActivity extends Activity {
             row.setGravity(Gravity.TOP);
             row.setClickable(true); row.setFocusable(true);
             RecyclerView.LayoutParams rowParams = new RecyclerView.LayoutParams(-1, -2);
-            rowParams.setMargins(dp(4), 0, dp(4), dp(8));
+            rowParams.setMargins(dp(1), 0, dp(1), dp(8));
             row.setLayoutParams(rowParams);
             LibraryAspectMediaCard card = new LibraryAspectMediaCard(LikedVideosActivity.this);
             card.setUniform(true);
             LibraryDestinationChrome.styleMediaCard(LikedVideosActivity.this, card);
-            card.setRadius(dp(16));
+            card.setRadius(0f);
+            card.setUseCompatPadding(false);
             card.setPreventCornerOverlap(false);
             card.setClipToOutline(true);
             row.addView(card, new LinearLayout.LayoutParams(-1, -2));

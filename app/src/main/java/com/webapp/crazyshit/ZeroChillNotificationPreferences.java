@@ -31,6 +31,8 @@ final class ZeroChillNotificationPreferences {
                     .put("app_updates", appUpdates);
         }
         boolean allowsSocial(String type) {
+            if (ZeroChillSocialRepository.SocialActivity.opensProfile(type)
+                    || ZeroChillSocialRepository.SocialActivity.TYPE_FOLLOW_REQUEST.equals(type)) return true;
             return ZeroChillSocialRepository.SocialActivity.TYPE_REPLY.equals(type) ? replies : likes;
         }
     }

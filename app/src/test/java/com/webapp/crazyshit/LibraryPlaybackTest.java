@@ -158,6 +158,48 @@ public class LibraryPlaybackTest {
         assertEquals(album.url, intent.getStringExtra(NativeFeedBrowserActivity.EXTRA_BASE_URL));
     }
 
+    @Test public void historyContinueWatchingWatchLaterAndCollectionOpenSharedViewerWithResume() throws Exception {
+        NativeContentItem video = clip();
+        PlaybackHistoryStore.record(context, video, 42_000L, 90_000L, false, false);
+        PlaybackHistoryStore.awaitPendingWritesForTests();
+        FavoriteStore.add(context, video);
+        String collection = MediaCollectionStore.create(context, "My clips");
+        MediaCollectionStore.assign(context, video, "", Collections.singleton(collection));
+        java.util.concurrent.Executor oldIo = LibraryPlayback.playbackIo;
+        LibraryPlayback.playbackIo = Runnable::run;
+        try {
+            assertLibraryCard(FavoritesActivity.START_HISTORY, "", "History item " + video.title);
+            assertLibraryCard(FavoritesActivity.START_CONTINUE, "", "Continue watching " + video.title);
+            assertLibraryCard(FavoritesActivity.START_WATCH_LATER, "", "Watch Later " + video.title);
+            assertLibraryCard(FavoritesActivity.START_WATCH_LATER, collection, "Favorite " + video.title);
+        } finally {
+            LibraryPlayback.playbackIo = oldIo;
+        }
+    }
+
+    private void assertLibraryCard(int tab, String collection, String description) {
+        Intent launch = new Intent(context, FavoritesActivity.class)
+                .putExtra(FavoritesActivity.EXTRA_START_TAB, tab);
+        if (!collection.isEmpty()) launch.putExtra(FavoritesActivity.EXTRA_COLLECTION_ID, collection);
+        try (org.robolectric.android.controller.ActivityController<FavoritesActivity> controller =
+                     Robolectric.buildActivity(FavoritesActivity.class, launch).create().start().resume()) {
+            FavoritesActivity activity = controller.get();
+            android.widget.LinearLayout[] pages =
+                    org.robolectric.util.ReflectionHelpers.getField(activity, "listContainers");
+            android.view.View card = LibraryProfileTest.description(pages[tab], description);
+            assertNotNull(description, card);
+            assertTrue(card.performClick());
+            Intent playback = shadowOf(activity).getNextStartedActivity();
+            assertNotNull(playback);
+            assertEquals(BunkrGalleryActivity.class.getName(), playback.getComponent().getClassName());
+            assertEquals(CLIP, playback.getStringExtra(BunkrGalleryActivity.EXTRA_INITIAL_URL));
+            assertEquals(ALBUM, playback.getStringExtra(BunkrGalleryActivity.EXTRA_ALBUM_URL));
+            assertTrue(playback.getBooleanExtra(SavedGalleryMedia.EXTRA_RESUME_PLAYBACK, false));
+            assertEquals(42_000L, playback.getLongExtra(PlayerActivity.EXTRA_START_POSITION, -1L));
+            assertFalse(playback.hasExtra(ProfileMediaViewer.ACCOUNT));
+        }
+    }
+
     private static NativeContentItem sibling(String token) {
         return new NativeContentItem(NativeContentItem.KIND_MEDIA, token, ALBUM + "#" + token,
                 "", "", "creator", "", "");

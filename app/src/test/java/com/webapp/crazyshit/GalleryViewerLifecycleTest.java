@@ -231,6 +231,46 @@ public class GalleryViewerLifecycleTest {
         }
     }
 
+    @Test public void savedGalleryVideoKeepsSeekAndPausedStateAcrossBackgroundAndRecreation() {
+        Activity host = Robolectric.buildActivity(Activity.class).setup().get();
+        NativeContentItem media = new NativeContentItem(NativeContentItem.KIND_MEDIA, "Saved clip",
+                "https://fixture.invalid/clip.mp4", "", "", "", "", "OnlyHaven fixture");
+        SavedGalleryMedia.open(host, media, 31_000L);
+        Intent intent = org.robolectric.Shadows.shadowOf(host).getNextStartedActivity();
+        try (ActivityController<BunkrGalleryActivity> controller =
+                     Robolectric.buildActivity(BunkrGalleryActivity.class, intent).create().start().resume()) {
+            BunkrGalleryActivity activity = controller.get();
+            startSavedVideo(activity, media);
+            androidx.media3.exoplayer.ExoPlayer first = ReflectionHelpers.getField(activity, "player");
+            assertEquals(31_000L, first.getCurrentPosition());
+            first.pause();
+            first.seekTo(44_000L);
+            controller.pause().resume();
+            androidx.media3.exoplayer.ExoPlayer restored = ReflectionHelpers.getField(activity, "player");
+            assertNotSame(first, restored);
+            assertFalse(restored.getPlayWhenReady());
+            assertEquals(44_000L, restored.getCurrentPosition());
+
+            Bundle save = new Bundle();
+            controller.saveInstanceState(save);
+            try (ActivityController<BunkrGalleryActivity> restoredController =
+                         Robolectric.buildActivity(BunkrGalleryActivity.class, intent).create(save).start().resume()) {
+                BunkrGalleryActivity recreated = restoredController.get();
+                startSavedVideo(recreated, media);
+                androidx.media3.exoplayer.ExoPlayer recreatedPlayer = ReflectionHelpers.getField(recreated, "player");
+                assertFalse(recreatedPlayer.getPlayWhenReady());
+                assertEquals(44_000L, recreatedPlayer.getCurrentPosition());
+            }
+        } finally { host.finish(); }
+    }
+
+    private void startSavedVideo(BunkrGalleryActivity activity, NativeContentItem item) {
+        if (ReflectionHelpers.getField(activity, "player") != null) return;
+        ReflectionHelpers.callInstanceMethod(activity, "playVideo",
+                ReflectionHelpers.ClassParameter.from(int.class, 0),
+                ReflectionHelpers.ClassParameter.from(NativeContentItem.class, item));
+    }
+
     private View description(View view, String value) {
         if (view.getContentDescription() != null && value.contentEquals(view.getContentDescription())) return view;
         if (view instanceof android.view.ViewGroup) {

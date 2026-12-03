@@ -35,7 +35,7 @@ import static org.robolectric.Shadows.shadowOf;
 
 /** Exercise the actual View All adapter, rather than CreatorListAdapter. */
 @RunWith(RobolectricTestRunner.class)
-@Config(application = Application.class, sdk = 35, shadows = FavoriteCreatorsScrollTest.Preloads.class)
+@Config(application = Application.class, sdk = 35, shadows = {FavoriteCreatorsScrollTest.Preloads.class, FavoriteCreatorsScrollTest.NoCoverNetwork.class})
 public class FavoriteCreatorsScrollTest {
     private final Context context = RuntimeEnvironment.getApplication();
 
@@ -44,6 +44,14 @@ public class FavoriteCreatorsScrollTest {
         static int warmCalls;
         @Implementation protected static void warm(Context context, CreatorGallerySpec spec, int priority) {
             warmCalls++;
+        }
+    }
+
+    @Implements(value = CreatorAvatarFallback.class, isInAndroidSdk = false)
+    public static class NoCoverNetwork {
+        @Implementation protected static List<NativeContentItem> fetchFavoriteCoverPreview(Context context,
+                CreatorCatalog.FavoriteGroup group, long deadline) {
+            return Collections.emptyList();
         }
     }
 
@@ -194,6 +202,7 @@ public class FavoriteCreatorsScrollTest {
 
     @Test public void avatarDecodeRetainsAspectRatioAndDoesNotUpscaleSmallSources() {
         assertEquals(0.086f, CreatorsActivity.AVATAR_DOWNSAMPLE.getScaleFactor(2000, 1000, 86, 86), 0.001f);
+        assertEquals(0.0258f, CreatorsActivity.AVATAR_DOWNSAMPLE.getScaleFactor(10000, 100, 86, 86), 0.001f);
         assertEquals(1f, CreatorsActivity.AVATAR_DOWNSAMPLE.getScaleFactor(40, 60, 86, 86), 0.001f);
     }
 
@@ -250,13 +259,13 @@ public class FavoriteCreatorsScrollTest {
             assertTrue(CreatorGalleryTransition.isScoped(launched));
             assertEquals(OnlyFapGalleryActivity.class.getName(), launched.getComponent().getClassName());
             assertEquals(id, launched.getStringExtra(NativeFeedBrowserActivity.EXTRA_CREATOR_GALLERY_SESSION));
-            assertNull(BunkrGallerySessionStore.snapshot(id));
+            // Artwork may already have restored this snapshot on its worker thread.
             assertEquals(0, Preloads.warmCalls);
             assertNotNull(BunkrGallerySessionStore.restore(context, id));
         }
     }
 
-    @Test public void customAvatarUsesZoomSizedOriginalAndCircularContainer() throws Exception {
+    @Test public void customAvatarUsesZoomSizedOriginalAndBorderlessContainer() throws Exception {
         seedFavorites(1);
         assertTrue(CreatorAvatarOverrideStore.save(context, Collections.singleton("testcreator000"),
                 "https://cdn.example.com/custom.jpg", "https://fapello.com/testcreator000/", 0.27f, 0.72f, 2.4f));
@@ -268,7 +277,7 @@ public class FavoriteCreatorsScrollTest {
             java.lang.reflect.Method requestMethod = adapter.getClass().getDeclaredMethod("avatarRequest", card.getClass());
             requestMethod.setAccessible(true);
             com.bumptech.glide.RequestBuilder<?> request = (com.bumptech.glide.RequestBuilder<?>) requestMethod.invoke(adapter, card);
-            int expected = Math.round(BrowseUi.dp(controller.get(), 86) * 2.4f);
+            int expected = Math.round(BrowseUi.dp(controller.get(), 128) * 2.4f);
             assertEquals(expected, request.getOverrideWidth());
             assertEquals(expected, request.getOverrideHeight());
             assertFalse(request.isTransformationAllowed());
@@ -277,7 +286,20 @@ public class FavoriteCreatorsScrollTest {
             assertEquals(0.72f, crop.focusY, 0.001f);
             RecyclerView.ViewHolder holder = grid.getAdapter().createViewHolder(grid, 0);
             CreatorAvatarImageView avatar = ReflectionHelpers.getField(holder, "avatar");
-            assertTrue(((View) avatar.getParent()).getClipToOutline());
+            assertTrue(avatar.getClipToOutline());
+            CreatorsActivity.CreatorArtworkFrame artwork = ReflectionHelpers.getField(holder, "artworkFrame");
+            assertSame(artwork, avatar.getParent());
+            assertNull(artwork.getForeground());
+        }
+    }
+
+    @Test public void artworkFillsFixedPortraitFrameWithoutWaitingForImage() {
+        CreatorsActivity.CreatorArtworkFrame frame = new CreatorsActivity.CreatorArtworkFrame(context);
+        for (int width : new int[]{80, 120, 200}) {
+            frame.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            assertEquals(width, frame.getMeasuredWidth());
+            assertEquals(Math.round(width * 4f / 3f), frame.getMeasuredHeight());
         }
     }
 

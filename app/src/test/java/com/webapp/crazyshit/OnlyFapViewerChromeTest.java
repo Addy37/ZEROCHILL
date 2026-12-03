@@ -48,6 +48,40 @@ public class OnlyFapViewerChromeTest {
         dock.updateFavorite(true); assertNotNull(find(dock, "Unfavorite media"));
         dock.dispose(); host.finish();
     }
+    @Test public void photoControlsHaveIndependentGlassSurfacesWithoutAnOuterCapsule() {
+        Activity host = Robolectric.buildActivity(Activity.class).setup().get();
+        OnlyFapViewerChrome dock = new OnlyFapViewerChrome(host, new Actions());
+        host.setContentView(dock);
+        dock.updateMedia("photo", "Photo title", 3, 1551, false);
+        View close = find(dock, "Close viewer");
+        View favorite = find(dock, "Favorite media");
+        View more = find(dock, "More options");
+        ViewGroup row = (ViewGroup) close.getParent();
+        assertSame(row, favorite.getParent());
+        assertSame(row, more.getParent());
+        assertNull(row.getBackground());
+        assertEquals(4, row.getChildCount());
+        View counter = row.getChildAt(1);
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View child = row.getChildAt(i);
+            assertTrue(child.getBackground() instanceof android.graphics.drawable.LayerDrawable);
+            assertEquals(48, child.getLayoutParams().height);
+            if (child != counter) assertEquals(48, child.getLayoutParams().width);
+            if (i > 0) assertNotSame(row.getChildAt(i - 1).getBackground(), child.getBackground());
+        }
+        android.widget.TextView count = (android.widget.TextView) find(dock, "Photo title, 3 of 1551");
+        assertEquals("3 of 1551", count.getText().toString());
+        for (int width : new int[]{280, 320, 360, 550}) {
+            dock.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(160, View.MeasureSpec.AT_MOST));
+            dock.layout(0, 0, dock.getMeasuredWidth(), dock.getMeasuredHeight());
+            assertTrue(counter.getMeasuredWidth() > 0);
+            assertTrue(close.getRight() < counter.getLeft());
+            assertTrue(counter.getRight() < favorite.getLeft());
+            assertTrue(favorite.getRight() < more.getLeft());
+        }
+        dock.dispose(); host.finish();
+    }
     @Test public void videoDockUsesSamePlayerForPlaybackSeekAndFullscreenWithoutCreatingOne() {
         Activity host = Robolectric.buildActivity(Activity.class).setup().get();
         Actions actions = new Actions(); OnlyFapViewerChrome dock = new OnlyFapViewerChrome(host, actions);
@@ -80,6 +114,47 @@ public class OnlyFapViewerChromeTest {
         dock.updatePlayer(null); assertEquals(0, listeners[0]); assertFalse(bar.isEnabled());
         dock.dispose(); host.finish();
     }
+    @Test public void sharedDockKeepsScrubberAndActionsInOneBottomControlGroup() {
+        Activity host = Robolectric.buildActivity(Activity.class).setup().get();
+        Actions actions = new Actions();
+        OnlyFapViewerChrome dock = new OnlyFapViewerChrome(host, actions);
+        host.setContentView(dock);
+        dock.updateMedia("video", "Example video", 2, 5, true);
+        SeekBar scrubber = (SeekBar) find(dock, "Video position");
+        View play = find(dock, "Play video");
+        assertNotNull(scrubber);
+        assertNotNull(play);
+        assertSame(scrubber.getParent().getParent(), play.getParent().getParent());
+        ViewGroup group = (ViewGroup) play.getParent().getParent();
+        View timeline = (View) scrubber.getParent();
+        assertTrue(group.indexOfChild(timeline) < group.indexOfChild((View) play.getParent()));
+        assertEquals(0, ((android.widget.LinearLayout.LayoutParams) timeline.getLayoutParams()).bottomMargin);
+        assertNull(timeline.getBackground());
+        assertNull(group.getBackground());
+        View capsule = (View) play.getParent();
+        assertTrue(capsule.getBackground() instanceof android.graphics.drawable.LayerDrawable);
+        assertEquals(56, capsule.getLayoutParams().height);
+        android.widget.TextView elapsed = (android.widget.TextView) ((ViewGroup) timeline).getChildAt(0);
+        android.widget.TextView total = (android.widget.TextView) ((ViewGroup) timeline).getChildAt(2);
+        assertEquals(2f, elapsed.getShadowRadius(), 0.01f);
+        assertEquals(2f, total.getShadowRadius(), 0.01f);
+        assertEquals(36, scrubber.getLayoutParams().height);
+        assertEquals(11, scrubber.getThumb().getIntrinsicHeight());
+        assertEquals(AppearanceTheme.accent(host),
+                ((android.graphics.drawable.GradientDrawable) scrubber.getThumb()).getColor().getDefaultColor());
+        android.graphics.drawable.LayerDrawable track =
+                (android.graphics.drawable.LayerDrawable) scrubber.getProgressDrawable();
+        assertEquals(2, track.getLayerHeight(0));
+        assertEquals(2, track.getLayerHeight(1));
+        assertEquals(52, play.getLayoutParams().height);
+        play.performClick();
+        assertEquals(1, actions.playback);
+        dock.updateMedia("photo", "Example photo", 3, 5, false);
+        assertNull(find(dock, "Video position"));
+        assertNotNull(find(dock, "Favorite media"));
+        dock.dispose(); host.finish();
+    }
+
     @Test public void photosWaitForArtworkBeforeIdleHideAndHiddenDockCancelsWork() {
         Activity host = Robolectric.buildActivity(Activity.class).setup().get();
         Actions actions = new Actions(); OnlyFapViewerChrome dock = new OnlyFapViewerChrome(host, actions);

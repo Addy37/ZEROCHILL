@@ -73,6 +73,8 @@ public final class ZeroChillMessageActivity extends Activity {
     private ZeroChillSocialRepository.PublicProfile partner;
     private boolean blockedByMe;
     private boolean resumed;
+    private boolean sharedVideoReturnHeld;
+    private final Runnable releaseSharedVideoReturn = this::releaseSharedVideoReturn;
     private boolean loading;
     private boolean sending;
     private boolean refreshQueued;
@@ -110,6 +112,8 @@ public final class ZeroChillMessageActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        GalleryMediaTransition.requestWindowFeature(this);
+        GalleryMediaTransition.configureSource(this);
         ZeroChillUi.applySystemBars(this);
         partnerId = clean(getIntent().getStringExtra(EXTRA_USER_ID));
         if (partnerId.isEmpty() || !ZeroChillAccountRepository.hasStoredSession(this)) {
@@ -132,13 +136,29 @@ public final class ZeroChillMessageActivity extends Activity {
             return;
         }
         resumed = true;
-        if (avatar != null && !renderedUser.isEmpty()) loadPartner();
+        handler.removeCallbacks(releaseSharedVideoReturn);
+        if (sharedVideoReturnHeld) {
+            handler.postDelayed(releaseSharedVideoReturn,
+                    GalleryMediaTransition.MESSAGE_RETURN_REFRESH_DELAY_MS);
+        } else if (avatar != null && !renderedUser.isEmpty()) loadPartner();
         handler.removeCallbacks(refreshRunnable);
         handler.postDelayed(refreshRunnable, REFRESH_MS);
     }
 
+    void holdSharedVideoReturn() {
+        sharedVideoReturnHeld = true;
+        handler.removeCallbacks(releaseSharedVideoReturn);
+    }
+
+    private void releaseSharedVideoReturn() {
+        sharedVideoReturnHeld = false;
+        if (resumed && accountStillCurrent() && !isFinishing() && !isDestroyed()
+                && avatar != null && !renderedUser.isEmpty()) loadPartner();
+    }
+
     @Override
     protected void onPause() {
+        handler.removeCallbacks(releaseSharedVideoReturn);
         clearSelection();
         resumed = false;
         handler.removeCallbacks(refreshRunnable);
@@ -291,9 +311,9 @@ public final class ZeroChillMessageActivity extends Activity {
 
     private void loadPartner() {
         final int generation = ++partnerRequestGeneration;
-        ZeroChillSocialRepository.loadProfile(this, partnerId, (profile, error) -> runOnUiThread(() -> {
+        ZeroChillSocialRepository.loadBasicProfile(this, partnerId, (profile, error) -> runOnUiThread(() -> {
             if (generation != partnerRequestGeneration || !accountStillCurrent()
-                    || isFinishing() || isDestroyed()) return;
+                    || isFinishing() || isDestroyed() || sharedVideoReturnHeld) return;
             if (error != null || profile == null || profile.currentUser) {
                 ZeroChillToast.showAfterNavigation(
                         this,
@@ -333,6 +353,7 @@ public final class ZeroChillMessageActivity extends Activity {
     }
 
     private void loadThread(boolean showLoading, boolean manual) {
+        if (sharedVideoReturnHeld) return;
         if (BuildConfig.ZEROCHILL_V7_TRAFFIC) {
             if (manual) clearThreadFailure();
             else if (threadPollingStopped || android.os.SystemClock.elapsedRealtime() < threadRetryAfter) return;
@@ -358,6 +379,14 @@ public final class ZeroChillMessageActivity extends Activity {
                                     if (!accountStillCurrent() || isFinishing() || isDestroyed())
                                         return;
                                     loading = false;
+                                    if (sharedVideoReturnHeld) {
+                                        // Preserve the exact thumbnail holder until the viewer shrinks back.
+                                        // The deferred profile/thread refresh will request fresh data.
+                                        refreshQueued = false;
+                                        manualRefreshQueued = false;
+                                        progress.setVisibility(View.GONE);
+                                        return;
+                                    }
                                     progress.setVisibility(View.GONE);
                                     boolean stale = revisionAtStart != threadRevision;
                                     boolean rerun = refreshQueued || stale;
@@ -508,7 +537,7 @@ public final class ZeroChillMessageActivity extends Activity {
         reactionsLoading=true;
         ZeroChillSocialRepository.loadReactions(this,partnerId,(rows,error) -> runOnUiThread(() -> {
             reactionsLoading=false;
-            if(!accountStillCurrent() || isDestroyed() || rows==null) return;
+            if(!accountStillCurrent() || isDestroyed() || rows==null || sharedVideoReturnHeld) return;
             reactionLabels.clear();
             for(int i=0;i<rows.length();i++) {
                 org.json.JSONObject r=rows.optJSONObject(i); if(r==null) continue;
@@ -630,6 +659,10 @@ public final class ZeroChillMessageActivity extends Activity {
             view.setMovementMethod(null);
             return;
         }
+        linkMessageText(view, body, accent);
+    }
+
+    private static void linkMessageText(TextView view, String body, int accent) {
         SpannableString linked = new SpannableString(body);
         Matcher matcher = MESSAGE_URL.matcher(body);
         boolean hasLinks = false;
@@ -1028,6 +1061,9 @@ public final class ZeroChillMessageActivity extends Activity {
             // wrapped lines. Measure both dimensions from the text in the first pass.
             bubble.addView(body, new LinearLayout.LayoutParams(-2, -2));
 
+            ZeroChillVideoCard.Rich sharedVideo = new ZeroChillVideoCard.Rich(ZeroChillMessageActivity.this);
+            bubble.addView(sharedVideo, new LinearLayout.LayoutParams(-2, -2));
+
             ImageView media=SocialMedia.inline(ZeroChillMessageActivity.this,"","",true);
             bubble.addView(media,new LinearLayout.LayoutParams(-2,-2));
             TextView reactions=text("",13,AppearanceTheme.accent(ZeroChillMessageActivity.this),false);
@@ -1052,7 +1088,7 @@ public final class ZeroChillMessageActivity extends Activity {
             statusParams.gravity = Gravity.END;
             messageColumn.addView(status, statusParams);
             row.addView(messageColumn, new LinearLayout.LayoutParams(-2, -2));
-            return new Holder(outer, row, separator, senderAvatar, bubble, body, time, status,media,reactions);
+            return new Holder(outer, row, separator, senderAvatar, bubble, body, time, status,media,reactions,sharedVideo);
         }
 
         @Override
@@ -1104,15 +1140,27 @@ public final class ZeroChillMessageActivity extends Activity {
             GradientDrawable background=messageBubble(!incoming,joinsPrevious,joinsNext);
             if(selectedMessage!=null&&selectedMessage.id.equals(item.id)){background.setColor(AppearanceTheme.selectionSurface(ZeroChillMessageActivity.this));background.setStroke(dp(2),AppearanceTheme.accent(ZeroChillMessageActivity.this));}
             holder.bubble.setBackground(background);
-            ZeroChillVideoCard.bind(ZeroChillMessageActivity.this, holder.body, item.body);
-            bindMessageLinks(holder.body, item.body, AppearanceTheme.accent(ZeroChillMessageActivity.this));
+            int accent = AppearanceTheme.accent(ZeroChillMessageActivity.this);
+            if (item.sharedVideo == null) {
+                ZeroChillVideoCard.bind(ZeroChillMessageActivity.this, holder.body, item.body);
+                bindMessageLinks(holder.body, item.body, accent);
+            } else {
+                ZeroChillVideoCard.bind(ZeroChillMessageActivity.this, holder.body, "");
+                linkMessageText(holder.body, item.sharedNote, accent);
+            }
+            holder.sharedVideo.bind(item.sharedVideo, bodyWidth, item.id);
+            if (item.sharedVideo != null) holder.sharedVideo.setOnLongClickListener(v -> {
+                showReactions(holder.bubble, item);
+                return true;
+            });
             holder.body.setOnLongClickListener(v -> {
                 showReactions(holder.bubble, item);
                 return true;
             });
             holder.body.setVisibility(
-                    !item.attachmentPath.isEmpty()
-                                    && (item.body.equals("Photo") || item.body.equals("GIF"))
+                    (item.sharedVideo != null && item.sharedNote.isEmpty())
+                            || (!item.attachmentPath.isEmpty()
+                                    && (item.body.equals("Photo") || item.body.equals("GIF")))
                             ? View.GONE
                             : View.VISIBLE);
             SocialMedia.bind(holder.media,item.attachmentBucket,item.attachmentPath);
@@ -1133,7 +1181,9 @@ public final class ZeroChillMessageActivity extends Activity {
             holder.boundId = item.id;
             holder.wasPending = item.pending;
             holder.time.setTextColor(incoming ? AppearanceTheme.mutedText(ZeroChillMessageActivity.this) : AppearanceTheme.secondaryText(ZeroChillMessageActivity.this));
-            holder.itemView.setContentDescription((incoming ? "From " : "You: ") + ZeroChillVideoCard.preview(item.body));
+            String description = item.sharedVideo == null ? ZeroChillVideoCard.preview(item.body)
+                    : "Shared video · " + item.sharedVideo.title + (item.sharedNote.isEmpty() ? "" : ". " + item.sharedNote);
+            holder.itemView.setContentDescription((incoming ? "From " : "You: ") + description);
             holder.bubble.setOnLongClickListener(v -> {
                 showReactions(holder.bubble,item);
                 return true;
@@ -1145,6 +1195,7 @@ public final class ZeroChillMessageActivity extends Activity {
             final TextView separator;
             final ImageView senderAvatar;
             final ImageView media;
+            final ZeroChillVideoCard.Rich sharedVideo;
             final TextView reactions;
             final LinearLayout bubble;
             final TextView body;
@@ -1153,7 +1204,7 @@ public final class ZeroChillMessageActivity extends Activity {
             String boundId = "";
             boolean wasPending;
 
-            Holder(View itemView, LinearLayout row, TextView separator, ImageView senderAvatar, LinearLayout bubble, TextView body, TextView time, TextView status, ImageView media, TextView reactions) {
+            Holder(View itemView, LinearLayout row, TextView separator, ImageView senderAvatar, LinearLayout bubble, TextView body, TextView time, TextView status, ImageView media, TextView reactions, ZeroChillVideoCard.Rich sharedVideo) {
                 super(itemView);this.row=row;this.separator=separator;
                 this.senderAvatar = senderAvatar;
                 this.bubble = bubble;
@@ -1161,6 +1212,7 @@ public final class ZeroChillMessageActivity extends Activity {
                 this.time = time;
                 this.status = status;
                 this.media=media; this.reactions=reactions;
+                this.sharedVideo = sharedVideo;
             }
         }
     }

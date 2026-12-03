@@ -31,6 +31,17 @@ elif version == "7.6.0":
     assert bundled.splitlines() == [title, "", summary, "", *bullets]
     assert ("## " + strings["pawchive_preview_notice_title"] + "\n\n"
             + strings["pawchive_preview_notice_body"].replace("\\'", "'") + "\n") in release
+elif version == "7.7.0":
+    assert code == "7007000"
+    title = "# ZEROCHILL 7.7: The Social Update"
+    strings = {node.attrib["name"]: node.text for node in ET.parse(
+        "app/src/main/res/values/release_7_5_1.xml").getroot()}
+    assert summary == strings["whats_new_summary"] == "Your profile. Your friends. Your rules. Share videos, control your privacy, and enjoy smoother galleries with a more reliable Smart Cache."
+    bullets = [line for line in release.splitlines() if line.startswith("- ")]
+    assert len(bullets) == 8 and all(len(line) <= 90 for line in bullets)
+    assert bundled.splitlines() == [title, "", summary, "", *bullets]
+    assert ("## " + strings["pawchive_preview_notice_title"] + "\n\n"
+            + strings["pawchive_preview_notice_body"].replace("\\'", "'") + "\n") in release
 else:
     assert version == "7.5.1" and code == "7005100"
     title = "# ZEROCHILL 7.5.1"

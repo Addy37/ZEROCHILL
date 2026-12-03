@@ -27,17 +27,30 @@ public final class SmartCacheActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final java.util.concurrent.ExecutorService io = java.util.concurrent.Executors.newSingleThreadExecutor();
     private LinearLayout cards, dashboard;
+    private LinearLayout batchCard;
+    private TextView batchStatus, coverageStatus, batchCancel, batchDetails;
+    private String displayedBatchId="";
     private View introduction;
     private boolean showingSettings;
     private TextView usage, readyCount, preparingCount, pauseAll, headline, batteryStatus;
     private SmartCacheProgressView storage;
     private TextView adaptiveTitle,adaptiveCount,adaptiveDetail;
     private SmartCacheProgressView adaptiveSlots;
+    private ScrollView dashboardScroll;
+    private LinearLayout activeSection,readySection,issueSection;
+    private final java.util.Map<String,View> activeViews=new java.util.HashMap<>(),readyViews=new java.util.HashMap<>(),issueViews=new java.util.HashMap<>();
+    private final java.util.Map<String,View> auxiliaryViews=new java.util.HashMap<>();
+    private final java.util.ArrayList<String> activeOrder=new java.util.ArrayList<>(),readyOrder=new java.util.ArrayList<>(),issueOrder=new java.util.ArrayList<>();
+    private long lastScrollAt;
+    private boolean touching,stoppingAll;
+    private TextView stopAllAction;
     private String last = "";
-    private int showReady = 6;
+    private int showReady = 6, showActive = 6;
+    private boolean showIssues;
     private boolean selecting;
     private int accent, ink, muted, surface;
-    private boolean reading;
+    private boolean reading, readingDashboard;
+    private long lastCoverageRead;
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             refresh();
@@ -47,6 +60,11 @@ public final class SmartCacheActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (state != null) {
+            showReady = state.getInt("show_ready", showReady);
+            showActive = state.getInt("show_active", showActive);
+            showIssues = state.getBoolean("show_issues");
+        }
         ZeroChillUi.applySystemBars(this);
         accent = AppearanceTheme.accent(this);
         boolean light = AppearanceTheme.isLight(this);
@@ -82,6 +100,8 @@ public final class SmartCacheActivity extends Activity {
         header.addView(gear, new LinearLayout.LayoutParams(dp(48), dp(48)));
         root.addView(header);
         ScrollView scroll = new ScrollView(this);
+        dashboardScroll=scroll;
+        scroll.setOnScrollChangeListener((v,x,y,oldX,oldY)->{if(y!=oldY)lastScrollAt=android.os.SystemClock.uptimeMillis();});
         scroll.setFillViewport(true);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout body = vertical();
@@ -110,9 +130,23 @@ public final class SmartCacheActivity extends Activity {
         LinearLayout readyStat=vertical();readyStat.addView(readyCount);readyStat.addView(text("Ready to browse",12,muted,false));
         LinearLayout preparingStat=vertical();preparingStat.addView(preparingCount);preparingStat.addView(text("Getting ready",12,muted,false));
         stats.addView(readyStat,new LinearLayout.LayoutParams(0,-2,1));stats.addView(preparingStat,new LinearLayout.LayoutParams(0,-2,1));overview.addView(stats);
+        coverageStatus=text("Checking favorites…",13,muted,false);
+        LinearLayout.LayoutParams coverageParams=new LinearLayout.LayoutParams(-1,-2);
+        coverageParams.topMargin=dp(12);overview.addView(coverageStatus,coverageParams);
+        TextView coverageAction=action("View favorite details",this::showFavoriteCoverage);
+        overview.addView(coverageAction,new LinearLayout.LayoutParams(-1,dp(48)));
         pauseAll = action("", () -> {
-            GalleryIndexWorker.setPaused(this, !SmartCachePolicy.enabled(this, SmartCachePolicy.PAUSED));
-            refresh();
+            if (io.isShutdown()) return;
+            boolean pause = !GalleryIndexWorker.paused(this);
+            pauseAll.setEnabled(false);
+            io.execute(() -> {
+                boolean saved = GalleryIndexWorker.setPaused(getApplicationContext(), pause);
+                runOnUiThread(() -> {
+                    if (isDestroyed()) return;
+                    if (!saved) Toast.makeText(this, "Could not save Smart Cache setting", Toast.LENGTH_SHORT).show();
+                    refresh();
+                });
+            });
         });
         pauseAll.setTextSize(22);
         pauseAll.setTooltipText("Pause or resume background preparation");
@@ -123,23 +157,82 @@ public final class SmartCacheActivity extends Activity {
         adaptiveTitle=text("Adaptive preparation",14,accent,true);adaptiveCount=text("",14,ink,true);
         adaptiveLine.addView(adaptiveTitle,new LinearLayout.LayoutParams(0,-2,1));adaptiveLine.addView(adaptiveCount);adaptive.addView(adaptiveLine);
         adaptiveSlots=new SmartCacheProgressView(this);LinearLayout.LayoutParams slotParams=new LinearLayout.LayoutParams(-1,dp(6));slotParams.setMargins(0,dp(7),0,dp(7));adaptive.addView(adaptiveSlots,slotParams);
-        adaptiveDetail=text("Waiting for preparation",12,muted,false);adaptive.addView(adaptiveDetail);
+        adaptiveDetail=text("Waiting for preparation",12,muted,false);adaptiveDetail.setMinLines(2);adaptive.addView(adaptiveDetail);
         LinearLayout.LayoutParams adaptiveParams=new LinearLayout.LayoutParams(-1,-2);adaptiveParams.topMargin=dp(12);overview.addView(adaptive,adaptiveParams);
+        stopAllAction=action("Stop all preparations",this::confirmStopAll);
+        stopAllAction.setTextColor(0xfff87171);
+        overview.addView(stopAllAction,new LinearLayout.LayoutParams(-1,dp(48)));
         body.addView(overview);
         introduction = buildIntroduction();
         introduction.setVisibility(View.GONE);
         body.addView(introduction);
+        TextView repair=action("Verify & repair all favorites",()->chooseGalleries(true));
+        repair.setTextSize(16);
+        repair.setContentDescription("Verify and repair all favorite creators using existing cached items");
+        GradientDrawable repairBg=new GradientDrawable();
+        repairBg.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(accent,28));
+        repairBg.setCornerRadius(dp(14));
+        repair.setBackground(new RippleDrawable(ColorStateList.valueOf(
+                androidx.core.graphics.ColorUtils.setAlphaComponent(accent,40)),repairBg,null));
+        LinearLayout.LayoutParams repairParams=new LinearLayout.LayoutParams(-1,dp(56));
+        repairParams.topMargin=dp(12);body.addView(repair,repairParams);
+        body.addView(action("More scan options",()->chooseGalleries(false)),new LinearLayout.LayoutParams(-1,dp(48)));
+        batchCard=card();
+        batchCard.setVisibility(View.GONE);
+        LinearLayout.LayoutParams batchParams=new LinearLayout.LayoutParams(-1,-2);
+        batchParams.topMargin=dp(8);body.addView(batchCard,batchParams);
+        batchStatus=text("",15,ink,true);batchStatus.setMinLines(3);batchCard.addView(batchStatus);
+        LinearLayout batchActions=horizontal();
+        batchDetails=action("Details",()->{});batchActions.addView(batchDetails,new LinearLayout.LayoutParams(0,dp(48),1));
+        batchCancel=action("Stop this scan",()->confirmStopScan(displayedBatchId));
+        batchActions.addView(batchCancel,new LinearLayout.LayoutParams(0,dp(48),1));
+        batchCard.addView(batchActions);
         cards = vertical();
+        activeSection=vertical();readySection=vertical();issueSection=vertical();
+        cards.addView(activeSection);cards.addView(readySection);cards.addView(issueSection);
         body.addView(cards);
-        TextView add = action("+  Add galleries", this::chooseGalleries);
-        add.setTextSize(16);
-        LinearLayout.LayoutParams addParams = new LinearLayout.LayoutParams(-1, dp(52));
-        addParams.topMargin = dp(16);
-        body.addView(add, addParams);
         setContentView(root);
         ViewCompat.requestApplyInsets(root);
+        if (state != null && state.getBoolean("showing_settings")) showSettings();
     }
 
+    @Override protected void onSaveInstanceState(Bundle state) {
+        state.putInt("show_ready", showReady);
+        state.putInt("show_active", showActive);
+        state.putBoolean("show_issues", showIssues);
+        state.putBoolean("showing_settings", showingSettings);
+        super.onSaveInstanceState(state);
+    }
+
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent event){
+        if(!showingSettings){
+            int action=event.getActionMasked();
+            if(action==android.view.MotionEvent.ACTION_DOWN)touching=true;
+            if(action==android.view.MotionEvent.ACTION_UP||action==android.view.MotionEvent.ACTION_CANCEL){
+                touching=false;lastScrollAt=android.os.SystemClock.uptimeMillis();
+            }
+        }
+        return super.dispatchTouchEvent(event);
+    }
+    private void confirmStopAll(){
+        if(stoppingAll||io.isShutdown())return;
+        com.google.android.material.bottomsheet.BottomSheetDialog sheet=new com.google.android.material.bottomsheet.BottomSheetDialog(this);
+        LinearLayout panel=sheetPanel(sheet,"Stop all preparations?");
+        panel.addView(text("Stops the current scan and other queued or active preparations. Smart Cache stays paused until you resume it. Existing cached items are kept.",15,muted,false));
+        addSheetButton(panel,"Keep preparing",true,accent,sheet::dismiss);
+        addSheetButton(panel,"Stop all",false,0xfff87171,()->{
+            sheet.dismiss();if(stoppingAll||io.isShutdown())return;
+            stoppingAll=true;stopAllAction.setEnabled(false);pauseAll.setEnabled(false);
+            io.execute(()->{
+                boolean stopped=GalleryIndexWorker.stopAll(getApplicationContext());
+                runOnUiThread(()->{if(!isDestroyed()){
+                    stoppingAll=false;pauseAll.setEnabled(true);stopAllAction.setEnabled(true);
+                    Toast.makeText(this,stopped?"All preparations stopped. Tap resume to start again.":"Could not stop every preparation. Try again.",Toast.LENGTH_SHORT).show();refresh();
+                }});
+            });
+        });
+        showSheet(sheet,panel);
+    }
     private View buildIntroduction() {
         LinearLayout intro = card();
         intro.addView(text("Get galleries ready", 16, ink, true));
@@ -159,7 +252,39 @@ public final class SmartCacheActivity extends Activity {
         return intro;
     }
 
-    @Override protected void onResume() { super.onResume(); updateBatteryStatus(); SmartCacheAutomation.kick(this); GalleryIndexScheduler.kick(this); ui.removeCallbacks(tick); ui.post(tick); }
+    @Override protected void onResume() { super.onResume(); updateBatteryStatus(); SmartCacheBatch.resumePending(this); SmartCacheAutomation.kick(this); GalleryIndexScheduler.kick(this); ui.removeCallbacks(tick); ui.post(tick); handleStopIntent(); }
+    @Override protected void onNewIntent(android.content.Intent intent) {
+        super.onNewIntent(intent);setIntent(intent);handleStopIntent();
+    }
+    private void handleStopIntent() {
+        String id=getIntent().getStringExtra(GalleryIndexNotifications.EXTRA_STOP_BATCH);
+        if(id==null||id.isEmpty())return;
+        getIntent().removeExtra(GalleryIndexNotifications.EXTRA_STOP_BATCH);
+        if(!io.isShutdown())io.execute(()->{
+            SmartCacheBatch.Snapshot batch=SmartCacheBatch.snapshot(getApplicationContext());
+            if(batch!=null&&id.equals(batch.id)&&!batch.stopped&&batch.pending+batch.running>0)
+                runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())confirmStopScan(id);});
+        });
+    }
+    private void confirmStopScan(String id) {
+        if(id==null||id.isEmpty())return;
+        com.google.android.material.bottomsheet.BottomSheetDialog sheet=new com.google.android.material.bottomsheet.BottomSheetDialog(this);
+        LinearLayout panel=sheetPanel(sheet,"Stop this scan?");
+        SmartCacheMascotView mascot=new SmartCacheMascotView(this);
+        LinearLayout.LayoutParams mascotParams=new LinearLayout.LayoutParams(dp(56),dp(56));
+        mascotParams.gravity=Gravity.CENTER_HORIZONTAL;mascotParams.setMargins(0,dp(8),0,dp(8));
+        panel.addView(mascot,mascotParams);
+        panel.addView(text("Your cached items stay available. Other preparations will continue normally.",15,muted,false));
+        addSheetButton(panel,"Keep scanning",true,accent,sheet::dismiss);
+        addSheetButton(panel,"Stop scan",false,0xfff87171,()->{
+            sheet.dismiss();
+            if(!io.isShutdown())io.execute(()->{
+                SmartCacheBatch.cancel(getApplicationContext(),id);
+                runOnUiThread(this::refresh);
+            });
+        });
+        showSheet(sheet,panel);
+    }
     @Override protected void onPause() { ui.removeCallbacks(tick); super.onPause(); }
     @Override protected void onDestroy() { io.shutdownNow(); super.onDestroy(); }
 
@@ -224,6 +349,7 @@ public final class SmartCacheActivity extends Activity {
             prefs.edit().putBoolean("automatic_cleanup",v).apply();if(v)io.execute(()->GalleryIndexWorker.cleanupIfIdle(getApplicationContext()));
         });
         setContentView(root);ViewCompat.requestApplyInsets(root);
+        ZeroChillMotion.staggerChildren(body, 0);
     }
 
     private void updateBatteryStatus(){
@@ -259,101 +385,247 @@ public final class SmartCacheActivity extends Activity {
         group.addView(toggle,new LinearLayout.LayoutParams(-1,dp(48)));
     }
     private void closeSettings(){
-        showingSettings=false;batteryStatus=null;setContentView(dashboard);ViewCompat.requestApplyInsets(dashboard);last="";refresh();
+        showingSettings=false;touching=false;batteryStatus=null;setContentView(dashboard);ViewCompat.requestApplyInsets(dashboard);last="";refresh();
     }
     @Override public void onBackPressed(){if(showingSettings)closeSettings();else super.onBackPressed();}
 
-    private void chooseGalleries() {
-        if (selecting || io.isShutdown()) return;
-        selecting = true;
-        io.execute(() -> {
-            ArrayList<CreatorGallerySpec> options = new ArrayList<>();
-            java.util.HashSet<String> seen = new java.util.HashSet<>();
+    private void showFavoriteCoverage() {
+        if(io.isShutdown())return;
+        io.execute(()->{
+            ArrayList<String> lines=new ArrayList<>();
             try {
-                for (CreatorCatalog.FavoriteGroup group : CreatorCatalog.favoriteGroups(this)) {
-                    CreatorGallerySpec spec = CreatorGallerySpec.from(group);
-                    if (!OnlyFapCreatorResults.unresolved(spec.item) && seen.add(spec.sessionKey)
-                            && (GalleryIndexWorker.record(this,spec.sessionKey)==null
-                            || GalleryIndexWorker.automationPaused(GalleryIndexWorker.record(this,spec.sessionKey)))) options.add(spec);
+                ArrayList<JSONObject> records=GalleryIndexWorker.records(getApplicationContext());
+                java.util.HashMap<String,JSONObject> byKey=new java.util.HashMap<>();
+                for(JSONObject record:records)byKey.put(record.optString("key"),record);
+                long now=System.currentTimeMillis();
+                for(CreatorCatalog.FavoriteGroup group:CreatorCatalog.favoriteGroups(getApplicationContext())) {
+                    CreatorGallerySpec spec=CreatorGallerySpec.from(group);
+                    String key=GalleryIndexWorker.resolvedKey(spec.sessionKey,spec.profileHint,spec.cacheKey,spec.seedUrls,records);
+                    JSONObject task = byKey.get(key);
+                    String state = SmartCachePresentation.coverage(this, spec, key, task, now);
+                    String reason = SmartCachePresentation.coverageReason(this, spec, task, state, now);
+                    lines.add(spec.item.title + "\n" + SmartCachePresentation.coverageLabel(state) + (reason.isEmpty() ? "" : " · " + reason));
                 }
-            } catch (RuntimeException ignored) {}
-            runOnUiThread(() -> {
-                selecting = false;
-                if (isFinishing() || isDestroyed()) return;
+            }catch(RuntimeException ignored){}
+            runOnUiThread(()->{
+                if(isFinishing()||isDestroyed())return;
+                android.widget.ListView list=new android.widget.ListView(this);
+                list.setAdapter(new android.widget.ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,
+                        lines.isEmpty()?java.util.Collections.singletonList("No favorite creators yet"):lines) {
+                    @Override public View getView(int position,View convertView,android.view.ViewGroup parent) {
+                        TextView row=(TextView)super.getView(position,convertView,parent);
+                        row.setTextColor(ink);row.setTextSize(14);
+                        row.setPadding(dp(16),dp(10),dp(16),dp(10));
+                        row.setSingleLine(false);
+                        return row;
+                    }
+                });
+                list.setDividerHeight(dp(1));
                 com.google.android.material.bottomsheet.BottomSheetDialog sheet=new com.google.android.material.bottomsheet.BottomSheetDialog(this);
-                LinearLayout panel=sheetPanel(sheet,"Add galleries");
-                if(options.isEmpty()){
-                    panel.addView(text("Open any creator gallery and tap Prepare gallery, or save creators to your favorites.",14,muted,false));
-                    panel.addView(action("Favorite creators",()->{sheet.dismiss();startActivity(new android.content.Intent(this,CreatorsActivity.class));}),new LinearLayout.LayoutParams(-1,dp(48)));
+                LinearLayout panel=sheetPanel(sheet,"Favorite preparation");
+                panel.addView(text("See what is ready and what may need another check.",13,muted,false));
+                panel.addView(list,new LinearLayout.LayoutParams(-1,Math.max(dp(100),getResources().getDisplayMetrics().heightPixels/3)));
+                addSheetButton(panel,"Done",true,accent,sheet::dismiss);
+                showSheet(sheet,panel);
+            });
+        });
+    }
+
+    private void chooseGalleries(boolean repairFavorites) {
+        if(selecting||stoppingAll||io.isShutdown())return;
+        selecting=true;
+        io.execute(()->{
+            ArrayList<SmartCacheBatch.Target> favorites=new ArrayList<>(),cached=new ArrayList<>();
+            try {
+                ArrayList<JSONObject> cachedRecords=GalleryIndexWorker.records(getApplicationContext());
+                for(CreatorCatalog.FavoriteGroup group:CreatorCatalog.favoriteGroups(getApplicationContext())) {
+                    CreatorGallerySpec spec=CreatorGallerySpec.from(group);
+                    favorites.add(new SmartCacheBatch.Target(spec, GalleryIndexWorker.resolvedKey(spec.sessionKey,spec.profileHint,spec.cacheKey,spec.seedUrls,cachedRecords)));
+                }
+                for(JSONObject task:cachedRecords) cached.add(new SmartCacheBatch.Target(task));
+            }catch(RuntimeException ignored){}
+            ArrayList<SmartCacheBatch.Target> all=new ArrayList<>(favorites);all.addAll(cached);
+            ArrayList<SmartCacheBatch.Target> choices=SmartCacheBatch.dedup(all);
+            ArrayList<SmartCacheBatch.Target> favoriteChoices=SmartCacheBatch.dedup(favorites);
+            ArrayList<SmartCacheBatch.Target> cachedChoices=SmartCacheBatch.dedup(cached);
+            runOnUiThread(()->{
+                selecting=false;if(isFinishing()||isDestroyed())return;
+                if(repairFavorites) {
+                    if(favoriteChoices.isEmpty()) {
+                        Toast.makeText(this,"No favorite creators to prepare",Toast.LENGTH_SHORT).show();
+                    } else {
+                        startBatch(SmartCacheBatch.Mode.VERIFY,favoriteChoices);
+                    }
+                    return;
+                }
+                com.google.android.material.bottomsheet.BottomSheetDialog sheet=new com.google.android.material.bottomsheet.BottomSheetDialog(this);
+                LinearLayout panel=sheetPanel(sheet,"Who should Smart Cache check?");
+                panel.addView(text("Pick a group or choose individual creators.",13,muted,false));
+                if(choices.isEmpty()) {
+                    panel.addView(text("Save favorite creators or prepare a gallery to get started.",14,muted,false));
                     showSheet(sheet,panel);return;
                 }
-                boolean[] chosen=new boolean[options.size()];
-                panel.addView(action("Prepare all favorites ("+options.size()+")",()->{
-                    java.util.Arrays.fill(chosen,true);sheet.dismiss();prepareChosen(options,chosen);
+                if(!favoriteChoices.isEmpty())panel.addView(action("All favorites ("+favoriteChoices.size()+")",()->{
+                    sheet.dismiss();chooseBatchMode(favoriteChoices);
                 }),new LinearLayout.LayoutParams(-1,dp(48)));
-                panel.addView(text("Or choose individual creators",13,muted,false));
-                ScrollView scroll=new ScrollView(this);
-                LinearLayout list=vertical();scroll.addView(list);
-                panel.addView(scroll,new LinearLayout.LayoutParams(-1,Math.min(dp(options.size()*48),Math.max(dp(96),getResources().getDisplayMetrics().heightPixels/3))));
-                for(int x=0;x<options.size();x++){
-                    final int index=x;
-                    android.widget.CheckBox box=new android.widget.CheckBox(this);
-                    box.setText(options.get(x).item.title);box.setTextColor(ink);box.setButtonTintList(ColorStateList.valueOf(accent));
-                    box.setOnCheckedChangeListener((button,checked)->chosen[index]=checked);
-                    list.addView(box,new LinearLayout.LayoutParams(-1,dp(48)));
-                }
-                panel.addView(action("Prepare selected",()->{
-                    boolean selected=false;for(boolean checked:chosen)selected|=checked;
-                    if(!selected)return;
+                if(!cachedChoices.isEmpty())panel.addView(action("All cached galleries ("+cachedChoices.size()+")",()->{
+                    sheet.dismiss();chooseBatchMode(cachedChoices);
+                }),new LinearLayout.LayoutParams(-1,dp(48)));
+                panel.addView(action("All creators ("+choices.size()+")",()->{
+                    sheet.dismiss();chooseBatchMode(choices);
+                }),new LinearLayout.LayoutParams(-1,dp(48)));
+                panel.addView(action("Select creators",()->{
                     sheet.dismiss();
-                    prepareChosen(options,chosen);
+                    showCreatorPicker(choices);
                 }),new LinearLayout.LayoutParams(-1,dp(48)));
                 showSheet(sheet,panel);
             });
         });
     }
 
-    private void prepareChosen(ArrayList<CreatorGallerySpec> options,boolean[] chosen){
+    private void showCreatorPicker(ArrayList<SmartCacheBatch.Target> choices) {
+        com.google.android.material.bottomsheet.BottomSheetDialog sheet=new com.google.android.material.bottomsheet.BottomSheetDialog(this);
+        LinearLayout panel=sheetPanel(sheet,"Select creators");
+        String[] names=new String[choices.size()];
+        boolean[] selected=new boolean[choices.size()];
+        for(int x=0;x<choices.size();x++)names[x]=choices.get(x).title;
+        android.widget.ListView list=new android.widget.ListView(this);
+        list.setChoiceMode(android.widget.ListView.CHOICE_MODE_MULTIPLE);
+        list.setAdapter(new android.widget.ArrayAdapter<String>(this,android.R.layout.simple_list_item_multiple_choice,names) {
+            @Override public View getView(int position,View convertView,android.view.ViewGroup parent) {
+                android.widget.CheckedTextView row=(android.widget.CheckedTextView)super.getView(position,convertView,parent);
+                row.setTextColor(ink);row.setTextSize(15);
+                row.setCheckMarkTintList(ColorStateList.valueOf(accent));
+                return row;
+            }
+        });
+        TextView count=text("0 selected",13,muted,false);panel.addView(count);
+        panel.addView(list,new LinearLayout.LayoutParams(-1,Math.max(dp(100),getResources().getDisplayMetrics().heightPixels/3)));
+        TextView next=addSheetButton(panel,"Continue",true,accent,()->{
+            ArrayList<SmartCacheBatch.Target> targets=new ArrayList<>();
+            for(int x=0;x<selected.length;x++)if(selected[x])targets.add(choices.get(x));
+            if(!targets.isEmpty()){sheet.dismiss();chooseBatchMode(targets);}
+        });
+        next.setEnabled(false);next.setAlpha(.5f);
+        list.setOnItemClickListener((parent,view,position,id)->{
+            selected[position]=list.isItemChecked(position);
+            int chosen=0;for(boolean checked:selected)if(checked)chosen++;
+            count.setText(chosen+" selected");next.setEnabled(chosen>0);next.setAlpha(chosen>0?1f:.5f);
+        });
+        addSheetButton(panel,"Cancel",false,muted,sheet::dismiss);
+        showSheet(sheet,panel);
+    }
+
+    private void chooseBatchMode(ArrayList<SmartCacheBatch.Target> targets) {
+        com.google.android.material.bottomsheet.BottomSheetDialog sheet=new com.google.android.material.bottomsheet.BottomSheetDialog(this);
+        LinearLayout panel=sheetPanel(sheet,"Check "+targets.size()+" galleries");
+        panel.addView(text("Your existing cached items stay. Your connection, battery and storage settings still apply.",13,muted,false));
+        for(SmartCacheBatch.Mode mode:SmartCacheBatch.Mode.values()) {
+            String title=mode==SmartCacheBatch.Mode.CHECK?"Check for new content":mode==SmartCacheBatch.Mode.VERIFY?"Verify and repair":"Deep rescan";
+            String description=mode==SmartCacheBatch.Mode.CHECK?"Look for new items and keep what is already cached."
+                    :mode==SmartCacheBatch.Mode.VERIFY?"Check saved previews, fix missing or damaged artwork, and prepare missing galleries."
+                    :"Search the sources more thoroughly. May take longer.";
+            boolean recommended=mode==SmartCacheBatch.Mode.VERIFY;
+            LinearLayout option=vertical();option.setPadding(dp(14),dp(12),dp(14),dp(12));
+            GradientDrawable bg=new GradientDrawable();bg.setColor(recommended?androidx.core.graphics.ColorUtils.setAlphaComponent(accent,22):surface);
+            bg.setCornerRadius(dp(16));bg.setStroke(dp(1),recommended?accent:AppearanceTheme.outline(this));
+            option.setBackground(new RippleDrawable(ColorStateList.valueOf(androidx.core.graphics.ColorUtils.setAlphaComponent(accent,35)),bg,null));
+            LinearLayout heading=horizontal();heading.setGravity(Gravity.CENTER_VERTICAL);
+            heading.addView(text(title,16,recommended?accent:ink,true),new LinearLayout.LayoutParams(0,-2,1));
+            heading.addView(text("›",22,muted,false));option.addView(heading);
+            option.addView(text(description,13,muted,false));
+            option.setContentDescription(title+". "+description);option.setFocusable(true);
+            option.setOnClickListener(v->{sheet.dismiss();startBatch(mode,targets);});
+            ZeroChillMotion.installPressFeedback(option);
+            LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.topMargin=dp(10);panel.addView(option,params);
+        }
+        showSheet(sheet,panel);
+    }
+
+    private void startBatch(SmartCacheBatch.Mode mode,ArrayList<SmartCacheBatch.Target> targets) {
         if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},9423);
+        if(io.isShutdown()||stoppingAll)return;
         io.execute(()->{
-            int queued=0,requested=0;
-            for(int x=0;x<chosen.length;x++)if(chosen[x]){
-                requested++;if(GalleryIndexWorker.prepareFavorite(getApplicationContext(),options.get(x)))queued++;
-            }
-            final String message=queued+" of "+requested+" galleries queued";
-            runOnUiThread(()->{if(!isDestroyed()){Toast.makeText(this,message,Toast.LENGTH_SHORT).show();refresh();}});
+            boolean started=SmartCacheBatch.start(getApplicationContext(),mode,targets);
+            if(started)SmartCacheBatch.submitPending(getApplicationContext());
+            runOnUiThread(()->{if(!isDestroyed()){
+                Toast.makeText(this,started?"Scan started":"Finish or stop the current scan first",Toast.LENGTH_SHORT).show();refresh();
+            }});
         });
     }
 
     private void refresh() {
         if(showingSettings)return;
         boolean paused = SmartCachePolicy.enabled(this, SmartCachePolicy.PAUSED);
-        headline.setText(paused ? "Smart Cache paused" : "Smart Cache active");
+        headline.setText(paused ? "Smart Cache paused" : "Smart Cache");
         pauseAll.setText(paused ? "▶" : "Ⅱ");
+        pauseAll.setEnabled(!stoppingAll);
         pauseAll.setContentDescription(paused ? "Resume Smart Cache" : "Pause Smart Cache");
         if (!reading && !io.isShutdown()) {
             reading = true;
+            boolean scanCoverage=System.currentTimeMillis()-lastCoverageRead>=15000;
+            if(scanCoverage)lastCoverageRead=System.currentTimeMillis();
             io.execute(() -> {
                 long used = SmartCacheStorage.used(this), cap = SmartCacheStorage.limit(this);
+                int favoriteTotal=0,covered=0;
+                if(scanCoverage)try {
+                    ArrayList<JSONObject> coverageRecords=GalleryIndexWorker.records(getApplicationContext());
+                    java.util.HashMap<String,JSONObject> byKey=new java.util.HashMap<>();
+                    for(JSONObject record:coverageRecords)byKey.put(record.optString("key"),record);
+                    for(CreatorCatalog.FavoriteGroup group:CreatorCatalog.favoriteGroups(getApplicationContext())) {
+                        CreatorGallerySpec spec=CreatorGallerySpec.from(group);
+                        String resolved=GalleryIndexWorker.resolvedKey(spec.sessionKey,spec.profileHint,spec.cacheKey,spec.seedUrls,coverageRecords);
+                        favoriteTotal++;
+                        JSONObject record=byKey.get(resolved);
+                        String coverage=SmartCachePresentation.coverage(this,spec,resolved,record,System.currentTimeMillis());
+                        if("Fully prepared".equals(coverage))covered++;
+                     }
+                }catch(RuntimeException ignored){}
+                final int totalFavorites=favoriteTotal, readyFavorites=covered;
                 GalleryIndexWorker.creatorLimit(getApplicationContext());
                 runOnUiThread(() -> {
                     reading = false;
                     if (isDestroyed()) return;
+                    if(scanCoverage)coverageStatus.setText(SmartCachePresentation.favoriteSummary(readyFavorites,totalFavorites));
                     usage.setText(formatBytes(used) + " used" + (cap == 0 ? " · Unlimited" : " · " + formatBytes(cap) + " limit"));
                     storage.setVisibility(cap==0?View.GONE:View.VISIBLE);
                     storage.setProgress(cap == 0 ? 0f : Math.min(1f, used / (float) cap), false);
                 });
             });
         }
-        ArrayList<JSONObject> tasks = GalleryIndexWorker.records(this);
+        if(readingDashboard||io.isShutdown())return;
+        readingDashboard=true;
+        io.execute(()->{
+            SmartCacheBatch.Snapshot batch=SmartCacheBatch.snapshot(getApplicationContext());
+            ArrayList<JSONObject> tasks=GalleryIndexWorker.records(getApplicationContext());
+            runOnUiThread(()->{
+                readingDashboard=false;
+                if(isDestroyed()||showingSettings)return;
+                renderDashboard(batch,tasks,SmartCachePolicy.enabled(this,SmartCachePolicy.PAUSED));
+            });
+        });
+    }
+
+    private void renderDashboard(SmartCacheBatch.Snapshot batch,ArrayList<JSONObject> tasks,boolean paused) {
+        displayedBatchId=batch==null?"":batch.id;
+        batchCard.setVisibility(batch==null?View.GONE:View.VISIBLE);
+        if(batch!=null) {
+            int remaining=batch.pending+batch.running;
+            String mode=batch.mode==SmartCacheBatch.Mode.CHECK?"Check for new content"
+                    :batch.mode==SmartCacheBatch.Mode.VERIFY?"Verify and repair":"Deep rescan";
+            String summary=SmartCachePresentation.batchSummary(batch.stopped,paused,remaining,batch.done,batch.total);
+            setTextIfChanged(batchStatus, mode + "\n" + summary);
+            batchCancel.setVisibility(remaining>0&&!batch.stopped?View.VISIBLE:View.GONE);
+            batchDetails.setOnClickListener(v->showScanDetails(batch,mode));
+        }
         introduction.setVisibility(SmartCacheGuide.offerDashboardIntro(this, !tasks.isEmpty()) ? View.VISIBLE : View.GONE);
         tasks.sort((a,b) -> {
             int order = Boolean.compare(b.optBoolean("pinned"), a.optBoolean("pinned"));
             return order != 0 ? order : Long.compare(b.optLong("lastAccess", b.optLong("created")), a.optLong("lastAccess", a.optLong("created")));
         });
         ArrayList<JSONObject> active = new ArrayList<>(), ready = new ArrayList<>(), other = new ArrayList<>();
-        StringBuilder version = new StringBuilder().append(showReady);
+        StringBuilder version = new StringBuilder().append(showReady).append(':').append(showActive).append(':').append(showIssues);
         for (JSONObject task : tasks) {
             String status = task.optString("status");
             if (GalleryIndexWorker.active(task)) active.add(task);
@@ -365,7 +637,9 @@ public final class SmartCacheActivity extends Activity {
                     .append(':').append(task.optBoolean("pinned")).append(':').append(task.optInt("newItems"))
                     .append(':').append(GalleryIndexWorker.active(task)?0:task.optInt("items"));
         }
-        readyCount.setText(String.valueOf(ready.size()));preparingCount.setText(String.valueOf(active.size()));
+        setTextIfChanged(readyCount,String.valueOf(ready.size()));setTextIfChanged(preparingCount,String.valueOf(active.size()));
+        boolean stoppable=!active.isEmpty()||(batch!=null&&!batch.stopped&&batch.pending+batch.running>0);
+        stopAllAction.setEnabled(stoppable&&!stoppingAll);stopAllAction.setAlpha(stoppable?1f:.45f);
         SmartCacheAdaptive.Status adaptive=SmartCacheAdaptive.status();
         int running = GalleryIndexWorker.runningCount();
         String waiting = "";
@@ -377,103 +651,211 @@ public final class SmartCacheActivity extends Activity {
             }
         }
         adaptiveTitle.setText(adaptive.title);
-        adaptiveCount.setText(adaptive.limit>0?running+" / "+adaptive.limit:running+" active");
+        int activeWork = 0;
+        for (JSONObject task : active) if (GalleryIndexWorker.claimed(task)) activeWork++;
+        adaptiveCount.setText(running + " running · " + Math.max(0, active.size() - activeWork) + " queued");
         adaptiveSlots.setProgress(adaptive.limit>0?Math.min(1f,running/(float)adaptive.limit):0f,false);
-        adaptiveDetail.setText(paused?"Preparation paused":active.isEmpty()?"No galleries currently preparing":
-                running==0&&!waiting.isEmpty()?waiting:adaptive.detail);
-        if (last.equals(version.toString())) return;
-        last = version.toString();
-        cards.removeAllViews();
-        if (!active.isEmpty()) {
-            section("Getting ready",active.size()+" galleries");
-            for (JSONObject task : active) addActive(task);
+        String detail = paused?"Preparation paused":active.isEmpty()?"No galleries currently preparing":
+                running==0&&!waiting.isEmpty()?waiting:adaptive.detail;
+        setTextIfChanged(adaptiveDetail, detail);
+        if(last.equals(version.toString()))return;
+        // Do not move structural rows under a finger or during a fling.
+        if(!last.isEmpty()&&(touching||android.os.SystemClock.uptimeMillis()-lastScrollAt<700))return;
+        last=version.toString();
+        View anchor=visibleAnchor();
+        int anchorTop=anchor==null?0:scrollTop(anchor);
+        long scrollStamp=lastScrollAt;
+        stableOrder(active,activeOrder);stableOrder(ready,readyOrder);stableOrder(other,issueOrder);
+        renderActiveSection(active);
+        renderReadySection(ready);
+        renderIssueSection(other);
+        if(anchor!=null&&anchor.isAttachedToWindow()){
+            android.view.ViewTreeObserver observer=dashboardScroll.getViewTreeObserver();
+            observer.addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener(){
+                @Override public boolean onPreDraw(){
+                    if(dashboardScroll.getViewTreeObserver().isAlive())dashboardScroll.getViewTreeObserver().removeOnPreDrawListener(this);
+                    if(anchor.isAttachedToWindow()&&!touching&&scrollStamp==lastScrollAt){
+                        int delta=scrollTop(anchor)-anchorTop;
+                        if(delta!=0)dashboardScroll.scrollTo(0,dashboardScroll.getScrollY()+delta);
+                    }
+                    return true;
+                }
+            });
         }
-        section("Ready to browse",ready.size()>showReady?"See all":"",()->{showReady=ready.size();refresh();});
-        if (ready.isEmpty()) {
-            LinearLayout empty = card();
-            empty.addView(text("Nothing ready yet", 16, ink, true));
-            empty.addView(text("Tap Prepare gallery on a creator, or add your favorites below.", 14, muted, false));
-            cards.addView(empty);
-        } else {
-            LinearLayout row = null;
-            int shown = Math.min(showReady, ready.size());
-            for (int i = 0; i < shown; i++) {
-                if (i % 3 == 0) { row = horizontal(); cards.addView(row, new LinearLayout.LayoutParams(-1, -2)); }
-                JSONObject task = ready.get(i);
-                LinearLayout tile = readyTile(task);
-                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
-                params.setMargins(dp(3), dp(3), dp(3), dp(5));
-                row.addView(tile, params);
+    }
+    private void stableOrder(ArrayList<JSONObject> list,ArrayList<String> prior){
+        java.util.ArrayList<String> keys=new java.util.ArrayList<>();
+        java.util.HashMap<String,JSONObject> byKey=new java.util.HashMap<>();
+        for(JSONObject task:list){String key=task.optString("key");keys.add(key);byKey.put(key,task);}
+        java.util.ArrayList<String> ordered=SmartCacheDashboardOrder.retain(prior,keys);
+        prior.clear();prior.addAll(ordered);
+        list.clear();for(String key:ordered)list.add(byKey.get(key));
+    }
+    private int scrollTop(View v){
+        android.graphics.Rect rect=new android.graphics.Rect(0,0,v.getWidth(),v.getHeight());
+        dashboardScroll.offsetDescendantRectToMyCoords(v,rect);return rect.top;
+    }
+    private View visibleAnchor(){
+        if(dashboardScroll==null)return null;
+        int y=dashboardScroll.getScrollY();if(y<scrollTop(cards))return null;View best=null;int bestTop=Integer.MAX_VALUE;
+        for(java.util.Map<String,View> views:java.util.Arrays.asList(activeViews,readyViews,issueViews)){
+            for(View v:views.values())if(v.isAttachedToWindow()&&v.getHeight()>0){
+                int top=scrollTop(v);
+                if(top+v.getHeight()>y&&top<bestTop){best=v;bestTop=top;}
             }
-            if (row != null) for (int i = shown % 3; i != 0 && i < 3; i++)
-                row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
-            if (shown < ready.size()) cards.addView(action("Show more", () -> { showReady += 12; refresh(); }), new LinearLayout.LayoutParams(-1, dp(44)));
         }
-        if (!other.isEmpty()) {
-            section("Try again");
-            for (JSONObject task : other) addActive(task);
+        return best;
+    }
+    private void reconcile(LinearLayout parent,java.util.List<View> desired){
+        java.util.HashSet<View> keep=new java.util.HashSet<>(desired);
+        for(int x=parent.getChildCount()-1;x>=0;x--)if(!keep.contains(parent.getChildAt(x)))parent.removeViewAt(x);
+        for(int x=0;x<desired.size();x++){
+            View view=desired.get(x);
+            if(x<parent.getChildCount()&&parent.getChildAt(x)==view)continue;
+            if(view.getParent() instanceof android.view.ViewGroup)((android.view.ViewGroup)view.getParent()).removeView(view);
+            parent.addView(view,x);
         }
     }
-
-    private void section(String title){section(title,"",null);}
-    private void section(String title,String trailing){section(title,trailing,null);}
-    private void section(String title,String trailing,Runnable click){
-        LinearLayout row=horizontal();row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(0,dp(12),0,dp(3));
-        row.addView(text(title,19,ink,true),new LinearLayout.LayoutParams(0,-2,1));
-        if(!trailing.isEmpty()){
-            TextView end=click==null?text(trailing,12,muted,false):action(trailing,click);
-            row.addView(end,new LinearLayout.LayoutParams(-2,click==null?-2:dp(44)));
-        }
-        cards.addView(row);
+    private void setTextIfChanged(TextView view,String value){
+        if(!value.contentEquals(view.getText()))view.setText(value);
     }
-
-    private void addActive(JSONObject task) {
+    private View sectionView(String key,String title,String trailing,Runnable click){
+        LinearLayout row=(LinearLayout)auxiliaryViews.get(key);
+        if(row==null){
+            row=horizontal();row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(0,dp(12),0,dp(3));
+            row.addView(text(title,19,ink,true),new LinearLayout.LayoutParams(0,-2,1));
+            TextView end=action("",()->{});end.setTextSize(12);
+            row.addView(end,new LinearLayout.LayoutParams(-2,dp(48)));
+            auxiliaryViews.put(key,row);
+        }
+        TextView end=(TextView)row.getChildAt(1);
+        setTextIfChanged(end,trailing);end.setTextColor(click==null?muted:accent);end.setVisibility(trailing.isEmpty()?View.INVISIBLE:View.VISIBLE);
+        end.setClickable(click!=null);end.setFocusable(click!=null);
+        end.setOnClickListener(click==null?null:v->click.run());end.setClickable(click!=null);
+        return row;
+    }
+    private View moreView(String key,String label,Runnable click){
+        TextView view=(TextView)auxiliaryViews.get(key);
+        if(view==null){view=action(label,click);view.setLayoutParams(new LinearLayout.LayoutParams(-1,dp(48)));auxiliaryViews.put(key,view);}
+        setTextIfChanged(view,label);view.setOnClickListener(v->click.run());return view;
+    }
+    private void renderActiveSection(ArrayList<JSONObject> active){
+        ArrayList<View> desired=new ArrayList<>();
+        java.util.HashSet<String> shown=new java.util.HashSet<>();
+        if(!active.isEmpty()){
+            desired.add(sectionView("activeHeader","Getting ready",active.size()+" galleries",null));
+            for(int x=0;x<Math.min(showActive,active.size());x++){
+                JSONObject task=active.get(x);String key=task.optString("key");shown.add(key);
+                View view=activeViews.get(key);if(view==null){view=activeTile(task,true);activeViews.put(key,view);}
+                desired.add(view);
+            }
+            if(active.size()>showActive)desired.add(moreView("activeMore","Show more ("+(active.size()-showActive)+")",()->{showActive+=12;last="";refresh();}));
+        }
+        reconcile(activeSection,desired);activeViews.keySet().retainAll(shown);
+    }
+    private void renderReadySection(ArrayList<JSONObject> ready){
+        ArrayList<View> desired=new ArrayList<>();
+        java.util.HashSet<String> shown=new java.util.HashSet<>();
+        desired.add(sectionView("readyHeader","Ready to browse",ready.size()>showReady?"See all":"",ready.size()>showReady?()->{showReady=ready.size();last="";refresh();}:null));
+        if(ready.isEmpty()){
+            View empty=auxiliaryViews.get("readyEmpty");
+            if(empty==null){LinearLayout card=card();card.addView(text("Nothing ready yet",16,ink,true));card.addView(text("Tap Prepare gallery on a creator, or verify your favorites above.",14,muted,false));empty=card;auxiliaryViews.put("readyEmpty",empty);}
+            desired.add(empty);
+        }else{
+            int limit=Math.min(showReady,ready.size());
+            for(int offset=0;offset<limit;offset+=3){
+                String rowKey="readyRow"+(offset/3);
+                LinearLayout row=(LinearLayout)auxiliaryViews.get(rowKey);
+                if(row==null){row=horizontal();row.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));auxiliaryViews.put(rowKey,row);}
+                ArrayList<View> tiles=new ArrayList<>();
+                for(int col=0;col<3;col++){
+                    int idx=offset+col;
+                    if(idx<limit){
+                        JSONObject task=ready.get(idx);String key=task.optString("key");shown.add(key);
+                        View tile=readyViews.get(key);
+                        if(tile==null){
+                            tile=readyTile(task);
+                            LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,-2,1);params.setMargins(dp(3),dp(3),dp(3),dp(5));tile.setLayoutParams(params);
+                            readyViews.put(key,tile);
+                        }
+                        TextView state=tile.findViewWithTag("readyState");
+                        if(state!=null)setTextIfChanged(state,readyLabel(task));
+                        tiles.add(tile);
+                    }else{
+                        String placeholder=rowKey+"empty"+col;
+                        View space=auxiliaryViews.get(placeholder);
+                        if(space==null){space=new View(this);space.setLayoutParams(new LinearLayout.LayoutParams(0,1,1));auxiliaryViews.put(placeholder,space);}
+                        tiles.add(space);
+                    }
+                }
+                reconcile(row,tiles);desired.add(row);
+            }
+            if(limit<ready.size())desired.add(moreView("readyMore","Show more",()->{showReady+=12;last="";refresh();}));
+        }
+        reconcile(readySection,desired);
+        readyViews.keySet().retainAll(shown);
+        // Detached rows must not hold stale tiles or artwork after a scan.
+        java.util.Iterator<java.util.Map.Entry<String,View>> it=auxiliaryViews.entrySet().iterator();
+        while(it.hasNext()){
+            java.util.Map.Entry<String,View> entry=it.next();
+            if(entry.getKey().startsWith("readyRow")&&entry.getValue() instanceof LinearLayout&&!desired.contains(entry.getValue())){
+                ((LinearLayout)entry.getValue()).removeAllViews();it.remove();
+            }
+        }
+    }
+    private void renderIssueSection(ArrayList<JSONObject> other){
+        ArrayList<View> desired=new ArrayList<>();java.util.HashSet<String> shown=new java.util.HashSet<>();
+        if(!other.isEmpty()){
+            desired.add(sectionView("issueHeader","Preparation details",showIssues?"Hide":"Show "+other.size(),()->{showIssues=!showIssues;last="";refresh();}));
+            if(showIssues){
+                boolean failed=false;for(JSONObject task:other)if(GalleryIndexWorker.failedEntry(task)){failed=true;break;}
+                if(failed)desired.add(moreView("manageIssues","Manage unfinished jobs",this::manageFailed));
+                for(JSONObject task:other){
+                    String key=task.optString("key");shown.add(key);View view=issueViews.get(key);
+                    if(view==null){view=activeTile(task,false);issueViews.put(key,view);}
+                    TextView state=view.findViewWithTag("issueState");if(state!=null)setTextIfChanged(state,GalleryIndexWorker.displayStatus(this,task));
+                    desired.add(view);
+                }
+            }
+        }
+        reconcile(issueSection,desired);issueViews.keySet().retainAll(shown);
+    }
+    private View activeTile(JSONObject task,boolean preparing) {
         LinearLayout tile=vertical();
-        tile.setPadding(0,dp(7),0,dp(7));
-        cards.addView(tile,new LinearLayout.LayoutParams(-1,-2));
-        LinearLayout row = horizontal();
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        android.widget.ImageView avatar = avatar(task, true);
-        row.addView(avatar, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        LinearLayout copy = vertical();
-        copy.setPadding(dp(12), 0, dp(4), 0);
-        TextView name = text(task.optString("title", "Gallery"), 16, ink, true);
-        name.setMaxLines(2);
-        copy.addView(name);
-        if (GalleryIndexWorker.active(task)) {
-            SmartCacheIndicator indicator = new SmartCacheIndicator(this);
-            copy.addView(indicator, new LinearLayout.LayoutParams(-1, -2));
-            indicator.bind(task.optString("key"));
-        } else copy.addView(text(GalleryIndexWorker.displayStatus(this, task), 13, muted, false));
-        row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView more = action("⋮", () -> taskMenu(task.optString("key")));
-        more.setTextSize(22);more.setTextColor(muted);
-        more.setContentDescription("Gallery options");
-        row.addView(more, new LinearLayout.LayoutParams(dp(44), dp(48)));
-        tile.addView(row);
+        tile.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));
+        tile.setPadding(0,dp(7),0,0);
+        LinearLayout row=horizontal();row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(avatar(task,true),new LinearLayout.LayoutParams(dp(48),dp(48)));
+        LinearLayout copy=vertical();copy.setPadding(dp(12),0,dp(4),dp(7));
+        TextView name=text(task.optString("title","Gallery"),16,ink,true);name.setMaxLines(2);copy.addView(name);
+        if(preparing){
+            SmartCacheIndicator indicator=new SmartCacheIndicator(this);
+            indicator.setDashboardStable();indicator.showFeedback();
+            copy.addView(indicator,new LinearLayout.LayoutParams(-1,-2));indicator.bind(task.optString("key"));
+        }else{
+            TextView state=text(GalleryIndexWorker.displayStatus(this,task),13,muted,false);state.setTag("issueState");copy.addView(state);
+        }
+        row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
+        TextView more=action("⋮",()->taskMenu(task.optString("key")));more.setTextSize(22);more.setTextColor(muted);
+        more.setContentDescription("Gallery options");row.addView(more,new LinearLayout.LayoutParams(dp(48),dp(48)));tile.addView(row);
         View rule=new View(this);rule.setBackgroundColor(androidx.core.graphics.ColorUtils.setAlphaComponent(muted,32));
-        LinearLayout.LayoutParams dividerParams=new LinearLayout.LayoutParams(-1,dp(1));dividerParams.setMarginStart(dp(60));cards.addView(rule,dividerParams);
-        tile.setOnClickListener(v -> open(task.optString("key")));
+        LinearLayout.LayoutParams dividerParams=new LinearLayout.LayoutParams(-1,dp(1));dividerParams.setMarginStart(dp(60));tile.addView(rule,dividerParams);
+        tile.setOnClickListener(v->open(task.optString("key")));return tile;
     }
-
+    private String readyLabel(JSONObject task){
+        return task.optInt("newItems")>0?"+"+task.optInt("newItems")+" new":SmartCachePresentation.loaded(task.optInt("items"));
+    }
     private LinearLayout readyTile(JSONObject task) {
-        LinearLayout tile = vertical();
-        android.widget.ImageView image = avatar(task, false);
-        tile.addView(image, new LinearLayout.LayoutParams(-1, dp(92)));
-        TextView name = text(task.optString("title", "Gallery"), 13, ink, true);
-        name.setMaxLines(2); name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        LinearLayout footer = horizontal();
-        footer.setGravity(Gravity.CENTER_VERTICAL);
-        String label = task.optInt("newItems") > 0 ? "+" + task.optInt("newItems") + " new" : SmartCachePresentation.loaded(task.optInt("items"));
-        TextView state = text(label, 11, accent, true);
-        state.setMaxLines(2);
-        footer.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView more = action("⋮", () -> taskMenu(task.optString("key")));
-        more.setContentDescription("Gallery options");
-        footer.addView(more, new LinearLayout.LayoutParams(dp(32), dp(40)));
-        tile.addView(footer);
-        tile.addView(state,new LinearLayout.LayoutParams(-1,-2));
-        tile.setOnClickListener(v -> open(task.optString("key")));
+        LinearLayout tile=vertical();
+        tile.addView(avatar(task,false),new LinearLayout.LayoutParams(-1,dp(92)));
+        TextView name=text(task.optString("title","Gallery"),13,ink,true);
+        name.setMinLines(2);name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout footer=horizontal();footer.setGravity(Gravity.CENTER_VERTICAL);
+        TextView state=text(readyLabel(task),11,accent,true);state.setTag("readyState");state.setMinLines(2);state.setMaxLines(2);
+        footer.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+        TextView more=action("⋮",()->taskMenu(task.optString("key")));more.setContentDescription("Gallery options");
+        footer.addView(more,new LinearLayout.LayoutParams(dp(40),dp(48)));tile.addView(footer);
+        tile.addView(state,new LinearLayout.LayoutParams(-1,-2));tile.setOnClickListener(v->open(task.optString("key")));
         return tile;
     }
 
@@ -540,26 +922,64 @@ public final class SmartCacheActivity extends Activity {
             labels.add("Stop preparing"); actions.add(() -> { GalleryIndexWorker.cancel(this, task); refresh(); });
         } else {
             boolean ready = "Ready".equals(task.optString("status"));
-            labels.add(SmartCachePresentation.browsable(task.optString("status"),task.optInt("items")) ? "Check for new content" : "Try again");
+            labels.add(ready ? "Check for new content" : "Try again");
             actions.add(() -> {
                 boolean queued = ready ? GalleryIndexWorker.refresh(this, task) : GalleryIndexWorker.retry(this, task);
                 if (!queued) Toast.makeText(this, "Could not prepare gallery", Toast.LENGTH_SHORT).show();
                 refresh();
             });
-            if (!task.optBoolean("pinned")) {
+            if (GalleryIndexWorker.failedEntry(task)) {
+                labels.add("Dismiss failed job"); actions.add(() -> confirmDismiss(key));
+            } else if (!task.optBoolean("pinned")) {
                 labels.add("Remove cache"); actions.add(() -> confirmRemove(key));
             }
         }
         com.google.android.material.bottomsheet.BottomSheetDialog sheet=new com.google.android.material.bottomsheet.BottomSheetDialog(this);
         LinearLayout panel=sheetPanel(sheet,task.optString("title","Gallery"));
-        panel.addView(text(GalleryIndexWorker.displayStatus(this,task),13,muted,false));
+        panel.addView(text(GalleryIndexWorker.diagnostics(this, task),13,muted,false));
         for(int x=0;x<labels.size();x++){
             final int index=x;
             TextView row=action(labels.get(x),()->{sheet.dismiss();actions.get(index).run();});
-            row.setGravity(Gravity.CENTER_VERTICAL);row.setTextColor(labels.get(x).equals("Remove cache")?0xfff87171:ink);
+            row.setGravity(Gravity.CENTER_VERTICAL);row.setTextColor(labels.get(x).equals("Remove cache") || labels.get(x).equals("Dismiss failed job") ? 0xfff87171 : ink);
             panel.addView(row,new LinearLayout.LayoutParams(-1,dp(48)));
         }
         showSheet(sheet,panel);
+    }
+
+    private void manageFailed() {
+        com.google.android.material.bottomsheet.BottomSheetDialog sheet = new com.google.android.material.bottomsheet.BottomSheetDialog(this);
+        LinearLayout panel = sheetPanel(sheet, "Failed preparations");
+        panel.addView(text("Retry or dismiss jobs with no prepared items. Ready galleries, favorites, history and downloads stay.", 14, muted, false));
+        panel.addView(action("Retry all", () -> { sheet.dismiss(); runFailedAction(null, true); }), new LinearLayout.LayoutParams(-1, dp(48)));
+        TextView clear = action("Clear failed", () -> { sheet.dismiss(); confirmDismiss(null); });
+        clear.setTextColor(0xfff87171);
+        panel.addView(clear, new LinearLayout.LayoutParams(-1, dp(48)));
+        showSheet(sheet, panel);
+    }
+
+    private void confirmDismiss(String key) {
+        com.google.android.material.bottomsheet.BottomSheetDialog sheet = new com.google.android.material.bottomsheet.BottomSheetDialog(this);
+        LinearLayout panel = sheetPanel(sheet, key == null ? "Clear failed jobs?" : "Dismiss failed job?");
+        panel.addView(text("Prepared files stay. Automatic preparation will not immediately recreate dismissed jobs. You can prepare them manually again.", 14, muted, false));
+        TextView confirm = action(key == null ? "Clear failed" : "Dismiss", () -> { sheet.dismiss(); runFailedAction(key, false); });
+        confirm.setTextColor(0xfff87171);
+        panel.addView(confirm, new LinearLayout.LayoutParams(-1, dp(48)));
+        panel.addView(action("Cancel", sheet::dismiss), new LinearLayout.LayoutParams(-1, dp(48)));
+        showSheet(sheet, panel);
+    }
+
+    private void runFailedAction(String key, boolean retry) {
+        if (io.isShutdown()) return;
+        io.execute(() -> {
+            int changed = key == null ? GalleryIndexWorker.manageFailed(getApplicationContext(), retry)
+                    : GalleryIndexWorker.dismissFailed(getApplicationContext(), key) ? 1 : 0;
+            runOnUiThread(() -> {
+                if (isDestroyed() || isFinishing()) return;
+                Toast.makeText(this, changed == 0 ? "No eligible jobs changed; try again after stopping"
+                        : changed + (retry ? " queued" : " dismissed"), Toast.LENGTH_SHORT).show();
+                refresh();
+            });
+        });
     }
 
     private void confirmRemove(String key) {
@@ -578,6 +998,41 @@ public final class SmartCacheActivity extends Activity {
         showSheet(sheet,panel);
     }
 
+    private void showScanDetails(SmartCacheBatch.Snapshot batch,String mode) {
+        com.google.android.material.bottomsheet.BottomSheetDialog sheet=new com.google.android.material.bottomsheet.BottomSheetDialog(this);
+        LinearLayout panel=sheetPanel(sheet,mode);
+        int processed=SmartCachePresentation.processed(batch.total,batch.pending,batch.running);
+        panel.addView(text(processed+" of "+batch.total,28,accent,true));
+        panel.addView(text("Creators processed",13,muted,false));
+        SmartCacheProgressView bar=new SmartCacheProgressView(this);
+        bar.setProgress(batch.total>0?processed/(float)batch.total:0f,false);
+        LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-1,dp(6));bp.setMargins(0,dp(8),0,dp(12));panel.addView(bar,bp);
+        addDetailRow(panel,"Completed",batch.done,0xff57cb92);
+        addDetailRow(panel,"Preparing or queued",batch.running,accent);
+        addDetailRow(panel,"Waiting to queue",batch.pending,muted);
+        addDetailRow(panel,"Skipped",batch.declined+batch.missing,muted);
+        addDetailRow(panel,"Needs another try",batch.failed,0xffe9b66a);
+        addDetailRow(panel,"Stopped",batch.cancelled,muted);
+        panel.addView(text("Processed includes completed, skipped, stopped and unfinished attempts. Cached items stay available.",12,muted,false));
+        addSheetButton(panel,"Done",true,accent,sheet::dismiss);
+        showSheet(sheet,panel);
+    }
+    private void addDetailRow(LinearLayout panel,String label,int value,int color) {
+        LinearLayout row=horizontal();row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(0,dp(8),0,dp(8));
+        row.addView(text(label,14,ink,false),new LinearLayout.LayoutParams(0,-2,1));
+        row.addView(text(String.valueOf(value),16,color,true));
+        panel.addView(row,new LinearLayout.LayoutParams(-1,-2));
+    }
+    private TextView addSheetButton(LinearLayout panel,String label,boolean primary,int color,Runnable click) {
+        TextView button=action(label,click);
+        if(primary) {
+            GradientDrawable bg=new GradientDrawable();bg.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(accent,35));bg.setCornerRadius(dp(14));
+            button.setBackground(new RippleDrawable(ColorStateList.valueOf(androidx.core.graphics.ColorUtils.setAlphaComponent(accent,40)),bg,null));
+        }
+        button.setTextColor(color);button.setTextSize(15);
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,dp(48));params.topMargin=dp(8);panel.addView(button,params);
+        return button;
+    }
     private LinearLayout sheetPanel(com.google.android.material.bottomsheet.BottomSheetDialog sheet,String title){
         LinearLayout panel=vertical();panel.setPadding(dp(20),dp(12),dp(20),dp(20));
         GradientDrawable bg=new GradientDrawable();bg.setColor(surface);bg.setCornerRadius(dp(26));bg.setStroke(dp(1),AppearanceTheme.outline(this));panel.setBackground(bg);
@@ -596,6 +1051,7 @@ public final class SmartCacheActivity extends Activity {
         if(bottom!=null)bottom.setBackgroundColor(Color.TRANSPARENT);
         sheet.getBehavior().setSkipCollapsed(true);
         sheet.getBehavior().setState(com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED);
+        ZeroChillMotion.staggerChildren(panel, 2);
     }
 
     private LinearLayout vertical() { LinearLayout view = new LinearLayout(this); view.setOrientation(LinearLayout.VERTICAL); return view; }

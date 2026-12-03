@@ -2,6 +2,436 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7 final release candidate
+
+Continues owner-approved Beta 44 source `42abed8c6fe988e2cc7a4875ad03879cb3dff081`.
+The candidate uses stable version `7.7.0` / `7007000` with production
+signing. Beta 44 focused Debug, Release, signed APK, emulator upgrades
+from 7.6.0 and Beta 43, offline UI smoke and backend CI passed
+(run 46990321522). Its signed artifact 15664856673 is the second upgrade
+baseline alongside stable 7.6.0. The owner approved Beta 44 on the phone.
+No feature changes: final release copy, version metadata and test maintenance
+only. Four old share-sheet assertions traversed the previous view hierarchy;
+one shared-video test expected the old Shows activity instead of the approved
+native gallery viewer. Corrected the test setup and asserted the new private
+single-clip session; keep the layout, routing and unavailable-media checks.
+The corrected tests, candidate signing and upgrade checks remain pending.
+The separate eFukt provider probe still lacks canonical links; no provider
+or live backend changes. Supabase migrations and push-dispatch v5 were
+confirmed in production; old migration version aliases remain documented.
+No merge, tag or publication without explicit owner approval.
+
+## ZEROCHILL 7.7 Beta 44 profile setup and account UX
+
+Continues owner-approved Beta 43 source `ce7e7b8a135d4d2f67522b796b1ee5921ec0cf5a`
+on draft PR #516. Candidate `7.7.0-beta.44` / `7006944` retains the
+production package and signing lane. The exact Beta 43 baseline is run
+`46974354954`, artifact `15657847501`, archive digest
+`sha256:aed008457b7f5e3f2c38ff3692fdb02b3832eb8f1c3e240336441868671b8ee4`.
+
+Account and Security lives outside the profile gallery in a dedicated screen.
+A four-step profile guide uses account-scoped install-local completion state;
+new accounts are offered Friends-only choices, existing accounts retain their
+current settings unless they explicitly change them, and skipping does not
+write privacy settings. Watch Later sync remains opt-in. Follow Requests uses
+a dedicated screen and an independent Accept & Follow Back action that
+respects the other user's approval preference.
+
+Backend deployment history: New Zerochill already received the contents of
+`20261202205713_follow_approval_beta_43.sql` as live migration
+`20261202221018_follow_approval_beta_43` and push-dispatch v5. Live phone
+testing found the service-role private schema USAGE grant was missing; the
+owner approved it and live migration `20261202222912_follow_approval_push_service_schema_usage`
+applied it. The repository now records that exact grant. Reconcile the
+original version alias before any future blanket migration push; do not
+reapply the non-idempotent Beta 43 SQL. Beta 44 requires no new live backend
+deployment. Owner verified request and approval push reception, acceptance,
+mutual friendship and private profile protection. Decline, blocking,
+automatic follows and live audience changes were not phone-verified.
+
+Beta 44 focused Debug, Release, signing, both upgrade checks and offline UI smoke
+passed in run 46990321522. Owner approved Beta 44 on device. The distinct source
+contract audit continued to fail for eFukt.
+
+## ZEROCHILL 7.7 Beta 43 follow requests and profile privacy
+
+Continues owner-approved Beta 42 source `20252f070fc7fd1e33110f690ad8b2959dda90e0`
+on draft PR #516, `feature/social-update-7.7`. Version `7.7.0-beta.43` /
+`7006943` uses the production package and release signing lane. The signed
+workflow checks upgrades over stable 7.6.0 and exact Beta 42 run `46924966013`,
+artifact `15630378852`, archive digest
+`sha256:510cecc7fba2782fdcf9df43dc5f0c04d3482648418eb3363104fe97575f398d`.
+
+Beta 43 defaults to approval and supports automatic follows by opt-in. Pending
+requests are stored separately from accepted followers. Existing friendships
+and audiences are retained. Profile Privacy explains the existing audience
+choices, and Notifications hosts the live request queue and approval history.
+
+Phone testing with production accounts requires separate owner approval to
+apply `20261202205713_follow_approval_beta_43.sql` and deploy the updated
+`push-dispatch` Edge Function to New Zerochill. Beta 43 gates its follow
+mutations on the new schema. No Smart Cache, provider or package changes are
+part of this candidate.
+
+## ZEROCHILL 7.7 Beta 42 Smart Cache reliability
+
+Continues exact Beta 41 source `380cd761fc6064797cb334efbfd739b4a131564e` on
+draft PR #516, `feature/social-update-7.7`. Candidate version
+`7.7.0-beta.42` / `7006942` retains the production package and signing identity.
+
+Pause persists before releasing preparation and keeps queued jobs, page
+checkpoints, previews and pending batch targets. Notifications track live
+foreground work. Persisted retry and cursor limits keep stalled galleries
+browsable and let users retry from the dashboard. Completed checks use
+existing media identity to limit provider pagination and look for missing
+previews. Explicit verification and deep rescans remain available.
+Adaptive Turbo retains its device, battery, provider and playback limits.
+There is no cache format migration or backend deployment.
+
+The signed workflow verifies upgrades over published stable 7.6.0 and exact
+signed Beta 41 run `46914676541`, artifact `15624599285`, archive digest
+`sha256:6fca5450d1c55a95840c12fa1a5907bab653334b8e7e84172abd4f1ab9264353`.
+Beta 41 passed signing and both of its upgrade checks. Release reported three
+obsolete profile expectations. Debug stopped during Robolectric fixture
+preparation. Beta 42 replaces those expectations and caches verified fixtures.
+Beta 42 phone acceptance is pending.
+
+## ZEROCHILL 7.7 Beta 41 profile legacy UI retirement
+
+Continues owner-approved Beta 40 source `5fd67121450385a646713f021d81ba210c2de534` on PR #516,
+version `7.7.0-beta.41` / `7006941`. Retires the Featured creators picker,
+legacy activity totals and mutual creator section from current profile UI.
+Creator privacy remains authoritative for the Creators tab. Retains a
+conditional revoke-only path for existing legacy disclosures, without
+changing stored choices automatically. Existing legacy data, APIs, sharing
+audiences, collections, sync, package, signing, animations and backend are
+unchanged. Upgrade gates use stable 7.6.0 and exact Beta 40 run 46907372373,
+artifact 15618999450. All Beta 40 Android jobs passed; Beta 41 CI and phone
+acceptance pending.
+
+## ZEROCHILL 7.7 Beta 40 shared video frame continuity
+
+Continues Beta 39 source `03f631da536107854b9028f91414591ea3f6813c` on PR #516,
+version `7.7.0-beta.40` / `7006940`. Rich DM shared-video return uses an
+independent bounded frame image outside the pager and explicit shared-element
+mapping, retaining the 280 ms return timing. The source can remap its exact
+attached DM thumbnail during temporary platform visibility changes. The entry
+handoff waits for platform cleanup and avoids a redundant video poster rebind.
+Normal gallery navigation, player routing, data, package, signing, backend and
+remote config remain unchanged. Beta 39 Debug, Release and signed jobs passed.
+Upgrade gates use stable 7.6.0 and exact Beta 39 run 46897595661, artifact
+15613517231. CI and phone acceptance pending.
+
+## ZEROCHILL 7.7 Beta 39 shared video return motion
+
+Continues Beta 38 source `46e87fc1f6600e7e181b8d99da167a299290c038` on PR #516,
+version `7.7.0-beta.39` / `7006939`. Only rich DM shared-video returns use a
+280 ms shrink and backdrop/chrome fade, with the last-frame snapshot held
+while decoder teardown waits for stop. Conversation refreshes are deferred
+briefly to preserve the thumbnail anchor. The approved entry, ordinary
+non-shared returns, playback routing, persistence, package, signing, backend
+and remote config remain unchanged. Signed upgrade gates target stable 7.6.0
+and exact Beta 38 run 46889488380, artifact 15609270083. CI and physical
+return acceptance pending.
+
+## ZEROCHILL 7.7 Beta 38 shared video motion
+
+Continues Beta 37 source `422c43d199a58b9e005bb803da0aee08ec15a05b`
+on PR #516, version `7.7.0-beta.38` / `7006938`. Rich message cards reuse
+the gallery shared-element transition with stable message-specific names,
+sharp poster loading, first-frame reveal, and a bounded current-frame
+return snapshot where supported. Recycled/missing anchors fall back to
+ordinary gallery navigation. No message format, playback routing, backend,
+remote config, package, signing or persistence changes. Signed upgrade
+gates use stable 7.6.0 and exact Beta 37 run 46885882490, artifact
+15606761624. Beta 37 passed signed and upgrade checks; Debug/Release were
+blocked by Maven HTTP 429 while resolving Robolectric's native runtime.
+Owner confirmed shared playback works but requested motion polish.
+Beta 38 CI and physical animation acceptance pending.
+
+## ZEROCHILL 7.7 Beta 37 shared video gallery playback
+
+Continues owner-approved Beta 36 source `4639ff5e2faa2fa9a43089b6ca8b784c40c1777b`
+on PR #516, version `7.7.0-beta.37` / `7006937`. Shared clips use the existing
+account-scoped gallery player with one item, starting at the beginning.
+The original page identity, artwork and recipient-resolved stream/referer
+stay in the transient session; existing comment-notification routing and
+message cards are unchanged. No backend, source configuration, package,
+signing or persistence schema changes. Signed upgrade gates use stable 7.6.0
+and exact Beta 36 run 46882096906, artifact 15604896042. Beta 36 passed all
+three Android jobs and owner phone acceptance; its separate eFukt source
+contract audit failed. Beta 37 CI and phone acceptance pending.
+
+## ZEROCHILL 7.7 Beta 36 share recipient polish
+
+Continues Beta 35 source `2b23040783dae5911d39bce4ced5c7ef0bf45a7d` on PR #516,
+version `7.7.0-beta.36` / `7006936`. The default ShitTok share sheet keeps
+recent avatars and actions visible, with an on-demand recipient search icon.
+Search expands the existing picker to a vertical list, locally filters recent
+names, and preserves explicit username lookup, selected recipients, note and
+retry behavior. No backend, source configuration, package or signing changes.
+Signed upgrade gates retain stable 7.6.0 and exact Beta 35 run 46811419365,
+artifact 15571752353. Build and physical acceptance pending.
+
+## ZEROCHILL 7.7 Beta 34 Smart Cache stability
+
+Continues Beta 33 `bf68722f5506e3277c1ad2eebb5112b1b937dd32` on PR #516, version
+`7.7.0-beta.34` / `7006934`. Retains keyed gallery views and stable
+section ordering, defers structural changes during scrolling, and reserves
+progress/feedback space. Adds a global stop with persistent pause and
+cancellation of queued and running work, including batch admission checks.
+Verify now admits supported favorites with no previous cache record.
+No cache format, provider routing, backend, application ID or signing changes.
+Signed upgrade gates use stable 7.6.0 and Beta 33 artifact 15566963898
+from run 46802566632. Beta 34 CI and physical acceptance pending.
+
+## ZEROCHILL 7.7 Beta 33 Smart Cache polish
+
+Continues approved Beta 32 `8c8371ed67f41abead90e0fb94efdfc458a43bd0` on PR #516.
+Version `7.7.0-beta.33` / `7006933`. Branded, theme-aware stop,
+details, creator selection and mode sheets; queued rows no longer display
+near-complete progress. One silent, expandable notification summary with
+four-second ordinary update cadence and stable foreground worker children.
+Stop opens a batch-specific confirmation; existing cache, queue and provider
+behavior are unchanged. The signed workflow checks stable 7.6.0 and exact
+Beta 32 run 46783910959 artifact 15565991977, which passed all three jobs.
+Android notification appearance and phone acceptance remain pending.
+
+## ZEROCHILL 7.7 Beta 32 Smart Cache dashboard
+
+Continues Beta 31 source `03c1d33d6715342ea9d4615c9dd60aef8386fa30` on PR #516, with version
+`7.7.0-beta.32` / `7006932`. One-tap favorite verification, all-favorite,
+all-cached and all-creator scopes, clear scan mode descriptions, compact
+batch status and optional diagnostics. Browsable cached galleries remain
+visible even when full preparation coverage is incomplete. No changes
+to queue persistence, stored formats, backend, package, signing or source configuration.
+
+The signed workflow retains stable 7.6.0 and the exact Beta 30 baseline
+artifact and digest from Beta 31. The Beta 31 download log showed the
+artifact was extracted into an artifact-name subdirectory; use a flat
+download and require the checksum and exactly one APK. This does not
+waive the upgrade gate. CI and physical phone acceptance are pending.
+
+## ZEROCHILL 7.7 Beta 31 Smart Cache reliability
+
+Continues owner-approved Beta 30 `b149b446a87ee43e548f8aefbf4a89043ae52b6a`
+on draft PR #516, `feature/social-update-7.7`, based on `main`
+`ac4f90c9944a60772eef6b1920f026547289a2fc`. The candidate is
+`7.7.0-beta.31`, code `7006931`, with the production package and signer.
+
+Existing gallery index and preview filenames remain readable. Check and Deep
+rescan save a separate source cursor and reconcile by existing media URL.
+Verify and repair checks cached JPEGs before fetching replacements. Favorite
+automation includes Pawchive and persists retry delays. The dashboard reports
+favorite coverage and runs three batch rescan modes through the durable queue.
+Storage cleanup protects pinned and shared artwork and prioritizes non-favorites.
+The 256-record restriction is removed. A gallery retains the 10,000-item and
+16 MiB snapshot bounds because the current browser restores a whole gallery
+snapshot. Provider limits are surfaced as coverage gaps. Erome and BaddieHub
+serve albums or clips and have no native OnlyFap creator pagination contract.
+
+The upgrade lane uses published 7.6.0 and exact Beta 30 run `46766007407`,
+artifact `15550885894`. Beta 30 passed Debug, Release and APK identity checks.
+One emulator attempt preserved installation and data before an untraced app
+ANR. A later attempt lost ADB while requesting root. This lane captures
+transport and ANR diagnostics and seeds the existing index and both preview
+tiers. Physical phone acceptance is pending. No backend deployment or stable
+release is part of this candidate.
+
+## ZEROCHILL 7.7 Beta 30 adaptive landscape thumbnails
+
+Continues approved Beta 29 (`7bfb73fd98b22e26e4f62cb9a810f631086cd995`) on PR #516,
+`feature/social-update-7.7`, with verified `main` at `ac4f90c9944a60772eef6b1920f026547289a2fc`.
+Version `7.7.0-beta.30` / `7006930` keeps the 384px tier and adds a local, up-to-768px
+tier for visible full-width landscape tiles after scrolling and the existing reveal settle.
+Smart Cache can add a bounded set of upgrades during an already scheduled preparation
+run. The same storage budget and two global upgrade slots apply. Production package,
+signing, data formats and backend routing stay compatible.
+
+The signed workflow checks upgrades over stable 7.6.0 and exact signed Beta 29 run
+`46751685702`, artifact `15542467879`, APK SHA-256
+`081e568db4baa1cc557b45b2eb3ee1e1cc6f58bad4b5402b1e9e8d6261203b5c`.
+Beta 29's signed artifact and Debug/Release regressions passed. Its emulator system
+image download failed before installation. Beta 30 retries emulator provisioning
+and runs the upgrade checks against both baselines.
+
+## ZEROCHILL 7.7 Beta 29 two-column gallery landscape experiment
+
+Continues phone-approved Beta 28 ETA (`59bc81bae30727133d997aaae4cfafb0eeaa5a2a`) on draft PR #516, version `7.7.0-beta.29` / `7006929`. Opts creator galleries and mixed-media albums into full-width landscape tiles (ratio at least 1.15) only in two-column adaptive mode. Portrait, square, unknown, and loading tiles remain ordinary spans; confirmed late dimensions update through a layout payload without restarting artwork. Other column modes, fixed grids, search, Library, member profiles and avatar picker remain unchanged. Keeps existing gutters, item order, media interactions and pinch controls. Reversible by removing the screen-specific opt-in. No data migration, source, backend or signing changes. Exact signed Beta 28 run `46748446897`, artifact `15542188518`, APK SHA-256 `a752519a9bdaefb10798d0a4078452c9a6c0bd30bdb694f01195e835a3ef66d7` passed Debug, Release, signing and upgrade checks. Beta 29 CI and physical layout acceptance pending.
+
+## ZEROCHILL 7.7 Beta 28 Smart Cache progress feedback candidate
+
+Continues phone-approved Beta 27 (`5a4b98a17a37c8e8d65cb777a1ecce82ce96a817`) on draft PR #516, version `7.7.0-beta.28` / `7006928`. Adds process-local per-creator current-pass ETA after stable measured progress and known pagination, and a queue estimate only when every active gallery has a valid estimate. Dashboard and private notifications distinguish repeated network timeouts/connectivity errors from source rate limiting, pause, and unknown totals. No synthetic network traffic or changes to scheduling, Smart Cache limits, sources, data, backend, package or signing. Exact signed Beta 27 run `46738311041`, artifact `15535224419`, APK SHA-256 `4fe56ea87ea3fcbf1cc39a83d3dbed183c2e6c2f4db86f4ecea0d90baf644b45` passed signing, Release and upgrade checks. Debug fixture provisioning failed with Maven HTTP 429 before tests. Beta 28 must rerun Android checks and phone acceptance.
+
+## ZEROCHILL 7.7 Beta 27 shared creator artwork candidate
+
+Continues phone-approved Beta 26 (`0f3ad56d98b1a38b8ecedfec5693893826ace1d9`) on draft PR #516, version `7.7.0-beta.27` / `7006927`. Profile creator grids, Featured/Shared Creators, Library creator rail, OnlyFap creator search/list results and gallery header avatars now use the same local-cover and bounded missing-artwork resolver as Favorites, sharing its two recovery workers. Existing geometry, custom artwork treatment, profile access and Smart Cache presentation remain. Public creator cards can resolve authorized name-only rows without creating favorites, cache tasks or uploading artwork. No backend, remote-config, package, signing or data migration changes. Exact signed Beta 26 run `46689826121`, artifact `15509858639`, APK SHA-256 `15ea96ac6731a30cf813372143ffc1e736c1697726fe96c8e9524aabf067c376` passed Android checks and is the upgrade baseline alongside stable 7.6.0. Beta 27 validation and phone acceptance pending.
+
+## ZEROCHILL 7.7 Beta 26 unopened Favorite Creator cover candidate
+
+Continues phone-approved Beta 25 lightning bolt UI (`75be690d3fe650908672729c853dadbe15b51ecd`) on draft PR #516, version `7.7.0-beta.26` / `7006926`. Existing local cover and saved-gallery lookups remain first; a missing visible Favorite can now request a bounded first-page preview directly for its confirmed profile or use existing strict gallery identity matching for a name-only favorite. The two existing cover workers, cancellation, cooldown, local cover store and photo-first fallback remain; no Smart Cache task, full gallery session or pagination is started. No UI, backend, remote-config, signing or data migration changes. Exact signed Beta 25 run `46686563177`, artifact `15510516436`, APK SHA-256 `365e9b6853ca044a170f5ef338fb5bab2e1bed5c897a5cd42ee20055cd8896f7` passed Debug, Release, signing and upgrade checks and is the upgrade baseline alongside stable 7.6.0. Beta 26 CI and phone acceptance pending.
+
+## ZEROCHILL 7.7 Beta 25 Favorite Creator cover recovery candidate
+
+Continues Beta 24 (`c73625c605e09b745ae3c82cd3c7d24c6f5db76f`) on draft PR #516, version `7.7.0-beta.25` / `7006925`. Missing Favorite Creator artwork can reuse exact-session prepared photos or cached artwork, recover a bounded set of gallery stills when online, and retain a locally recovered cover without recaching galleries. Photos take precedence over video stills. Compact Favorite Creator Smart Cache status uses a muted 14dp bolt when ready, an active ring during preparation, and a dim bolt when blocked; the approved tile geometry and Recents remain unchanged. No source configuration, backend, data migration or signing changes. Exact signed Beta 24 run `46674049282`, artifact `15501738064`, APK SHA-256 `e04149237b7c6dab8eb3225d2e155b5ba8a6acce5a0c7f60283899683d930d04` passed Android checks and is the upgrade baseline alongside stable 7.6.0. Beta 25 validation and phone acceptance pending.
+
+## ZEROCHILL 7.7 Beta 24 Favorite Creator artwork candidate
+
+Continues Beta 23 (`7ff7f7f5524ed977a5bf4ac0bbdec5a804a067c4`) on draft PR #516 with version `7.7.0-beta.24` and code `7006924`. Favorite Creator tiles retain 3:4 artwork and resolve custom artwork, cached creator artwork, official artwork, and exact-creator cached gallery thumbnails in order. Smart Cache completion can refresh visible artwork. The signed candidate checks in-place upgrades from stable 7.6.0 and exact signed Beta 23 run `46662765798`, artifact `15495672246`, APK SHA-256 `e493cb797e2bfb9f219c3f48f2e5909e4b6132cd8fa4a4ab546909d506b55b21`. Beta 23's Release report traced the `GalleryMediaRevealTest` initialization failure to Robolectric's Maven SDK artifact fetcher. All 29 tests in that class passed locally on the exact Beta 23 source after provisioning checksummed fixtures. Candidate Debug and Release now provision those fixtures before starting test workers. The candidate retains the production package and signing identity.
+
+## ZEROCHILL 7.7 Beta 23 borderless browsing candidate
+
+Continues Beta 22 (`91cffa1808b1d2f7fd7cad0caa1eb11d3259b843`) on draft PR #516, version `7.7.0-beta.23` / `7006923`. Favorite creators use fixed 3:4 artwork frames, no normal stroke, bottom gradient captions and retained selection, merge, unread and Smart Cache controls. Recents remain circular. Bounded creator artwork decode target increases from 86dp to 128dp; custom focus and two-row prefetch remain. Shared gallery adapter uses 1dp margins without rounded card masks, retaining its existing adaptive masonry, ratio hints and bounded decode paths; fixed-grid modes remain fixed. Library saved/history/liked artwork uses square corners and narrower gutters; existing date sections, captions and uniform-grid preferences remain. Continue Watching keeps mixed portrait/landscape rows. No viewer, source, signing, migration or backend changes. Regression suites added to the existing candidate workflow. Exact signed Beta 22 run `46653118183`, artifact `15491736261`, APK SHA-256 `967632a2bdb523842382f12dae16b94b45dd88fa6ce76baee358f534fc0f0505` passed all Android checks and is the upgrade baseline alongside stable 7.6.0. Beta 23 CI and physical layout/performance acceptance pending.
+
+## ZEROCHILL 7.7 Beta 22 floating photo controls candidate
+
+Continues phone-approved Beta 21 (`298283565bf1d01113d4529592c2801d2957aee1`) on draft PR #516. Version `7.7.0-beta.22` / `7006922` restores independent floating photo close, count, favorite and overflow controls, each using the existing accent glass finish. No outer photo capsule; 48dp targets and existing context, collection and menu callbacks retained. Video dock and timeline, playback recovery and photo backdrop remain unchanged. Added photo geometry and independent-surface regression coverage. Exact signed Beta 21 run `46648248441`, artifact `15489610706`, APK SHA-256 `2f91161fac45fc6942991f2f04a3a8fa6a4174d1d60823492670018fc0ef4d46` passed Debug, Release and signed upgrade checks and is the upgrade baseline alongside stable 7.6.0. Beta 22 CI and phone acceptance pending. No backend, source, signing or data migration change. Borderless gallery and favorites layouts deferred to Beta 23.
+
+## ZEROCHILL 7.7 Beta 21 floating timeline candidate
+
+Continues phone-approved Beta 20 (`695ba22dca31f1a3c3a8033711877dc7845ad597`) on draft PR #516. Version `7.7.0-beta.21` / `7006921` removes the independent timeline background from the shared gallery viewer and adds subtle shadows to the time labels. The 36dp seek target, 2dp accent track, 11dp thumb, 56dp glass capsule and 52dp play button are unchanged. The existing viewer lifecycle, Library playback recovery and ambient blur are unchanged. The signed workflow checks upgrades from stable 7.6.0 and exact signed Beta 20 run `46646091225`, artifact `15487463516`, APK SHA-256 `d60288f5cfb560bbb747d65165e285de5c572fc3a058c072b6659f27db574abe`. CI and phone appearance checks pending; no backend, remote-config, signing or data migration change. Borderless gallery and favorites redesign deferred.
+
+## ZEROCHILL 7.7 Beta 20 Library playback candidate
+
+Continues approved Beta 19 (`551b072c3d2d70c82634d17ebfbedc69204fe30c`) on draft PR #516. Version `7.7.0-beta.20` / `7006920` shares first-frame recovery across gallery playback, including a clip reindexed when its album expands. Saved gallery videos apply a URL-bound start position before prepare and restore the selected video's play or pause state on return. Provider routes, account checks, profile queue storage, dock and GPU ambient presentation follow Beta 19. The signing workflow checks upgrades from stable 7.6.0 and exact signed Beta 19 run `46639961617`, artifact `15484103383`, APK SHA-256 `3b4fe37f9ec8ff8123614417bea3d9d351fc093ffee4718fb365a03e0e2da602`. Phone playback acceptance is pending.
+
+## ZEROCHILL 7.7 Beta 19 gallery viewer candidate
+
+Continues phone-approved Beta 18 (`66e3b4e0d3a37233548a3b6dba09c0916da154b1`) on draft PR #516. Version `7.7.0-beta.19` / `7006919` adopts the Beta 18 dock across native gallery image and video viewers and refines the timeline. The gallery's FIT video surface supplies an optional GPU ambient backdrop using ShitTok's sampling limits. Fullscreen, reduced-motion and unsupported-device paths use a bounded blurred still when the viewport has unused space. Profile queue ownership, resume positions, poster reveal, scrolling, submenu motion and Smart Cache behavior are retained. The workflow uses the production package and signer and checks upgrades from stable 7.6.0 and exact signed Beta 18 run `46573798686`, artifact `15451392661`, APK SHA-256 `38ac1532b0043ff64cc1dc023924c06af904fa805dab47725a51ba5968c64d59`. Physical playback and appearance acceptance are pending.
+
+## ZEROCHILL 7.7 Beta 18 profile viewer candidate
+
+Continues signed Beta 17 (`2ef34fe2f10ec75d077372a65090ce5fce08a77b`) on draft PR #516, version `7.7.0-beta.18` / `7006918`. Beta 17 release and signed upgrade jobs passed; Debug failed downloading Robolectric dependencies. Beta 18 introduces profile-only viewer mode using the existing gallery player, with themed static glass, separate bottom timeline and larger play/pause control. Profile media queues contain already-disclosed loaded media, use per-item history/resume positions, are not persisted to disk, and check the viewer account on launch/resume. Collection order is the disclosed UI order. Non-media routes and actual creator galleries retain original UI; original-player fallback is available for profile videos. First-frame poster recovery is targeted in profile mode; initial resume seeks are applied before prepare. Full server cursor paging in the viewer, universal creator links, provider-specific physical playback verification and exact glass appearance remain pending. No backend, data migration or signer change. CI and device approval pending. Exact signed Beta 17 baseline run `46565357236`, artifact `15448250559`, APK SHA-256 `f4aa204d62acac4105a0e00b0d1011bffa015d33650b398219ca46c64c816ba1`, alongside stable 7.6.0.
+
+## ZEROCHILL 7.7 Beta 17 submenu motion refinement
+
+Continues signed Beta 16 (`178f905ba966643a6d0076a6e9d1853d26625c92`) on draft PR #516, version `7.7.0-beta.17` / `7006917`. All three Beta 16 candidate jobs passed; owner requested slower motion and missing full-screen submenu coverage. Beta 17 uses 300 ms row entrances, 55 ms staggering, 14 dp travel, up to eight controls. Profile editor and shared picker pages, audience rows, Settings home, Appearance panels and social settings now use the motion system. Returning through the profile picker stack reveals the previous page from the opposite direction, without delaying navigation. Popup and profile-dialog closing transitions are slower; not a universal per-row exit. Native entrance transforms no longer write control alpha/translation properties. Recycled grids and Smart Cache cleanup remain unchanged. CI and phone testing pending. Upgrade baseline is exact signed Beta 16 run `46562049115`, artifact `15445974893`, APK SHA-256 `cd794cfa2c06980829ecafe4f7a69c256627051c7d086886d1ddedf510b9fa50`, alongside stable 7.6.0.
+
+## ZEROCHILL 7.7 Beta 16 motion and failed Smart Cache candidate
+
+Continues phone-approved Beta 15 (`764d2fd54a92b692a25e0df4e0db88d557516ca1`) on draft PR #516, with version `7.7.0-beta.16` / `7006916`. Beta 15 focused Debug, Release and signed upgrade jobs passed. Beta 16 adds bounded staggered entrance motion to the shared anchored menus, More, Settings subpage rows, initial profile controls and Smart Cache settings/sheets, retaining existing dismissal/navigation behavior and motion preferences. It also adds individual/bulk dismissal and manual bulk retry for empty terminal preparation jobs, marks missing-token queue records terminal, and prevents dismissed jobs from being automatically recreated by a stale scheduler decision. Prepared files, favorites, history and downloads stay; real cache removal retains its safety guards. No app ID, signing, backend or data format change. CI and phone testing pending. Upgrade baseline exact signed Beta 15 run `46559969853`, artifact `15445217631`, APK SHA-256 `72ee6a629510cbc71bcb31530e27a50c8e49413e6f89ca1d20e4f8e12746eca4`, alongside stable 7.6.0.
+
+## ZEROCHILL 7.7 Beta 15 liked profile candidate
+
+Continues phone-approved Beta 14 (`69e5b594dbc0e452de114f25757a456092c5f8ed`) on draft PR #516; version `7.7.0-beta.15` / `7006915`. Beta 14 focused Debug, Release and signed/upgrade jobs passed. Beta 15 hides unresolved legacy liked-video rows from the profile grid, preserves metadata-based recovery and clickable videos with missing posters, retains the original server rows, and keeps cursor pagination available on filtered-empty pages. Other profile tabs, backend, signing and stored data are unchanged. Beta 12/13 work is not included. CI and device acceptance pending. Upgrade baseline is exact signed Beta 14 run `46555525564`, artifact `15442208482`, APK SHA-256 `8ab2aac60702a824a41903a8efa412681c508ebc7d4cd02451d8e6cc62f9c308`, alongside stable 7.6.0.
+
+## ZEROCHILL 7.7 Beta 14 profile performance candidate
+
+Continues exact signed Beta 11 (`bf724255dd662981bb6e43f6146f937620535703`) on draft PR #516. Version `7.7.0-beta.14` / `7006914` leaves reserved Beta 12 and 13 labels alone; their work is not included in this candidate. Moves authoritative account validation after cheap pagination eligibility checks in the shared profile and collection scroll paths. Session storage, encryption, privacy, backend and package are unchanged. Focused regression checks count identity validations far from the end, at an unauthorized append and when exhausted. CI and physical acceptance pending. The workflow verifies in-place upgrades from stable 7.6.0 and exact signed Beta 11 run `46547817852`, artifact `15438889129`, SHA-256 `81fffb6a805b2579abdf95fd0e42d78451e337cd49b02b0f7914c8ad66f40582`.
+
+## ZEROCHILL 7.7 Beta 11 candidate
+
+Draft PR #516 continues approved Beta 10 source
+`06e2c565cc9b79135b722a611fd8966bc66508ac` on `feature/social-update-7.7`.
+Version `7.7.0-beta.11` / `7006911` recycles profile and collection rows,
+limits tab measurement to pages in use, and records profile frame and grid
+timing in Settings under Performance details. The production package, signer,
+data formats and backend routing are retained. The workflow checks in-place
+upgrades from stable 7.6.0 and exact signed Beta 10 run `46537792923`, artifact
+`15435008892`, APK SHA-256
+`3f477cebafaf8ba0383bf969c3b8a90c6863c1a3a5edc48ffdfb02409b2d7071`.
+Physical OnePlus CPH2655 measurements are pending.
+
+## ZEROCHILL 7.7 Beta 10 candidate
+
+Continue draft PR #516 from approved Beta 9 source
+`09ac973e2a0c2b28389abed5751055a564affe78` on `feature/social-update-7.7`.
+`7.7.0-beta.10` / `7006910` adds the dedicated profile editor, visual appearance
+pickers, searchable featured creators, collection previews, and audience controls.
+Profile browsing remains on the Beta 9 implementation. The candidate uses the
+production package and signer and checks in-place upgrades from stable 7.6.0 and
+the signed Beta 9 APK from run `46531916975`, artifact `15431517634`. Its APK
+SHA-256 is `befdb9870df7db4c5d689ce67c135eb136d106475a36c7c4244a38b733000648`.
+No backend, persisted-data format, signing, or package changes.
+
+## ZEROCHILL 7.7 Beta 9 candidate
+
+Continue PR #516 from phone-tested Beta 8 source `d3efc44b`. Collection
+galleries explicitly apply system bar and display cutout insets. Both profile
+scroll containers use a shared directional gesture classifier to prevent
+vertical scrolling from turning into a tab swipe. Sticky tabs pin using
+untranslated panel coordinates on scroll and before draw. Infinite pagination,
+album previews and bounded thumbnail preparation are retained. No backend,
+provider, package, signing or persisted-data changes. Version
+`7.7.0-beta.9` / `7006909` verifies upgrades from stable 7.6.0 and signed Beta 8.
+CI and physical acceptance remain pending.
+
+## ZEROCHILL 7.7 Beta 8 candidate
+
+Continue PR #516 from phone-tested Beta 7 source `58758324`. Append profile
+pages automatically near the bottom, retaining existing artwork views. Prepare
+the first page of all authorized tabs and warm up to six artwork targets in
+hidden tabs with one outstanding read per hidden grid; source recovery remains
+visible-only. Collections have stacked four-image covers and full-screen
+browsing. No backend, provider, application ID, signing or persisted data
+changes. Version `7.7.0-beta.8` / `7006908` checks upgrades from stable 7.6.0
+and the exact signed Beta 7 APK. CI and phone acceptance remain pending.
+Beta 7 signed/upgrade and Debug jobs passed; Release failed on
+SocialMediaLifecycleTest (HTTP IOException during setup).
+
+## ZEROCHILL 7.7 Beta 7 candidate
+
+Continue PR #516 from phone-tested Beta 6 source `6d6b451d`. Creator tiles
+use 3:4 portrait artwork and readable in-image name overlays. The shared
+profile header preserves its collapse position when paging; incoming content
+aligns vertically, committed transitions survive rapid consecutive swipes,
+and scroll restoration runs after layout rather than on each data response.
+No backend, provider, package, signing, or persisted data changes.
+Version `7.7.0-beta.7` / `7006907` checks in-place upgrades from stable 7.6.0
+and the exact signed Beta 6 artifact. CI and phone acceptance are pending.
+
+## ZEROCHILL 7.7 Beta 6 candidate
+
+Continue PR #516 from approved Beta 5 source `d99bed344` on the existing
+social-update feature branch. Beta 6 is a profile presentation and gesture-only
+iteration, with compact right-aligned avatars, edge-to-edge grids, retained
+page roots, finger-tracked swipes, animated indicator and sticky tab controls.
+The existing Beta 5 production schema and push function are unchanged.
+Candidate version `7.7.0-beta.6` / `7006906` uses the same production signing
+identity and checks upgrades from stable 7.6.0 and the exact signed Beta 5 APK.
+CI and physical acceptance remain pending until evidence is available.
+
+## ZEROCHILL 7.7 Beta 5
+
+PR #516 continues on `feature/social-update-7.7` from `7617184a`, retaining
+Beta 4 app source `8e79cded` and remote `main` at `ac4f90c9`. Beta 5 uses
+`7.7.0-beta.5` and code `7006905`. Its workflow verifies the production
+certificate and tests in-place upgrades from both the published 7.6.0 APK
+and the exact signed Beta 4 artifact.
+
+The additive Beta 5 migration introduces follows, section audiences, and
+opt-in Watch Later sync. Everyone means signed-in members. Existing explicit
+Beta 4 creator highlights and collection publications survive until their
+owners change the audience. Private video-like rows remain accessible to
+their owner. The 7.6 aggregate API and popularity view retain their shapes.
+Device-only Watch Later bookmarks, history, downloads, and backups are kept
+out of cloud synchronization. Offline changes to a published collection
+capture the owning account's selected references before queueing the update.
+Production migrations and the follower push handler change remain pending
+owner approval. Physical and live Firebase verification are separate from
+the local fixtures and offline upgrade tests.
+
+## ZEROCHILL 7.7 Social Update candidate
+
+`feature/social-update-7.7` starts from verified remote `main` at
+`ac4f90c9944a60772eef6b1920f026547289a2fc`, the source of the published 7.6.0
+APK. The phone candidate uses `7.7.0-beta.4` and version code `7006904`. It includes
+stricter share timestamp checks, recipient selection refinements, and updated
+account navigation assertions.
+The branch-scoped candidate workflow checks the exact PR head against current
+`main`, verifies the original production package and certificate against the
+published 7.6.0 APK, and tests in-place installation on an Android 15 emulator.
+The signed job and full debug/release suites run on Actions `46404092830`.
+The upgrade recheck reuses its signed artifact `15370659028` from source
+`8e79cdedab0d7ca81123c054fb546ea2f9b06328`. It verifies the exact APK digest
+before running the same offline data checks with the emulator launcher disabled.
+
+The 7.7 migration is additive and pending owner approval. Basic profiles,
+ordinary messages and external sharing continue on the unmigrated backend.
+Founder assignment requires an independently verified owner Auth UUID and an
+operator write. Until the migration is approved, validate new backend behavior
+against disposable fixtures. Physical phone acceptance remains pending.
+
 ## ZEROCHILL 7.3.0 verified publication
 
 The owner passed the final phone test and authorized publication of the exact signed

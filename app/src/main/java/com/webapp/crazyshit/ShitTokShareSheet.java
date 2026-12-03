@@ -34,11 +34,14 @@ final class ShitTokShareSheet extends BottomSheetDialog {
     private final NativeContentItem item;
     private final CrazyShitRepository.StreamInfo stream;
     private final LinearLayout content;
-    private final TextView progressText, cancel;
+    private final TextView progressText, cancel, recipientBack;
+    private final ImageView recipientSearch;
     private final ProgressBar progress;
     private ShitTokVideoShare.Job preparation;
     private LinearLayout autoScrollTile, blockTile;
     private final Actions actions;
+    private SocialShareRecipientsView recipients;
+    private boolean sendingToMembers;
 
     ShitTokShareSheet(Activity activity, NativeContentItem item,
                      CrazyShitRepository.StreamInfo stream, Actions actions) {
@@ -50,7 +53,8 @@ final class ShitTokShareSheet extends BottomSheetDialog {
         setDismissWithAnimation(true);
         LinearLayout panel = new LinearLayout(activity) {
             @Override protected void onMeasure(int widthSpec, int heightSpec) {
-                int limit = (int) (activity.getResources().getDisplayMetrics().heightPixels * .65f);
+                int limit = (int) (activity.getResources().getDisplayMetrics().heightPixels
+                        * (recipients == null ? .65f : .85f));
                 if (View.MeasureSpec.getMode(heightSpec) != View.MeasureSpec.UNSPECIFIED)
                     limit = Math.min(limit, View.MeasureSpec.getSize(heightSpec));
                 super.onMeasure(widthSpec, View.MeasureSpec.makeMeasureSpec(limit, View.MeasureSpec.AT_MOST));
@@ -71,6 +75,24 @@ final class ShitTokShareSheet extends BottomSheetDialog {
         hp.bottomMargin = dp(4);
         panel.addView(handle, hp);
         LinearLayout header = row();
+        recipientSearch = new ImageView(activity);
+        recipientSearch.setImageResource(R.drawable.ic_nav_search);
+        recipientSearch.setImageTintList(ColorStateList.valueOf(Color.WHITE));
+        recipientSearch.setPadding(dp(12), dp(12), dp(12), dp(12));
+        recipientSearch.setContentDescription("Search recipients");
+        recipientSearch.setFocusable(true);
+        recipientSearch.setVisibility(View.GONE);
+        recipientSearch.setOnClickListener(v -> setRecipientSearchMode(true));
+        ZeroChillMotion.installPressFeedback(recipientSearch);
+        header.addView(recipientSearch, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        recipientBack = text("‹", 32, Color.WHITE);
+        recipientBack.setGravity(Gravity.CENTER);
+        recipientBack.setContentDescription("Back to share actions");
+        recipientBack.setFocusable(true);
+        recipientBack.setVisibility(View.GONE);
+        recipientBack.setOnClickListener(v -> setRecipientSearchMode(false));
+        ZeroChillMotion.installPressFeedback(recipientBack);
+        header.addView(recipientBack, new LinearLayout.LayoutParams(dp(48), dp(48)));
         TextView title = text("Share & actions", 18, Color.WHITE);
         title.setTypeface(null, Typeface.BOLD);
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
@@ -78,14 +100,37 @@ final class ShitTokShareSheet extends BottomSheetDialog {
         close.setGravity(Gravity.CENTER);
         close.setContentDescription("Close share menu");
         close.setOnClickListener(v -> dismiss());
-        header.addView(close, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        header.addView(close, new LinearLayout.LayoutParams(dp(48), dp(48)));
         panel.addView(header);
 
         NestedScrollView scroll = new NestedScrollView(activity);
         scroll.setFillViewport(false);
+        LinearLayout root = column();
         content = column();
-        scroll.addView(content);
+        scroll.addView(root);
         panel.addView(scroll, new LinearLayout.LayoutParams(-1, -2, 1));
+        SocialVideoReference video = SocialVideoReference.fromItem(item);
+        if (!ZeroChillSessionStore.currentUserId(activity).isEmpty()) {
+            if (video == null) {
+                root.addView(text("This source doesn’t provide a shareable video page.",
+                        12, AppearanceTheme.secondaryText(activity)));
+            } else {
+                recipients = new SocialShareRecipientsView(activity, video, this::usable, this::dismiss, sending -> {
+                    sendingToMembers = sending;
+                    close.setEnabled(!sending);
+                    recipientBack.setEnabled(!sending);
+                    recipientSearch.setEnabled(!sending && preparation == null);
+                    setCancelable(!sending);
+                    getBehavior().setDraggable(!sending);
+                    if (sending) cancelPreparation();
+                });
+                root.addView(recipients, new LinearLayout.LayoutParams(-1, -2));
+                recipientSearch.setVisibility(View.VISIBLE);
+                title.setText("Send to");
+                title.setGravity(Gravity.CENTER);
+            }
+        }
+        root.addView(content, new LinearLayout.LayoutParams(-1, -2));
         section("SHARE");
         LinearLayout external = row();
         external.setPadding(0, dp(3), 0, dp(2));
@@ -117,6 +162,7 @@ final class ShitTokShareSheet extends BottomSheetDialog {
         LinearLayout actionRow = row();
         if (actions.autoScroll != null) {
             autoScrollTile = tile(R.drawable.ic_shittok_auto_scroll, "", () -> {
+                if (sendingToMembers) return;
                 actions.autoScroll.run();
                 actions.autoScrollOn = !actions.autoScrollOn;
                 updateAutoScroll();
@@ -150,7 +196,9 @@ final class ShitTokShareSheet extends BottomSheetDialog {
         ViewCompat.setOnApplyWindowInsetsListener(panel, (v, insets) -> {
             androidx.core.graphics.Insets safe = insets.getInsets(WindowInsetsCompat.Type.systemBars()
                     | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime());
-            panel.setPadding(dp(12) + safe.left, dp(6), dp(12) + safe.right, dp(8) + safe.bottom);
+            int bottom = insets.getInsets(WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout()).bottom;
+            panel.setPadding(dp(12) + safe.left, dp(6), dp(12) + safe.right, dp(8) + bottom);
             return insets;
         });
     }
@@ -162,16 +210,43 @@ final class ShitTokShareSheet extends BottomSheetDialog {
             window.setNavigationBarColor(Color.BLACK);
             androidx.core.view.WindowCompat.getInsetsController(window, window.getDecorView())
                     .setAppearanceLightNavigationBars(false);
-            window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                    | android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         }
         View bottom = findViewById(com.google.android.material.R.id.design_bottom_sheet);
         if (bottom != null) bottom.setBackgroundColor(Color.TRANSPARENT);
         getBehavior().setSkipCollapsed(true);
         getBehavior().setState(BottomSheetBehavior.STATE_EXPANDED);
+        if (recipients != null) recipients.load();
     }
 
-    @Override public void dismiss() { cancelPreparation(); super.dismiss(); }
-    @Override public void cancel() { cancelPreparation(); super.cancel(); }
+    private void setRecipientSearchMode(boolean expanded) {
+        if (recipients == null || sendingToMembers || preparation != null
+                || recipients.isSearchMode() == expanded) return;
+        recipientSearch.setVisibility(expanded ? View.GONE : View.VISIBLE);
+        recipientBack.setVisibility(expanded ? View.VISIBLE : View.GONE);
+        content.setVisibility(expanded ? View.GONE : View.VISIBLE);
+        recipients.setSearchMode(expanded);
+    }
+
+    boolean hasShareDraft() {
+        return recipients != null && recipients.hasDraft();
+    }
+
+    @Override public void dismiss() {
+        if (!sendingToMembers) dismissFromHost();
+    }
+
+    @Override public void cancel() {
+        if (sendingToMembers) return;
+        cancelPreparation();
+        super.cancel();
+    }
+
+    void dismissFromHost() {
+        cancelPreparation();
+        super.dismiss();
+    }
 
     private boolean usable() {
         return isShowing() && !activity.isFinishing() && !activity.isDestroyed();
@@ -180,12 +255,14 @@ final class ShitTokShareSheet extends BottomSheetDialog {
     private void cancelPreparation() {
         if (preparation != null) preparation.cancel();
         preparation = null;
+        recipientSearch.setEnabled(!sendingToMembers);
         if (progress != null) progress.setVisibility(View.GONE);
         if (cancel != null) cancel.setVisibility(View.GONE);
     }
 
     private void prepareVideo(String target) {
         if (preparation != null) return;
+        recipientSearch.setEnabled(false);
         showStatus("Preparing video…");
         progress.setIndeterminate(true);
         progress.setVisibility(View.VISIBLE);
@@ -199,6 +276,7 @@ final class ShitTokShareSheet extends BottomSheetDialog {
             }
             @Override public void onReady(ShitTokVideoShare.Result result) {
                 preparation = null;
+                recipientSearch.setEnabled(!sendingToMembers);
                 progress.setVisibility(View.GONE);
                 cancel.setVisibility(View.GONE);
                 if (!usable()) return;
@@ -207,6 +285,7 @@ final class ShitTokShareSheet extends BottomSheetDialog {
             }
             @Override public void onError(String error) {
                 preparation = null;
+                recipientSearch.setEnabled(!sendingToMembers);
                 progress.setVisibility(View.GONE);
                 cancel.setVisibility(View.GONE);
                 if (usable()) showStatus(error);
@@ -272,7 +351,7 @@ final class ShitTokShareSheet extends BottomSheetDialog {
         button.addView(text, new LinearLayout.LayoutParams(-2, -2));
         button.setContentDescription(label);
         button.setFocusable(true);
-        button.setOnClickListener(v -> action.run());
+        button.setOnClickListener(v -> { if (!sendingToMembers) action.run(); });
         ZeroChillMotion.installPressFeedback(button);
 
         // Fill the available width at normal text size; scroll rather than clip at large font scales.
@@ -282,7 +361,11 @@ final class ShitTokShareSheet extends BottomSheetDialog {
         container.addView(button, params);
     }
     private LinearLayout addAction(LinearLayout row, int icon, String label, Runnable action) {
-        LinearLayout tile = tile(icon, label, action == null ? null : () -> { dismiss(); action.run(); });
+        LinearLayout tile = tile(icon, label, action == null ? null : () -> {
+            if (sendingToMembers) return;
+            dismiss();
+            action.run();
+        });
         addTile(row, tile, 60);
         return tile;
     }

@@ -699,7 +699,10 @@ final class SearchPanel {
             progress.setVisibility(View.GONE);
         }
         updateContentVisibility();
-        if (scopeScroll != null && chip != null) chip.post(() -> scopeScroll.smoothScrollTo(chip.getLeft(), 0));
+        if (chip != null) {
+            chip.requestRectangleOnScreen(new android.graphics.Rect(0, 0, chip.getWidth(), chip.getHeight()),
+                    !ZeroChillMotion.animationsEnabled(activity));
+        }
     }
 
     private void addFilterIndicator(TextView chip) {

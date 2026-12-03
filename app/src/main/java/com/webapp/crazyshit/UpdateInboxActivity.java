@@ -49,12 +49,14 @@ import java.util.concurrent.Executors;
 /** Notification history backed by the existing local update inbox. */
 public final class UpdateInboxActivity extends Activity {
     static final String EXTRA_SOCIAL_PUSH_ENTRY_ID = "zerochill_social_push_entry_id";
+    static final String EXTRA_FOLLOW_REQUESTS = "zerochill_open_follow_requests";
     private static final String FILTER_ALL = "";
     private static final String FILTER_SOCIAL = UpdateInboxStore.CATEGORY_SOCIAL;
     private static final String FILTER_CREATORS = UpdateInboxStore.CATEGORY_ONLYFAP;
     private static final String FILTER_APP = UpdateInboxStore.CATEGORY_APP;
 
     private RecyclerView recycler;
+    private FollowRequestInbox followRequests;
     private UpdateAdapter adapter;
     private TextView count;
     private TextView empty;
@@ -93,8 +95,11 @@ public final class UpdateInboxActivity extends Activity {
         super.onCreate(state);
         historyAccount = ZeroChillSessionStore.currentUserId(this);
         pendingSocialPushEntryId = socialPushEntryId(getIntent());
-        if (state != null) creatorRows.restore(state.getStringArrayList("expanded_creator_notifications"));
-        if (state != null) activeFilter = state.getString("filter", FILTER_ALL);
+        if (state != null) {
+            creatorRows.restore(state.getStringArrayList("expanded_creator_notifications"));
+            activeFilter = state.getString("filter", FILTER_ALL);
+            pendingSocialPushEntryId = state.getString("pending_social_push", pendingSocialPushEntryId);
+        }
         buildUi();
         showLoading();
     }
@@ -104,6 +109,8 @@ public final class UpdateInboxActivity extends Activity {
         super.onResume();
         inboxPreferences = getSharedPreferences("zerochill_update_inbox_v1", Context.MODE_PRIVATE);
         observing = true;
+        followRequests.start();
+        openFollowRequestsFromIntent();
         inboxPreferences.registerOnSharedPreferenceChangeListener(inboxListener);
         if (adapter != null) adapter.invalidateSocialLikeStates();
         String owner = ZeroChillSessionStore.currentUserId(this);
@@ -123,12 +130,23 @@ public final class UpdateInboxActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         pendingSocialPushEntryId = socialPushEntryId(intent);
-        if (observing && recycler != null) recycler.post(this::openPendingSocialPush);
+        if (observing) {
+            openFollowRequestsFromIntent();
+            if (recycler != null) recycler.post(this::openPendingSocialPush);
+        }
+    }
+
+    private void openFollowRequestsFromIntent() {
+        Intent intent = getIntent();
+        if (intent == null) return;
+        String owner = intent.getStringExtra(EXTRA_FOLLOW_REQUESTS);
+        intent.removeExtra(EXTRA_FOLLOW_REQUESTS);
+        if (owner != null && owner.equals(ZeroChillSessionStore.currentUserId(this))) followRequests.open();
     }
 
     private void openPendingSocialPush() {
         String id = pendingSocialPushEntryId == null ? "" : pendingSocialPushEntryId.trim();
-        if (id.isEmpty() || isFinishing() || isDestroyed()) return;
+        if (!observing || id.isEmpty() || isFinishing() || isDestroyed()) return;
         pendingSocialPushEntryId = "";
         UpdateInboxStore.Entry entry = UpdateInboxStore.findVisibleById(
                 this, id, ZeroChillSessionStore.currentUserId(this));
@@ -163,6 +181,7 @@ public final class UpdateInboxActivity extends Activity {
     @Override
     protected void onPause() {
         observing = false;
+        followRequests.stop();
         historyGeneration++;
         if (inboxPreferences != null) {
             inboxPreferences.unregisterOnSharedPreferenceChangeListener(inboxListener);
@@ -178,6 +197,7 @@ public final class UpdateInboxActivity extends Activity {
     protected void onSaveInstanceState(Bundle state) {
         state.putStringArrayList("expanded_creator_notifications", creatorRows.expandedKeys());
         state.putString("filter", activeFilter);
+        state.putString("pending_social_push", pendingSocialPushEntryId);
         super.onSaveInstanceState(state);
     }
 
@@ -243,6 +263,11 @@ public final class UpdateInboxActivity extends Activity {
         filters.addView(creatorsFilter, filterParams(2));
         filters.addView(appFilter, filterParams(3));
         root.addView(filters);
+        followRequests = new FollowRequestInbox(this);
+        LinearLayout.LayoutParams requestsParams = new LinearLayout.LayoutParams(-1, -2);
+        requestsParams.setMargins(dp(16), 0, dp(16), dp(4));
+        root.addView(followRequests.view(), requestsParams);
+        followRequests.setVisible(activeFilter.isEmpty() || FILTER_SOCIAL.equals(activeFilter));
 
         empty = BrowseUi.text(this, "", 15, BrowseUi.MUTED);
         empty.setGravity(Gravity.CENTER);
@@ -337,6 +362,7 @@ public final class UpdateInboxActivity extends Activity {
         TextView view = BrowseUi.action(this, label, label + " notifications", v -> {
             if (activeFilter.equals(filter)) return;
             activeFilter = filter;
+            followRequests.setVisible(activeFilter.isEmpty() || FILTER_SOCIAL.equals(activeFilter));
             if (historyReady) publishHistory();
             else showLoading();
         });
@@ -496,7 +522,8 @@ public final class UpdateInboxActivity extends Activity {
             return;
         }
         if (UpdateInboxStore.CATEGORY_SOCIAL.equals(entry.category)
-                && entry.pageUrl != null && !entry.pageUrl.trim().isEmpty()) {
+                && (ZeroChillSocialRepository.SocialActivity.opensProfile(entry.socialType)
+                || (entry.pageUrl != null && !entry.pageUrl.trim().isEmpty()))) {
             openSocial(entry, false);
             return;
         }
@@ -1036,9 +1063,11 @@ public final class UpdateInboxActivity extends Activity {
             String time = relativeTime(entry.timestamp);
             if (UpdateInboxStore.CATEGORY_SOCIAL.equals(entry.category)) {
                 String actor = socialActor(entry);
-                String action = ZeroChillSocialRepository.SocialActivity.TYPE_REPLY.equals(entry.socialType)
-                        ? " replied to your comment"
-                        : " liked your comment";
+                String action = ZeroChillSocialRepository.SocialActivity.TYPE_FOLLOW_APPROVED.equals(entry.socialType)
+                        ? " approved your follow request"
+                        : ZeroChillSocialRepository.SocialActivity.TYPE_FOLLOW.equals(entry.socialType)
+                        ? " followed you" : ZeroChillSocialRepository.SocialActivity.TYPE_REPLY.equals(entry.socialType)
+                        ? " replied to your comment" : " liked your comment";
                 int actorStart = text.length();
                 text.append(actor);
                 text.setSpan(
