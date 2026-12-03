@@ -210,6 +210,10 @@ final class CreatorCatalog {
                 name, "", "", "", "", "", "", name);
     }
 
+    static Map<String, NativeContentItem> profileCandidates(Context context) {
+        return favoriteCandidates(all(context));
+    }
+
     private static Map<String, NativeContentItem> favoriteCandidates(List<NativeContentItem> items) {
         Map<String, NativeContentItem> candidates = new LinkedHashMap<>();
         Set<String> conflicts = new java.util.HashSet<>();

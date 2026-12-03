@@ -68,6 +68,51 @@ public class CreatorGalleryIdentityIntegrationTest {
         }
     }
 
+    @Test public void optionalFapelloFailureDoesNotDescribeSelectedBunkrOrOnlyHavenMedia() {
+        String fapello = "https://fapello.com/rynkerbelle/";
+        String onlyHaven = "https://cum.st/creators/fansly/42";
+        NativeContentItem bunkr = new NativeContentItem(NativeContentItem.KIND_MEDIA, "Bunkr video",
+                "https://bunkr.cr/f/fixture-video", "", "", "", "");
+        NativeContentItem haven = new NativeContentItem(NativeContentItem.KIND_IMAGE, "OnlyHaven photo",
+                "https://img.cum.st/fixture/photo.jpg", "", "", onlyHaven, "");
+        NativeContentItem fapelloMedia = new NativeContentItem(NativeContentItem.KIND_IMAGE, "Fapello photo",
+                fapello + "42/", "", "", "", "");
+        assertFalse(FapelloSourceException.belongsToGallerySelection(fapello, bunkr, false));
+        assertFalse(FapelloSourceException.belongsToGallerySelection(fapello, haven, false));
+        assertFalse(FapelloSourceException.belongsToGallerySelection(onlyHaven, null, true));
+        assertFalse(FapelloSourceException.belongsToGallerySelection(fapello, null, false));
+        assertTrue(FapelloSourceException.belongsToGallerySelection(fapello, null, true));
+        assertTrue(FapelloSourceException.belongsToGallerySelection(onlyHaven, fapelloMedia, false));
+    }
+
+    @Test public void staleCreatorSelectionDoesNotOpenAnAdjacentProvidersMedia() throws Exception {
+        try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).setup()) {
+            Activity host = controller.get();
+            String query = "fixture_creator";
+            String profile = "https://cum.st/creators/fansly/42";
+            String key = CreatorGallerySpec.sessionKey(query, profile, query, null, null, null);
+            String session = BunkrGallerySessionStore.createCreator(query, BunkrRepository.searchUrl(query), key);
+            NativeContentItem adjacent = new NativeContentItem(NativeContentItem.KIND_IMAGE, "OnlyHaven photo",
+                    "https://img.cum.st/fixture/photo.jpg", "", "", profile, "");
+            BunkrGallerySessionStore.recordCreatorBatch(host, session, Collections.singletonList(adjacent),
+                    true, new JSONObject().put("query", query));
+            Intent intent = new Intent(host, BunkrGalleryActivity.class)
+                    .putExtra(BunkrGalleryActivity.EXTRA_SESSION_ID, session)
+                    .putExtra(BunkrGalleryActivity.EXTRA_CREATOR_QUERY, query)
+                    .putExtra(BunkrGalleryActivity.EXTRA_FAPELLO_PROFILE_URL, profile)
+                    .putExtra(BunkrGalleryActivity.EXTRA_INITIAL_URL, "https://bunkr.cr/f/missing-video")
+                    .putExtra(BunkrGalleryActivity.EXTRA_INITIAL_POSITION, 0);
+            try (ActivityController<BunkrGalleryActivity> viewer =
+                         Robolectric.buildActivity(BunkrGalleryActivity.class, intent).create()) {
+                assertTrue(viewer.get().isFinishing());
+            }
+            BunkrGallerySessionStore.Snapshot committed = BunkrGallerySessionStore.committedSnapshot(session);
+            assertEquals(1, committed.currentPage);
+            assertTrue(committed.endReached);
+            assertEquals(Collections.singletonList(adjacent), committed.items);
+        }
+    }
+
     @Test public void unrelatedFastResultsCannotEnterGalleryAndMultipartAlbumCan() {
         List<String> verified = Collections.singletonList("rynkerbelle");
         assertFalse(BunkrCreatorGalleryRepository.confirmedAlbum(album("Ryn Rivers"), verified));

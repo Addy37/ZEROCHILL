@@ -598,22 +598,8 @@ public final class ZeroChillPublicProfileActivity extends Activity {
 
     private void openSharedCreator(ZeroChillSocialRepository.SharedCreator creator) {
         if (creator == null) return;
-        NativeContentItem metadata = creator.metadata;
-        String fallback = creator.name.isEmpty() ? creator.key : creator.name;
-        String title = metadata == null || metadata.title == null || metadata.title.trim().isEmpty()
-                ? fallback
-                : metadata.title.trim();
-        String query = title.isEmpty() ? fallback : title;
-        if (query.isEmpty()) return;
-        String profileHint = metadata == null
-                ? ""
-                : NativeFeedBrowserActivity.creatorProfileHint(metadata);
-        startActivity(NativeFeedBrowserActivity.createCreatorGallery(
-                this,
-                query,
-                query,
-                profileHint
-        ));
+        NativeContentItem item = creator.galleryItem();
+        if (item != null) startActivity(NativeFeedBrowserActivity.createCreatorGallery(this, item));
     }
 
     private GradientDrawable sharedSheetBackground() {

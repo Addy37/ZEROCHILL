@@ -2015,8 +2015,12 @@ public class NativeFeedBrowserActivity extends Activity {
                     if (isCreatorGallery()) {
                         updateCreatorEmptyState();
                         FapelloSourceException failure = fapelloFailure(e);
-                        if (itemCount() == 0 && (failure != null || PawchiveRepository.isProfile(fapelloProfileUrl))) {
-                            String message = failure == null ? "Couldn't load this Pawchive gallery." : failure.userMessage();
+                        if (itemCount() == 0) {
+                            String message = "Couldn't load this creator gallery.";
+                            if (failure != null && FapelloSourceException.belongsToGallerySelection(
+                                    fapelloProfileUrl, null, true)) message = failure.userMessage();
+                            else if (PawchiveRepository.isProfile(fapelloProfileUrl))
+                                message = "Couldn't load this Pawchive gallery.";
                             empty.setText(message + "\nTap to try again.");
                             empty.setVisibility(View.VISIBLE);
                         }
@@ -2049,14 +2053,11 @@ public class NativeFeedBrowserActivity extends Activity {
     }
 
     private void showFapelloFailure(FapelloSourceException failure) {
-        if (failure == null || fapelloFailureShown) return;
+        if (failure == null || fapelloFailureShown || !FapelloSourceException.belongsToGallerySelection(
+                fapelloProfileUrl, null, itemCount() == 0)) return;
         fapelloFailureShown = true;
-        if (itemCount() == 0) {
-            empty.setText(failure.userMessage() + "\nTap to try again.");
-            empty.setVisibility(View.VISIBLE);
-        } else {
-            ZeroChillToast.makeText(this, failure.userMessage(), ZeroChillToast.LENGTH_LONG).show();
-        }
+        empty.setText(failure.userMessage() + "\nTap to try again.");
+        empty.setVisibility(View.VISIBLE);
     }
 
     private FapelloSourceException fapelloFailure(Throwable error) {
@@ -2478,8 +2479,11 @@ public class NativeFeedBrowserActivity extends Activity {
                 currentPage,
                 endReached
         );
-        if (isCreatorGallery()) BunkrGallerySessionStore.append(
-                bunkrGallerySessionId, activeCreatorAdapter().snapshot(), currentPage, endReached);
+        if (isCreatorGallery()) {
+            // The view can include pinned items and an in-flight preview. Its paging state
+            // may already be out of date relative to the committed gallery cursor.
+            BunkrGallerySessionStore.appendPreview(bunkrGallerySessionId, activeCreatorAdapter().snapshot());
+        }
         Intent intent = new Intent(this, BunkrGalleryActivity.class);
         intent.putExtra(BunkrGalleryActivity.EXTRA_SESSION_ID, bunkrGallerySessionId);
         intent.putExtra(BunkrGalleryActivity.EXTRA_TITLE, title);

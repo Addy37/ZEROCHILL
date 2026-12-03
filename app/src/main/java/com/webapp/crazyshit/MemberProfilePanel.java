@@ -1055,10 +1055,8 @@ final class MemberProfilePanel extends LinearLayout {
         }
         if (dialog != null) dialog.dismiss();
         if (tile.creator != null) {
-            NativeContentItem metadata = tile.creator.metadata;
-            String name = metadata == null || metadata.title.isEmpty() ? tile.title : metadata.title;
-            host.startActivity(NativeFeedBrowserActivity.createCreatorGallery(host, name, name,
-                    metadata == null ? "" : NativeFeedBrowserActivity.creatorProfileHint(metadata)));
+            NativeContentItem creator = tile.creator.galleryItem();
+            if (creator != null) host.startActivity(NativeFeedBrowserActivity.createCreatorGallery(host, creator));
         } else if (ProfileMediaViewer.open(host, pages[selected.ordinal()].tiles, tile, selected.label)) {
             return;
         } else if (tile.saved != null) {

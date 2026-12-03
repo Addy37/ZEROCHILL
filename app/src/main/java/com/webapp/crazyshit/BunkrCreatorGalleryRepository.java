@@ -656,7 +656,9 @@ final class BunkrCreatorGalleryRepository {
         }
         if (result.isEmpty() && state.loadedMediaUrls.isEmpty() && catalogErrors.size() == 4
                 && !catalogErrors.containsValue(null)) {
-            throw new IOException("OnlyFap sources could not be reached", catalogErrors.get(fapelloCatalog));
+            IOException failure = new IOException("OnlyFap sources could not be reached");
+            for (IOException error : catalogErrors.values()) failure.addSuppressed(error);
+            throw failure;
         }
         return new Batch(result, state.finished(), state.lastFapelloFailure);
     }

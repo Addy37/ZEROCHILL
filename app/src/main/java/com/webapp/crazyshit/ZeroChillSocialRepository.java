@@ -224,6 +224,17 @@ final class ZeroChillSocialRepository {
             key = clean(value.optString("creator_key"));
             name = clean(value.optString("creator_name"));
         }
+
+        NativeContentItem galleryItem() {
+            if (metadata != null && !WikiFeetRepository.isRetiredItem(metadata)
+                    && (!metadata.url.isEmpty() || !metadata.creatorProfileUrls.isEmpty())) {
+                return metadata;
+            }
+            String query = key.isEmpty() ? name : key;
+            if (query.isEmpty()) return null;
+            return new NativeContentItem(NativeContentItem.KIND_CREATOR, name.isEmpty() ? query : name,
+                    "", metadata == null ? "" : metadata.imageUrl, "", "", "", "", query);
+        }
     }
 
     static final class DirectMessage {
@@ -827,13 +838,8 @@ final class ZeroChillSocialRepository {
             JSONObject row = featured.optJSONObject(i);
             if (row != null) keys.add(row.optString("creator_key"));
         }
-        Map<String, NativeContentItem> art = new HashMap<>();
-        for (NativeContentItem creator : CreatorCatalog.all(context)) {
-            String key = CreatorFavoriteStore.key(creator);
-            if (keys.contains(key) && (art.get(key) == null || art.get(key).imageUrl.isEmpty())) {
-                art.put(key, creator);
-            }
-        }
+        Map<String, NativeContentItem> art = CreatorCatalog.profileCandidates(context);
+        art.keySet().retainAll(keys);
         return art;
     }
 
@@ -1064,9 +1070,7 @@ final class ZeroChillSocialRepository {
                 if (!response.ok()) throw error(response, "Unable to load shared creators.");
                 JSONArray rows = response.body.isEmpty() ? new JSONArray() : new JSONArray(response.body);
                 ArrayList<SharedCreator> shared = new ArrayList<>();
-                Map<String, NativeContentItem> artwork = new LinkedHashMap<>();
-                for (NativeContentItem item : CreatorCatalog.rawFavorites(context))
-                    artwork.put(CreatorFavoriteStore.key(item), item);
+                Map<String, NativeContentItem> artwork = CreatorCatalog.profileCandidates(context);
                 for (int i = 0; i < rows.length(); i++) {
                     JSONObject row = rows.getJSONObject(i);
                     SharedCreator creator = new SharedCreator(row, artwork.get(clean(row.optString("creator_key"))));

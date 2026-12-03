@@ -258,6 +258,10 @@ public final class BunkrGalleryActivity extends Activity {
         if (isCreatorGallery() && snapshot != null && !creatorSessionKey.equals(snapshot.creatorQuery)) {
             snapshot = null;
         }
+        if ((snapshot == null || snapshot.items.isEmpty()) && isCreatorGallery() && !initialUrl.isEmpty()) {
+            unavailableCreatorSelection();
+            return;
+        }
         if (snapshot == null) {
             if (isCreatorGallery()) BunkrGallerySessionStore.unpin(sessionId);
             sessionId = isCreatorGallery()
@@ -455,6 +459,11 @@ public final class BunkrGalleryActivity extends Activity {
         else initialLoading.setVisibility(View.GONE);
         currentPage = snapshot.currentPage;
         endReached = snapshot.endReached;
+        int start = adapter.indexOfUrl(initialUrl);
+        if (start < 0 && isCreatorGallery() && !initialUrl.isEmpty()) {
+            unavailableCreatorSelection();
+            return;
+        }
         if (adapter.getItemCount() == 0) {
             updateChrome(0);
             if (isCreatorGallery() && !endReached) {
@@ -463,8 +472,7 @@ public final class BunkrGalleryActivity extends Activity {
             }
             return;
         }
-        int start = adapter.indexOfUrl(initialUrl);
-        if (start < 0) start = Math.min(initialPosition, Math.max(0, adapter.getItemCount() - 1));
+        if (start < 0) start = Math.min(initialPosition, adapter.getItemCount() - 1);
         pager.setCurrentItem(start, false);
         requestedPhotoPosition = start;
         updateChrome(start);
@@ -474,6 +482,13 @@ public final class BunkrGalleryActivity extends Activity {
         pager.post(() -> maybeAutoplayInitialSelection(initialStart));
         if (start >= Math.max(0, adapter.getItemCount() - 5)) loadMore();
         if (enrichEromeAlbum && adapter.getItemCount() <= 1) requestEromeAlbumContext();
+    }
+
+    private void unavailableCreatorSelection() {
+        ZeroChillToast.makeText(this, "This gallery item is unavailable. Try opening it again.",
+                ZeroChillToast.LENGTH_LONG).show();
+        if (sharedElementPending) startPostponedEnterTransition();
+        finish();
     }
 
     private void loadInitialPage() {
@@ -563,7 +578,8 @@ public final class BunkrGalleryActivity extends Activity {
                     FapelloSourceException failure = fapelloFailure(error);
                     ZeroChillToast.makeText(
                             this,
-                            failure != null
+                            failure != null && FapelloSourceException.belongsToGallerySelection(
+                                    fapelloProfileUrl, null, adapter.getItemCount() == 0)
                                     ? failure.userMessage()
                                     : isCreatorGallery()
                                     ? "Couldn't build this creator gallery. Try again."
@@ -670,7 +686,9 @@ public final class BunkrGalleryActivity extends Activity {
     }
 
     private void showFapelloFailure(FapelloSourceException failure) {
-        if (failure == null || fapelloFailureShown) return;
+        NativeContentItem selected = adapter.itemAt(pager.getCurrentItem());
+        if (failure == null || fapelloFailureShown || !FapelloSourceException.belongsToGallerySelection(
+                fapelloProfileUrl, selected, adapter.getItemCount() == 0)) return;
         fapelloFailureShown = true;
         ZeroChillToast.makeText(this, failure.userMessage(), ZeroChillToast.LENGTH_LONG).show();
     }

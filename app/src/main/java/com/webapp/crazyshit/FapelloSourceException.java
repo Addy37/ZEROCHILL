@@ -35,6 +35,12 @@ final class FapelloSourceException extends IOException {
         this.statusCode = statusCode;
     }
 
+    /** An optional catalog failure does not describe a different provider's selected media. */
+    static boolean belongsToGallerySelection(String profile, NativeContentItem item, boolean emptyGallery) {
+        return item != null ? FapelloRepository.isFapelloUrl(item.url)
+                : emptyGallery && FapelloRepository.isModelUrl(profile);
+    }
+
     String userMessage() {
         switch (reason) {
             case BLOCKED:

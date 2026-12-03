@@ -6,7 +6,6 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -61,12 +60,7 @@ final class ProfileContent {
     private static List<Tile> creators(Context context, JSONArray rows) {
         List<Tile> result = new ArrayList<>();
         if (rows.length() == 0) return result;
-        Map<String, NativeContentItem> metadata = new HashMap<>();
-        for (NativeContentItem creator : CreatorCatalog.all(context)) {
-            String key = CreatorFavoriteStore.key(creator);
-            NativeContentItem previous = metadata.get(key);
-            if (previous == null || previous.imageUrl.isEmpty()) metadata.put(key, creator);
-        }
+        Map<String, NativeContentItem> metadata = CreatorCatalog.profileCandidates(context);
         for (int i = 0; i < rows.length(); i++) {
             JSONObject row = rows.optJSONObject(i);
             if (row == null) continue;
