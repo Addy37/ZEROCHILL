@@ -19,6 +19,7 @@ final class ProfileContent {
         SocialVideoReference video;
         ZeroChillSocialRepository.SharedCreator creator;
         List<Tile> contents;
+        boolean publishedCollection;
 
         Tile(String key, String title) { this.key = key; this.title = title; }
     }
@@ -36,6 +37,7 @@ final class ProfileContent {
                 String id = row.optString("id");
                 if (id.isEmpty()) continue;
                 Tile collection = new Tile(id, row.optString("name"));
+                collection.publishedCollection = true;
                 collection.contents = new ArrayList<>();
                 JSONArray videos = row.optJSONArray("videos");
                 for (int j = 0; videos != null && j < videos.length(); j++) {

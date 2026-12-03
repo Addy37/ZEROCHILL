@@ -2979,12 +2979,7 @@ public class VideoDetailActivity extends Activity {
     }
 
     private void sharePage() {
-        String shareUrl = pageUrl.isEmpty() ? mediaUrl : pageUrl;
-        Intent share = new Intent(Intent.ACTION_SEND);
-        share.setType("text/plain");
-        share.putExtra(Intent.EXTRA_TEXT, shareUrl);
-        share.putExtra(Intent.EXTRA_SUBJECT, title);
-        startActivity(Intent.createChooser(share, "Share video"));
+        ShitTokShareSheet.share(this, currentContent());
     }
 
     private void showPlayerMenu() {

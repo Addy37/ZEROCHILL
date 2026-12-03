@@ -933,6 +933,33 @@ final class ZeroChillSocialRepository {
         });
     }
 
+    static void sendContentShare(Context context, Map<String, String> recipients, SharedContentReference reference,
+                                 String note, Callback<Set<String>> callback) {
+        if (reference.legacyVideo != null) {
+            sendVideoShare(context, recipients, reference.legacyVideo, note, callback);
+            return;
+        }
+        String owner = ZeroChillSessionStore.currentUserId(context);
+        sendContentMessages(context, owner, recipients.entrySet().iterator(), reference.body(note),
+                new LinkedHashSet<>(), callback);
+    }
+
+    private static void sendContentMessages(Context context, String owner,
+            java.util.Iterator<Map.Entry<String, String>> recipients, String body,
+            Set<String> delivered, Callback<Set<String>> callback) {
+        if (owner.isEmpty() || !owner.equals(ZeroChillSessionStore.currentUserId(context))) {
+            callback.complete(null, new IllegalStateException("Account changed. Try again."));
+        } else if (!recipients.hasNext()) {
+            callback.complete(delivered, null);
+        } else {
+            Map.Entry<String, String> target = recipients.next();
+            sendDirectMessage(context, target.getKey(), target.getValue(), body, null, owner, (message, error) -> {
+                if (message != null && body.equals(message.body)) delivered.add(target.getKey());
+                sendContentMessages(context, owner, recipients, body, delivered, callback);
+            });
+        }
+    }
+
     static void sendVideoShare(Context context, Map<String, String> recipients, SocialVideoReference video,
                                String note, Callback<Set<String>> callback) {
         String owner = ZeroChillSessionStore.currentUserId(context);
@@ -1244,7 +1271,12 @@ final class ZeroChillSocialRepository {
 
     static void sendDirectMessage(Context context, String recipientId, String clientId, String body,
             SocialMedia.Prepared media, Callback<DirectMessage> callback) {
-        final String expectedUser = ZeroChillSessionStore.currentUserId(context);
+        sendDirectMessage(context, recipientId, clientId, body, media,
+                ZeroChillSessionStore.currentUserId(context), callback);
+    }
+
+    private static void sendDirectMessage(Context context, String recipientId, String clientId, String body,
+            SocialMedia.Prepared media, String expectedUser, Callback<DirectMessage> callback) {
         NETWORK.execute(() -> {
             try {
                 String recipient = clean(recipientId);

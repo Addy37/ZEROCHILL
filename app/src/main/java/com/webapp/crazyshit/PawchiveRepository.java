@@ -243,6 +243,41 @@ final class PawchiveRepository {
 
     static boolean isProfile(String url) { return profile(url, "") != null; }
 
+    static boolean isPostLink(String url) {
+        if (url == null) return false;
+        int split = url.indexOf("/post/");
+        return split > 0 && isProfile(url.substring(0, split)) && validId(url.substring(split + 6));
+    }
+
+    static String shareMediaKey(String identity) {
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(identity.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return "media-" + android.util.Base64.encodeToString(digest,
+                    android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP | android.util.Base64.NO_PADDING);
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new AssertionError(impossible);
+        }
+    }
+
+    CrazyShitRepository.StreamInfo resolveSharedAttachment(SharedContentReference reference) throws IOException {
+        String link = reference.externalUrl();
+        if (!isPostLink(link)) return null;
+        int split = link.indexOf("/post/");
+        Creator creator = profile(link.substring(0, split), reference.creator);
+        Post post = new Post(creator.service, creator.id, link.substring(split + 6), reference.title);
+        String key = reference.url.substring(link.length() + 1);
+        List<Media> attachments = postMedia(post);
+        if (attachments.stream().noneMatch(media -> !media.video)) return null;
+        for (Media media : attachments) {
+            if (media.video == (reference.kind == SharedContentReference.Kind.VIDEO)
+                    && !media.originalUrl.isEmpty() && key.equals(shareMediaKey(media.url))) {
+                return new CrazyShitRepository.StreamInfo(media.originalUrl, link, reference.title, ORIGIN);
+            }
+        }
+        return null;
+    }
+
     /** Beta 2 attachment identities remain the keys used by favorites, downloads and sessions. */
     static boolean isDirectMedia(String url) {
         if (url == null || !url.startsWith(IDENTITY_BASE + "/")) return false;

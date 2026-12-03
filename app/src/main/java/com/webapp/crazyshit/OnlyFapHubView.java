@@ -667,6 +667,10 @@ final class OnlyFapHubView extends FrameLayout {
         );
 
         heroCard.setOnClickListener(v -> openHero());
+        ShitTokShareSheet.attach(heroCard, () -> {
+            HeroCandidate candidate = heroItem == null ? startupHero : heroItem;
+            return candidate == null ? null : SharedContentReference.fromItem(candidate.creator);
+        });
         heroAction.setOnClickListener(v -> openHero());
 
         for (String name : new String[] {"creator_favorites", "creator_catalog_v1",
@@ -1119,6 +1123,7 @@ final class OnlyFapHubView extends FrameLayout {
         frame.addView(image, new FrameLayout.LayoutParams(-1, -1));
         loadCreatorImage(image, group, avatarOverrides);
         wrapper.setOnClickListener(v -> listener.onOpenFavoriteCreator(group, image));
+        ShitTokShareSheet.attach(wrapper, () -> SharedContentReference.fromItem(group.item));
 
         FrameLayout avatarWrap = new FrameLayout(getContext());
         FrameLayout.LayoutParams avatarParams =

@@ -555,8 +555,12 @@ public class FavoritesActivity extends Activity {
 
     private void showHistoryMenu(View anchor, PlaybackHistoryStore.Item item, boolean continueOnly) {
         ZeroChillMenu menu = new ZeroChillMenu(this, anchor);
-        menu.getMenu().add(continueOnly ? "Remove from Continue Watching" : "Delete from history");
-        menu.setOnMenuItemClickListener(clicked -> {
+        menu.getMenu().add("Share").setOnMenuItemClickListener(clicked -> {
+            ShitTokShareSheet.share(this, SharedContentReference.fromHistory(item));
+            return true;
+        });
+        menu.getMenu().add(continueOnly ? "Remove from Continue Watching" : "Delete from history")
+                .setOnMenuItemClickListener(clicked -> {
             haptic(anchor);
             PlaybackHistoryStore.remove(this, item.pageUrl);
             renderAllPages();
@@ -677,6 +681,12 @@ public class FavoritesActivity extends Activity {
 
     private void showWatchLaterMenu(View anchor, FavoriteStore.Item item) {
         ZeroChillMenu menu = new ZeroChillMenu(this, anchor);
+        menu.getMenu().add("Share").setOnMenuItemClickListener(clicked -> {
+            NativeContentItem content = item.content == null
+                    ? OnlyFapVideoMetadata.basic(item.title, item.url, resolvedThumbnails.get(item.url)) : item.content;
+            ShitTokShareSheet.share(this, content);
+            return true;
+        });
         if (mediaFavorites && item.content != null && item.content.isImage()) {
             Intent gallery = SavedGalleryMedia.creatorGallery(this, item);
             menu.getMenu().add("Open gallery").setEnabled(gallery != null)

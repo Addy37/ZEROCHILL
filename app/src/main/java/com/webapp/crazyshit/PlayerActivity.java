@@ -548,12 +548,9 @@ public class PlayerActivity extends Activity {
     }
 
     private void sharePage() {
-        String shareUrl = pageUrl == null || pageUrl.isEmpty() ? mediaUrl : pageUrl;
-        Intent share = new Intent(Intent.ACTION_SEND);
-        share.setType("text/plain");
-        share.putExtra(Intent.EXTRA_TEXT, shareUrl);
-        if (title != null && !title.isEmpty()) share.putExtra(Intent.EXTRA_SUBJECT, title);
-        startActivity(Intent.createChooser(share, "Share video"));
+        ShitTokShareSheet.share(this, new NativeContentItem(NativeContentItem.KIND_MEDIA,
+                title, pageUrl, getIntent().getStringExtra(VideoDetailActivity.EXTRA_POSTER_URL),
+                "", getIntent().getStringExtra(VideoDetailActivity.EXTRA_UPLOADER), ""));
     }
 
     private void showPlaybackFailure() {

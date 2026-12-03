@@ -227,6 +227,23 @@ final class CreatorProfileHeader extends LinearLayout {
         refresh();
     }
 
+    void bindShare() {
+        if (SharedContentReference.fromItem(creator) == null) return;
+        LinearLayout row = (LinearLayout) favorite.getParent();
+        ImageView share = new ImageView(getContext());
+        share.setImageResource(R.drawable.ic_action_share);
+        share.setColorFilter(AppearanceTheme.primaryText(getContext()));
+        share.setPadding(dp(12), dp(12), dp(12), dp(12));
+        share.setContentDescription("Share creator gallery");
+        share.setFocusable(true);
+        share.setOnClickListener(v -> {
+            if (getContext() instanceof android.app.Activity)
+                ShitTokShareSheet.share((android.app.Activity) getContext(), creator);
+        });
+        ZeroChillMotion.installPressFeedback(share);
+        row.addView(share, new LayoutParams(dp(46), dp(46)));
+    }
+
     TextView cacheAction(Runnable click) {
         cacheChip.setOnClickListener(v->click.run());
         return cacheChip;

@@ -416,6 +416,7 @@ final class ShowsHubView extends FrameLayout {
         );
 
         heroCard.setOnClickListener(v -> openHero());
+        ShitTokShareSheet.attach(heroCard, () -> SharedContentReference.fromItem(heroItem));
         heroAction.setOnClickListener(v -> openHero());
         refreshContinueWatching();
         ColdTabSnapshot.installShows(this, scroll, heroImage,
@@ -1497,6 +1498,7 @@ final class ShowsHubView extends FrameLayout {
         @Override
         public void onBindViewHolder(@NonNull ContinueHolder holder, int position) {
             PlaybackHistoryStore.Item history = items.get(position);
+            ShitTokShareSheet.attach(holder.card, () -> SharedContentReference.fromHistory(history));
             holder.image.setTag(R.id.shows_watch_source_page, history.pageUrl);
             NativeContentItem item = new NativeContentItem(
                     NativeContentItem.KIND_MEDIA,
@@ -1530,6 +1532,7 @@ final class ShowsHubView extends FrameLayout {
             Glide.with(holder.image).clear(holder.image);
             holder.image.setTag(R.id.shows_watch_source_page, null);
             holder.card.setOnClickListener(null);
+            holder.card.setOnLongClickListener(null);
             super.onViewRecycled(holder);
         }
 
@@ -1650,6 +1653,7 @@ final class ShowsHubView extends FrameLayout {
         @Override
         public void onBindViewHolder(@NonNull RailHolder holder, int position) {
             NativeContentItem item = items.get(position);
+            ShitTokShareSheet.attach(holder.card, () -> SharedContentReference.fromItem(item));
             holder.image.setTag(R.id.shows_watch_source_page, item.url);
             holder.title.setText(item.title);
             String provider = showSource ? WeeklyShowsFeed.sourceLabel(item) : "";
@@ -1669,6 +1673,7 @@ final class ShowsHubView extends FrameLayout {
             Glide.with(holder.image).clear(holder.image);
             holder.image.setTag(R.id.shows_watch_source_page, null);
             holder.card.setOnClickListener(null);
+            holder.card.setOnLongClickListener(null);
             super.onViewRecycled(holder);
         }
 

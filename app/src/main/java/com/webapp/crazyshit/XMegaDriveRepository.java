@@ -511,7 +511,7 @@ final class XMegaDriveRepository {
     }
 
     /** XMegaDrive encodes paid user-request videos in the canonical slug itself. */
-    private static boolean isPremiumVideoUrl(String canonical) {
+    static boolean isPremiumVideoUrl(String canonical) {
         if (canonical == null || canonical.isEmpty()) return false;
         try {
             URI uri = URI.create(canonical);

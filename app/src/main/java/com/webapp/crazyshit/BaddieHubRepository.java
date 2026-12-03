@@ -748,7 +748,7 @@ final class BaddieHubRepository {
         RETRY_AFTER.put(pageUrl, System.currentTimeMillis() + FAILURE_RETRY_MS);
     }
 
-    private static boolean isVideoPage(String value) {
+    static boolean isVideoPage(String value) {
         if (!isBaddieHubUrl(value)) return false;
         try {
             URI uri = URI.create(value);

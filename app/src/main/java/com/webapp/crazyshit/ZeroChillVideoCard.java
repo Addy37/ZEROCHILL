@@ -69,6 +69,8 @@ final class ZeroChillVideoCard {
     }
 
     static String preview(String body) {
+        SharedContentReference.Message shared = SharedContentReference.decode(body);
+        if (shared != null) return shared.reference.title;
         NativeContentItem card = decode(body);
         if (card != null) return "Video · " + card.title;
         return SocialVideoReference.isLegacyShare(body) ? SocialVideoReference.LEGACY_HEADING : body;
@@ -77,6 +79,7 @@ final class ZeroChillVideoCard {
     static final class Rich extends LinearLayout {
         private final Activity activity;
         private final ImageView thumbnail;
+        private final ImageView icon;
         private final TextView title;
         private final TextView provider;
 
@@ -94,12 +97,12 @@ final class ZeroChillVideoCard {
             thumbnail = new ImageView(activity);
             thumbnail.setScaleType(ImageView.ScaleType.CENTER_CROP);
             artwork.addView(thumbnail, new FrameLayout.LayoutParams(-1, -1));
-            ImageView play = new ImageView(activity);
-            play.setImageResource(android.R.drawable.ic_media_play);
-            play.setColorFilter(Color.WHITE);
-            play.setBackground(ZeroChillUi.rounded(activity, 0xCC161619, 0x88FFFFFF, R.dimen.zc_radius_large));
-            play.setPadding(dp(7), dp(7), dp(7), dp(7));
-            artwork.addView(play, new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER));
+            icon = new ImageView(activity);
+            icon.setImageResource(android.R.drawable.ic_media_play);
+            icon.setColorFilter(Color.WHITE);
+            icon.setBackground(ZeroChillUi.rounded(activity, 0xCC161619, 0x88FFFFFF, R.dimen.zc_radius_large));
+            icon.setPadding(dp(7), dp(7), dp(7), dp(7));
+            artwork.addView(icon, new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER));
             artwork.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             addView(artwork, new LayoutParams(-1, dp(106)));
 
@@ -122,10 +125,14 @@ final class ZeroChillVideoCard {
         }
 
         void bind(SocialVideoReference video, int width, String messageId) {
-            String name = video == null || video.thumbnailUrl.isEmpty()
-                    ? "" : GalleryMediaTransition.messageTransitionName(messageId);
+            bind(video, null, width, messageId);
+        }
+
+        void bind(SocialVideoReference video, SharedContentReference reference, int width, String messageId) {
+            String poster = video != null ? video.thumbnailUrl : reference != null ? reference.thumbnail : "";
+            String name = poster.isEmpty() ? "" : GalleryMediaTransition.messageTransitionName(messageId);
             androidx.core.view.ViewCompat.setTransitionName(thumbnail, name.isEmpty() ? null : name);
-            if (video == null) {
+            if (video == null && reference == null) {
                 Glide.with(thumbnail).clear(thumbnail);
                 setVisibility(GONE);
                 setOnClickListener(null);
@@ -137,18 +144,27 @@ final class ZeroChillVideoCard {
             LayoutParams params = (LayoutParams) getLayoutParams();
             params.width = Math.min(width, dp(240));
             setLayoutParams(params);
-            title.setText(video.title);
-            provider.setText(video.providerName() + " · Video");
-            setContentDescription("Play " + video.title + " from " + video.providerName());
+            if (video != null) {
+                icon.setImageResource(android.R.drawable.ic_media_play);
+                title.setText(video.title);
+                provider.setText(video.providerName() + " · Video");
+                setContentDescription("Play " + video.title + " from " + video.providerName());
+                setOnClickListener(v -> SocialContentNavigator.openSharedVideo(activity, video, thumbnail, name));
+            } else {
+                boolean isVideo = reference.kind == SharedContentReference.Kind.VIDEO;
+                icon.setImageResource(isVideo ? android.R.drawable.ic_media_play : R.drawable.ic_action_share);
+                title.setText(reference.title);
+                provider.setText(reference.subtitle());
+                setContentDescription("Open " + reference.title + " · " + reference.kind.label);
+                setOnClickListener(v -> SocialContentNavigator.openSharedContent(activity, reference, thumbnail, name));
+            }
             com.bumptech.glide.RequestManager images = Glide.with(thumbnail);
-            if (video.thumbnailUrl.isEmpty()) {
+            if (poster.isEmpty()) {
                 images.clear(thumbnail);
                 thumbnail.setImageDrawable(null);
             } else {
-                images.load(video.thumbnailUrl).centerCrop().into(thumbnail);
+                images.load(poster).centerCrop().into(thumbnail);
             }
-            setOnClickListener(v -> SocialContentNavigator.openSharedVideo(activity, video,
-                    thumbnail, name));
         }
 
         private int dp(int value) {

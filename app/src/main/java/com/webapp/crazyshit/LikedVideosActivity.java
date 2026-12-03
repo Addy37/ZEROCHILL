@@ -273,6 +273,7 @@ public final class LikedVideosActivity extends Activity {
                 holder.title.setText(row.label);
                 holder.itemView.setClickable(false);
                 holder.itemView.setOnClickListener(null);
+                holder.itemView.setOnLongClickListener(null);
                 holder.itemView.setContentDescription(row.label + " likes");
                 return;
             }
@@ -314,6 +315,7 @@ public final class LikedVideosActivity extends Activity {
             }
             holder.itemView.setOnClickListener(v ->
                     LibraryPlayback.openSaved(LikedVideosActivity.this, item, -1L, false));
+            ShitTokShareSheet.attach(holder.itemView, () -> SharedContentReference.fromItem(item));
         }
         @Override public int getItemCount() { return rows.size(); }
         @Override public void onViewRecycled(Holder holder) {

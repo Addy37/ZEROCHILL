@@ -52,6 +52,48 @@ public class ShitTokShareSheetTest {
         return new NativeContentItem(NativeContentItem.KIND_MEDIA, "Video", "https://crazyshit.com/cnt/medias/123", "", "", "", "");
     }
 
+    @Test public void galleryShareUsesTheSameLinkActionsAndCanonicalExternalUrl() {
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        activity.setTheme(R.style.Theme_CrazyShit);
+        String url = "https://bunkr.cr/a/TestAlbum";
+        NativeContentItem album = new NativeContentItem(NativeContentItem.KIND_SERIES, "An album",
+                url, "", "", "", "");
+        ShitTokShareSheet sheet = new ShitTokShareSheet(activity, SharedContentReference.fromItem(album));
+        try {
+            sheet.show();
+            View root = sheet.getWindow().getDecorView();
+            assertFalse(containsText(root, "VIDEO ACTIONS"));
+            assertNotNull(find(root, "Copy Link"));
+            find(root, "Share Link").performClick();
+            android.content.Intent chooser = shadowOf(activity).getNextStartedActivity();
+            assertEquals(android.content.Intent.ACTION_CHOOSER, chooser.getAction());
+            android.content.Intent send = chooser.getParcelableExtra(android.content.Intent.EXTRA_INTENT,
+                    android.content.Intent.class);
+            assertEquals(android.content.Intent.ACTION_SEND, send.getAction());
+            assertEquals(url, send.getStringExtra(android.content.Intent.EXTRA_TEXT));
+            assertEquals("An album", send.getStringExtra(android.content.Intent.EXTRA_SUBJECT));
+        } finally {
+            sheet.dismissFromHost();
+            activity.finish();
+        }
+    }
+
+    @Test public void unsupportedContentShowsAnExplanationWithoutALink() {
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        activity.setTheme(R.style.Theme_CrazyShit);
+        ShitTokShareSheet sheet = new ShitTokShareSheet(activity, (SharedContentReference) null);
+        try {
+            sheet.show();
+            View root = sheet.getWindow().getDecorView();
+            assertTrue(containsText(root, "This item has no shareable source link."));
+            assertNull(find(root, "Share Link"));
+            assertNull(find(root, "Copy Link"));
+        } finally {
+            sheet.dismissFromHost();
+            activity.finish();
+        }
+    }
+
     private void assertCompactLayout(String qualifier, float fontScale) {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         activity.setTheme(R.style.Theme_CrazyShit);

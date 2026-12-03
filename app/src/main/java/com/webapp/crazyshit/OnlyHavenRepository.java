@@ -1080,6 +1080,10 @@ final class OnlyHavenRepository {
         }
     }
 
+    static boolean isShareableProfile(String url) {
+        return isOnlyHavenUrl(url) && url.matches("https://(?:www[.])?cum[.]st/creators/[^/]+/[^/]+/?");
+    }
+
     static boolean isOnlyHavenUrl(String url) {
         try {
             String host = new URI(url == null ? "" : url).getHost();

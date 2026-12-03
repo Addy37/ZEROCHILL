@@ -682,6 +682,7 @@ public class NativeFeedBrowserActivity extends Activity {
             );
             creatorProfile.bindCompactFavorite(compactCreatorFavorite,compactCreatorAvatar);
             if(!creatorAvatarPickerMode){
+                creatorProfile.bindShare();
                 creatorProfile.bindCacheProgress(creatorGallerySessionKey);
                 galleryIndexAction=creatorProfile.cacheAction(()->{dismissCacheTip();markCacheTipSeen();requestGalleryIndex();});
             }
@@ -784,6 +785,9 @@ public class NativeFeedBrowserActivity extends Activity {
                     showImageUrl,
                     this::playSeries
             );
+            ShitTokShareSheet.attach(showDetailsHeader, () -> SharedContentReference.fromItem(
+                    new NativeContentItem(NativeContentItem.KIND_SERIES, title, baseUrl,
+                            showImageUrl, "", albumUploader, "", showDescription)));
             // Retain a toolbar-height collapsed strip, with artwork beginning at y=0.
             showDetailsHeader.setMinimumHeight(dp(64));
             AppBarLayout.LayoutParams headerParams =
@@ -2533,13 +2537,7 @@ public class NativeFeedBrowserActivity extends Activity {
                         runOnUiThread(this::refreshMediaFavorites);
                     }),
                     () -> shareItem(item),
-                    () -> {
-                        android.content.ClipboardManager clipboard = (android.content.ClipboardManager)
-                                getSystemService(CLIPBOARD_SERVICE);
-                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Media link", item.url));
-                        if (android.os.Build.VERSION.SDK_INT < 33)
-                            ZeroChillToast.makeText(this, "Link copied", ZeroChillToast.LENGTH_SHORT).show();
-                    },
+                    () -> ShitTokShareSheet.copyLink(this, item),
                     () -> GalleryMediaDownloader.download(this, io, item, "", "", null),
                     () -> MediaCollectionPicker.show(this, item, creatorGalleryCacheKey, this::refreshMediaFavorites)
                 }, () -> galleryContextMenu = null);
@@ -2715,11 +2713,7 @@ public class NativeFeedBrowserActivity extends Activity {
     }
 
     private void shareItem(NativeContentItem item) {
-        Intent share = new Intent(Intent.ACTION_SEND);
-        share.setType("text/plain");
-        share.putExtra(Intent.EXTRA_TEXT, item.url);
-        share.putExtra(Intent.EXTRA_SUBJECT, item.title);
-        startActivity(Intent.createChooser(share, "Share"));
+        ShitTokShareSheet.share(this, item);
     }
 
     private void showOptions(View anchor) {
@@ -3414,6 +3408,17 @@ public class NativeFeedBrowserActivity extends Activity {
         albumCounts = text(showDescription, 12, Color.rgb(180, 180, 190));
         albumCounts.setMaxLines(2);
         copy.addView(albumCounts);
+        ImageView share = new ImageView(this);
+        share.setImageResource(R.drawable.ic_action_share);
+        share.setColorFilter(AppearanceTheme.primaryText(this));
+        share.setPadding(dp(12), dp(12), dp(12), dp(12));
+        share.setContentDescription("Share album");
+        share.setOnClickListener(v -> ShitTokShareSheet.share(this, new NativeContentItem(
+                NativeContentItem.KIND_SERIES, title, baseUrl,
+                albumCover.getTag() instanceof String ? (String) albumCover.getTag() : showImageUrl,
+                "", albumUploader, "")));
+        ZeroChillMotion.installPressFeedback(share);
+        row.addView(share, new LinearLayout.LayoutParams(dp(48), dp(48)));
         header.addView(row, new LinearLayout.LayoutParams(-1, -2));
         loadCompactAlbumCover(showImageUrl);
         albumMediaFilters = new LinearLayout(this);

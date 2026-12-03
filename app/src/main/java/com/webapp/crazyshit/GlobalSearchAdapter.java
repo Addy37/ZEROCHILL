@@ -814,6 +814,7 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
             SearchResultFades.recycle(card.card);
             Glide.with(card.image).clear(card.image);
             card.card.setOnClickListener(null);
+            card.card.setOnLongClickListener(null);
             card.favorite.setOnClickListener(null);
         }
         super.onViewRecycled(holder);

@@ -965,7 +965,13 @@ final class MemberProfilePanel extends LinearLayout {
             }
         } else page.error = "Couldn't load " + tab.label.toLowerCase(java.util.Locale.ROOT) + ".";
         if (visible) for (ProfileContent.Tile tile : rows) {
-            if (page.tileKeys.add(tile.key)) page.tiles.add(tile);
+            if (page.tileKeys.add(tile.key)) {
+                page.tiles.add(tile);
+            } else if (tile.publishedCollection) {
+                for (ProfileContent.Tile existing : page.tiles) {
+                    if (existing.key.equals(tile.key)) existing.publishedCollection = true;
+                }
+            }
         }
         if (tab == selected && error == null && !page.next.isEmpty() && page.fetched < page.restorePages) {
             fetch(tab);
@@ -1064,6 +1070,25 @@ final class MemberProfilePanel extends LinearLayout {
         }
     }
 
+    private boolean canShareCollection(ProfileContent.Tile tile) {
+        return tile.publishedCollection && state != null && !state.blocked && !followBlocked
+                && Boolean.TRUE.equals(state.sectionAccess("collections"))
+                && (!mine || "everyone".equals(state.visibility.optString("collections")));
+    }
+
+    void openSharedCollection(ZeroChillSocialRepository.SharedCollection collection) {
+        if (!valid() || !active || followBlocked || (state != null && state.blocked)) return;
+        ProfileContent.Tile tile = new ProfileContent.Tile(collection.id, collection.name);
+        tile.contents = new ArrayList<>();
+        tile.publishedCollection = true;
+        for (SocialVideoReference reference : collection.videos) {
+            ProfileContent.Tile media = new ProfileContent.Tile(reference.pageUrl, reference.title);
+            media.video = reference;
+            tile.contents.add(media);
+        }
+        openCollection(tile);
+    }
+
     private void openCollection(ProfileContent.Tile tile) {
         if (collectionDialog != null) collectionDialog.dismiss();
         if (dialog != null) dialog.dismiss();
@@ -1087,6 +1112,14 @@ final class MemberProfilePanel extends LinearLayout {
         title.addView(ProfilePresentation.text(host, tile.contents.size() + " items", 12,
                 AppearanceTheme.secondaryText(host), false));
         top.addView(title, new LayoutParams(0, -2, 1f));
+        if (canShareCollection(tile)) {
+            TextView share = BrowseUi.action(host, "Share", "Share collection", v -> {
+                if (!valid() || !canShareCollection(tile)) return;
+                shown.dismiss();
+                ShitTokShareSheet.share(host, SharedContentReference.member(target, tile.key));
+            });
+            top.addView(share, new LayoutParams(-2, dp(48)));
+        }
         shell.addView(top, new LayoutParams(-1, -2));
         ScrollView videos = new ScrollView(host);
         videos.setFillViewport(true);

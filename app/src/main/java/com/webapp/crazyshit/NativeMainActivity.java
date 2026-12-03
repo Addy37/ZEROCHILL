@@ -1421,11 +1421,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
     }
 
     private void shareItem(NativeContentItem item) {
-        Intent share = new Intent(Intent.ACTION_SEND);
-        share.setType("text/plain");
-        share.putExtra(Intent.EXTRA_TEXT, item.url);
-        share.putExtra(Intent.EXTRA_SUBJECT, item.title);
-        startActivity(Intent.createChooser(share, "Share"));
+        ShitTokShareSheet.share(this, item);
     }
 
     private void showSearchDialog() {

@@ -1595,6 +1595,10 @@ final class FapelloRepository {
         return original.isEmpty() ? image : original;
     }
 
+    static boolean isPublicPhotoUrl(String url) {
+        return isFapelloUrl(url) && isPhotoUrl(url);
+    }
+
     private static boolean isPhotoUrl(String url) {
         return url != null && url.matches("(?i)^https://[^?#]+\\.(?:jpg|jpeg|png|webp|avif)(?:[?#].*)?$");
     }

@@ -462,8 +462,9 @@ final class LibraryHubView extends ScrollView {
         LibraryMediaRows rail = addMediaSectionShell("Liked Videos", "View all", this::openLikedVideos);
         for (int i = 0; i < items.size(); i++) {
             NativeContentItem item = items.get(i);
-            rail.addCard(compactMediaCard(item.title, item.url, item.imageUrl, "", false),
-                    item.url, portraitThumbnails.getOrDefault(item.url, false));
+            View card = compactMediaCard(item.title, item.url, item.imageUrl, "", false);
+            ShitTokShareSheet.attach(card, () -> SharedContentReference.fromItem(item));
+            rail.addCard(card, item.url, portraitThumbnails.getOrDefault(item.url, false));
         }
     }
 
@@ -529,6 +530,7 @@ final class LibraryHubView extends ScrollView {
         card.setContentDescription((item.complete ? "Watch again " : "Resume ") + item.title
                 + (item.durationMs > 0L ? ". " + item.progressPercent() + "% watched" : ""));
         card.setOnClickListener(v -> openHistoryItem(item));
+        ShitTokShareSheet.attach(card, () -> SharedContentReference.fromHistory(item));
         return card;
     }
 
@@ -620,6 +622,7 @@ final class LibraryHubView extends ScrollView {
                 }
                 LibraryPlayback.openSaved(activity, item);
             });
+            ShitTokShareSheet.attach(card, () -> SharedContentReference.fromItem(content));
             rail.addCard(card, item.url, portraitThumbnails.getOrDefault(item.url, false));
         }
     }
@@ -643,6 +646,8 @@ final class LibraryHubView extends ScrollView {
             String poster = hasPoster ? item.content.imageUrl
                     : historyItem == null ? "" : historyItem.posterUrl;
             View card = compactMediaCard(item.title, item.url, poster, "", false);
+            ShitTokShareSheet.attach(card, () -> SharedContentReference.fromItem(item.content == null
+                    ? videoItem(item.title, item.url, poster) : item.content));
             rail.addCard(card, item.url, portraitThumbnails.getOrDefault(item.url, false));
         }
     }

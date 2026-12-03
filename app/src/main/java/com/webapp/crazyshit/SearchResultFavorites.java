@@ -15,7 +15,10 @@ final class SearchResultFavorites {
     static void bind(TextView star, View row, NativeContentItem creator) {
         star.setVisibility(creator.isCreator() ? View.VISIBLE : View.GONE);
         row.setOnLongClickListener(null);
-        if (!creator.isCreator()) return;
+        if (!creator.isCreator()) {
+            ShitTokShareSheet.attach(row, () -> SharedContentReference.fromItem(creator));
+            return;
+        }
         update(star, creator);
         View.OnClickListener toggle = v -> {
             CreatorFavoriteStore.toggle(star.getContext(), creator);

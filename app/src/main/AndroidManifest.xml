@@ -66,6 +66,15 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
 
+        <activity android:name=".SharedMemberLinkActivity" android:exported="true" android:noHistory="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.addy37.zerochill" android:host="share" android:pathPrefix="/profile/" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".ZeroChillPublicProfileActivity"
             android:enableOnBackInvokedCallback="true"

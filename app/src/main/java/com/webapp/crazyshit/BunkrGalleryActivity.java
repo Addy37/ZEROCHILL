@@ -1794,13 +1794,8 @@ public final class BunkrGalleryActivity extends Activity {
                         FavoriteStore.setMediaFavorite(this, item, !selected,
                                 snapshot == null ? value(creatorQuery) : snapshot.creatorQuery);
                     }),
-                    () -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND)
-                            .setType("text/plain").putExtra(Intent.EXTRA_TEXT, PawchiveRepository.pageUrl(item)), "Share")),
-                    () -> {
-                        android.content.ClipboardManager clipboard = (android.content.ClipboardManager)
-                                getSystemService(CLIPBOARD_SERVICE);
-                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Media link", PawchiveRepository.pageUrl(item)));
-                    },
+                    () -> ShitTokShareSheet.share(this, item),
+                    () -> ShitTokShareSheet.copyLink(this, item),
                     () -> downloadGalleryItem(position, item),
                     () -> {
                         BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.snapshot(sessionId);
@@ -1851,13 +1846,8 @@ public final class BunkrGalleryActivity extends Activity {
     }
 
     private void shareCurrent() {
-        NativeContentItem item = adapter.itemAt(pager.getCurrentItem());
-        if (item == null || item.url.isEmpty()) return;
-        Intent share = new Intent(Intent.ACTION_SEND);
-        share.setType("text/plain");
-        share.putExtra(Intent.EXTRA_TEXT, PawchiveRepository.pageUrl(item));
-        share.putExtra(Intent.EXTRA_SUBJECT, item.title);
-        startActivity(Intent.createChooser(share, "Share"));
+        NativeContentItem item = adapter == null ? null : adapter.itemAt(pager.getCurrentItem());
+        if (item != null) ShitTokShareSheet.share(this, item);
     }
 
     /** Mixed creator galleries use a search URL as their parent, not the selected creator's page. */

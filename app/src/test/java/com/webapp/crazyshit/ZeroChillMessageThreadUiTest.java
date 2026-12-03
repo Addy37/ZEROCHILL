@@ -169,6 +169,30 @@ public class ZeroChillMessageThreadUiTest {
         assertEquals("https://example.org/sent", ((Spanned) body.getText())
                 .getSpans(0, body.length(), URLSpan.class)[0].getURL());
     }
+    @Test public void sharedAlbumBindsInTheDmAndRecycledRowResetsToOrdinaryText() throws Exception {
+        ZeroChillMessageActivity activity = shell();
+        RecyclerView recycler = (RecyclerView) field(activity, "recycler");
+        RecyclerView.Adapter adapter = recycler.getAdapter();
+        Method replace = adapter.getClass().getDeclaredMethod("replace", java.util.List.class);
+        replace.setAccessible(true);
+        SharedContentReference album = SharedContentReference.fromItem(new NativeContentItem(
+                NativeContentItem.KIND_SERIES, "An album", "https://bunkr.cr/a/TestAlbum", "", "", "", ""));
+        replace.invoke(adapter, Arrays.asList(message("other", "2026-09-30T12:00:00Z", album.body("Have a look"))));
+        RecyclerView.ViewHolder holder = adapter.createViewHolder(recycler, 0);
+        adapter.bindViewHolder(holder, 0);
+        View card = (View) field(holder, "sharedVideo");
+        TextView body = (TextView) field(holder, "body");
+        assertEquals(View.VISIBLE, card.getVisibility());
+        assertEquals("Open An album · album", card.getContentDescription());
+        assertEquals("Have a look", body.getText().toString());
+        assertTrue(card.hasOnClickListeners());
+        replace.invoke(adapter, Arrays.asList(message("other", "2026-09-30T12:01:00Z", "Plain text")));
+        adapter.bindViewHolder(holder, 0);
+        assertEquals(View.GONE, card.getVisibility());
+        assertFalse(card.hasOnClickListeners());
+        assertEquals("Plain text", body.getText().toString());
+    }
+
     @Test public void videoCardBodyRetainsMessageReactionAndSelectionGesture() throws Exception {
         ZeroChillMessageActivity activity = shell();
         RecyclerView recycler = (RecyclerView) field(activity, "recycler");

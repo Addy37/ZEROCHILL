@@ -25,14 +25,16 @@ jobs:
       github.repository == 'Addy37/ZEROCHILL' &&
       ((github.event_name == 'pull_request' &&
         github.event.pull_request.head.repo.full_name == github.repository &&
-        github.head_ref == 'feature/social-update-7.7') ||
+        (github.head_ref == 'feature/social-update-7.7' || github.head_ref == 'fix/sharing-consistency')) ||
        (github.event_name == 'workflow_dispatch' &&
-        github.ref == 'refs/heads/feature/social-update-7.7'))
+        (github.ref == 'refs/heads/feature/social-update-7.7' || github.ref == 'refs/heads/fix/sharing-consistency')))
     runs-on: ubuntu-latest
     timeout-minutes: 65
     env:
-      APP_VERSION_NAME: '7.7.0'
-      APP_VERSION_CODE: '7007000'
+      APP_VERSION_NAME: ${{ (github.head_ref == 'fix/sharing-consistency' || github.ref == 'refs/heads/fix/sharing-consistency') && '7.7.1-beta.1' || '7.7.0' }}
+      APP_VERSION_CODE: ${{ (github.head_ref == 'fix/sharing-consistency' || github.ref == 'refs/heads/fix/sharing-consistency') && '7007001' || '7007000' }}
+      PREVIOUS_VERSION: ${{ (github.head_ref == 'fix/sharing-consistency' || github.ref == 'refs/heads/fix/sharing-consistency') && '7.7.0' || '7.6.0' }}
+      PREVIOUS_CODE: ${{ (github.head_ref == 'fix/sharing-consistency' || github.ref == 'refs/heads/fix/sharing-consistency') && '7007000' || '7006000' }}
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref || github.ref_name }}
       ZEROCHILL_V7_TRAFFIC: 'true'
@@ -52,7 +54,13 @@ jobs:
       - name: Verify source includes current main
         run: bash tools/verify-android-build-lineage.sh "$RUNNER_TEMP/BUILD_LINEAGE.txt"
       - name: Validate coordinated 7.7 release copy
-        run: python3 tools/verify_release_7_5_notes.py "$APP_VERSION_NAME" "$APP_VERSION_CODE"
+        run: |
+          # The candidate keeps the published 7.7.0 release copy and metadata in source.
+          if [ "$ZEROCHILL_SOURCE_BRANCH" = 'fix/sharing-consistency' ]; then
+            python3 tools/verify_release_7_5_notes.py 7.7.0 7007000
+          else
+            python3 tools/verify_release_7_5_notes.py "$APP_VERSION_NAME" "$APP_VERSION_CODE"
+          fi
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -115,7 +123,14 @@ jobs:
             release) task=:app:testReleaseUnitTest ;;
             *) exit 1 ;;
           esac
-          gradle --no-daemon --console=plain --max-workers=3 "$task" \
+          extra_tests=()
+          if [ "$ZEROCHILL_SOURCE_BRANCH" = 'fix/sharing-consistency' ]; then
+            extra_tests=(
+              --tests '*SharedContentReferenceTest' --tests '*SharedContentNavigationTest'
+              --tests '*ZeroChillMessageThreadUiTest' --tests '*ZeroChillVideoCardTest'
+            )
+          fi
+          gradle --no-daemon --console=plain --max-workers=3 "$task" "${extra_tests[@]}" \
             --tests '*PrimaryTabNavigationTest' \
             --tests '*ShitTokFocusModeViewportTest' --tests '*ShitTokSettledSwipeTest' \
             --tests '*ShowsHeroDesignTest' --tests '*ShowsHubStateTest' --tests '*ShowsWatchClippingTest' \
@@ -198,14 +213,14 @@ jobs:
       - name: Assemble the signed beta
         if: matrix.variant == 'signed'
         run: gradle --no-daemon --console=plain --max-workers=3 :app:assembleRelease
-      - name: Verify the APK against the published 7.6.0 package and signer
+      - name: Verify the APK against the published package and signer
         if: matrix.variant == 'signed'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           bash tools/verify-android-build-lineage.sh "$RUNNER_TEMP/BUILD_LINEAGE.txt"
-          gh release download v7.6.0 --pattern ZeroChill.apk --dir "$RUNNER_TEMP/previous"
+          gh release download "v$PREVIOUS_VERSION" --pattern ZeroChill.apk --dir "$RUNNER_TEMP/previous"
           mkdir -p candidate
           safe_ref="${ZEROCHILL_SOURCE_BRANCH//\//-}"
           apk="candidate/ZeroChill-${APP_VERSION_NAME}-${safe_ref}-${ZEROCHILL_SOURCE_SHA:0:8}.apk"
@@ -215,7 +230,7 @@ jobs:
             --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
             --source-sha "$ZEROCHILL_SOURCE_SHA" --source-branch "$ZEROCHILL_SOURCE_BRANCH" \
             --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" \
-            --previous-version 7.6.0 --previous-code 7006000 --approved-code 7006944 --output candidate/VALIDATION.json
+            --previous-version "$PREVIOUS_VERSION" --previous-code "$PREVIOUS_CODE" --approved-code 7006944 --output candidate/VALIDATION.json
           cp "$RUNNER_TEMP/BUILD_LINEAGE.txt" candidate/
           (cd candidate && sha256sum *.apk > SHA256SUMS.txt)
           printf 'CANDIDATE_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$apk" >> "$GITHUB_ENV"
@@ -224,11 +239,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/Addy37/ZEROCHILL/actions/artifacts/15664856673 \
+          set -euo pipefail
+          if gh api repos/Addy37/ZEROCHILL/actions/artifacts/15664856673 \
             --jq '.workflow_run.id == 46990321522 and .workflow_run.head_sha == "42abed8c6fe988e2cc7a4875ad03879cb3dff081" and .digest == "sha256:fa7912dd7aa24869513ce1a346012aa752b93445fe042652c7dd371b66f3bdbc" and (.expired | not)' |
-            grep -Fx true
+            grep -Fx true; then
+            echo 'BETA44_AVAILABLE=true' >> "$GITHUB_ENV"
+          elif [ "$ZEROCHILL_SOURCE_BRANCH" = 'fix/sharing-consistency' ]; then
+            echo '::warning::The approved Beta 44 artifact is unavailable; skipping its optional upgrade check.'
+            echo 'BETA44_AVAILABLE=false' >> "$GITHUB_ENV"
+          else
+            exit 1
+          fi
       - uses: actions/download-artifact@v4
-        if: matrix.variant == 'signed'
+        if: matrix.variant == 'signed' && env.BETA44_AVAILABLE == 'true'
         with:
           repository: ${{ github.repository }}
           run-id: '46990321522'
@@ -237,7 +260,7 @@ jobs:
           path: beta44
           merge-multiple: true
       - name: Verify the Beta 44 upgrade baseline
-        if: matrix.variant == 'signed'
+        if: matrix.variant == 'signed' && env.BETA44_AVAILABLE == 'true'
         run: |
           set -euo pipefail
           test -s beta44/SHA256SUMS.txt
@@ -265,7 +288,7 @@ jobs:
             if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 5))"; fi
           done
           exit 1
-      - name: Check installation over the signed 7.6.0 and Beta 44 APKs
+      - name: Check installation over the published and available Beta 44 APKs
         if: matrix.variant == 'signed'
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
@@ -278,9 +301,11 @@ jobs:
           script: |
             adb shell wm size 810x1800
             adb shell wm density 315
-            python3 tools/verify_release_upgrade.py --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7006000 --disable-emulator-launcher --output upgrade-results/stable
-            adb uninstall com.addy37.crazyshitunofficial
-            python3 tools/verify_release_upgrade.py --previous "$BETA44_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7006944 --disable-emulator-launcher --smart-cache-fixture --output upgrade-results/beta44
+            python3 tools/verify_release_upgrade.py --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$PREVIOUS_CODE" --disable-emulator-launcher --output upgrade-results/stable
+            if [ "$BETA44_AVAILABLE" = 'true' ]; then
+              adb uninstall com.addy37.crazyshitunofficial
+              python3 tools/verify_release_upgrade.py --previous "$BETA44_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7006944 --disable-emulator-launcher --smart-cache-fixture --output upgrade-results/beta44
+            fi
             python3 tools/capture_beta_ui_audit.py --output audit-results || touch audit-results/SMOKE_FAILED
       - name: Upload the signed phone-test beta
         if: matrix.variant == 'signed'

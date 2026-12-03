@@ -97,22 +97,32 @@ final class SocialContentNavigator {
 
     static void openSharedVideo(Activity activity, SocialVideoReference video,
                                 android.widget.ImageView thumbnail, String transitionName) {
-        if (activity == null || video == null || activity.isFinishing() || activity.isDestroyed()) return;
+        if (video == null) return;
+        openSharedContent(activity, SharedContentReference.shittok(video), thumbnail, transitionName);
+    }
+
+    static void openSharedContent(Activity activity, SharedContentReference reference,
+                                  android.widget.ImageView thumbnail, String transitionName) {
+        if (activity == null || reference == null || activity.isFinishing() || activity.isDestroyed()) return;
         String account = session.current(activity);
         if (account.isEmpty()) return;
-        String request = "share:" + video.pageUrl;
+        Intent destination = sharedDestination(activity, reference);
+        if (destination != null) {
+            activity.startActivity(destination);
+            return;
+        }
+        String request = "share:" + reference.url;
         synchronized (PENDING) {
             if (request.equals(PENDING.get(activity))) return;
             PENDING.put(activity, request);
         }
-        ZeroChillToast.makeText(activity, "Opening video…", ZeroChillToast.LENGTH_SHORT).show();
+        ZeroChillToast.makeText(activity, "Opening " + reference.kind.label + "…", ZeroChillToast.LENGTH_SHORT).show();
         executor.execute(() -> {
             CrazyShitRepository.StreamInfo stream = null;
             try {
-                // Resolve against the recipient's current source configuration, never the sender's media URL.
-                stream = resolver.resolve(activity, video.pageUrl, null);
+                stream = resolveShare(activity, reference);
             } catch (Exception ignored) {
-                // An expired reference must leave the conversation or profile visible.
+                // An expired reference leaves the conversation or profile visible.
             }
             CrazyShitRepository.StreamInfo resolved = stream;
             MAIN.post(() -> {
@@ -122,14 +132,13 @@ final class SocialContentNavigator {
                 }
                 if (activity.isFinishing() || activity.isDestroyed()
                         || !activity.hasWindowFocus() || !account.equals(session.current(activity))) return;
-                if (resolved == null || clean(resolved.mediaUrl).isEmpty() || isImageMedia(resolved.mediaUrl)) {
-                    ZeroChillToast.makeText(activity, "This video is no longer available from its source.",
+                if (!matchesSharedMedia(reference, resolved)) {
+                    ZeroChillToast.makeText(activity, "This " + reference.kind.label + " is no longer available from its source.",
                             ZeroChillToast.LENGTH_LONG).show();
                     return;
                 }
-                Intent intent = sharedGalleryIntent(activity, account, video, resolved);
-                NativeContentItem item = new NativeContentItem(NativeContentItem.KIND_MEDIA,
-                        video.title, video.pageUrl, video.thumbnailUrl, "", "", "");
+                NativeContentItem item = reference.item();
+                Intent intent = sharedGalleryIntent(activity, item, account, resolved);
                 // A conversation may recycle the tapped row while resolution is pending.
                 if (thumbnail != null && transitionName != null && !transitionName.isEmpty()
                         && transitionName.equals(androidx.core.view.ViewCompat.getTransitionName(thumbnail))
@@ -140,22 +149,67 @@ final class SocialContentNavigator {
         });
     }
 
+    static Intent sharedDestination(Activity activity, SharedContentReference reference) {
+        switch (reference.kind) {
+            case ALBUM:
+            case SHOW:
+                return NativeFeedBrowserActivity.createShowDetails(activity, reference.item(), reference.source);
+            case CREATOR:
+                return NativeFeedBrowserActivity.createCreatorGallery(activity, reference.item());
+            case PROFILE:
+            case COLLECTION:
+                return new Intent(activity, ZeroChillPublicProfileActivity.class)
+                        .putExtra(ZeroChillPublicProfileActivity.EXTRA_USER_ID, reference.memberId())
+                        .putExtra(ZeroChillPublicProfileActivity.EXTRA_SHARED_COLLECTION, reference.collectionId());
+            default:
+                return null;
+        }
+    }
+
+    private static CrazyShitRepository.StreamInfo resolveShare(Activity activity,
+            SharedContentReference reference) throws Exception {
+        if (reference.source.equals("pawchive"))
+            return new PawchiveRepository().resolveSharedAttachment(reference);
+        if (reference.kind == SharedContentReference.Kind.PHOTO && reference.source.equals("erome")) {
+            String album = EromeRepository.canonicalAlbum(reference.url);
+            for (NativeContentItem item : new EromeRepository().fetchAlbum(activity, album)) {
+                if (!reference.url.equals(item.url)) continue;
+                String photo = EromeRepository.originalImage(item);
+                if (!photo.isEmpty()) return new CrazyShitRepository.StreamInfo(photo, album, item.title, album);
+            }
+            return null;
+        }
+        // Resolve against the recipient's current configuration, independent of sender playback URLs.
+        return resolver.resolve(activity, reference.url, null);
+    }
+
+    static boolean matchesSharedMedia(SharedContentReference reference, CrazyShitRepository.StreamInfo stream) {
+        if (stream == null || clean(stream.mediaUrl).isEmpty()) return false;
+        return (reference.kind == SharedContentReference.Kind.PHOTO) == isImageMedia(stream.mediaUrl);
+    }
+
     /** Reuse the private, in-memory profile viewer lane for a single shared clip.
      * The recipient's resolved stream is retained only in that session. */
     static Intent sharedGalleryIntent(Activity activity, String account, SocialVideoReference video,
                                       CrazyShitRepository.StreamInfo resolved) {
-        NativeContentItem item = new NativeContentItem(NativeContentItem.KIND_MEDIA,
-                video.title, video.pageUrl, video.thumbnailUrl, "", "", "");
-        String gallery = BunkrGallerySessionStore.create(video.title, "");
+        return sharedGalleryIntent(activity, SharedContentReference.shittok(video).item(), account, resolved);
+    }
+
+    static Intent sharedGalleryIntent(Activity activity, NativeContentItem item, String account,
+                                      CrazyShitRepository.StreamInfo resolved) {
+        String gallery = BunkrGallerySessionStore.create(item.title, "");
         BunkrGallerySessionStore.replace(gallery, java.util.Collections.singletonList(item), 1, true);
-        BunkrGallerySessionStore.setResolvedVideo(gallery, item.url, resolved.mediaUrl,
-                resolved.requestReferer);
+        if (item.isVideo()) {
+            BunkrGallerySessionStore.setResolvedVideo(gallery, item.url, resolved.mediaUrl, resolved.requestReferer);
+        } else {
+            BunkrGallerySessionStore.setResolvedUrl(gallery, item.url, resolved.mediaUrl);
+        }
         return new Intent(activity, BunkrGalleryActivity.class)
                 .putExtra(BunkrGalleryActivity.EXTRA_SESSION_ID, gallery)
-                .putExtra(BunkrGalleryActivity.EXTRA_TITLE, video.title)
+                .putExtra(BunkrGalleryActivity.EXTRA_TITLE, item.title)
                 .putExtra(BunkrGalleryActivity.EXTRA_INITIAL_URL, item.url)
                 .putExtra(PlayerActivity.EXTRA_START_POSITION, 0L)
-                .putExtra(BunkrGalleryActivity.EXTRA_SHARED_MESSAGE_VIDEO, true)
+                .putExtra(BunkrGalleryActivity.EXTRA_SHARED_MESSAGE_VIDEO, item.isVideo())
                 .putExtra(ProfileMediaViewer.ACCOUNT, account);
     }
 
