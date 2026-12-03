@@ -116,7 +116,8 @@ final class CreatorCatalog {
         LinkedHashMap<String, FavoriteGroup> automatic = new LinkedHashMap<>();
         for (String raw : favorites) {
             String identity = CreatorIdentity.reviewed(raw) ? CreatorIdentity.key(raw) : "raw:" + raw;
-            NativeContentItem exact = byStoredKey.get(raw);
+            NativeContentItem unresolved = unresolvedFavorite(raw);
+            NativeContentItem exact = byStoredKey.get(CreatorFavoriteStore.key(unresolved));
             NativeContentItem best = exact;
             List<String> aliases = CreatorIdentity.storedKeys(raw);
             if (aliases != null) for (String alias : aliases) {
@@ -126,11 +127,11 @@ final class CreatorCatalog {
                         == candidate.imageUrl.isEmpty() && best.url.isEmpty()
                         && !candidate.url.isEmpty())) best = candidate;
             }
-            if (best == null) continue;
+            if (best == null) best = unresolved;
             FavoriteGroup previous = automatic.get(identity);
             LinkedHashMap<String, NativeContentItem> members = previous == null
                     ? new LinkedHashMap<>() : previous.members;
-            members.put(raw, exact == null ? unresolvedFavorite(raw) : exact);
+            members.put(raw, exact == null ? unresolved : exact);
             NativeContentItem display = previous != null && (!previous.item.imageUrl.isEmpty()
                     || best.imageUrl.isEmpty()) ? previous.item : best;
             automatic.put(identity, new FavoriteGroup(PawchiveRepository.isProfile(display.url)
@@ -208,6 +209,10 @@ final class CreatorCatalog {
     private static NativeContentItem unresolvedFavorite(String name) {
         return new NativeContentItem(NativeContentItem.KIND_CREATOR,
                 name, "", "", "", "", "", "", name);
+    }
+
+    static Map<String, NativeContentItem> profileCandidates(Context context) {
+        return favoriteCandidates(all(context));
     }
 
     private static Map<String, NativeContentItem> favoriteCandidates(List<NativeContentItem> items) {

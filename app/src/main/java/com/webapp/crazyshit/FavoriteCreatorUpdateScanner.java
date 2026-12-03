@@ -108,6 +108,16 @@ final class FavoriteCreatorUpdateScanner {
 
     static NotificationCoordinator.SourceAlert detect(SharedPreferences state, Profile profile,
             List<NativeContentItem> items) {
+        return detect(state, profile, items, false);
+    }
+
+    /** Advance newly discovered IDs only after their inbox write has succeeded. */
+    static void markSeen(SharedPreferences state, Profile profile, List<NativeContentItem> items) {
+        detect(state, profile, items, true);
+    }
+
+    private static NotificationCoordinator.SourceAlert detect(SharedPreferences state, Profile profile,
+            List<NativeContentItem> items, boolean commitNew) {
         LinkedHashMap<String, NativeContentItem> current = new LinkedHashMap<>();
         if (items != null) for (NativeContentItem item : items) {
             if (item == null || !(item.isImage() || item.isVideo()) || item.url.isEmpty()) continue;
@@ -132,7 +142,7 @@ final class FavoriteCreatorUpdateScanner {
             if (saved.length() > 0) saved.append('\n');
             saved.append(id);
         }
-        state.edit().putString(seenKey, saved.toString())
+        if (added.isEmpty() || commitNew) state.edit().putString(seenKey, saved.toString())
                 .putBoolean("seen_initialized_" + profile.watchKey, true).apply();
         return added.isEmpty() ? null : new NotificationCoordinator.SourceAlert(
                 profile.source, profile.source, added, profile.name);

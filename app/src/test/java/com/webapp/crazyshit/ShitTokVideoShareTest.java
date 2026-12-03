@@ -206,4 +206,42 @@ public class ShitTokVideoShareTest {
         assertEquals(first.uri, second.uri);
         assertArrayEquals(bytes, Files.readAllBytes(second.file.toPath()));
     }
+    @Test @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    public void photoMimeUsesDecodedBytesAndGivesTheReceiverAReadOnlyFile() throws Exception {
+        File photo = temp.newFile("original.part");
+        android.graphics.Bitmap image = android.graphics.Bitmap.createBitmap(4, 4,
+                android.graphics.Bitmap.Config.ARGB_8888);
+        try (java.io.FileOutputStream output = new java.io.FileOutputStream(photo)) {
+            assertTrue(image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output));
+        } finally {
+            image.recycle();
+        }
+        java.lang.reflect.Method validate = ShitTokVideoShare.class.getDeclaredMethod("validatedPhotoMime", File.class);
+        validate.setAccessible(true);
+        assertEquals("image/png", validate.invoke(null, photo));
+        Uri uri = Uri.parse("content://com.addy37.crazyshitunofficial.video-share/shared_videos/photo.png");
+        Intent intent = ShitTokVideoShare.sendIntent(new ShitTokVideoShare.Result(uri, "image/png", "Photo", photo));
+        assertEquals("image/png", intent.getType());
+        assertEquals(uri, intent.getClipData().getItemAt(0).getUri());
+        assertEquals(uri, intent.getParcelableExtra(Intent.EXTRA_STREAM));
+        assertFalse(intent.hasExtra(Intent.EXTRA_TEXT));
+        assertTrue((intent.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0);
+        assertFalse((intent.getFlags() & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0);
+
+        Files.write(photo.toPath(), "<html>Photo unavailable</html>".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(assertThrows(java.lang.reflect.InvocationTargetException.class,
+                () -> validate.invoke(null, photo)).getCause() instanceof IOException);
+    }
+
+    @Test public void galleryVideoRetainsItsResolvedSourceAndRejectsSegmentedFileExport() {
+        Context context = RuntimeEnvironment.getApplication();
+        NativeContentItem clip = new NativeContentItem(NativeContentItem.KIND_MEDIA, "Clip",
+                "https://www.crazyshit.com/shitshow/sample-story/", "", "", "", "");
+        CrazyShitRepository.StreamInfo stream = new CrazyShitRepository.StreamInfo(
+                "https://fixture.invalid/play?csdirect=.m3u8", clip.url, clip.title, clip.url);
+        IOException error = assertThrows(IOException.class, () -> ShitTokVideoShare.prepareBlocking(
+                context, clip, stream, new ShitTokVideoShare.Job(), (a, b) -> {}));
+        assertTrue(error.getMessage().contains("Share its link instead"));
+    }
+
 }

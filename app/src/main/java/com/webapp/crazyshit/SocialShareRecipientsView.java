@@ -35,7 +35,7 @@ final class SocialShareRecipientsView extends LinearLayout {
     private static final int MAX_RECIPIENTS = 10;
     private final Activity activity;
     private final String owner;
-    private final SocialVideoReference video;
+    private final SharedContentReference reference;
     private final BooleanSupplier isSheetShowing;
     private final Runnable finishShare;
     private final Consumer<Boolean> onSendingChanged;
@@ -54,9 +54,15 @@ final class SocialShareRecipientsView extends LinearLayout {
     SocialShareRecipientsView(Activity activity, SocialVideoReference video,
                               BooleanSupplier isSheetShowing, Runnable finishShare,
                               Consumer<Boolean> onSendingChanged) {
+        this(activity, SharedContentReference.shittok(video), isSheetShowing, finishShare, onSendingChanged);
+    }
+
+    SocialShareRecipientsView(Activity activity, SharedContentReference reference,
+                              BooleanSupplier isSheetShowing, Runnable finishShare,
+                              Consumer<Boolean> onSendingChanged) {
         super(activity);
         this.activity = activity;
-        this.video = video;
+        this.reference = reference;
         this.isSheetShowing = isSheetShowing;
         this.finishShare = finishShare;
         this.onSendingChanged = onSendingChanged;
@@ -101,7 +107,7 @@ final class SocialShareRecipientsView extends LinearLayout {
         selectedScroll = horizontal(selectedPeople);
         addView(selectedScroll, new LayoutParams(-1, -2));
 
-        note = input("Add a message (optional)", 1500);
+        note = input("Add a message (optional)", reference.noteLimit());
         note.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         note.setMaxLines(3);
@@ -338,13 +344,13 @@ final class SocialShareRecipientsView extends LinearLayout {
         onSendingChanged.accept(true);
         hideKeyboard(note);
         render();
-        ZeroChillSocialRepository.sendVideoShare(activity, request, video, message, (delivered, error) ->
+        ZeroChillSocialRepository.sendContentShare(activity, request, reference, message, (delivered, error) ->
                 activity.runOnUiThread(() -> {
                     sending = false;
                     onSendingChanged.accept(false);
                     if (!active()) return;
                     if (error != null || delivered == null) {
-                        status.setText(error == null ? "Couldn't share this video. Try again." : error.getMessage());
+                        status.setText(error == null ? "Couldn't share this " + reference.kind.label + ". Try again." : error.getMessage());
                         render();
                         return;
                     }
@@ -353,7 +359,8 @@ final class SocialShareRecipientsView extends LinearLayout {
                         messageIds.remove(id);
                     }
                     if (selected.isEmpty()) {
-                        ZeroChillToast.makeText(activity, "Video shared.", ZeroChillToast.LENGTH_SHORT).show();
+                        ZeroChillToast.makeText(activity, reference.legacyVideo == null ? "Link shared." : "Video shared.",
+                                ZeroChillToast.LENGTH_SHORT).show();
                         finishShare.run();
                     } else {
                         String result = delivered.isEmpty() ? "Couldn't send to the selected recipients."

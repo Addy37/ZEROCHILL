@@ -1354,6 +1354,12 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
     }
 
     private void showItemMenu(NativeContentItem item, View anchor) {
+        if (!item.isVideo()) {
+            ShitTokShareSheet.share(this, item, null, VideoActionSheet.section("ACTIONS",
+                    VideoActionSheet.action(android.R.drawable.ic_menu_view, "Open", "", () -> openNativeItem(item)),
+                    VideoActionSheet.action(R.drawable.ic_more_website, "Open source website", "", () -> openFallback(item.url))));
+            return;
+        }
         String saveTitle = FavoriteStore.contains(this, item.url)
                 ? "Remove from Watch Later"
                 : "Watch Later";
@@ -1367,12 +1373,6 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
             ));
         }
         actions.add(VideoActionSheet.action(
-                R.drawable.ic_action_share,
-                "Share",
-                "Send the source page",
-                () -> shareItem(item)
-        ));
-        actions.add(VideoActionSheet.action(
                 R.drawable.ic_player_play,
                 "Video details",
                 "Open the ZEROCHILL player, actions, and related videos",
@@ -1385,9 +1385,8 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
                 () -> openFallback(item.url)
         ));
 
-        VideoActionSheet.show(
-                this,
-                item.title,
+        ShitTokShareSheet.share(
+                this, item, null,
                 VideoActionSheet.section(
                         "SAVE",
                         VideoActionSheet.action(
@@ -1418,14 +1417,6 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
             FavoriteStore.add(this, item.title, item.url);
             ZeroChillToast.makeText(this, "Saved to Watch Later.", ZeroChillToast.LENGTH_SHORT).show();
         }
-    }
-
-    private void shareItem(NativeContentItem item) {
-        Intent share = new Intent(Intent.ACTION_SEND);
-        share.setType("text/plain");
-        share.putExtra(Intent.EXTRA_TEXT, item.url);
-        share.putExtra(Intent.EXTRA_SUBJECT, item.title);
-        startActivity(Intent.createChooser(share, "Share"));
     }
 
     private void showSearchDialog() {

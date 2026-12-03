@@ -197,6 +197,7 @@ final class UnifiedVideoController {
     private final PlaybackRecovery playbackRecovery = new PlaybackRecovery();
     private String pageUrl = "";
     private String title = "Video";
+    private String posterUrl = "";
     private String views = "";
     private String uploader = "";
     private String comments = "";
@@ -415,6 +416,7 @@ final class UnifiedVideoController {
         mediaReferer = clean(intent.getStringExtra(VideoDetailActivity.EXTRA_MEDIA_REFERER));
         if (mediaReferer.isEmpty()) mediaReferer = pageUrl;
         title = clean(intent.getStringExtra(PlayerActivity.EXTRA_TITLE));
+        posterUrl = clean(intent.getStringExtra(VideoDetailActivity.EXTRA_POSTER_URL));
         views = clean(intent.getStringExtra(VideoDetailActivity.EXTRA_VIEWS));
         uploader = clean(intent.getStringExtra(VideoDetailActivity.EXTRA_UPLOADER));
         comments = clean(intent.getStringExtra(VideoDetailActivity.EXTRA_COMMENTS));
@@ -879,6 +881,7 @@ final class UnifiedVideoController {
                 mediaUrl = result.mediaUrl;
                 mediaReferer = result.requestReferer;
                 pageUrl = item.url;
+                posterUrl = item.imageUrl;
                 title = clean(item.title).isEmpty() ? clean(result.title) : item.title;
                 if (title.isEmpty()) title = "Video";
                 views = clean(item.views);
@@ -944,12 +947,16 @@ final class UnifiedVideoController {
     }
 
     private void sharePage() {
-        String shareUrl = pageUrl.isEmpty() ? mediaUrl : pageUrl;
-        Intent share = new Intent(Intent.ACTION_SEND);
-        share.setType("text/plain");
-        share.putExtra(Intent.EXTRA_TEXT, shareUrl);
-        share.putExtra(Intent.EXTRA_SUBJECT, title);
-        activity.startActivity(Intent.createChooser(share, "Share video"));
+        ShitTokShareSheet.share(activity, shareItem(), shareStream());
+    }
+
+    private NativeContentItem shareItem() {
+        return new NativeContentItem(NativeContentItem.KIND_MEDIA,
+                title, pageUrl, posterUrl, views, uploader, comments);
+    }
+
+    private CrazyShitRepository.StreamInfo shareStream() {
+        return new CrazyShitRepository.StreamInfo(mediaUrl, pageUrl, title, mediaReferer);
     }
 
     private void showPlayerMenu() {
@@ -962,12 +969,6 @@ final class UnifiedVideoController {
                 "Comments",
                 "Read and reply without leaving the video",
                 this::openComments
-        ));
-        actions.add(VideoActionSheet.action(
-                R.drawable.ic_action_share,
-                "Share",
-                "Send the video page",
-                this::sharePage
         ));
         actions.add(VideoActionSheet.action(
                 R.drawable.ic_more_website,
@@ -990,9 +991,8 @@ final class UnifiedVideoController {
             ));
         }
 
-        VideoActionSheet.show(
-                activity,
-                title,
+        ShitTokShareSheet.share(
+                activity, shareItem(), shareStream(),
                 VideoActionSheet.section(
                         "PLAYBACK",
                         VideoActionSheet.action(

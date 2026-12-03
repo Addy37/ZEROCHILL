@@ -2,6 +2,48 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 7.7.1 Beta 4
+
+Continues draft PR #519 on `fix/sharing-consistency` from signed Beta 3
+`57dd11bfe9f5c9a55828a8b1a0f4a550b0905cb6`. Candidate version
+`7.7.1-beta.4` / `7007004` retains the production package and signer;
+the upgrade checks target stable 7.7.0 and exact Beta 3, run
+`47113191333`, artifact `15723848117`, archive digest
+`sha256:35be934c5e57c7c78ef6b7e2c82bc5941fd05c808257ea3b6472a4d68d27f653`.
+
+Shows Share and player menu now use the same contextual actions. Former
+action sections are consolidated into one horizontal media-specific rail.
+Wide landscape sheets place recipients beside stacked sharing controls
+and retain a full-width action rail; search and compact screens retain
+the vertical fallback. Existing sharing, player, notification and backend
+logic is retained. Regression tests and signed candidate checks are pending.
+No merge, publication or backend deployment authorized.
+
+## ZEROCHILL 7.7.1 Beta 3
+
+Continues draft PR #519 on `fix/sharing-consistency` from signed Beta 1 source
+`b56cea75d5b5af791fddb06ff412648a910b2513`. The exact baseline is Actions run
+`47038467226`, artifact `15687926811`, archive digest
+`sha256:43b1e4a3bee5ca4b1be52764f2eef4b42487928577f3dda1c9e7d58d301cdd80`.
+The `7.7.1-beta.3` / `7007003` phone candidate uses the production package
+and signing lane. Upgrade checks use published 7.7.0 and that exact Beta 1.
+Release metadata reserves `7.7.1` / `7007100` for the separately approved release.
+
+Beta 2 source `aeec53f10b96a3d9c1b72cc1ce56461bf6f6c2ac` is superseded.
+Signing and upgrades passed in run `47109731924`, but both Android test
+variants detected a name-only favorite compatibility regression. Beta 3
+resolves those favorites against the existing catalog key and retains their
+saved names when no verified profile is available.
+
+Beta 3 uses the ShitTok share sheet for contextual actions across the app,
+adds supported photo and video file sharing, and keeps mixed-source gallery
+navigation from Beta 1. Segmented streams use source links. Creator updates
+enter the inbox before being marked seen or announced by Android.
+`20261203122948_allow_shitshow_story_shares.sql` is staged for approval.
+Before deployment, the app can send validated ShitShow references through
+existing direct messages if the server rejects the new URL shape.
+Merge, stable publication and backend deployment require separate approval.
+
 ## ZEROCHILL 7.7 final release candidate
 
 Continues owner-approved Beta 44 source `42abed8c6fe988e2cc7a4875ad03879cb3dff081`.

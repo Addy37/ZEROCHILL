@@ -15,7 +15,6 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.PopupMenu;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -26,6 +25,7 @@ import java.util.ArrayList;
 /** Public ZeroChill identity shown from comments and other social surfaces. */
 public final class ZeroChillPublicProfileActivity extends Activity {
     static final String EXTRA_USER_ID = "zerochill_profile_user_id";
+    static final String EXTRA_SHARED_COLLECTION = "zerochill_shared_collection";
     static final String EXTRA_FROM_ACCOUNT = "zerochill_profile_from_account";
 
     private LinearLayout content;
@@ -35,10 +35,12 @@ public final class ZeroChillPublicProfileActivity extends Activity {
     private boolean resumed;
     private ProgressBar progress;
     private String userId = "";
+    private String requestedCollection = "";
     private ZeroChillSocialRepository.PublicProfile currentProfile;
     private boolean blockedByMe;
     private boolean relationshipBlocked;
     private TextView profileMenu;
+    private ImageView ownProfileShare;
     private TextView messageAction;
     private LinearLayout publishedSections;
     private LinearLayout sharedSection;
@@ -53,6 +55,8 @@ public final class ZeroChillPublicProfileActivity extends Activity {
         super.onCreate(state);
         ZeroChillUi.applySystemBars(this);
         userId = clean(getIntent().getStringExtra(EXTRA_USER_ID));
+        requestedCollection = state == null ? clean(getIntent().getStringExtra(EXTRA_SHARED_COLLECTION))
+                : state.getString(EXTRA_SHARED_COLLECTION, "");
         if (state != null) memberState = state.getBundle("member_profile_panel");
         buildShell();
         ResponsiveFitmentController.applySoon(this);
@@ -82,6 +86,7 @@ public final class ZeroChillPublicProfileActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle state) {
         if (memberPanel != null) memberState = memberPanel.saveState();
         if (memberState != null) state.putBundle("member_profile_panel", memberState);
+        state.putString(EXTRA_SHARED_COLLECTION, requestedCollection);
         super.onSaveInstanceState(state);
     }
 
@@ -129,6 +134,16 @@ public final class ZeroChillPublicProfileActivity extends Activity {
         profileMenu.setOnClickListener(this::showProfileMenu);
         ZeroChillMotion.installPressFeedback(profileMenu);
         top.addView(profileMenu, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        ownProfileShare = new ImageView(this);
+        ownProfileShare.setImageResource(R.drawable.ic_action_share);
+        ownProfileShare.setColorFilter(AppearanceTheme.primaryText(this));
+        ownProfileShare.setContentDescription("Share profile");
+        ownProfileShare.setPadding(dp(12), dp(12), dp(12), dp(12));
+        ownProfileShare.setFocusable(true);
+        ownProfileShare.setVisibility(View.GONE);
+        ownProfileShare.setOnClickListener(v -> shareProfile());
+        ZeroChillMotion.installPressFeedback(ownProfileShare);
+        top.addView(ownProfileShare, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
         scroll = new ProfileScrollView(this);
         scroll.setFillViewport(true);
@@ -152,6 +167,7 @@ public final class ZeroChillPublicProfileActivity extends Activity {
         int epoch = ++requestEpoch;
         blockEpoch++;
         profileMenu.setVisibility(View.GONE);
+        ownProfileShare.setVisibility(View.GONE);
         if (memberPanel != null) {
             memberState = memberPanel.saveState();
             memberPanel.close();
@@ -172,7 +188,32 @@ public final class ZeroChillPublicProfileActivity extends Activity {
             }
             loadedForAccount = account;
             render(profile);
+            if (!requestedCollection.isEmpty()) openRequestedCollection(account, profile);
         }));
+    }
+
+    private void openRequestedCollection(String account, ZeroChillSocialRepository.PublicProfile profile) {
+        String requested = requestedCollection;
+        requestedCollection = "";
+        MemberProfileRepository.loadState(this, profile.userId, (state, error) -> runOnUiThread(() -> {
+            if (!sameRequest(account, profile.userId) || !resumed) return;
+            ZeroChillSocialRepository.SharedCollection collection = availableSharedCollection(profile, state, requested);
+            if (collection != null && memberPanel != null && !blockedByMe && !relationshipBlocked) {
+                memberPanel.openSharedCollection(collection);
+                return;
+            }
+            ZeroChillToast.makeText(this, "This collection is unavailable or private.",
+                    ZeroChillToast.LENGTH_LONG).show();
+        }));
+    }
+
+    static ZeroChillSocialRepository.SharedCollection availableSharedCollection(
+            ZeroChillSocialRepository.PublicProfile profile, MemberProfileRepository.State state, String id) {
+        if (state == null || state.blocked || !Boolean.TRUE.equals(state.sectionAccess("collections"))) return null;
+        for (ZeroChillSocialRepository.SharedCollection collection : profile.sharedCollections) {
+            if (id.equals(collection.id) && !collection.videos.isEmpty()) return collection;
+        }
+        return null;
     }
 
     private void render(ZeroChillSocialRepository.PublicProfile profile) {
@@ -188,6 +229,7 @@ public final class ZeroChillPublicProfileActivity extends Activity {
         blockEpoch++;
         profileAccent = ProfilePresentation.accent(this, profile.accentPreset);
         profileMenu.setVisibility(profile.currentUser ? View.GONE : View.VISIBLE);
+        ownProfileShare.setVisibility(profile.currentUser ? View.VISIBLE : View.GONE);
         content.removeAllViews();
 
         ProfilePresentation.Hero hero = new ProfilePresentation.Hero(this, profile.userId, profile.avatarPath,
@@ -256,18 +298,24 @@ public final class ZeroChillPublicProfileActivity extends Activity {
     }
 
     private void showProfileMenu(View anchor) {
-        if (currentProfile == null || currentProfile.currentUser) return;
-        PopupMenu menu = new PopupMenu(this, anchor, Gravity.END);
-        menu.getMenu().add(0, 1, 0, blockedByMe ? "Unblock" : "Block");
-        menu.getMenu().add(0, 2, 1, "Report");
-        menu.setOnMenuItemClickListener(item -> {
-            if (requireSignedIn()) {
-                if (item.getItemId() == 1) confirmBlock(!blockedByMe);
-                else showReportDialog();
-            }
-            return true;
-        });
-        menu.show();
+        ZeroChillSocialRepository.PublicProfile profile = currentProfile;
+        if (profile == null || profile.currentUser || !sameRequest(loadedForAccount, profile.userId)) return;
+        SharedContentReference reference = blockedByMe || relationshipBlocked
+                ? null : SharedContentReference.member(profile.userId, "");
+        ShitTokShareSheet.share(this, reference, VideoActionSheet.section("PROFILE",
+                VideoActionSheet.action(R.drawable.ic_action_block, blockedByMe ? "Unblock" : "Block", "", () -> {
+                    if (requireSignedIn()) confirmBlock(!blockedByMe);
+                }),
+                VideoActionSheet.action(R.drawable.ic_action_report, "Report", "", () -> {
+                    if (requireSignedIn()) showReportDialog();
+                })));
+    }
+
+    private void shareProfile() {
+        if (currentProfile != null && sameRequest(loadedForAccount, currentProfile.userId)
+                && !blockedByMe && !relationshipBlocked) {
+            ShitTokShareSheet.share(this, SharedContentReference.member(currentProfile.userId, ""));
+        }
     }
 
     private void addCreatorSection(LinearLayout target, String title, String subtitle,
@@ -544,22 +592,8 @@ public final class ZeroChillPublicProfileActivity extends Activity {
 
     private void openSharedCreator(ZeroChillSocialRepository.SharedCreator creator) {
         if (creator == null) return;
-        NativeContentItem metadata = creator.metadata;
-        String fallback = creator.name.isEmpty() ? creator.key : creator.name;
-        String title = metadata == null || metadata.title == null || metadata.title.trim().isEmpty()
-                ? fallback
-                : metadata.title.trim();
-        String query = title.isEmpty() ? fallback : title;
-        if (query.isEmpty()) return;
-        String profileHint = metadata == null
-                ? ""
-                : NativeFeedBrowserActivity.creatorProfileHint(metadata);
-        startActivity(NativeFeedBrowserActivity.createCreatorGallery(
-                this,
-                query,
-                query,
-                profileHint
-        ));
+        NativeContentItem item = creator.galleryItem();
+        if (item != null) startActivity(NativeFeedBrowserActivity.createCreatorGallery(this, item));
     }
 
     private GradientDrawable sharedSheetBackground() {

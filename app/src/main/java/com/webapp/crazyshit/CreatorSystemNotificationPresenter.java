@@ -36,7 +36,7 @@ final class CreatorSystemNotificationPresenter {
         if (!ZeroChillNotificationPreferences.cached(app).creatorUpdates) return;
         if (!canPost(app)) return;
 
-        List<CreatorUpdate> updates = creatorUpdates(alerts);
+        List<CreatorUpdate> updates = creatorUpdates(app, alerts);
         if (updates.isEmpty()) return;
         createChannel(app);
 
@@ -105,6 +105,13 @@ final class CreatorSystemNotificationPresenter {
         return lines;
     }
 
+    static List<String> notificationLines(Context context,
+            List<NotificationCoordinator.SourceAlert> alerts) {
+        ArrayList<String> lines = new ArrayList<>();
+        for (CreatorUpdate update : creatorUpdates(context, alerts)) lines.add(line(update));
+        return lines;
+    }
+
     static String notificationTitle(List<NotificationCoordinator.SourceAlert> alerts) {
         return titleForUpdates(creatorUpdates(alerts));
     }
@@ -121,13 +128,24 @@ final class CreatorSystemNotificationPresenter {
     }
 
     private static List<CreatorUpdate> creatorUpdates(List<NotificationCoordinator.SourceAlert> alerts) {
+        return creatorUpdates(null, alerts);
+    }
+
+    private static List<CreatorUpdate> creatorUpdates(Context context,
+            List<NotificationCoordinator.SourceAlert> alerts) {
         LinkedHashMap<String, CreatorUpdate> grouped = new LinkedHashMap<>();
         if (alerts == null) return new ArrayList<>();
+        FavoriteCreatorMatcher favorites = context == null ? null : new FavoriteCreatorMatcher(context);
 
         for (NotificationCoordinator.SourceAlert alert : alerts) {
             if (alert == null || alert.items == null || alert.items.isEmpty()) continue;
             String name = creatorName(alert);
             if (name.isEmpty()) continue;
+            if (favorites != null) {
+                CreatorCatalog.FavoriteGroup favorite = favorites.find(name);
+                if (favorite == null) continue;
+                name = favorite.item.title;
+            }
             String key = CreatorNameMatcher.normalized(name);
             if (key.isEmpty()) key = name.toLowerCase(java.util.Locale.US);
             CreatorUpdate update = grouped.get(key);

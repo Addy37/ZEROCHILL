@@ -1,12 +1,9 @@
-# ZEROCHILL 7.7: The Social Update
+# ZEROCHILL 7.7.1
 
-Your profile. Your friends. Your rules. Share videos, control your privacy, and enjoy smoother galleries with a more reliable Smart Cache.
+Share across ZEROCHILL, send supported videos and photos as files, and find creator updates in the notification center.
 
-- Profiles: Showcase creators, liked videos, collections and synced Watch Later.
-- Friends: Follow members, approve requests and manage your connections.
-- Privacy: Choose who can see each profile section, with a guided setup.
-- Messaging: Share videos with friends and play them in the native viewer.
-- Smart Cache: Improved pause, recovery, previews and incremental updates.
-- Library: Smoother scrolling, updated galleries and unified media controls.
-- Account settings: Easier access to privacy, security and Sign Out.
-- UI polish: Refined animations, notifications and navigation.
+- Share videos, photos, albums, creators, profiles and collections from a common sheet.
+- Send supported video and photo files or share the source link.
+- Open shared ShitShow stories in the native player.
+- Open a creator from a public profile with the correct gallery and media selection.
+- Find new posts from favorite creators in the in-app notification center.

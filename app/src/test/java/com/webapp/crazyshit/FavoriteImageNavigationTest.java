@@ -5,7 +5,6 @@ import android.app.Application;
 import android.content.Context;
 import android.content.Intent;
 import android.view.View;
-import android.widget.PopupWindow;
 import android.widget.TextView;
 import org.junit.Before;
 import org.junit.Test;
@@ -41,11 +40,11 @@ public class FavoriteImageNavigationTest {
         FavoriteStore.Item saved = save(photo("fixture-image", NAME + " #123", PROFILE));
         try (ActivityController<BunkrGalleryActivity> controller = viewer(saved)) {
             BunkrGalleryActivity activity = controller.get();
-            PopupWindow popup = menu(activity);
-            assertTrue(GlassMenuTestSupport.hasAction(popup, "Remove from favorites"));
-            assertFalse(GlassMenuTestSupport.hasAction(popup, "Open item page"));
-            assertFalse(GlassMenuTestSupport.hasAction(popup, "Open album page"));
-            assertTrue(GlassMenuTestSupport.click(popup, "Open gallery"));
+            ShitTokShareSheet popup = menu(activity);
+            assertTrue(hasAction(popup, "Remove from favorites"));
+            assertFalse(hasAction(popup, "Open item page"));
+            assertFalse(hasAction(popup, "Open album page"));
+            assertTrue(click(popup, "Open gallery"));
             assertGallery(shadowOf(activity).getNextStartedActivity(), NAME, PROFILE);
             assertFalse(activity.isFinishing());
             assertEquals(saved.url, FavoriteStore.mediaFavorites(context).get(0).url);
@@ -73,7 +72,7 @@ public class FavoriteImageNavigationTest {
         FavoriteStore.setMediaFavorite(context, photo("another-image", NAME + " #456", PROFILE), true);
         try (ActivityController<BunkrGalleryActivity> controller = viewer(saved)) {
             BunkrGalleryActivity activity = controller.get();
-            assertTrue(GlassMenuTestSupport.click(menu(activity), "Remove from favorites"));
+            assertTrue(click(menu(activity), "Remove from favorites"));
             assertTrue(activity.isFinishing());
             assertTrue(FavoriteStore.contains(context, image.url));
             assertEquals(1, FavoriteStore.mediaFavorites(context).size());
@@ -115,9 +114,9 @@ public class FavoriteImageNavigationTest {
         FavoriteStore.Item saved = save(image);
         try (ActivityController<BunkrGalleryActivity> controller = viewer(saved)) {
             BunkrGalleryActivity activity = controller.get();
-            PopupWindow popup = menu(activity);
-            assertFalse(GlassMenuTestSupport.enabled(popup, "Open gallery"));
-            assertFalse(GlassMenuTestSupport.hasAction(popup, "Open item page"));
+            ShitTokShareSheet popup = menu(activity);
+            assertFalse(hasAction(popup, "Open gallery"));
+            assertFalse(hasAction(popup, "Open item page"));
             TextView label = ReflectionHelpers.getField(activity, "creatorTitleView");
             assertFalse(label.isClickable());
             assertNull(shadowOf(activity).getNextStartedActivity());
@@ -142,10 +141,10 @@ public class FavoriteImageNavigationTest {
             assertTrue(name.performClick());
             assertGallery(shadowOf(activity).getNextStartedActivity(), NAME, PROFILE,
                     OnlyFapGalleryActivity.class);
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(750));
             assertTrue(card.findViewWithTag("library-card-options").performClick());
-            PopupWindow popup = shadowOf(RuntimeEnvironment.getApplication()).getLatestPopupWindow();
-            GlassMenuTestSupport.assertGlass(popup);
-            assertTrue(GlassMenuTestSupport.click(popup, "Open gallery"));
+            ShitTokShareSheet popup = latestSheet();
+            assertTrue(click(popup, "Open gallery"));
             assertGallery(shadowOf(activity).getNextStartedActivity(), NAME, PROFILE,
                     OnlyFapGalleryActivity.class);
             assertEquals(1, FavoriteStore.mediaFavorites(context).size());
@@ -207,13 +206,26 @@ public class FavoriteImageNavigationTest {
             return Robolectric.buildActivity(BunkrGalleryActivity.class, intent).setup();
         }
     }
-    private PopupWindow menu(BunkrGalleryActivity activity) {
+    private ShitTokShareSheet menu(BunkrGalleryActivity activity) {
         View more = GlassMenuTestSupport.description(activity.getWindow().getDecorView(), "More options");
         assertNotNull(more);
         assertTrue(more.performClick());
-        PopupWindow popup = shadowOf(RuntimeEnvironment.getApplication()).getLatestPopupWindow();
-        GlassMenuTestSupport.assertGlass(popup);
-        return popup;
+        return latestSheet();
+    }
+
+    private static ShitTokShareSheet latestSheet() {
+        android.app.Dialog dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        assertTrue(dialog instanceof ShitTokShareSheet);
+        return (ShitTokShareSheet) dialog;
+    }
+
+    private static boolean hasAction(ShitTokShareSheet sheet, String label) {
+        return GlassMenuTestSupport.description(sheet.getWindow().getDecorView(), label) != null;
+    }
+
+    private static boolean click(ShitTokShareSheet sheet, String label) {
+        View action = GlassMenuTestSupport.description(sheet.getWindow().getDecorView(), label);
+        return action != null && action.performClick();
     }
     private void assertGallery(Intent intent, String name, String profile) {
         assertGallery(intent, name, profile, NativeFeedBrowserActivity.class);

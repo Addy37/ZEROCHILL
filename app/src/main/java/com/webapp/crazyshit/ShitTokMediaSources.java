@@ -56,6 +56,11 @@ final class ShitTokMediaSources {
 
     static DataSource.Factory factory(Context context, CrazyShitRepository.StreamInfo stream,
                                      TransferListener probeListener) {
+        return ShitTokMediaCache.wrap(context, httpFactory(context, stream, probeListener));
+    }
+
+    static DefaultHttpDataSource.Factory httpFactory(Context context, CrazyShitRepository.StreamInfo stream,
+                                                     TransferListener probeListener) {
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory();
         try { http.setUserAgent(WebSettings.getDefaultUserAgent(context)); } catch (Exception ignored) {}
         Map<String, String> headers = new HashMap<>();
@@ -70,8 +75,10 @@ final class ShitTokMediaSources {
             } catch (Exception ignored) {}
         }
         try {
-            String cookie = CookieManager.getInstance().getCookie(stream.mediaUrl);
-            if (cookie == null || cookie.isEmpty()) cookie = CookieManager.getInstance().getCookie(stream.pageUrl);
+            String cookie = PawchiveRepository.ORIGIN.equals(stream.requestReferer)
+                    ? "" : CookieManager.getInstance().getCookie(stream.mediaUrl);
+            if (!PawchiveRepository.ORIGIN.equals(stream.requestReferer)
+                    && (cookie == null || cookie.isEmpty())) cookie = CookieManager.getInstance().getCookie(stream.pageUrl);
             put(headers, "Cookie", cookie);
         } catch (Exception ignored) {}
         http.setDefaultRequestProperties(headers);
@@ -79,10 +86,11 @@ final class ShitTokMediaSources {
             // Separate probe factory: playback keeps its existing default HTTP timeouts.
             http.setConnectTimeoutMs(900).setReadTimeoutMs(900).setTransferListener(probeListener);
         }
-        return ShitTokMediaCache.wrap(context, http);
+        if (PawchiveRepository.ORIGIN.equals(stream.requestReferer)) http.setUserAgent(PawchiveMediaRequests.USER_AGENT);
+        return http;
     }
 
-    private static void put(Map<String, String> headers, String name, String value) {
+    static void put(Map<String, String> headers, String name, String value) {
         if (value == null || value.isEmpty()) return;
         for (String existing : headers.keySet()) if (existing.equalsIgnoreCase(name)) return;
         headers.put(name, value);

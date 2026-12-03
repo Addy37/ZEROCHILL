@@ -142,6 +142,7 @@ public class SearchResultsPolishTest {
 
     @Test public void largerCreatorRowsClipPlaceholderAndRetainFavoriteActions() {
         var host = Robolectric.buildActivity(Activity.class).setup();
+        host.get().setTheme(R.style.Theme_CrazyShit);
         try {
             OnlyFapCreatorSearchAdapter adapter = new OnlyFapCreatorSearchAdapter(item -> {});
             adapter.replace(Collections.singletonList(creator("Fixture")));
@@ -156,7 +157,13 @@ public class SearchResultsPolishTest {
                     ((android.graphics.drawable.GradientDrawable) holder.avatar.getBackground()).getCornerRadius(), 1f);
             holder.favorite.performClick();
             assertEquals("★", holder.favorite.getText().toString());
-            holder.card.performLongClick();
+            assertTrue(holder.card.performLongClick());
+            android.app.Dialog sheet = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            assertTrue(sheet instanceof ShitTokShareSheet);
+            View sheetRoot = sheet.getWindow().getDecorView();
+            assertNotNull(GlassMenuTestSupport.description(sheetRoot, "Share Link"));
+            assertEquals("★", holder.favorite.getText().toString());
+            assertTrue(GlassMenuTestSupport.description(sheetRoot, "Unfavorite").performClick());
             assertEquals("☆", holder.favorite.getText().toString());
             adapter.onViewRecycled(holder);
             assertEquals(1f, holder.card.getAlpha(), 0f);

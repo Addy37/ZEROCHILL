@@ -6,7 +6,6 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -19,6 +18,7 @@ final class ProfileContent {
         SocialVideoReference video;
         ZeroChillSocialRepository.SharedCreator creator;
         List<Tile> contents;
+        boolean publishedCollection;
 
         Tile(String key, String title) { this.key = key; this.title = title; }
     }
@@ -36,6 +36,7 @@ final class ProfileContent {
                 String id = row.optString("id");
                 if (id.isEmpty()) continue;
                 Tile collection = new Tile(id, row.optString("name"));
+                collection.publishedCollection = true;
                 collection.contents = new ArrayList<>();
                 JSONArray videos = row.optJSONArray("videos");
                 for (int j = 0; videos != null && j < videos.length(); j++) {
@@ -59,12 +60,7 @@ final class ProfileContent {
     private static List<Tile> creators(Context context, JSONArray rows) {
         List<Tile> result = new ArrayList<>();
         if (rows.length() == 0) return result;
-        Map<String, NativeContentItem> metadata = new HashMap<>();
-        for (NativeContentItem creator : CreatorCatalog.all(context)) {
-            String key = CreatorFavoriteStore.key(creator);
-            NativeContentItem previous = metadata.get(key);
-            if (previous == null || previous.imageUrl.isEmpty()) metadata.put(key, creator);
-        }
+        Map<String, NativeContentItem> metadata = CreatorCatalog.profileCandidates(context);
         for (int i = 0; i < rows.length(); i++) {
             JSONObject row = rows.optJSONObject(i);
             if (row == null) continue;

@@ -148,13 +148,10 @@ public final class MemeViewerActivity extends Activity {
     }
 
     private void share() {
-        String value = pageUrl.isEmpty() ? imageUrl : pageUrl;
-        if (value.isEmpty()) return;
-        Intent share = new Intent(Intent.ACTION_SEND);
-        share.setType("text/plain");
-        share.putExtra(Intent.EXTRA_TEXT, value);
-        share.putExtra(Intent.EXTRA_SUBJECT, title);
-        startActivity(Intent.createChooser(share, "Share meme"));
+        String page = pageUrl.isEmpty() ? imageUrl : pageUrl;
+        ShitTokShareSheet.share(this, new NativeContentItem(NativeContentItem.KIND_MEME,
+                title, page, imageUrl, "", "", ""),
+                new CrazyShitRepository.StreamInfo(imageUrl, page, title, page));
     }
 
     private void openPage() {

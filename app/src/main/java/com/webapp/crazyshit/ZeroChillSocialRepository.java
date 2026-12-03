@@ -224,6 +224,17 @@ final class ZeroChillSocialRepository {
             key = clean(value.optString("creator_key"));
             name = clean(value.optString("creator_name"));
         }
+
+        NativeContentItem galleryItem() {
+            if (metadata != null && !WikiFeetRepository.isRetiredItem(metadata)
+                    && (!metadata.url.isEmpty() || !metadata.creatorProfileUrls.isEmpty())) {
+                return metadata;
+            }
+            String query = key.isEmpty() ? name : key;
+            if (query.isEmpty()) return null;
+            return new NativeContentItem(NativeContentItem.KIND_CREATOR, name.isEmpty() ? query : name,
+                    "", metadata == null ? "" : metadata.imageUrl, "", "", "", "", query);
+        }
     }
 
     static final class DirectMessage {
@@ -827,13 +838,8 @@ final class ZeroChillSocialRepository {
             JSONObject row = featured.optJSONObject(i);
             if (row != null) keys.add(row.optString("creator_key"));
         }
-        Map<String, NativeContentItem> art = new HashMap<>();
-        for (NativeContentItem creator : CreatorCatalog.all(context)) {
-            String key = CreatorFavoriteStore.key(creator);
-            if (keys.contains(key) && (art.get(key) == null || art.get(key).imageUrl.isEmpty())) {
-                art.put(key, creator);
-            }
-        }
+        Map<String, NativeContentItem> art = CreatorCatalog.profileCandidates(context);
+        art.keySet().retainAll(keys);
         return art;
     }
 
@@ -933,8 +939,36 @@ final class ZeroChillSocialRepository {
         });
     }
 
-    static void sendVideoShare(Context context, Map<String, String> recipients, SocialVideoReference video,
-                               String note, Callback<Set<String>> callback) {
+    static void sendContentShare(Context context, Map<String, String> recipients, SharedContentReference reference,
+                                 String note, Callback<Set<String>> callback) {
+        if (reference.legacyVideo != null) {
+            sendVideoShare(context, recipients, reference, note, callback);
+            return;
+        }
+        String owner = ZeroChillSessionStore.currentUserId(context);
+        sendContentMessages(context, owner, recipients.entrySet().iterator(), reference.body(note),
+                new LinkedHashSet<>(), callback);
+    }
+
+    private static void sendContentMessages(Context context, String owner,
+            java.util.Iterator<Map.Entry<String, String>> recipients, String body,
+            Set<String> delivered, Callback<Set<String>> callback) {
+        if (owner.isEmpty() || !owner.equals(ZeroChillSessionStore.currentUserId(context))) {
+            callback.complete(null, new IllegalStateException("Account changed. Try again."));
+        } else if (!recipients.hasNext()) {
+            callback.complete(delivered, null);
+        } else {
+            Map.Entry<String, String> target = recipients.next();
+            sendDirectMessage(context, target.getKey(), target.getValue(), body, null, owner, (message, error) -> {
+                if (message != null && body.equals(message.body)) delivered.add(target.getKey());
+                sendContentMessages(context, owner, recipients, body, delivered, callback);
+            });
+        }
+    }
+
+    private static void sendVideoShare(Context context, Map<String, String> recipients,
+                                       SharedContentReference reference, String note, Callback<Set<String>> callback) {
+        SocialVideoReference video = reference.legacyVideo;
         String owner = ZeroChillSessionStore.currentUserId(context);
         NETWORK.execute(() -> {
             try {
@@ -949,6 +983,12 @@ final class ZeroChillSocialRepository {
                 Response result = postRpc("send_zerochill_video_share", token, new JSONObject()
                         .put("recipients", destinations).put("video", video.toJson()).put("note", note));
                 if (!result.ok()) {
+                    if (useShitShowCompatibilityShare(video.pageUrl, result.status, result.body)) {
+                        // This exact validation error occurs before the RPC inserts any rows.
+                        sendContentMessages(context, owner, recipients.entrySet().iterator(),
+                                reference.body(note), new LinkedHashSet<>(), callback);
+                        return;
+                    }
                     if (missingSocialUpdate(result)) throw new IllegalStateException("In-app sharing is unavailable on this server.");
                     throw error(result, "Unable to share this video. Try again.");
                 }
@@ -964,6 +1004,17 @@ final class ZeroChillSocialRepository {
                 callback.complete(null, error);
             }
         });
+    }
+
+    static boolean useShitShowCompatibilityShare(String url, int status, String body) {
+        if (status != 400 || !SocialVideoReference.isShitShowStory(url)) return false;
+        try {
+            JSONObject error = new JSONObject(body);
+            return "22023".equals(error.optString("code"))
+                    && "Invalid video share".equals(error.optString("message"));
+        } catch (Exception invalid) {
+            return false;
+        }
     }
 
     static JSONObject memberRpc(Context context, String owner, String function, JSONObject args) throws Exception {
@@ -1037,9 +1088,7 @@ final class ZeroChillSocialRepository {
                 if (!response.ok()) throw error(response, "Unable to load shared creators.");
                 JSONArray rows = response.body.isEmpty() ? new JSONArray() : new JSONArray(response.body);
                 ArrayList<SharedCreator> shared = new ArrayList<>();
-                Map<String, NativeContentItem> artwork = new LinkedHashMap<>();
-                for (NativeContentItem item : CreatorCatalog.rawFavorites(context))
-                    artwork.put(CreatorFavoriteStore.key(item), item);
+                Map<String, NativeContentItem> artwork = CreatorCatalog.profileCandidates(context);
                 for (int i = 0; i < rows.length(); i++) {
                     JSONObject row = rows.getJSONObject(i);
                     SharedCreator creator = new SharedCreator(row, artwork.get(clean(row.optString("creator_key"))));
@@ -1244,7 +1293,12 @@ final class ZeroChillSocialRepository {
 
     static void sendDirectMessage(Context context, String recipientId, String clientId, String body,
             SocialMedia.Prepared media, Callback<DirectMessage> callback) {
-        final String expectedUser = ZeroChillSessionStore.currentUserId(context);
+        sendDirectMessage(context, recipientId, clientId, body, media,
+                ZeroChillSessionStore.currentUserId(context), callback);
+    }
+
+    private static void sendDirectMessage(Context context, String recipientId, String clientId, String body,
+            SocialMedia.Prepared media, String expectedUser, Callback<DirectMessage> callback) {
         NETWORK.execute(() -> {
             try {
                 String recipient = clean(recipientId);

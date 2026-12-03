@@ -1141,16 +1141,23 @@ public final class ZeroChillMessageActivity extends Activity {
             if(selectedMessage!=null&&selectedMessage.id.equals(item.id)){background.setColor(AppearanceTheme.selectionSurface(ZeroChillMessageActivity.this));background.setStroke(dp(2),AppearanceTheme.accent(ZeroChillMessageActivity.this));}
             holder.bubble.setBackground(background);
             int accent = AppearanceTheme.accent(ZeroChillMessageActivity.this);
-            if (item.sharedVideo == null) {
+            SharedContentReference.Message share = item.sharedVideo == null && item.attachmentPath.isEmpty()
+                    ? SharedContentReference.decode(item.body) : null;
+            String shareNote = share == null ? item.sharedNote : share.note;
+            if (item.sharedVideo == null && share == null) {
                 ZeroChillVideoCard.bind(ZeroChillMessageActivity.this, holder.body, item.body);
                 bindMessageLinks(holder.body, item.body, accent);
             } else {
                 ZeroChillVideoCard.bind(ZeroChillMessageActivity.this, holder.body, "");
-                linkMessageText(holder.body, item.sharedNote, accent);
+                linkMessageText(holder.body, shareNote, accent);
             }
-            holder.sharedVideo.bind(item.sharedVideo, bodyWidth, item.id);
-            if (item.sharedVideo != null) holder.sharedVideo.setOnLongClickListener(v -> {
-                showReactions(holder.bubble, item);
+            holder.sharedVideo.bind(item.sharedVideo, share == null ? null : share.reference, bodyWidth, item.id);
+            if (item.sharedVideo != null || share != null) holder.sharedVideo.setOnLongClickListener(v -> {
+                SharedContentReference reference = share == null
+                        ? SharedContentReference.fromVideo(item.sharedVideo) : share.reference;
+                ShitTokShareSheet.share(ZeroChillMessageActivity.this, reference,
+                        VideoActionSheet.section("MESSAGE", VideoActionSheet.action(
+                                R.drawable.ic_action_heart_outline, "React", "", () -> showReactions(holder.bubble, item))));
                 return true;
             });
             holder.body.setOnLongClickListener(v -> {
@@ -1158,7 +1165,7 @@ public final class ZeroChillMessageActivity extends Activity {
                 return true;
             });
             holder.body.setVisibility(
-                    (item.sharedVideo != null && item.sharedNote.isEmpty())
+                    ((item.sharedVideo != null || share != null) && shareNote.isEmpty())
                             || (!item.attachmentPath.isEmpty()
                                     && (item.body.equals("Photo") || item.body.equals("GIF")))
                             ? View.GONE
@@ -1182,7 +1189,8 @@ public final class ZeroChillMessageActivity extends Activity {
             holder.wasPending = item.pending;
             holder.time.setTextColor(incoming ? AppearanceTheme.mutedText(ZeroChillMessageActivity.this) : AppearanceTheme.secondaryText(ZeroChillMessageActivity.this));
             String description = item.sharedVideo == null ? ZeroChillVideoCard.preview(item.body)
-                    : "Shared video · " + item.sharedVideo.title + (item.sharedNote.isEmpty() ? "" : ". " + item.sharedNote);
+                    : "Shared video · " + item.sharedVideo.title;
+            if (!shareNote.isEmpty()) description += ". " + shareNote;
             holder.itemView.setContentDescription((incoming ? "From " : "You: ") + description);
             holder.bubble.setOnLongClickListener(v -> {
                 showReactions(holder.bubble,item);

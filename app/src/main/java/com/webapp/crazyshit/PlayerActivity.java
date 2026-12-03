@@ -416,9 +416,8 @@ public class PlayerActivity extends Activity {
         String saveTitle = FavoriteStore.contains(this, pageUrl)
                 ? "Remove from Watch Later"
                 : "Watch Later";
-        VideoActionSheet.showCompact(
-                this,
-                title,
+        ShitTokShareSheet.share(
+                this, shareItem(), shareStream(),
                 VideoActionSheet.section(
                         "PLAYBACK",
                         VideoActionSheet.action(
@@ -456,12 +455,6 @@ public class PlayerActivity extends Activity {
                                 "Minimize to browser",
                                 "Keep playing while you browse",
                                 this::minimizeToBrowser
-                        ),
-                        VideoActionSheet.action(
-                                R.drawable.ic_action_share,
-                                "Share",
-                                "Send the video page",
-                                this::sharePage
                         ),
                         VideoActionSheet.action(
                                 R.drawable.ic_more_website,
@@ -548,12 +541,18 @@ public class PlayerActivity extends Activity {
     }
 
     private void sharePage() {
-        String shareUrl = pageUrl == null || pageUrl.isEmpty() ? mediaUrl : pageUrl;
-        Intent share = new Intent(Intent.ACTION_SEND);
-        share.setType("text/plain");
-        share.putExtra(Intent.EXTRA_TEXT, shareUrl);
-        if (title != null && !title.isEmpty()) share.putExtra(Intent.EXTRA_SUBJECT, title);
-        startActivity(Intent.createChooser(share, "Share video"));
+        ShitTokShareSheet.share(this, shareItem(), shareStream());
+    }
+
+    private NativeContentItem shareItem() {
+        return new NativeContentItem(NativeContentItem.KIND_MEDIA,
+                title, pageUrl, getIntent().getStringExtra(VideoDetailActivity.EXTRA_POSTER_URL),
+                "", getIntent().getStringExtra(VideoDetailActivity.EXTRA_UPLOADER), "");
+    }
+
+    private CrazyShitRepository.StreamInfo shareStream() {
+        return new CrazyShitRepository.StreamInfo(mediaUrl, pageUrl, title,
+                getIntent().getStringExtra(VideoDetailActivity.EXTRA_MEDIA_REFERER));
     }
 
     private void showPlaybackFailure() {

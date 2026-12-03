@@ -90,6 +90,12 @@ final class SocialVideoReference {
         }
     }
 
+    static boolean isShitShowStory(String value) {
+        URI uri = page(value);
+        return uri != null && uri.getRawFragment() == null && site(uri.getHost(), "crazyshit.com")
+                && uri.getRawPath().matches("/shitshow/[A-Za-z0-9_-]+/?");
+    }
+
     private static String sourceFor(URI uri) {
         if (uri == null) return "";
         String host = uri.getHost();
@@ -104,7 +110,8 @@ final class SocialVideoReference {
             return path.matches("/(f|v|d)/.+") ? "bunkr" : "";
         }
         if (MEDIA.matcher(path).matches()) return "";
-        if (site(host, "crazyshit.com") && path.startsWith("/cnt/medias/") && path.length() > 12) return "crazyshit";
+        if (site(host, "crazyshit.com") && (path.startsWith("/cnt/medias/") && path.length() > 12
+                || isShitShowStory(uri.toString()))) return "crazyshit";
         if (site(host, "efukt.com")) return "efukt";
         if (site(host, "kaotic.com") && path.startsWith("/video/") && path.length() > 7) return "kaotic";
         if (subdomain(host, "fapello.com")) return "fapello";

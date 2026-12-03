@@ -255,6 +255,7 @@ public class CreatorNotificationsTest {
         assertEquals(fresh.url, update.items.get(0).url);
         assertEquals(fresh.imageUrl, update.items.get(0).imageUrl);
         UpdateInboxStore.record(app, Collections.singletonList(update));
+        FavoriteCreatorUpdateScanner.markSeen(state, profile, Arrays.asList(fresh, routeVariant));
         assertEquals(1, group().children.size());
         assertEquals(fresh.url, group().children.get(0).item.url);
         assertNull(FavoriteCreatorUpdateScanner.detect(state, profile, Collections.emptyList()));

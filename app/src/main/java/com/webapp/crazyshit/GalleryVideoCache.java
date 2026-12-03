@@ -36,6 +36,8 @@ final class GalleryVideoCache {
         return cache;
     }
 
+    static synchronized SimpleCache existing() { return cache; }
+
     static CacheDataSource.Factory factory(Context context, DefaultHttpDataSource.Factory upstream) {
         return new CacheDataSource.Factory()
                 .setCache(get(context))

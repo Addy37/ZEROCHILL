@@ -50,6 +50,7 @@ public class ZeroChillPublicProfileUiTest {
         render(activity, profile(true, "My bio"));
         assertNull(find(activity.getWindow().getDecorView(), "Send message"));
         assertNotEquals(View.VISIBLE, findDescription(activity.getWindow().getDecorView(), "Profile options").getVisibility());
+        assertEquals(View.VISIBLE, findDescription(activity.getWindow().getDecorView(), "Share profile").getVisibility());
         View edit = find(activity.getWindow().getDecorView(), "Edit profile");
         assertNotNull(edit);
         edit.performClick();
@@ -70,11 +71,66 @@ public class ZeroChillPublicProfileUiTest {
         assertNull(find(root, "Block"));
         assertNull(find(root, "Report"));
 
-        ImageView avatar = (ImageView) findType(activity.getWindow().getDecorView(), ImageView.class);
+        ImageView avatar = (ImageView) findDescription(activity.getWindow().getDecorView(), "Profile avatar");
         assertNotNull(avatar);
         View halo = (View) avatar.getParent();
         assertEquals(dp(activity, 76), halo.getLayoutParams().width);
         assertEquals(dp(activity, 76), halo.getLayoutParams().height);
+    }
+
+    @Test public void publicProfileCreatorUsesTheDirectOnlyFapSessionAndSourceEvidence() throws Exception {
+        ZeroChillPublicProfileActivity activity = create();
+        String onlyHaven = "https://cum.st/creators/fansly/42";
+        String album = "https://bunkr.cr/a/MixedCreator";
+        NativeContentItem creator = new NativeContentItem(NativeContentItem.KIND_CREATOR, "ryn! >_<",
+                onlyHaven, "", "", onlyHaven, "", "", "rynkerbelle")
+                .withCreatorIdentity(java.util.Collections.singletonList("rynkerbelle"),
+                        java.util.Arrays.asList(onlyHaven, album));
+        CreatorGallerySpec spec = CreatorGallerySpec.from(creator);
+        String session = BunkrGallerySessionStore.createCreator(creator.title,
+                BunkrRepository.searchUrl(spec.query), spec.sessionKey);
+        NativeContentItem photo = new NativeContentItem(NativeContentItem.KIND_IMAGE, "A photo",
+                "https://img.cum.st/fixture/photo.jpg", "", "", onlyHaven, "");
+        NativeContentItem video = new NativeContentItem(NativeContentItem.KIND_MEDIA, "A video",
+                "https://bunkr.cr/f/fixture-video", "", "", "Bunkr", "");
+        BunkrGallerySessionStore.recordCreatorBatch(activity, session,
+                java.util.Collections.singletonList(photo), false, new JSONObject().put("cursor", 1));
+        BunkrGallerySessionStore.recordCreatorBatch(activity, session,
+                java.util.Collections.singletonList(video), true, new JSONObject().put("cursor", 2));
+
+        Intent direct = NativeFeedBrowserActivity.createCreatorGallery(activity, creator);
+        ZeroChillSocialRepository.SharedCreator entry = new ZeroChillSocialRepository.SharedCreator(
+                new JSONObject().put("creator_key", "rynkerbelle").put("creator_name", "Different display name"), creator);
+        Method open = ZeroChillPublicProfileActivity.class.getDeclaredMethod("openSharedCreator",
+                ZeroChillSocialRepository.SharedCreator.class);
+        open.setAccessible(true);
+        open.invoke(activity, entry);
+        Intent fromProfile = Shadows.shadowOf(activity).getNextStartedActivity();
+        assertNotNull(fromProfile);
+        assertEquals(direct.getComponent(), fromProfile.getComponent());
+        assertEquals(spec.query, fromProfile.getStringExtra(NativeFeedBrowserActivity.EXTRA_BUNKR_CREATOR_QUERY));
+        assertEquals(onlyHaven, fromProfile.getStringExtra(NativeFeedBrowserActivity.EXTRA_FAPELLO_PROFILE_URL));
+        assertEquals(spec.seedUrls,
+                fromProfile.getStringArrayListExtra(NativeFeedBrowserActivity.EXTRA_CREATOR_SEED_URLS));
+        assertEquals(spec.aliases,
+                fromProfile.getStringArrayListExtra(NativeFeedBrowserActivity.EXTRA_CREATOR_ALIASES));
+        String profileSession = fromProfile.getStringExtra(NativeFeedBrowserActivity.EXTRA_CREATOR_GALLERY_SESSION);
+        assertEquals(session, profileSession);
+        assertEquals(direct.getStringExtra(NativeFeedBrowserActivity.EXTRA_CREATOR_GALLERY_SESSION), profileSession);
+        BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.committedSnapshot(profileSession);
+        assertEquals(2, snapshot.currentPage);
+        assertTrue(snapshot.endReached);
+        assertEquals(java.util.Arrays.asList(photo, video), snapshot.items);
+    }
+
+    @Test public void nameOnlyCreatorUsesTheDisclosedKeyWithoutGuessingAProvider() throws Exception {
+        ZeroChillSocialRepository.SharedCreator entry = new ZeroChillSocialRepository.SharedCreator(
+                new JSONObject().put("creator_key", "rynkerbelle").put("creator_name", "ryn! >_<"));
+        CreatorGallerySpec result = CreatorGallerySpec.from(entry.galleryItem());
+        assertEquals("ryn! >_<", result.item.title);
+        assertEquals("rynkerbelle", result.query);
+        assertEquals("", result.profileHint);
+        assertTrue(result.seedUrls.isEmpty());
     }
 
     @Test public void sharedCreatorsOpenInZeroChillSheet() throws Exception {

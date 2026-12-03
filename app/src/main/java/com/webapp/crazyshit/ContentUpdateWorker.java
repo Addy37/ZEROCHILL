@@ -51,6 +51,7 @@ public final class ContentUpdateWorker extends Worker {
                 .putLong(NotificationCoordinator.KEY_CHECK_STARTED, System.currentTimeMillis())
                 .apply();
 
+        boolean retryCreatorPersistence = false;
         if (prefs.getBoolean(NotificationCoordinator.PREF_NEW_VIDEO_ALERTS, true)) {
             if (CreatorFavoriteStore.names(context).isEmpty()) {
                 for (String source : new String[] { "bunkr", "fapello", "onlyhaven" })
@@ -61,6 +62,7 @@ public final class ContentUpdateWorker extends Worker {
                     CheckResult result = runSourceCheck(context, state, check, alerts);
                     statuses.put(check.key, result.status);
                     if (result.success) succeeded++;
+                    retryCreatorPersistence |= result.retryPersistence;
                 }
             }
         } else {
@@ -69,7 +71,6 @@ public final class ContentUpdateWorker extends Worker {
         }
 
         if (!alerts.isEmpty()) {
-            UpdateInboxStore.record(context, alerts);
             CreatorSystemNotificationPresenter.show(context, alerts);
         }
         NotificationCoordinator.clearContentNotifications(context);
@@ -122,7 +123,8 @@ public final class ContentUpdateWorker extends Worker {
                 .putExtra(NotificationCoordinator.EXTRA_MANUAL_CHECK, manual);
         context.sendBroadcast(complete);
 
-        if (!manual && attempted > 0 && succeeded == 0 && getRunAttemptCount() < 2) {
+        if (getRunAttemptCount() < 2
+                && (retryCreatorPersistence || !manual && attempted > 0 && succeeded == 0)) {
             return Result.retry();
         }
         return Result.success();
@@ -149,10 +151,14 @@ public final class ContentUpdateWorker extends Worker {
             boolean alreadyWatching = state.getBoolean("seen_initialized_" + check.profile.watchKey, false);
             NotificationCoordinator.SourceAlert alert =
                     FavoriteCreatorUpdateScanner.detect(state, check.profile, items);
-            if (alert != null) alerts.add(alert);
-            return new CheckResult(true, sourceStatus(alreadyWatching, itemCount, alert));
+            if (alert != null) {
+                alerts.addAll(UpdateInboxStore.record(context,
+                        java.util.Collections.singletonList(alert)));
+                FavoriteCreatorUpdateScanner.markSeen(state, check.profile, items);
+            }
+            return new CheckResult(true, sourceStatus(alreadyWatching, itemCount, alert), false);
         } catch (Exception error) {
-            return new CheckResult(false, friendlyError(error));
+            return new CheckResult(false, friendlyError(error), error instanceof UpdateInboxStore.PersistenceException);
         }
     }
 
@@ -220,9 +226,12 @@ public final class ContentUpdateWorker extends Worker {
         final boolean success;
         final String status;
 
-        CheckResult(boolean success, String status) {
+        final boolean retryPersistence;
+
+        CheckResult(boolean success, String status, boolean retryPersistence) {
             this.success = success;
             this.status = status;
+            this.retryPersistence = retryPersistence;
         }
     }
 
