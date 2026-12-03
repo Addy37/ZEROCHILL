@@ -41,6 +41,7 @@ public final class ZeroChillPublicProfileActivity extends Activity {
     private boolean blockedByMe;
     private boolean relationshipBlocked;
     private TextView profileMenu;
+    private ImageView ownProfileShare;
     private TextView messageAction;
     private LinearLayout publishedSections;
     private LinearLayout sharedSection;
@@ -134,6 +135,16 @@ public final class ZeroChillPublicProfileActivity extends Activity {
         profileMenu.setOnClickListener(this::showProfileMenu);
         ZeroChillMotion.installPressFeedback(profileMenu);
         top.addView(profileMenu, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        ownProfileShare = new ImageView(this);
+        ownProfileShare.setImageResource(R.drawable.ic_action_share);
+        ownProfileShare.setColorFilter(AppearanceTheme.primaryText(this));
+        ownProfileShare.setContentDescription("Share profile");
+        ownProfileShare.setPadding(dp(12), dp(12), dp(12), dp(12));
+        ownProfileShare.setFocusable(true);
+        ownProfileShare.setVisibility(View.GONE);
+        ownProfileShare.setOnClickListener(v -> shareProfile());
+        ZeroChillMotion.installPressFeedback(ownProfileShare);
+        top.addView(ownProfileShare, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
         scroll = new ProfileScrollView(this);
         scroll.setFillViewport(true);
@@ -157,6 +168,7 @@ public final class ZeroChillPublicProfileActivity extends Activity {
         int epoch = ++requestEpoch;
         blockEpoch++;
         profileMenu.setVisibility(View.GONE);
+        ownProfileShare.setVisibility(View.GONE);
         if (memberPanel != null) {
             memberState = memberPanel.saveState();
             memberPanel.close();
@@ -217,7 +229,8 @@ public final class ZeroChillPublicProfileActivity extends Activity {
         relationshipBlocked = false;
         blockEpoch++;
         profileAccent = ProfilePresentation.accent(this, profile.accentPreset);
-        profileMenu.setVisibility(View.VISIBLE);
+        profileMenu.setVisibility(profile.currentUser ? View.GONE : View.VISIBLE);
+        ownProfileShare.setVisibility(profile.currentUser ? View.VISIBLE : View.GONE);
         content.removeAllViews();
 
         ProfilePresentation.Hero hero = new ProfilePresentation.Hero(this, profile.userId, profile.avatarPath,
@@ -287,17 +300,14 @@ public final class ZeroChillPublicProfileActivity extends Activity {
 
     private void showProfileMenu(View anchor) {
         ZeroChillSocialRepository.PublicProfile profile = currentProfile;
-        if (profile == null || !sameRequest(loadedForAccount, profile.userId)) return;
+        if (profile == null || profile.currentUser || !sameRequest(loadedForAccount, profile.userId)) return;
         PopupMenu menu = new PopupMenu(this, anchor, Gravity.END);
         if (!blockedByMe && !relationshipBlocked) menu.getMenu().add(0, 3, 0, "Share profile");
-        if (!profile.currentUser) {
-            menu.getMenu().add(0, 1, 1, blockedByMe ? "Unblock" : "Block");
-            menu.getMenu().add(0, 2, 2, "Report");
-        }
+        menu.getMenu().add(0, 1, 1, blockedByMe ? "Unblock" : "Block");
+        menu.getMenu().add(0, 2, 2, "Report");
         menu.setOnMenuItemClickListener(item -> {
             if (item.getItemId() == 3) {
-                if (sameRequest(loadedForAccount, profile.userId) && !blockedByMe && !relationshipBlocked)
-                    ShitTokShareSheet.share(this, SharedContentReference.member(profile.userId, ""));
+                shareProfile();
             } else if (requireSignedIn()) {
                 if (item.getItemId() == 1) confirmBlock(!blockedByMe);
                 else showReportDialog();
@@ -305,6 +315,13 @@ public final class ZeroChillPublicProfileActivity extends Activity {
             return true;
         });
         menu.show();
+    }
+
+    private void shareProfile() {
+        if (currentProfile != null && sameRequest(loadedForAccount, currentProfile.userId)
+                && !blockedByMe && !relationshipBlocked) {
+            ShitTokShareSheet.share(this, SharedContentReference.member(currentProfile.userId, ""));
+        }
     }
 
     private void addCreatorSection(LinearLayout target, String title, String subtitle,

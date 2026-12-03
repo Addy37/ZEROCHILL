@@ -50,6 +50,7 @@ public class ZeroChillPublicProfileUiTest {
         render(activity, profile(true, "My bio"));
         assertNull(find(activity.getWindow().getDecorView(), "Send message"));
         assertNotEquals(View.VISIBLE, findDescription(activity.getWindow().getDecorView(), "Profile options").getVisibility());
+        assertEquals(View.VISIBLE, findDescription(activity.getWindow().getDecorView(), "Share profile").getVisibility());
         View edit = find(activity.getWindow().getDecorView(), "Edit profile");
         assertNotNull(edit);
         edit.performClick();
