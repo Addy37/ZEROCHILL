@@ -301,7 +301,8 @@ public class VisualRefreshTest {
         assertEquals(BrowseUi.dp(host.get(), 209), homeMedia.getLayoutParams().width);
         assertEquals("5 Reasons to Say \"What in the Fuc...\"", homeHolder.title.getText().toString());
         assertEquals(4, homeHolder.title.getMaxLines());
-        assertEquals("41.1K views", homeHolder.info.getText().toString());
+        assertEquals("Provider views stay hidden until a ZEROCHILL count is available.",
+                "", homeHolder.info.getText().toString());
         assertEquals("💬 Comments", homeHolder.comments.getText().toString());
 
         NativeFeedAdapter regularAdapter = new NativeFeedAdapter(host.get(), listener);
