@@ -1,0 +1,134 @@
+name: ZEROCHILL native video views beta APK
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zerochill-native-video-views-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  candidate:
+    if: >-
+      github.repository == 'Addy37/ZEROCHILL' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'feature/zerochill-native-video-views'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env:
+      APP_VERSION_NAME: '7.8.0-beta.1'
+      APP_VERSION_CODE: '7007901'
+      ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+      ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref }}
+      ZEROCHILL_V7_TRAFFIC: 'true'
+      SUPABASE_URL: https://aavjpykssueavbseqdlf.supabase.co
+      SUPABASE_PUBLISHABLE_KEY: sb_publishable_oSQALszxzeeHxDwEeclucA_5dGEpOLs
+      FEEDBACK_ANON_KEY: sb_publishable_oSQALszxzeeHxDwEeclucA_5dGEpOLs
+      FEEDBACK_ENDPOINT: https://aavjpykssueavbseqdlf.supabase.co/functions/v1/dynamic-api
+      SOURCE_CONFIG_ENDPOINT: https://aavjpykssueavbseqdlf.supabase.co/functions/v1/app-config
+      ANALYTICS_ENDPOINT: ''
+      ANALYTICS_V2_ENDPOINT: ''
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - name: Verify source includes current main
+        run: bash tools/verify-android-build-lineage.sh "$RUNNER_TEMP/BUILD_LINEAGE.txt"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            21
+      - uses: android-actions/setup-android@v4
+      - name: Install Android build tools
+        run: sdkmanager 'platforms;android-35' 'platforms;android-36' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.11.1'
+          cache-provider: basic
+      - name: Run focused playback and social tests in Debug and Release
+        run: |
+          for variant in Debug Release; do
+            gradle --no-daemon --console=plain --max-workers=3 \
+              -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64 \
+              ":app:test${variant}UnitTest" \
+              --tests '*ForegroundVideoViewsTest' \
+              --tests '*ZeroChillVideoViewQueueTest' \
+              --tests '*VideoSocialSummary*Test' \
+              --tests '*VideoDetailLikeRaceTest' \
+              --tests '*ShitTokSocialCounterTest' \
+              --tests '*SocialVideoReferenceTest' \
+              --tests '*EromeShitTokTest' \
+              --tests '*GalleryViewerLifecycleTest'
+          done
+      - name: Restore existing production signing identity
+        env:
+          SIGNING_BUNDLE: ${{ secrets.ANDROID_SIGNING_BUNDLE }}
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, pathlib
+          raw = os.environ.get('SIGNING_BUNDLE', '')
+          if not raw:
+              raise SystemExit('Missing existing ANDROID_SIGNING_BUNDLE')
+          signing = json.loads(raw.replace('\r', '').replace('\n', ''))
+          keystore = pathlib.Path(os.environ['RUNNER_TEMP']) / 'zerochill-native-video-views.jks'
+          keystore.write_bytes(base64.b64decode(signing['keystore_base64']))
+          keystore.chmod(0o600)
+          with open(os.environ['GITHUB_ENV'], 'a') as output:
+              for name, value in {
+                  'ANDROID_KEYSTORE_PATH': str(keystore),
+                  'ANDROID_KEYSTORE_PASSWORD': signing['store_password'],
+                  'ANDROID_KEY_ALIAS': signing['key_alias'],
+                  'ANDROID_KEY_PASSWORD': signing['key_password'],
+              }.items():
+                  if not value or '\n' in value or '\r' in value:
+                      raise SystemExit('Invalid signing value for ' + name)
+                  if name != 'ANDROID_KEYSTORE_PATH':
+                      print('::add-mask::' + value)
+                  output.write(name + '=' + value + '\n')
+          PY
+      - name: Assemble the signed beta
+        run: gradle --no-daemon --console=plain --max-workers=3 :app:assembleRelease
+      - name: Verify the APK against the published package and signer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash tools/verify-android-build-lineage.sh "$RUNNER_TEMP/BUILD_LINEAGE.txt"
+          previous="$RUNNER_TEMP/previous"
+          gh release download v7.7.1 --pattern ZeroChill.apk --pattern SHA256SUMS.txt --dir "$previous"
+          (cd "$previous" && sha256sum -c SHA256SUMS.txt)
+          mkdir -p candidate
+          safe_ref="${ZEROCHILL_SOURCE_BRANCH//\//-}"
+          apk="candidate/ZeroChill-${APP_VERSION_NAME}-${safe_ref}-${ZEROCHILL_SOURCE_SHA:0:8}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          python3 tools/verify_release_candidate.py \
+            --apk "$apk" --previous "$previous/ZeroChill.apk" \
+            --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
+            --source-sha "$ZEROCHILL_SOURCE_SHA" --source-branch "$ZEROCHILL_SOURCE_BRANCH" \
+            --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" \
+            --previous-version 7.7.1 --previous-code 7007100 --output candidate/VALIDATION.json
+          cp "$RUNNER_TEMP/BUILD_LINEAGE.txt" candidate/
+          (cd candidate && sha256sum *.apk > SHA256SUMS.txt)
+      - name: Upload the signed phone-test beta
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZeroChill-${{ env.APP_VERSION_NAME }}-signed-${{ env.ZEROCHILL_SOURCE_SHA }}
+          path: candidate/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Upload focused test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZeroChill-${{ env.APP_VERSION_NAME }}-test-evidence-${{ env.ZEROCHILL_SOURCE_SHA }}
+          path: app/build/test-results/**/TEST-*.xml
+          retention-days: 14
+          if-no-files-found: warn

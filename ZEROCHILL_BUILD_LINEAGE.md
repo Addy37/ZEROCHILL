@@ -2,6 +2,21 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL native video views beta
+
+`feature/zerochill-native-video-views` starts at remote `main`
+`28a57184fd85eef5acba42786ffb88ac6e990d24`, the published 7.7.1 source.
+The phone-test candidate uses `7.8.0-beta.1` / `7007901` with the production
+package and signer. Its PR workflow verifies current main, runs focused Debug
+and Release tests, checks the signed package against published 7.7.1 (7007100),
+and records the source branch, SHA and APK checksum in the Actions artifact.
+
+The app uses the existing New Zerochill routing with legacy analytics disabled.
+The additive Supabase migration requires owner approval before production
+deployment. Until it is applied, existing video social actions use their
+published RPC and the APK hides unavailable native counts. Physical testing,
+merge and publication remain pending.
+
 ## ZEROCHILL 7.7.1 release regression recovery
 
 Approved Beta 4 was merged into main at

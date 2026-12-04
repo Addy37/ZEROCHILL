@@ -29,6 +29,7 @@ final class OnlyFapViewerChrome extends FrameLayout {
     private final Actions actions;
     private final LinearLayout photoRow, videoDock;
     private final TextView photoName, photoPosition, videoTitle, videoPosition, elapsed, total;
+    private String videoContextAction = "";
     private final ImageButton photoFavorite, videoFavorite, play, fullscreen;
     private final SeekBar seek;
     private Player player;
@@ -175,7 +176,9 @@ final class OnlyFapViewerChrome extends FrameLayout {
         photoRow.setVisibility(video ? GONE : VISIBLE); videoDock.setVisibility(video ? VISIBLE : GONE);
         String countLabel = position > 0 ? position + " of " + count : "Media";
         photoPosition.setText(countLabel); photoPosition.setContentDescription(title + ", " + countLabel);
-        videoTitle.setText(title.isEmpty() ? "Video" : title); videoPosition.setText(countLabel);
+        videoTitle.setText(title.isEmpty() ? "Video" : title);
+        videoContextAction = "";
+        updateVideoViews();
         updateFavorite(favorite); updatePlayback(); restartHide();
     }
     TextView creatorLabel() { return photoName; }
@@ -201,23 +204,33 @@ final class OnlyFapViewerChrome extends FrameLayout {
         photoName.setOnClickListener(!show ? null : v -> { interact(); action.run(); });
         photoName.setClickable(show);
         photoName.setFocusable(show);
-        String countLabel = position > 0 ? position + " of " + count : "Media";
+        videoContextAction = show && video ? name : "";
+        updateVideoViews();
         if (show && video) {
-            videoPosition.setText(countLabel + "  ·  " + name);
             videoPosition.setTextColor(AppearanceTheme.accent(getContext()));
             videoPosition.setContentDescription(description);
             videoPosition.setOnClickListener(v -> { interact(); action.run(); });
             videoPosition.setClickable(true);
             videoPosition.setFocusable(true);
         } else {
-            videoPosition.setText(countLabel);
             videoPosition.setTextColor(0xA3FFFFFF);
-            videoPosition.setContentDescription(countLabel);
+            videoPosition.setContentDescription(null);
             videoPosition.setOnClickListener(null);
             videoPosition.setClickable(false);
             videoPosition.setFocusable(false);
         }
     }
+    boolean isScrubbing() { return scrubbing; }
+
+    void updateVideoViews() {
+        if (!video) return;
+        String countLabel = position > 0 ? position + " of " + count : "Media";
+        String views = ZeroChillSocialRepository.videoViewsLabel(key);
+        if (!views.isEmpty()) countLabel += "  ·  " + views;
+        if (!videoContextAction.isEmpty()) countLabel += "  ·  " + videoContextAction;
+        videoPosition.setText(countLabel);
+    }
+
     void updateFavorite(boolean value) {
         favorite = value;
         for (ImageButton button : new ImageButton[]{photoFavorite, videoFavorite}) {

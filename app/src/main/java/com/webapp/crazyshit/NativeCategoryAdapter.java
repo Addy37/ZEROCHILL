@@ -371,11 +371,12 @@ public final class NativeCategoryAdapter extends RecyclerView.Adapter<NativeCate
                                     : "Long press to add to favorites.")
             );
         } else {
-            boolean hasDescription = item.description != null && !item.description.trim().isEmpty();
-            holder.description.setText(hasDescription ? item.description.trim() : "");
+            String description = BunkrRepository.albumDisplayDescription(item);
+            boolean hasDescription = !description.isEmpty();
+            holder.description.setText(description);
             holder.description.setVisibility(hasDescription ? View.VISIBLE : View.GONE);
             holder.card.setContentDescription(hasDescription
-                    ? item.title + ". " + item.description.trim()
+                    ? item.title + ". " + description
                     : item.title);
         }
 

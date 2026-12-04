@@ -396,6 +396,15 @@ public final class BunkrRepository {
         return isBunkrUrl(url) && ALBUM_PATH.matcher(url == null ? "" : url).find();
     }
 
+    // File pages use the same slug across the provider's mirror hosts and file routes.
+    static String videoViewIdentity(String url, String path) {
+        if (!isBunkrUrl(url)) return null;
+        String filePath = path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
+        Matcher file = FILE_PATH.matcher(filePath);
+        return file.matches() && !path.regionMatches(true, 0, "/i/", 0, 3)
+                ? "https://bunkr.cr/f/" + file.group(1) : "";
+    }
+
     public static boolean supportsComments(String url) {
         return !isBunkrUrl(url);
     }
@@ -897,17 +906,19 @@ public final class BunkrRepository {
         return base + "?" + params + "token=" + queryValue(token) + "&ex=" + queryValue(expiry);
     }
 
+    // Old on-device search snapshots may still contain the provider's album view count.
+    static String albumDisplayDescription(NativeContentItem item) {
+        String text = item.description == null ? "" : item.description.trim();
+        if (!item.isSeries() || !isAlbumUrl(item.url)) return text;
+        return text.replaceAll("(?i)(?:[0-9][0-9,]*\\s+views?\\s*•\\s*|\\s*•\\s*[0-9][0-9,]*\\s+views?|^[0-9][0-9,]*\\s+views?$)", "").trim();
+    }
+
     private String albumDescription(String text) {
         String clean = clean(text);
         Matcher rank = Pattern.compile("(?i)^#\\s*([0-9]+)").matcher(clean);
-        Matcher views = Pattern.compile("(?i)([0-9][0-9,]*)\\s+views?").matcher(clean);
         Matcher count = Pattern.compile("(?i)([0-9][0-9,]*)\\s+(?:files?|items?|videos?)").matcher(clean);
         StringBuilder description = new StringBuilder();
         if (rank.find()) description.append('#').append(rank.group(1));
-        if (views.find()) {
-            if (description.length() > 0) description.append("  •  ");
-            description.append(views.group(1)).append(" views");
-        }
         if (count.find()) {
             if (description.length() > 0) description.append("  •  ");
             description.append(count.group(1)).append(" files");

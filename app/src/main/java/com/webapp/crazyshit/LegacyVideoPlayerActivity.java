@@ -54,6 +54,10 @@ public final class LegacyVideoPlayerActivity extends Activity {
     private boolean pauseAfterStart;
     private boolean reachedEnd;
     private String mediaUrl;
+    private boolean viewBuffering = true;
+    private boolean viewOutput;
+    private final ForegroundVideoViews communityViews = new ForegroundVideoViews(this);
+    private TextView communityViewLabel;
     private String referer;
 
     static LibVLC createDecoder(Context context) {
@@ -100,6 +104,14 @@ public final class LegacyVideoPlayerActivity extends Activity {
                 Gravity.TOP | Gravity.START);
         closeParams.setMargins(dp(12), dp(8), dp(12), 0);
         root.addView(close, closeParams);
+
+        communityViewLabel = label("", 12);
+        communityViewLabel.setBackground(OnlyFapViewerChrome.watchGlass(this, 18));
+        communityViewLabel.setPadding(dp(12), 0, dp(12), 0);
+        FrameLayout.LayoutParams viewParams = new FrameLayout.LayoutParams(-2, dp(34), Gravity.TOP | Gravity.END);
+        viewParams.setMargins(0, dp(12), dp(12), 0);
+        root.addView(communityViewLabel, viewParams);
+        updateCommunityViewLabel();
         close.setOnClickListener(v -> finish());
 
         stateText = label("Opening video…", 14);
@@ -124,7 +136,7 @@ public final class LegacyVideoPlayerActivity extends Activity {
                 vlcPlayer.pause();
             } else {
                 playOnStart = true;
-                if (reachedEnd) { vlcPlayer.setTime(0L); reachedEnd = false; }
+                if (reachedEnd) { communityViews.seek(); vlcPlayer.setTime(0L); reachedEnd = false; }
                 vlcPlayer.play();
             }
             updatePlayButton();
@@ -156,6 +168,7 @@ public final class LegacyVideoPlayerActivity extends Activity {
                 if (vlcPlayer != null) {
                     long length = vlcPlayer.getLength();
                     if (length > 0L && vlcPlayer.isSeekable()) {
+                        communityViews.seek();
                         vlcPlayer.setTime(length * bar.getProgress() / 1000L);
                     }
                 }
@@ -174,18 +187,50 @@ public final class LegacyVideoPlayerActivity extends Activity {
         });
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        communityViews.setForeground(true);
+    }
+
+    @Override protected void onPause() {
+        communityViews.setForeground(false);
+        super.onPause();
+    }
+
+    private void updateCommunityViewLabel() {
+        String label = ZeroChillSocialRepository.videoViewsLabel(getIntent().getStringExtra(EXTRA_PAGE));
+        communityViewLabel.setText(label);
+        communityViewLabel.setVisibility(label.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
     private void startPlayback() {
         try {
             libVlc = createDecoder(this);
             MediaPlayer started = new MediaPlayer(libVlc);
             vlcPlayer = started;
             started.attachViews(videoLayout, null, false, false);
+            viewBuffering = true;
+            viewOutput = false;
+            communityViews.bindSource(getIntent().getStringExtra(EXTRA_PAGE),
+                    () -> active && viewOutput && videoLayout.isShown() && !seeking,
+                    () -> !viewBuffering && !reachedEnd && !pauseAfterStart && started.isPlaying(),
+                    started::getTime, started::getRate, this::updateCommunityViewLabel);
             started.setEventListener(event -> {
                 int type = event.type;
+                boolean buffering = type == MediaPlayer.Event.Buffering && event.getBuffering() < 100f;
+                boolean videoOutput = type == MediaPlayer.Event.Vout && event.getVoutCount() > 0;
                 runOnUiThread(() -> {
                 if (vlcPlayer != started || isFinishing()) return;
-                if (type == MediaPlayer.Event.Playing) {
+                if (type == MediaPlayer.Event.Vout) {
+                    viewOutput = videoOutput;
+                    communityViews.signal();
+                } else if (type == MediaPlayer.Event.Buffering) {
+                    viewBuffering = buffering;
+                    communityViews.signal();
+                } else if (type == MediaPlayer.Event.Playing) {
+                    viewBuffering = false;
                     if (resumeAtMs > 0L) {
+                        communityViews.seek();
                         started.setTime(resumeAtMs);
                         resumeAtMs = 0L;
                     }
@@ -195,16 +240,20 @@ public final class LegacyVideoPlayerActivity extends Activity {
                         started.pause();
                     }
                     updatePlayButton();
+                    communityViews.signal();
                 } else if (type == MediaPlayer.Event.TimeChanged
                         || type == MediaPlayer.Event.LengthChanged) {
                     updateSeek();
                 } else if (type == MediaPlayer.Event.Paused) {
+                    communityViews.signal();
                     updatePlayButton();
                 } else if (type == MediaPlayer.Event.EndReached) {
+                    communityViews.ended();
                     playOnStart = false;
                     reachedEnd = true;
                     updatePlayButton();
                 } else if (type == MediaPlayer.Event.EncounteredError) {
+                    communityViews.signal();
                     playOnStart = false;
                     stateText.setText("This video could not play. Go back to the gallery to retry.");
                     stateText.setVisibility(View.VISIBLE);
@@ -244,6 +293,7 @@ public final class LegacyVideoPlayerActivity extends Activity {
         long position = Math.max(0L, current.getTime());
         long target = FullscreenVideoGestures.clampedPosition(position, duration, delta);
         if (target != position) {
+            communityViews.seek();
             current.setTime(target);
             reachedEnd = target == duration;
         }
@@ -308,6 +358,7 @@ public final class LegacyVideoPlayerActivity extends Activity {
     }
 
     private void releasePlayer() {
+        communityViews.unbind();
         if (seekGestures != null) seekGestures.cancel();
         if (vlcPlayer != null) {
             MediaPlayer old = vlcPlayer;

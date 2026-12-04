@@ -22,6 +22,15 @@ final class ZeroChillSessionStore {
     private static final String PREFS = "zerochill_account_secure_state";
     private static final String VALUE = "session_value";
     private static final String IV = "session_iv";
+    private static final java.util.concurrent.atomic.AtomicLong VIDEO_VIEW_EPOCH =
+            new java.util.concurrent.atomic.AtomicLong();
+
+    static long videoViewEpoch() { return VIDEO_VIEW_EPOCH.get(); }
+
+    private static void videoViewAccountChanged() {
+        VIDEO_VIEW_EPOCH.incrementAndGet();
+        ZeroChillVideoViewQueue.sessionChanged();
+    }
 
     private ZeroChillSessionStore() {}
 
@@ -35,10 +44,13 @@ final class ZeroChillSessionStore {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, key);
         byte[] encrypted = cipher.doFinal(value.getBytes(StandardCharsets.UTF_8));
+        boolean accountChanged = !previousOwner.equals(subject(value));
+        if (accountChanged) VIDEO_VIEW_EPOCH.incrementAndGet();
         context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putString(VALUE, Base64.encodeToString(encrypted, Base64.NO_WRAP))
                 .putString(IV, Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP))
                 .apply();
+        if (accountChanged) videoViewAccountChanged();
         String owner = currentUserId(context);
         if (!previousOwner.equals(owner)) ZeroChillPushNotificationPresenter.clearFollowAlerts(context, owner);
         ZeroChillPushRegistration.onSessionAvailable(context);
@@ -64,7 +76,9 @@ final class ZeroChillSessionStore {
             if (!isForCurrentBackend(session)) {
                 // An in-place 6.x -> 7.x upgrade cannot reuse an old-project JWT.
                 // Clear account identity only; leave local media/history/preferences intact.
+                VIDEO_VIEW_EPOCH.incrementAndGet();
                 prefs.edit().remove(VALUE).remove(IV).apply();
+                videoViewAccountChanged();
                 AccountProfileCache.clear(context);
                 ZeroChillPushNotificationPresenter.clearFollowAlerts(context, "");
                 return "";
@@ -97,17 +111,22 @@ final class ZeroChillSessionStore {
         String session = read(context);
         if (!session.isEmpty()) ZeroChillPushRegistration.onSessionClearing(context, session);
         AccountProfileCache.clear(context);
+        VIDEO_VIEW_EPOCH.incrementAndGet();
         context.getApplicationContext()
                 .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit()
                 .clear()
                 .apply();
+        videoViewAccountChanged();
         ZeroChillPushNotificationPresenter.clearFollowAlerts(context, "");
     }
 
     static String currentUserId(Context context) {
+        return subject(read(context));
+    }
+
+    private static String subject(String session) {
         try {
-            String session = read(context);
             if (session.isEmpty()) return "";
             String token = new JSONObject(session).optString("access_token", "");
             String[] parts = token.split("\\.");

@@ -109,6 +109,8 @@ final class ShowsFullscreenControls {
         }
     }
 
+    boolean isScrubbing() { return scrubbing; }
+
     void bind(Player player) {
         view.removeCallbacks(autoHide);
         scrubbing = false;

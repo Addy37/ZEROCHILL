@@ -561,6 +561,19 @@ final class ZeroChillAccountRepository {
         return requireSession(context).accessToken;
     }
 
+    static final class SessionRefreshException extends IllegalStateException {
+        final int status;
+
+        SessionRefreshException(int status, String message) {
+            super(message);
+            this.status = status;
+        }
+    }
+
+    static String accessTokenBlocking(Context context, String owner) throws Exception {
+        return requireExpectedSession(context, owner).accessToken;
+    }
+
     static String currentUserIdBlocking(Context context) throws Exception {
         return jwtSubject(requireSession(context).accessToken);
     }
@@ -676,7 +689,8 @@ final class ZeroChillAccountRepository {
                     ZeroChillSessionStore.clear(context);
                 return null;
             }
-            throw responseError(response, "Unable to refresh your session. Try again.");
+            throw new SessionRefreshException(response.status,
+                    responseError(response, "Unable to refresh your session. Try again.").getMessage());
         }
         if (!current.refreshToken.equals(readSession(context) == null ? "" : readSession(context).refreshToken))
             return readSession(context);
