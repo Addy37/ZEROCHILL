@@ -48,7 +48,15 @@ final class ZeroChillSocialRepository {
     // Owned by the main thread. Playback surfaces remove their listener when unbinding.
     private static final Map<String, LinkedHashSet<Runnable>> VIEW_LISTENERS = new HashMap<>();
 
-    private record ViewCount(long count, long recordedAt) {}
+    private static final class ViewCount {
+        final long count;
+        final long recordedAt;
+
+        ViewCount(long count, long recordedAt) {
+            this.count = count;
+            this.recordedAt = recordedAt;
+        }
+    }
     private static final LinkedHashMap<String, SummaryCacheEntry> SUMMARY_CACHE =
             new LinkedHashMap<>(32, 0.75f, true);
     private static final Map<String, ArrayList<Callback<VideoSocialState>>> SUMMARY_PENDING = new HashMap<>();
@@ -1861,9 +1869,9 @@ final class ZeroChillSocialRepository {
     static String videoViewsLabelForKey(String key) {
         synchronized (SUMMARY_LOCK) {
             ViewCount views = VIEW_COUNTS.get(key);
-            if (views == null || SystemClock.elapsedRealtime() - views.recordedAt() >= SUMMARY_TTL_MS) return "";
-            return java.text.NumberFormat.getIntegerInstance().format(views.count())
-                    + (views.count() == 1L ? " view" : " views");
+            if (views == null || SystemClock.elapsedRealtime() - views.recordedAt >= SUMMARY_TTL_MS) return "";
+            return java.text.NumberFormat.getIntegerInstance().format(views.count)
+                    + (views.count == 1L ? " view" : " views");
         }
     }
 
@@ -1881,9 +1889,9 @@ final class ZeroChillSocialRepository {
         synchronized (SUMMARY_LOCK) {
             ViewCount existing = VIEW_COUNTS.get(key);
             long now = SystemClock.elapsedRealtime();
-            boolean fresh = existing != null && now - existing.recordedAt() < SUMMARY_TTL_MS;
-            if (fresh && existing.count() > count) return;
-            changed = !fresh || existing.count() != count;
+            boolean fresh = existing != null && now - existing.recordedAt < SUMMARY_TTL_MS;
+            if (fresh && existing.count > count) return;
+            changed = !fresh || existing.count != count;
             VIEW_COUNTS.put(key, new ViewCount(count, now));
             while (VIEW_COUNTS.size() > SUMMARY_MAX_ENTRIES)
                 VIEW_COUNTS.remove(VIEW_COUNTS.keySet().iterator().next());

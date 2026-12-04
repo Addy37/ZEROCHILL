@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
@@ -32,7 +33,24 @@ final class ZeroChillVideoViewQueue {
         WORKER.setRemoveOnCancelPolicy(true);
     }
 
-    record View(String key, LocalDate day) {}
+    static final class View {
+        private final String key;
+        private final LocalDate day;
+
+        View(String key, LocalDate day) {
+            this.key = key;
+            this.day = day;
+        }
+
+        String key() { return key; }
+        LocalDate day() { return day; }
+
+        @Override public boolean equals(Object other) {
+            return other instanceof View && key.equals(((View) other).key) && day.equals(((View) other).day);
+        }
+
+        @Override public int hashCode() { return 31 * key.hashCode() + day.hashCode(); }
+    }
 
     interface Scheduler { Runnable schedule(Runnable task, long delayMs); }
     interface Submitter { int submit(String owner, long epoch, List<View> views) throws Exception; }
@@ -45,7 +63,7 @@ final class ZeroChillVideoViewQueue {
     private final Submitter submitter;
     private final LinkedHashSet<View> pending = new LinkedHashSet<>();
     private final LinkedHashSet<View> recent = new LinkedHashSet<>();
-    private List<View> batch = List.of();
+    private List<View> batch = Collections.emptyList();
     private Runnable cancelScheduled;
     private long epoch = -1L;
     private long resumeAfter;
@@ -108,7 +126,7 @@ final class ZeroChillVideoViewQueue {
         cancelScheduled = null;
         pending.clear();
         recent.clear();
-        batch = List.of();
+        batch = Collections.emptyList();
         retries = 0;
         resumeAfter = 0L;
         owner = currentOwner.get();
@@ -176,7 +194,7 @@ final class ZeroChillVideoViewQueue {
             recent.removeIf(view -> !eligible(view));
             while (recent.size() > MAX_RECENT) recent.remove(recent.iterator().next());
         }
-        batch = List.of();
+        batch = Collections.emptyList();
         retries = 0;
     }
 }
