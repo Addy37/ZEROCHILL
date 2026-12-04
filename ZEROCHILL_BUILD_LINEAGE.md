@@ -2,20 +2,20 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
-## ZEROCHILL native video views beta
+## ZEROCHILL 7.7.2 native video views
 
-`feature/zerochill-native-video-views` starts at remote `main`
-`28a57184fd85eef5acba42786ffb88ac6e990d24`, the published 7.7.1 source.
-The phone-test candidate uses `7.8.0-beta.1` / `7007901` with the production
-package and signer. Its PR workflow verifies current main, runs focused Debug
-and Release tests, checks the signed package against published 7.7.1 (7007100),
-and records the source branch, SHA and APK checksum in the Actions artifact.
+7.7.2 is a patch release from PR #521, based on published 7.7.1
+(`28a57184fd85eef5acba42786ffb88ac6e990d24`). Android code `7007902`
+is above the signed view-count beta `7.8.0-beta.1` / `7007901` from
+`b45dcfc28c7094570b197f77514bc3dc97a470fe`, Actions run `47361423733`,
+artifact `15854122929`. The release retains the production package and signer.
 
-The app uses the existing New Zerochill routing with legacy analytics disabled.
-The additive Supabase migration requires owner approval before production
-deployment. Until it is applied, existing video social actions use their
-published RPC and the APK hides unavailable native counts. Physical testing,
-merge and publication remain pending.
+The owner approved the additive migration, which was applied and verified
+on New Zerochill under production version `20261204152753`. The file now
+uses that migration version to match the production ledger. Both social
+summary contracts were verified in production under the anonymous role.
+The stable Android release uses the existing New Zerochill routing and
+legacy analytics remains disabled.
 
 ## ZEROCHILL 7.7.1 release regression recovery
 

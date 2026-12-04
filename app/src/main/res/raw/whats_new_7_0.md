@@ -1,9 +1,6 @@
-# ZEROCHILL 7.7.1
+# ZEROCHILL 7.7.2
 
-Share across ZEROCHILL, send supported videos and photos as files, and find creator updates in the notification center.
+See how many times the ZEROCHILL community has watched a video.
 
-- Share videos, photos, albums, creators, profiles and collections from a common sheet.
-- Send supported video and photo files or share the source link.
-- Open shared ShitShow stories in the native player.
-- Open a creator from a public profile with the correct gallery and media selection.
-- Find new posts from favorite creators in the in-app notification center.
+- See ZEROCHILL view counts on video pages and in ShitTok.
+- Signed-in playback adds one view per video per UTC day after five seconds on screen.

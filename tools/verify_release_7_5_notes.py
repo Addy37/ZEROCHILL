@@ -42,14 +42,15 @@ elif version == "7.7.0":
     assert bundled.splitlines() == [title, "", summary, "", *bullets]
     assert ("## " + strings["pawchive_preview_notice_title"] + "\n\n"
             + strings["pawchive_preview_notice_body"].replace("\\'", "'") + "\n") in release
-elif version == "7.7.1":
-    assert code == "7007100"
-    title = "# ZEROCHILL 7.7.1"
+elif version in ("7.7.1", "7.7.2"):
+    expected_code, bullet_count = {"7.7.1": ("7007100", 5), "7.7.2": ("7007902", 2)}[version]
+    assert code == expected_code
+    title = f"# ZEROCHILL {version}"
     strings = {node.attrib["name"]: node.text for node in ET.parse(
         "app/src/main/res/values/release_7_5_1.xml").getroot()}
     assert summary == strings["whats_new_summary"]
     bullets = [line for line in release.splitlines() if line.startswith("- ")]
-    assert len(bullets) == 5 and all(len(line) <= 90 for line in bullets)
+    assert len(bullets) == bullet_count and all(len(line) <= 90 for line in bullets)
     assert bundled.splitlines() == [title, "", summary, "", *bullets]
 else:
     assert version == "7.5.1" and code == "7005100"
