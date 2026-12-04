@@ -398,7 +398,7 @@ public final class BunkrRepository {
 
     // File pages use the same slug across the provider's mirror hosts and file routes.
     static String videoViewIdentity(String url, String path) {
-        if (!isBunkrUrl(url)) return null;
+        if (!isBunkrUrl(url) && !SocialVideoReference.isPublishedBunkrHost(host(url))) return null;
         String filePath = path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
         Matcher file = FILE_PATH.matcher(filePath);
         return file.matches() && !path.regionMatches(true, 0, "/i/", 0, 3)
@@ -909,7 +909,8 @@ public final class BunkrRepository {
     // Old on-device search snapshots may still contain the provider's album view count.
     static String albumDisplayDescription(NativeContentItem item) {
         String text = item.description == null ? "" : item.description.trim();
-        if (!item.isSeries() || !isAlbumUrl(item.url)) return text;
+        if (!item.isSeries() || !(isAlbumUrl(item.url) || SocialVideoReference.isPublishedBunkrHost(host(item.url))
+                && ALBUM_PATH.matcher(item.url).find())) return text;
         return text.replaceAll("(?i)(?:[0-9][0-9,]*\\s+views?\\s*•\\s*|\\s*•\\s*[0-9][0-9,]*\\s+views?|^[0-9][0-9,]*\\s+views?$)", "").trim();
     }
 

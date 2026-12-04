@@ -106,7 +106,7 @@ final class SocialVideoReference {
                     && fragment.matches("[A-Za-z0-9_-]{2,80}") ? "erome" : "";
         }
         if (fragment != null) return "";
-        if (host.matches("(www[.])?bunkr[.](fi|cr|site|ph|ru|sk|si|la|su|is|ws)")) {
+        if (isPublishedBunkrHost(host)) {
             return path.matches("/(f|v|d)/.+") ? "bunkr" : "";
         }
         if (MEDIA.matcher(path).matches()) return "";
@@ -119,6 +119,10 @@ final class SocialVideoReference {
         if (site(host, "baddiehub.com")) return "baddiehub";
         if (subdomain(host, "xmegadrive.com")) return "xmegadrive";
         return "";
+    }
+
+    static boolean isPublishedBunkrHost(String host) {
+        return host.matches("(www[.])?bunkr[.](fi|cr|site|ph|ru|sk|si|la|su|is|ws)");
     }
 
     private static boolean site(String host, String domain) {
