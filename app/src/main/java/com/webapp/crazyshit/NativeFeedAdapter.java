@@ -737,10 +737,11 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
             holder.episodeNumber.setText(String.format(Locale.US, "EPISODE %02d", episodeNumberOffset + position + 1));
         if (holder.episodeNumber != null) holder.episodeNumber.setTextColor(AppearanceTheme.accent(context));
         holder.info.setText(buildInfo(item));
-        boolean showDescription = !episodePresentation && viewMode != VIEW_CARDS && viewMode != VIEW_POSTERS && item.description != null &&
-                !item.description.trim().isEmpty();
+        String description = BunkrRepository.albumDisplayDescription(item);
+        boolean showDescription = !episodePresentation && viewMode != VIEW_CARDS
+                && viewMode != VIEW_POSTERS && !description.isEmpty();
         holder.description.setVisibility(showDescription ? View.VISIBLE : View.GONE);
-        holder.description.setText(showDescription ? item.description.trim() : "");
+        holder.description.setText(showDescription ? description : "");
         holder.play.setVisibility(meme || episodePresentation ? View.GONE : View.VISIBLE);
         holder.image.setScaleType(meme ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
         bindPlaybackState(holder, item);
@@ -1078,9 +1079,9 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
         ArrayList<String> parts = new ArrayList<>();
         if (viewMode == VIEW_CARDS) parts.add(EfuktRepository.isEfuktUrl(item.url) ? "EFukt"
                 : FapelloRepository.isFapelloUrl(item.url) ? "OnlyFap" : "CrazyShit");
-        if (!item.isMeme() && item.views != null && !item.views.isEmpty()) {
-            String views = viewMode == VIEW_CARDS ? item.views : compactCount(item.views);
-            parts.add(views + " views");
+        if (item.isVideo()) {
+            String count = ZeroChillSocialRepository.videoViewsLabel(item.url);
+            if (!count.isEmpty()) parts.add(count);
         }
         if (item.uploader != null && !item.uploader.isEmpty() &&
                 (viewMode == VIEW_CARDS || "EFukt".equalsIgnoreCase(item.uploader))) {
@@ -1090,24 +1091,6 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
         return TextUtils.join("  •  ", parts);
     }
 
-    private String compactCount(String raw) {
-        if (raw == null) return "";
-        String text = raw.trim();
-        if (text.isEmpty()) return text;
-        String upper = text.toUpperCase(Locale.US);
-        if (upper.endsWith("K") || upper.endsWith("M") || upper.endsWith("B")) return upper;
-        String numeric = text.replaceAll("[^0-9.]", "");
-        if (numeric.isEmpty()) return text;
-        try {
-            double value = Double.parseDouble(numeric);
-            if (value >= 1_000_000_000d) return compactDecimal(value / 1_000_000_000d) + "B";
-            if (value >= 1_000_000d) return compactDecimal(value / 1_000_000d) + "M";
-            if (value >= 1_000d) return compactDecimal(value / 1_000d) + "K";
-            return String.format(Locale.US, "%.0f", value);
-        } catch (Exception ignored) {
-            return text;
-        }
-    }
 
     private String compactDecimal(double value) {
         if (value >= 100d) return String.format(Locale.US, "%.0f", value);

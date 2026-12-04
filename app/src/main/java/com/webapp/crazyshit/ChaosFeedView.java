@@ -3736,6 +3736,7 @@ public final class ChaosFeedView extends FrameLayout {
         final View landscapeTopScrim;
         final View landscapeBottomScrim;
         final TextView landscapeTitle;
+        final TextView landscapeViews;
         final TextView landscapeLike;
         final TextView landscapeSave;
         final TextView landscapeComments;
@@ -3783,6 +3784,7 @@ public final class ChaosFeedView extends FrameLayout {
         };
         ExoPlayer player;
         Player.Listener uiPlayerListener;
+        final ForegroundVideoViews communityViews = new ForegroundVideoViews(activity);
         int attachedToken = -1;
         NativeContentItem item;
         NativeContentItem creatorIdentity;
@@ -4305,6 +4307,12 @@ public final class ChaosFeedView extends FrameLayout {
             });
             heading.addView(landscapeDescription, new LinearLayout.LayoutParams(-1, -2));
 
+            landscapeViews = new TextView(activity);
+            landscapeViews.setTextColor(Color.WHITE);
+            landscapeViews.setTextSize(12);
+            landscapeViews.setVisibility(View.GONE);
+            heading.addView(landscapeViews, new LinearLayout.LayoutParams(-1, -2));
+
             TextView landscapeShare = textIconActionButton(
                     R.drawable.ic_player_more, "More video actions", "shittok_landscape_share");
             landscapeHeader.addView(landscapeShare, new LinearLayout.LayoutParams(dp(46), dp(46)));
@@ -4694,6 +4702,7 @@ public final class ChaosFeedView extends FrameLayout {
                     boolean fullscreen = landscapeFullscreen();
                     scrubWasPlaying = !fullscreen && player.getPlayWhenReady();
                     scrubbing = true;
+                    communityViews.seek();
                     if (!fullscreen) player.pause();
                     setFeedPagingEnabled(false);
                     ViewParentCompat.disallow(bar, true);
@@ -4942,24 +4951,23 @@ public final class ChaosFeedView extends FrameLayout {
                     eromeClip ? "Open Erome album"
                             : creatorClip ? "Open " + creator + " gallery" : displayTitle
             );
-            StringBuilder info = new StringBuilder();
-            if (!creatorClip) {
-                if (next.uploader != null && !next.uploader.isEmpty()) info.append(next.uploader);
-                if (next.views != null && !next.views.isEmpty()) {
-                    if (info.length() > 0) info.append("  •  ");
-                    info.append(next.views).append(" views");
-                }
-            }
-            meta.setText(info);
-            if (creatorClip && BaddieHubRepository.isBaddieHubUrl(next.url)) {
-                // Creator identity never changes this clip's source, resolver, or saved media.
-                meta.setText(BaddieHubRepository.LABEL);
-            }
-            boolean named = meta.getText() != null && meta.getText().length() > 0;
+            updateViewMetadata();
+            bindAccessPill(next);
+        }
+
+        private void updateViewMetadata() {
+            if (item == null) return;
+            String source = creatorIdentity == null ? item.uploader
+                    : BaddieHubRepository.isBaddieHubUrl(item.url) ? BaddieHubRepository.LABEL : "";
+            String count = ZeroChillSocialRepository.videoViewsLabel(item.url);
+            landscapeViews.setText(count);
+            landscapeViews.setVisibility(count.isEmpty() ? View.GONE : View.VISIBLE);
+            String line = source.isEmpty() ? count : count.isEmpty() ? source : source + "  •  " + count;
+            meta.setText(line);
+            boolean named = !line.isEmpty();
             meta.setVisibility(named ? View.VISIBLE : View.GONE);
             metaRow.setVisibility(named ? View.VISIBLE : View.GONE);
-            bindSourceMark(next, named);
-            bindAccessPill(next);
+            bindSourceMark(item, named);
         }
 
         private void bindAccessPill(NativeContentItem next) {
@@ -5395,6 +5403,7 @@ public final class ChaosFeedView extends FrameLayout {
                             seenStore.heart(target, likedStream == null ? null : likedStream.mediaUrl);
                         }
                         if (state.countKnown) videoLikeCount = state.count;
+                        updateViewMetadata();
                         updateVideoLikeButton();
                     }))
             );
@@ -5875,6 +5884,13 @@ public final class ChaosFeedView extends FrameLayout {
                 detachLease();
                 player = acquired;
                 attachedToken = playbackOwner.token(item.url);
+                communityViews.setForeground(true);
+                String playbackUrl = item.url;
+                communityViews.bind(playbackUrl, acquired, () -> !scrubbing && !searchCoverActive
+                        && !interactionOverlayOpen() && ownsPlayback() && playerView.isShown(),
+                        () -> deferUiApply(() -> {
+                            if (player == acquired && item != null && playbackUrl.equals(item.url)) updateViewMetadata();
+                        }));
             }
             playbackOwner.attach(item.url, playerView);
             syncPoster();
@@ -5882,6 +5898,7 @@ public final class ChaosFeedView extends FrameLayout {
         }
 
         void detachLease() {
+            communityViews.unbind();
             stopLiveAmbient(false);
             endScrubPreview(false, false);
             cancelInteractionUi();

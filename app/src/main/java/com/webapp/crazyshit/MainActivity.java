@@ -730,6 +730,8 @@ public class MainActivity extends Activity {
         }
     }
 
+    private final ForegroundVideoViews communityViews = new ForegroundVideoViews(this);
+
     private void startMiniPlayer(Intent data) {
         stopMiniPlayer();
         if (miniPlayerCard == null) buildMiniPlayerUi();
@@ -774,14 +776,13 @@ public class MainActivity extends Activity {
             if (lower.contains(".m3u8")) item.setMimeType(MimeTypes.APPLICATION_M3U8);
             else if (lower.contains(".mpd")) item.setMimeType(MimeTypes.APPLICATION_MPD);
             miniPlayer.setMediaItem(item.build());
+            communityViews.bind(miniPageUrl, miniPlayer, () -> miniPlayerCard.isShown(), this::updateMiniViewTitle);
             if (startPosition > 0L) miniPlayer.seekTo(startPosition);
             miniPlayer.prepare();
             miniPlayer.play();
             miniResumePlayback = true;
 
-            miniTitleView.setText(
-                    miniTitle == null || miniTitle.isEmpty() ? "Video" : miniTitle
-            );
+            updateMiniViewTitle();
             miniPlayerCard.setVisibility(View.VISIBLE);
             updateBanner.setVisibility(View.GONE);
         } catch (Exception e) {
@@ -808,7 +809,14 @@ public class MainActivity extends Activity {
         startActivityForResult(intent, NATIVE_PLAYER);
     }
 
+    private void updateMiniViewTitle() {
+        String displayedTitle = miniTitle == null || miniTitle.trim().isEmpty() ? "Video" : miniTitle;
+        String count = ZeroChillSocialRepository.videoViewsLabel(miniPageUrl);
+        if (miniTitleView != null) miniTitleView.setText(count.isEmpty() ? displayedTitle : displayedTitle + "  ·  " + count);
+    }
+
     private void stopMiniPlayer() {
+        communityViews.unbind();
         miniResumePlayback = false;
         if (miniPlayerView != null) miniPlayerView.setPlayer(null);
         if (miniPlayer != null) {
@@ -1513,6 +1521,18 @@ public class MainActivity extends Activity {
     protected void onStart() {
         super.onStart();
         if (miniPlayer != null && miniResumePlayback) miniPlayer.play();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        communityViews.setForeground(true);
+    }
+
+    @Override
+    protected void onPause() {
+        communityViews.setForeground(false);
+        super.onPause();
     }
 
     @Override

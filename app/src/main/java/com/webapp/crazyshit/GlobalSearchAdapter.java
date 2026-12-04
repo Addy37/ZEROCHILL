@@ -534,18 +534,20 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         } else {
             meta = new StringBuilder("Video");
         }
-        if (item.views != null && !item.views.trim().isEmpty()) {
-            meta.append("  •  ").append(item.views.trim()).append(" views");
+        if (item.isVideo()) {
+            String count = ZeroChillSocialRepository.videoViewsLabel(item.url);
+            if (!count.isEmpty()) meta.append("  •  ").append(count);
         }
         if (item.uploader != null && !item.uploader.trim().isEmpty()) {
             meta.append("  •  ").append(item.uploader.trim());
         }
-        if (item.description != null && !item.description.trim().isEmpty()) {
+        String description = BunkrRepository.albumDisplayDescription(item);
+        if (!description.isEmpty()) {
             if (source == SOURCE_ALBUM && item.isSeries()) {
                 // Counts come first so a long uploader name cannot hide them.
-                meta.insert(0, item.description.trim() + "\n");
+                meta.insert(0, description + "\n");
             } else {
-                meta.append('\n').append(item.description.trim());
+                meta.append('\n').append(description);
             }
         }
         return meta.toString();

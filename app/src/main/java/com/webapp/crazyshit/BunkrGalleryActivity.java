@@ -106,6 +106,7 @@ public final class BunkrGalleryActivity extends Activity {
     private OnlyFapViewerChrome viewerChrome;
     private TextView creatorTitleView;
     private TextView itemTitleView;
+    private final ForegroundVideoViews communityViews = new ForegroundVideoViews(this);
     private final Object favoriteWriteLock = new Object();
     private int favoriteReadGeneration;
     private ZeroChillLoadingView initialLoading;
@@ -1285,6 +1286,10 @@ public final class BunkrGalleryActivity extends Activity {
                 && getResources().getConfiguration().orientation != Configuration.ORIENTATION_LANDSCAPE)
             PhoneOrientationPolicy.enterPortraitFullscreen(this);
         adapter.activateVideo(position, player);
+        communityViews.bind(item.url, player, () -> !returningToGallery && !contextNavigationOpen
+                && pager.getCurrentItem() == activeVideoPosition
+                && (viewerChrome == null || !viewerChrome.isScrubbing()),
+                () -> { if (viewerChrome != null) viewerChrome.updateVideoViews(); });
 
         MediaItem.Builder media = new MediaItem.Builder().setUri(mediaUrl);
         String lower = mediaUrl.toLowerCase();
@@ -1473,6 +1478,7 @@ public final class BunkrGalleryActivity extends Activity {
     }
 
     private void releasePlayer() {
+        communityViews.unbind();
         rememberPlaybackPosition();
         if (player != null) {
             manualVideoFullscreen = sensorVideoFullscreen = videoSizeKnown = false;
@@ -1922,6 +1928,7 @@ public final class BunkrGalleryActivity extends Activity {
         super.onResume();
         if (isProfileViewer() && !profileViewerAccount.equals(ZeroChillSessionStore.currentUserId(this))) { finish(); return; }
         recoveryResumed = true;
+        communityViews.setForeground(true);
         if (adapter != null) adapter.setViewerActive(hasWindowFocus());
         contextNavigationOpen = false;
         if (viewerChrome != null) { viewerChrome.setVisible(chromeVisible && !sharedElementPending); refreshCurrentFavorite(); }
@@ -1988,6 +1995,7 @@ public final class BunkrGalleryActivity extends Activity {
 
     @Override
     protected void onPause() {
+        communityViews.setForeground(false);
         favoriteReadGeneration++;
         if (viewerChrome != null && !sharedMessageReturnInProgress) viewerChrome.setVisible(false);
         if (mediaContextMenu != null) mediaContextMenu.dismiss();

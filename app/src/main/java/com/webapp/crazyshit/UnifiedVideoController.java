@@ -196,6 +196,7 @@ final class UnifiedVideoController {
     private String mediaReferer = "";
     private final PlaybackRecovery playbackRecovery = new PlaybackRecovery();
     private String pageUrl = "";
+    private final ForegroundVideoViews communityViews;
     private String title = "Video";
     private String posterUrl = "";
     private String views = "";
@@ -221,6 +222,7 @@ final class UnifiedVideoController {
 
     private UnifiedVideoController(NativeMainActivity activity, FrameLayout root) {
         this.activity = activity;
+        communityViews = new ForegroundVideoViews(activity);
         this.root = root;
         buildUi();
     }
@@ -663,11 +665,16 @@ final class UnifiedVideoController {
         titleView.setText(title);
         playerTitleView.setText(title);
         miniTitle.setText(title);
+        updateViewMetadata();
+        commentsTitle.setText(comments.isEmpty() ? "Comments" : "Comments  " + comments);
+    }
+
+    private void updateViewMetadata() {
         ArrayList<String> parts = new ArrayList<>();
-        if (!views.isEmpty()) parts.add(views + " views");
+        String viewLabel = ZeroChillSocialRepository.videoViewsLabel(pageUrl);
+        if (!viewLabel.isEmpty()) parts.add(viewLabel);
         if (!uploader.isEmpty()) parts.add(uploader);
         metaView.setText(TextUtils.join("  •  ", parts));
-        commentsTitle.setText(comments.isEmpty() ? "Comments" : "Comments  " + comments);
     }
 
     private void buildPlayer(long startPosition) {
@@ -697,6 +704,8 @@ final class UnifiedVideoController {
         if (lower.contains(".m3u8")) media.setMimeType(MimeTypes.APPLICATION_M3U8);
         else if (lower.contains(".mpd")) media.setMimeType(MimeTypes.APPLICATION_MPD);
         player.setMediaItem(media.build());
+        communityViews.setForeground(hostResumed);
+        communityViews.bind(pageUrl, player, () -> state != State.HIDDEN && playerView.isShown(), this::updateViewMetadata);
         playbackRecovery.bind(player, pageUrl);
 
         long position = startPosition;
@@ -834,7 +843,8 @@ final class UnifiedVideoController {
         copy.addView(name);
 
         ArrayList<String> info = new ArrayList<>();
-        if (!clean(item.views).isEmpty()) info.add(item.views + " views");
+        String viewLabel = ZeroChillSocialRepository.videoViewsLabel(item.url);
+        if (!viewLabel.isEmpty()) info.add(viewLabel);
         if (!clean(item.uploader).isEmpty()) info.add(item.uploader);
         TextView meta = new TextView(activity);
         meta.setText(TextUtils.join("  •  ", info));
@@ -1102,6 +1112,7 @@ final class UnifiedVideoController {
     }
 
     private void onPause() {
+        communityViews.setForeground(false);
         hostResumed = false;
         if (player == null) return;
         resumeAfterPause = player.isPlaying();
@@ -1110,6 +1121,7 @@ final class UnifiedVideoController {
     }
 
     private void onResume() {
+        communityViews.setForeground(true);
         hostResumed = true;
         if (player != null && resumeAfterPause) player.play();
         if (state == State.FULL) registerBack();
@@ -1187,6 +1199,7 @@ final class UnifiedVideoController {
     }
 
     private void releasePlayer() {
+        communityViews.unbind();
         playbackRecovery.cancel();
         if (playerView != null) playerView.setPlayer(null);
         if (player != null) {

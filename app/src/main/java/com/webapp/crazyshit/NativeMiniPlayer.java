@@ -56,6 +56,7 @@ public final class NativeMiniPlayer {
     private TextView titleView;
     private View progressFill;
     private ExoPlayer player;
+    private final ForegroundVideoViews communityViews;
     private String mediaUrl;
     private String pageUrl;
     private String title;
@@ -95,6 +96,7 @@ public final class NativeMiniPlayer {
 
     public NativeMiniPlayer(Activity activity, FrameLayout overlayRoot, Host host) {
         this.activity = activity;
+        communityViews = new ForegroundVideoViews(activity);
         this.overlayRoot = overlayRoot;
         this.host = host;
     }
@@ -131,7 +133,7 @@ public final class NativeMiniPlayer {
         if (mediaUrl == null || mediaUrl.trim().isEmpty()) return;
 
         ensureUi();
-        titleView.setText(title == null || title.trim().isEmpty() ? "Video" : title);
+        updateViewTitle();
         playerReady = false;
         travelActive = false;
         travelFinished = false;
@@ -173,6 +175,8 @@ public final class NativeMiniPlayer {
             if (lower.contains(".m3u8")) item.setMimeType(MimeTypes.APPLICATION_M3U8);
             else if (lower.contains(".mpd")) item.setMimeType(MimeTypes.APPLICATION_MPD);
             player.setMediaItem(item.build());
+            communityViews.setForeground(hostResumed);
+            communityViews.bind(pageUrl, player, this::isVisible, this::updateViewTitle);
             if (start > 0L) player.seekTo(start);
             player.prepare();
             player.play();
@@ -216,7 +220,14 @@ public final class NativeMiniPlayer {
         }
     }
 
+    private void updateViewTitle() {
+        String displayedTitle = title == null || title.trim().isEmpty() ? "Video" : title;
+        String count = ZeroChillSocialRepository.videoViewsLabel(pageUrl);
+        if (titleView != null) titleView.setText(count.isEmpty() ? displayedTitle : displayedTitle + "  ·  " + count);
+    }
+
     public void onPause() {
+        communityViews.setForeground(false);
         hostResumed = false;
         cancelPendingShowsResolution();
         if (player == null) return;
@@ -226,6 +237,7 @@ public final class NativeMiniPlayer {
     }
 
     public void onResume() {
+        communityViews.setForeground(true);
         hostResumed = true;
         if (player != null && player.getPlaybackState() == Player.STATE_ENDED) playPendingShowsNext();
         else if (player != null && resumeAfterPause) player.play();
@@ -287,6 +299,7 @@ public final class NativeMiniPlayer {
     }
 
     public void stop() {
+        communityViews.unbind();
         cancelPendingShowsResolution();
         resumeAfterPause = false;
         recordHistory(false);
@@ -358,6 +371,7 @@ public final class NativeMiniPlayer {
     }
 
     private void stopWithoutRecording() {
+        communityViews.unbind();
         cancelPendingShowsResolution();
         resumeAfterPause = false;
         if (card != null) card.removeCallbacks(progressTicker);

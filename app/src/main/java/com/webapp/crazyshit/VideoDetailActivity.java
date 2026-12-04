@@ -159,6 +159,7 @@ public class VideoDetailActivity extends Activity {
 
     private String mediaUrl;
     private String pageUrl;
+    private final ForegroundVideoViews communityViews = new ForegroundVideoViews(this);
     private String title;
     private String views;
     private String uploader;
@@ -1281,6 +1282,8 @@ public class VideoDetailActivity extends Activity {
     private void bindWatchPlayer(Player next, long position, boolean play, float volume, float speed) {
         player = next;
         playerView.setPlayer(next);
+        communityViews.bind(pageUrl, next, () -> !portraitSeekScrubbing && playerView.isShown()
+                && (fullscreenControls == null || !fullscreenControls.isScrubbing()), this::updateVideoViewMetadata);
         if (fullscreenControls != null) {
             fullscreenOverlay.setPlayer(next);
             fullscreenControls.bind(next);
@@ -1546,18 +1549,29 @@ public class VideoDetailActivity extends Activity {
                 : OnlyFapVideoMetadata.displayTitle(currentContent());
         if (titleView != null) titleView.setText(displayTitle);
         if (playerTitleView != null) playerTitleView.setText(displayTitle);
-        if (fullscreenOverlay != null) {
-            ((TextView) fullscreenOverlay.findViewById(R.id.player_title)).setText(displayTitle);
-        }
-        if (metaView != null) {
-            ArrayList<String> parts = new ArrayList<>();
-            if (!views.isEmpty()) parts.add(views + " views");
-            if (!uploader.isEmpty() && !OnlyFapVideoMetadata.applies(currentContent())) parts.add(uploader);
-            metaView.setText(TextUtils.join("  •  ", parts));
-        }
+        updateVideoViewMetadata();
         refreshVideoLikeState(false);
         refreshCommentCount(false);
         updateWatchLaterButton();
+    }
+
+    private void updateVideoViewMetadata() {
+        String count = ZeroChillSocialRepository.videoViewsLabel(pageUrl);
+        if (metaView != null) {
+            ArrayList<String> parts = new ArrayList<>();
+            if (!count.isEmpty()) parts.add(count);
+            if (!uploader.isEmpty() && !OnlyFapVideoMetadata.applies(currentContent())) parts.add(uploader);
+            metaView.setText(TextUtils.join("  •  ", parts));
+        }
+        updateFullscreenViewTitle(count);
+    }
+
+    private void updateFullscreenViewTitle(String count) {
+        if (fullscreenOverlay == null) return;
+        TextView fullscreenTitle = fullscreenOverlay.findViewById(R.id.player_title);
+        if (fullscreenTitle == null) return;
+        String displayTitle = isBunkrAlbumWatch() ? BunkrAlbumTitles.display(currentContent()) : title;
+        fullscreenTitle.setText(count.isEmpty() ? displayTitle : displayTitle + "  ·  " + count);
     }
 
     private NativeContentItem currentContent() {
@@ -2147,7 +2161,8 @@ public class VideoDetailActivity extends Activity {
         copy.addView(name);
 
         ArrayList<String> info = new ArrayList<>();
-        if (!clean(item.views).isEmpty()) info.add(item.views + " views");
+        String viewLabel = ZeroChillSocialRepository.videoViewsLabel(item.url);
+        if (!viewLabel.isEmpty()) info.add(viewLabel);
         if (!clean(item.uploader).isEmpty()) info.add(item.uploader);
         TextView meta = new TextView(this);
         meta.setText(TextUtils.join("  •  ", info));
@@ -2580,9 +2595,10 @@ public class VideoDetailActivity extends Activity {
         TextView destinationMeta = new TextView(this);
         StringBuilder previewMeta = new StringBuilder();
         if (previous.uploader != null && !previous.uploader.isEmpty()) previewMeta.append(previous.uploader);
-        if (previous.views != null && !previous.views.isEmpty()) {
+        String count = ZeroChillSocialRepository.videoViewsLabel(previous.pageUrl);
+        if (!count.isEmpty()) {
             if (previewMeta.length() > 0) previewMeta.append("  •  ");
-            previewMeta.append(previous.views).append(" views");
+            previewMeta.append(count);
         }
         destinationMeta.setText(previewMeta);
         destinationMeta.setTextColor(Color.rgb(165, 165, 174));
@@ -2779,6 +2795,7 @@ public class VideoDetailActivity extends Activity {
                     if (error != null || state == null) return;
                     videoLiked = state.liked;
                     if (state.countKnown) videoLikeCount = state.count;
+                    updateVideoViewMetadata();
                     updateVideoLikeButton();
                 })
         );
@@ -3254,8 +3271,7 @@ public class VideoDetailActivity extends Activity {
         }
         if (!fullscreen) fullscreenOverlay.setVisibility(View.GONE);
         if (fullscreen) {
-            ((TextView) fullscreenOverlay.findViewById(R.id.player_title)).setText(
-                    isBunkrAlbumWatch() ? BunkrAlbumTitles.display(currentContent()) : title);
+            updateFullscreenViewTitle(ZeroChillSocialRepository.videoViewsLabel(pageUrl));
             fullscreenControls.syncSaved(FavoriteStore.contains(this, pageUrl), showsOrigin);
             View toggle = fullscreenOverlay.findViewById(R.id.shows_fullscreen_toggle);
             toggle.setVisibility(showsOrigin || (!landscape && !portraitVideo) ? View.VISIBLE : View.GONE);
@@ -3762,6 +3778,7 @@ public class VideoDetailActivity extends Activity {
     }
 
     private void releasePlayer() {
+        communityViews.unbind();
         if (fullscreenGestures != null) fullscreenGestures.cancel();
         if (fullscreenControls != null) fullscreenControls.release();
         playbackRecovery.cancel();
@@ -3844,6 +3861,7 @@ public class VideoDetailActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        communityViews.setForeground(true);
         recoveryResumed = true;
         startResolvedDeferredShowsPlaybackIfResumed();
         if (showsOrigin && fullscreenChromeActive && fullscreenControls != null)
@@ -3876,6 +3894,7 @@ public class VideoDetailActivity extends Activity {
 
     @Override
     protected void onPause() {
+        communityViews.setForeground(false);
         if (showsLandscapeMotion != null) showsLandscapeMotion.cancel();
         if (showsOrigin) {
             recoveryResumed = false;

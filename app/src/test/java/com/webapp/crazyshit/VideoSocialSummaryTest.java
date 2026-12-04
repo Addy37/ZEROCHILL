@@ -6,6 +6,7 @@ import org.robolectric.RobolectricTestRunner;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 
 /** No network: validates the small 7.0 counter response contract and permanent-error rules. */
@@ -17,10 +18,47 @@ public class VideoSocialSummaryTest {
         assertEquals(42, own.likeCount);
         assertEquals(3, own.commentCount);
         assertTrue(own.liked);
+        assertEquals(-1L, own.viewCount);
 
         ZeroChillSocialRepository.VideoSocialState signedOut = ZeroChillSocialRepository
                 .parseVideoSocialSummary("[{\"like_count\":42,\"comment_count\":3,\"liked_by_me\":false}]");
         assertFalse(signedOut.liked);
+    }
+
+    @Test public void newSummaryPreservesLongCountsAndUnknown() throws Exception {
+        String base = "[{\"like_count\":42,\"comment_count\":3,\"liked_by_me\":true,\"view_count\":";
+        assertEquals(4_300_000_000L, ZeroChillSocialRepository.parseVideoSocialSummary(base + "4300000000}]").viewCount);
+        assertEquals(0L, ZeroChillSocialRepository.parseVideoSocialSummary(base + "0}]").viewCount);
+        assertEquals(-1L, ZeroChillSocialRepository.parseVideoSocialSummary(base + "null}]").viewCount);
+    }
+
+    @Test public void stableVideoIdentityPreservesSocialKeysAndSeparatesAlbumClips() {
+        String video = "https://crazyshit.com/cnt/medias/example";
+        assertEquals(ZeroChillSocialRepository.contentKey(video),
+                ZeroChillSocialRepository.videoViewKey(video + "#comment"));
+        assertEquals("", ZeroChillSocialRepository.videoViewKey("https://crazyshit.com/category/example"));
+        String erome = "https://www.erome.com/a/album";
+        assertEquals(ZeroChillSocialRepository.contentKey(erome + "#clip1"),
+                ZeroChillSocialRepository.contentKey(erome + "#clip2"));
+        assertNotEquals(ZeroChillSocialRepository.videoViewKey(erome + "#clip1"),
+                ZeroChillSocialRepository.videoViewKey(erome + "#clip2"));
+        assertEquals(ZeroChillSocialRepository.videoViewKey(erome + "#clip1"),
+                ZeroChillSocialRepository.videoViewKey("https://erome.com/a/album/#clip1"));
+        assertEquals("", ZeroChillSocialRepository.videoViewKey(erome));
+        assertEquals("", ZeroChillSocialRepository.videoViewKey("content://downloads/42"));
+    }
+
+    @Test public void bunkrFileAliasesShareAKeyAndAlbumMetadataHidesProviderViews() {
+        String file = "https://bunkr.cr/f/slug";
+        assertEquals(ZeroChillSocialRepository.contentKey(file), ZeroChillSocialRepository.videoViewKey(file));
+        assertEquals(ZeroChillSocialRepository.videoViewKey(file),
+                ZeroChillSocialRepository.videoViewKey("https://bunkr.si/v/slug"));
+        assertNotEquals(ZeroChillSocialRepository.videoViewKey(file),
+                ZeroChillSocialRepository.videoViewKey("https://bunkr.cr/f/other"));
+        assertEquals("", ZeroChillSocialRepository.videoViewKey("https://bunkr.cr/a/slug"));
+        NativeContentItem album = new NativeContentItem(NativeContentItem.KIND_SERIES,
+                "Album", "https://bunkr.cr/a/slug", "", "", "", "", "#8  •  1,234 views  •  16 files");
+        assertEquals("#8  •  16 files", BunkrRepository.albumDisplayDescription(album));
     }
 
     @Test(expected = IllegalStateException.class)

@@ -67,6 +67,7 @@ public class PlayerActivity extends Activity {
 
     private String mediaUrl;
     private String pageUrl;
+    private final ForegroundVideoViews communityViews = new ForegroundVideoViews(this);
     private String title;
     private String userAgent;
     private String cookies;
@@ -142,7 +143,7 @@ public class PlayerActivity extends Activity {
         View backButton = playerView.findViewById(R.id.player_back);
         titleView = playerView.findViewById(R.id.player_title);
         menuButton = playerView.findViewById(R.id.player_menu);
-        titleView.setText(title);
+        updateViewTitle();
         backButton.setOnClickListener(v -> {
             haptic(v);
             handleBackNavigation();
@@ -223,6 +224,8 @@ public class PlayerActivity extends Activity {
         if (lower.contains(".m3u8")) item.setMimeType(MimeTypes.APPLICATION_M3U8);
         else if (lower.contains(".mpd")) item.setMimeType(MimeTypes.APPLICATION_MPD);
         player.setMediaItem(item.build());
+        communityViews.bind(pageUrl, player, () -> playerView.isShown() && !fullscreenControls.isScrubbing(),
+                this::updateViewTitle);
 
         long requestedPosition = getIntent().getLongExtra(EXTRA_START_POSITION, -1L);
         long savedPosition = 0L;
@@ -801,10 +804,17 @@ public class PlayerActivity extends Activity {
         return Math.max(min, Math.min(max, value));
     }
 
+    private void updateViewTitle() {
+        String displayedTitle = title == null || title.trim().isEmpty() ? "Video" : title;
+        String count = ZeroChillSocialRepository.videoViewsLabel(pageUrl);
+        if (titleView != null) titleView.setText(count.isEmpty() ? displayedTitle : displayedTitle + "  ·  " + count);
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
         resumed = true;
+        communityViews.setForeground(true);
         if (fullscreenControls != null) fullscreenControls.refreshAccount();
         if (orientationListener != null && !isInPictureInPictureMode()) {
             orientationListener.enable();
@@ -813,6 +823,7 @@ public class PlayerActivity extends Activity {
 
     @Override
     protected void onPause() {
+        communityViews.setForeground(false);
         resumed = false;
         if (seekGestures != null) seekGestures.cancel();
         if (orientationListener != null) orientationListener.disable();
@@ -829,6 +840,7 @@ public class PlayerActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        communityViews.unbind();
         if (orientationListener != null) orientationListener.disable();
         if (Build.VERSION.SDK_INT >= 33 && systemBackCallback != null) {
             try {

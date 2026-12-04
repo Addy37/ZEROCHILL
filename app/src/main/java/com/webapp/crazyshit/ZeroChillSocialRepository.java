@@ -38,6 +38,25 @@ final class ZeroChillSocialRepository {
     private static final long SUMMARY_TTL_MS = 120_000L;
     private static final int SUMMARY_MAX_ENTRIES = 120;
     private static long summaryRevision;
+    private static volatile long retryViewSummaryAfter;
+    private static final LinkedHashMap<String, ViewCount> VIEW_COUNTS =
+            new LinkedHashMap<>(32, 0.75f, true);
+
+    private static final class ViewCallbacks {
+        static final android.os.Handler MAIN = new android.os.Handler(android.os.Looper.getMainLooper());
+    }
+    // Owned by the main thread. Playback surfaces remove their listener when unbinding.
+    private static final Map<String, LinkedHashSet<Runnable>> VIEW_LISTENERS = new HashMap<>();
+
+    private static final class ViewCount {
+        final long count;
+        final long recordedAt;
+
+        ViewCount(long count, long recordedAt) {
+            this.count = count;
+            this.recordedAt = recordedAt;
+        }
+    }
     private static final LinkedHashMap<String, SummaryCacheEntry> SUMMARY_CACHE =
             new LinkedHashMap<>(32, 0.75f, true);
     private static final Map<String, ArrayList<Callback<VideoSocialState>>> SUMMARY_PENDING = new HashMap<>();
@@ -122,8 +141,14 @@ final class ZeroChillSocialRepository {
         final int likeCount;
         final int commentCount;
         final boolean liked;
+        final long viewCount;
 
         VideoSocialState(int likeCount, int commentCount, boolean liked) {
+            this(likeCount, commentCount, liked, -1L);
+        }
+
+        VideoSocialState(int likeCount, int commentCount, boolean liked, long viewCount) {
+            this.viewCount = viewCount;
             this.likeCount = Math.max(0, likeCount);
             this.commentCount = Math.max(0, commentCount);
             this.liked = liked;
@@ -368,12 +393,46 @@ final class ZeroChillSocialRepository {
 
     static String contentKey(String pageUrl) {
         String canonical = canonicalUrl(pageUrl);
+        return hashContent(canonical);
+    }
+
+    static String videoViewKey(String pageUrl) {
+        String canonical = canonicalUrl(pageUrl);
+        if (canonical.isEmpty()) return "";
+        try {
+            java.net.URI page = java.net.URI.create(pageUrl.trim());
+            String host = page.getHost();
+            if (host == null || page.getRawUserInfo() != null || page.getPort() != -1
+                    || (!"https".equalsIgnoreCase(page.getScheme()) && !"http".equalsIgnoreCase(page.getScheme()))
+                    || page.getRawPath() == null || page.getRawPath().length() <= 1) return "";
+            String path = page.getRawPath();
+            if (host.equalsIgnoreCase("erome.com") || host.equalsIgnoreCase("www.erome.com")) {
+                String clip = page.getRawFragment();
+                if (!path.matches("/a/[A-Za-z0-9_-]+/?")
+                        || clip == null || !clip.matches("[A-Za-z0-9_-]{2,80}")) return "";
+                return hashContent(canonicalUrl(EromeRepository.ORIGIN + path) + "#" + clip);
+            }
+            if (host.equalsIgnoreCase("crazyshit.com") || host.equalsIgnoreCase("www.crazyshit.com")) {
+                // The compatibility browser can pass a feed URL as the native player's referer.
+                if (!path.startsWith("/cnt/medias/") && !SocialVideoReference.isShitShowStory(pageUrl)) return "";
+            }
+            String bunkrIdentity = BunkrRepository.videoViewIdentity(pageUrl, path);
+            return hashContent(bunkrIdentity == null ? canonical : bunkrIdentity);
+        } catch (IllegalArgumentException invalid) {
+            return "";
+        }
+    }
+
+    private static String hashContent(String canonical) {
         if (canonical.isEmpty()) return "";
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             byte[] hashed = digest.digest(canonical.getBytes(StandardCharsets.UTF_8));
             StringBuilder out = new StringBuilder();
-            for (byte value : hashed) out.append(String.format("%02x", value & 0xff));
+            for (byte value : hashed) {
+                out.append(Character.forDigit((value & 0xff) >>> 4, 16));
+                out.append(Character.forDigit(value & 0xf, 16));
+            }
             return out.toString();
         } catch (Exception ignored) {
             return Integer.toHexString(canonical.hashCode());
@@ -1679,13 +1738,29 @@ final class ZeroChillSocialRepository {
                     new IllegalArgumentException("This video has no stable URL.")));
             return;
         }
-        videoSocialState(content, () -> ZeroChillSessionStore.currentUserId(context), () -> {
+        String viewKey = BuildConfig.ZEROCHILL_V7_TRAFFIC ? videoViewKey(pageUrl) : "";
+        // Erome clips share the existing album-level likes/comments but have separate view counts.
+        String cacheIdentity = viewKey.isEmpty() || viewKey.equals(content) ? content : content + "/" + viewKey;
+        videoSocialState(cacheIdentity, () -> ZeroChillSessionStore.currentUserId(context), () -> {
             String owner = ZeroChillSessionStore.currentUserId(context);
             String token = "";
             if (!owner.isEmpty()) token = ZeroChillAccountRepository.accessTokenBlocking(context);
             if (!owner.equals(ZeroChillSessionStore.currentUserId(context)))
                 throw new IllegalStateException("Account changed.");
             JSONObject body = new JSONObject().put("p_content_key", content);
+            if (BuildConfig.ZEROCHILL_V7_TRAFFIC && SystemClock.elapsedRealtime() >= retryViewSummaryAfter) {
+                body.put("p_view_content_key", viewKey.isEmpty() ? JSONObject.NULL : viewKey);
+                Response upgraded = request("POST", "/rest/v1/rpc/zerochill_video_social_summary_v2",
+                        token, body.toString().getBytes(StandardCharsets.UTF_8), "application/json", null);
+                if (upgraded.ok()) {
+                    VideoSocialState summary = parseVideoSocialSummary(upgraded.body);
+                    cacheViewCount(viewKey, summary.viewCount);
+                    return summary;
+                }
+                if (!isMissingRpc(upgraded)) throw error(upgraded, "Unable to load video activity.");
+                retryViewSummaryAfter = SystemClock.elapsedRealtime() + 15 * 60_000L;
+                body.remove("p_view_content_key");
+            }
             Response response = request("POST", "/rest/v1/rpc/zerochill_video_social_summary",
                     token, body.toString().getBytes(StandardCharsets.UTF_8), "application/json", null);
             if (!response.ok()) throw error(response, "Unable to load video activity.");
@@ -1784,7 +1859,73 @@ final class ZeroChillSocialRepository {
         return new VideoSocialState(
                 (int) Math.min(Integer.MAX_VALUE, row.getLong("like_count")),
                 (int) Math.min(Integer.MAX_VALUE, row.getLong("comment_count")),
-                row.getBoolean("liked_by_me"));
+                row.getBoolean("liked_by_me"), row.optLong("view_count", -1L));
+    }
+
+    static String videoViewsLabel(String pageUrl) {
+        return videoViewsLabelForKey(videoViewKey(pageUrl));
+    }
+
+    static String videoViewsLabelForKey(String key) {
+        synchronized (SUMMARY_LOCK) {
+            ViewCount views = VIEW_COUNTS.get(key);
+            if (views == null || SystemClock.elapsedRealtime() - views.recordedAt >= SUMMARY_TTL_MS) return "";
+            return java.text.NumberFormat.getIntegerInstance().format(views.count)
+                    + (views.count == 1L ? " view" : " views");
+        }
+    }
+
+    static Runnable observeVideoViews(String key, Runnable changed) {
+        VIEW_LISTENERS.computeIfAbsent(key, unused -> new LinkedHashSet<>()).add(changed);
+        return () -> {
+            Set<Runnable> listeners = VIEW_LISTENERS.get(key);
+            if (listeners != null && listeners.remove(changed) && listeners.isEmpty()) VIEW_LISTENERS.remove(key);
+        };
+    }
+
+    private static void cacheViewCount(String key, long count) {
+        if (key.isEmpty() || count < 0L) return;
+        boolean changed;
+        synchronized (SUMMARY_LOCK) {
+            ViewCount existing = VIEW_COUNTS.get(key);
+            long now = SystemClock.elapsedRealtime();
+            boolean fresh = existing != null && now - existing.recordedAt < SUMMARY_TTL_MS;
+            if (fresh && existing.count > count) return;
+            changed = !fresh || existing.count != count;
+            VIEW_COUNTS.put(key, new ViewCount(count, now));
+            while (VIEW_COUNTS.size() > SUMMARY_MAX_ENTRIES)
+                VIEW_COUNTS.remove(VIEW_COUNTS.keySet().iterator().next());
+        }
+        if (changed) ViewCallbacks.MAIN.post(() -> {
+            Set<Runnable> listeners = VIEW_LISTENERS.get(key);
+            if (listeners != null) new ArrayList<>(listeners).forEach(Runnable::run);
+        });
+    }
+
+    private static boolean isMissingRpc(Response response) {
+        if (response.status != 404) return false;
+        try {
+            return "PGRST202".equals(new JSONObject(response.body).optString("code"));
+        } catch (org.json.JSONException invalid) {
+            return false;
+        }
+    }
+
+    /** Called only by the bounded foreground-view uploader. The server checks the same owner. */
+    static int submitVideoViews(Context context, String owner, long epoch, JSONArray views) throws Exception {
+        String token = ZeroChillAccountRepository.accessTokenBlocking(context, owner);
+        if (epoch != ZeroChillSessionStore.videoViewEpoch()) return 403;
+        JSONObject body = new JSONObject().put("p_owner", owner).put("p_views", views);
+        Response response = request("POST", "/rest/v1/rpc/zerochill_record_video_views",
+                token, body.toString().getBytes(StandardCharsets.UTF_8), "application/json", null);
+        if (response.ok()) {
+            JSONArray counts = new JSONArray(response.body);
+            for (int i = 0; i < counts.length(); i++) {
+                JSONObject count = counts.getJSONObject(i);
+                cacheViewCount(count.getString("content_key"), count.getLong("view_count"));
+            }
+        }
+        return isMissingRpc(response) ? 404 : response.status == 404 ? 400 : response.status;
     }
 
     static void loadCommentCount(Context context, String pageUrl, Callback<Integer> callback) {
