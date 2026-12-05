@@ -27,18 +27,14 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 final class AppUpdater {
     private static final long CHECK_INTERVAL_MS = 4L * 60L * 60L * 1000L;
     private static final long CARD_LATER_MS = 12L * 60L * 60L * 1000L;
-    private static final Pattern NUMBER = Pattern.compile("\\d+");
     private static final String PREF_CARD_LATER_VERSION = "update_card_later_version";
     private static final String PREF_CARD_LATER_UNTIL = "update_card_later_until";
     private static final String PREF_PREVIEW_NEXT_RESUME = "beta_update_preview_next_resume";
@@ -669,27 +665,7 @@ final class AppUpdater {
     }
 
     private int compareVersions(String left, String right) {
-        List<Integer> a = numbers(left);
-        List<Integer> b = numbers(right);
-        int count = Math.max(a.size(), b.size());
-        for (int i = 0; i < count; i++) {
-            int av = i < a.size() ? a.get(i) : 0;
-            int bv = i < b.size() ? b.get(i) : 0;
-            if (av != bv) return Integer.compare(av, bv);
-        }
-        return 0;
-    }
-
-    private List<Integer> numbers(String value) {
-        ArrayList<Integer> out = new ArrayList<>();
-        Matcher matcher = NUMBER.matcher(value == null ? "" : value);
-        while (matcher.find()) {
-            try {
-                out.add(Integer.parseInt(matcher.group()));
-            } catch (Exception ignored) {
-            }
-        }
-        return out;
+        return ReleaseVersionOrder.compare(left, right);
     }
 
     private static final class ReleaseInfo {
