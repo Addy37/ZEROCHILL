@@ -405,6 +405,22 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
     }
 
     private boolean swipePreview;
+    private java.util.Map<String, Bitmap> handoffArtwork = java.util.Collections.emptyMap();
+
+    void setHandoffArtwork(java.util.Map<String, Bitmap> artwork) {
+        handoffArtwork = artwork;
+    }
+
+    private boolean bindHandoffArtwork(Holder holder, NativeContentItem item) {
+        Bitmap image = handoffArtwork.get(item.url);
+        if (image == null) return false;
+        Glide.with(holder.image).clear(holder.image);
+        holder.image.setImageBitmap(image);
+        if (adaptiveAspectRatios) applyAspectRatio(holder, item, holder.image.getDrawable());
+        holder.artworkReady = true;
+        holder.image.setRevealProgress(1f);
+        return true;
+    }
     private Runnable onSwipePreviewArtwork;
     private java.util.Map<String, File> swipePreviewFiles = java.util.Collections.emptyMap();
 
@@ -1192,8 +1208,9 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         holder.wantsMediaPreview = false;
         holder.previewAttempted = false;
         holder.failedArtwork.clear();
+        boolean seededArtwork = bindHandoffArtwork(holder, item);
         if (swipePreview) {
-            bindSwipePreview(holder, item);
+            if (!seededArtwork) bindSwipePreview(holder, item);
             return;
         }
         boolean pawchiveVideo = pawchiveVideoPreview(item);
@@ -1201,7 +1218,9 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
                 ? BunkrMediaPreview.cached(context, item) : null;
         String eromeArtwork = EromeRepository.gridArtwork(item);
         File prepared = PreparedGalleryThumbnails.cached(context, item);
-        if (prepared != null) {
+        if (seededArtwork) {
+            holder.preparedFile = prepared;
+        } else if (prepared != null) {
             holder.preparedFile=prepared;
             loadMediaPreview(holder, item, prepared);
         } else if (thumbnailPipeline != null && GalleryThumbnailPipeline.supports(item)) {

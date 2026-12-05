@@ -26,6 +26,8 @@ final class ShitTokCreatorGalleryPreloader {
         final String sessionId;
         final List<NativeContentItem> tiles = new ArrayList<>();
         final Map<String, File> files = new LinkedHashMap<>();
+        final Map<String, android.graphics.Bitmap> artwork = new LinkedHashMap<>();
+        NativeContentItem banner;
         int all, pictures, videos;
 
         Preview(CreatorGallerySpec spec, String sessionId) {
@@ -59,9 +61,30 @@ final class ShitTokCreatorGalleryPreloader {
             File file = PreparedGalleryThumbnails.cached(context, item);
             if (file == null && BunkrRepository.isBunkrUrl(item.url))
                 file = BunkrMediaPreview.cached(context, item);
-            if (file != null) result.files.put(item.url, file);
+            if (file != null) {
+                result.files.put(item.url, file);
+                if (result.artwork.size() < 12) {
+                    android.graphics.Bitmap bitmap = decodePreparedArtwork(file);
+                    if (bitmap != null) {
+                        result.artwork.put(item.url, bitmap);
+                        if (result.banner == null && item.isImage()) result.banner = item;
+                    }
+                }
+            }
         }
         return result;
+    }
+
+    static android.graphics.Bitmap decodePreparedArtwork(File file) {
+        android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
+        options.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeFile(file.getPath(), options);
+        if (options.outWidth <= 0 || options.outHeight <= 0) return null;
+        options.inJustDecodeBounds = false;
+        options.inSampleSize = 1;
+        while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > 512)
+            options.inSampleSize *= 2;
+        return android.graphics.BitmapFactory.decodeFile(file.getPath(), options);
     }
 
     private static BunkrGallerySessionStore.Snapshot readMatching(Context context, String id, String key) {

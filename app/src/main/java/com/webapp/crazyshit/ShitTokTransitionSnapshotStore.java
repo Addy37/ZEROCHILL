@@ -19,6 +19,7 @@ final class ShitTokTransitionSnapshotStore {
     private static final class Entry {
         Bitmap bitmap;
         Bitmap galleryPreview;
+        ShitTokCreatorGalleryPreloader.Preview galleryArtwork;
     }
 
     private ShitTokTransitionSnapshotStore() {
@@ -65,6 +66,22 @@ final class ShitTokTransitionSnapshotStore {
             }
         } catch (RuntimeException ignored) {
             // The real gallery still opens if a frame cannot be captured.
+        }
+    }
+
+    static void keepGalleryArtwork(String token, ShitTokCreatorGalleryPreloader.Preview prepared) {
+        synchronized (ENTRIES) {
+            Entry entry = ENTRIES.get(token);
+            if (entry != null) entry.galleryArtwork = prepared;
+        }
+    }
+
+    static ShitTokCreatorGalleryPreloader.Preview galleryArtwork(String token, String session) {
+        synchronized (ENTRIES) {
+            Entry entry = ENTRIES.get(token);
+            if (entry == null || entry.galleryArtwork == null || session == null || session.isEmpty()
+                    || !session.equals(entry.galleryArtwork.sessionId)) return null;
+            return entry.galleryArtwork;
         }
     }
 
@@ -179,7 +196,7 @@ final class ShitTokTransitionSnapshotStore {
         if (frame == null) return;
         int save = canvas.save();
         canvas.clipRect(x, y, x + texture.getWidth(), y + texture.getHeight());
-        canvas.drawBitmap(frame, x, y, null);
+        canvas.drawBitmap(frame, null, new android.graphics.RectF(x, y, x + texture.getWidth(), y + texture.getHeight()), null);
         canvas.restoreToCount(save);
         frame.recycle();
         redrawViewsAbove(root, texture, canvas);

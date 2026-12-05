@@ -2,6 +2,18 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 8.0.0 Beta 8 final motion corrections
+
+Continues signed Beta 7 `7fde7f196474f68a8319d4ea024dacc2b4c2744e` on
+draft PR #523, retaining the test-only follow-up. Candidate
+`8.0.0-beta.8` / `7999009` uses the production package and signer.
+The existing workflow verifies in-place upgrades from 7.7.2 and exact
+Beta 7 (run `47546324959`, artifact `15943856338`).
+
+The gallery return waits for a fitted live frame. Creator swipes decode
+bounded cached artwork before binding and share the initial tile and
+banner artwork with the destination. Physical-device validation is pending.
+
 ## ZEROCHILL 8.0.0 Beta 7 motion continuity
 
 Continues approved `a45b6ab870463c3854a9743ff073ddc621387db4` on draft PR #523.

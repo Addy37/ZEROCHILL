@@ -169,15 +169,20 @@ final class ShitTokCreatorSwipePreview extends FrameLayout {
         boundPreview = prepared;
         currentSessionId = prepared == null ? "" : prepared.sessionId;
         boolean empty = prepared == null || prepared.tiles.isEmpty();
+        adapter.setHandoffArtwork(empty ? java.util.Collections.emptyMap() : prepared.artwork);
+        if (profileSlot.getChildCount() > 0)
+            ((CreatorProfileHeader) profileSlot.getChildAt(0)).seedSwipeBanner(prepared);
         adapter.setSwipePreviewFiles(empty ? java.util.Collections.emptyMap() : prepared.files);
         adapter.replace(empty ? java.util.Collections.emptyList() : prepared.tiles, false);
         setTab(0, "All", empty ? 0 : prepared.all);
         setTab(1, "Pictures", empty ? 0 : prepared.pictures);
         setTab(2, "Videos", empty ? 0 : prepared.videos);
         gallerySkeleton.setVisibility(empty ? View.VISIBLE : View.GONE);
-        galleryLoading.setVisibility(empty || prepared.files.isEmpty() ? View.VISIBLE : View.GONE);
+        galleryLoading.setVisibility(empty || prepared.artwork.isEmpty() ? View.VISIBLE : View.GONE);
         if (!same) gallery.scrollToPosition(0);
     }
+
+    ShitTokCreatorGalleryPreloader.Preview prepared() { return boundPreview; }
 
     String sessionId() { return currentSessionId; }
     boolean matches(CreatorGallerySpec spec) { return !albumMode && spec.sessionKey.equals(currentCreator); }

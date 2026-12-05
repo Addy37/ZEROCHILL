@@ -128,6 +128,54 @@ public class ShitTokTransitionContinuityTest {
         ((java.util.concurrent.ExecutorService) ReflectionHelpers.getField(host, "io")).shutdownNow();
     }
 
+    @Test public void galleryReturnWaitsForTheFittedAspectInAnyOrientation() {
+        assertTrue(ChaosFeedView.galleryFrameFits(new Rect(0, 0, 360, 640), 9f / 16));
+        assertTrue(ChaosFeedView.galleryFrameFits(new Rect(0, 219, 360, 421), 16f / 9));
+        assertTrue(ChaosFeedView.galleryFrameFits(new Rect(0, 140, 360, 500), 1f));
+        assertFalse(ChaosFeedView.galleryFrameFits(new Rect(0, 0, 360, 640), 16f / 9));
+        assertFalse(ChaosFeedView.galleryFrameFits(new Rect(), 1f));
+        assertTrue(ChaosFeedView.galleryBoundsMatch(new Rect(0, 219, 360, 421), new Rect(0, 220, 360, 422)));
+        assertFalse(ChaosFeedView.galleryBoundsMatch(new Rect(0, 219, 360, 421), new Rect(0, 230, 360, 432)));
+    }
+
+    @Test @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    public void preparedThumbnailsAreDecodedBeforeBindingAndSharedOnlyWithTheirSession() throws Exception {
+        Context app = cacheFixtureContext();
+        CreatorGallerySpec spec = creator("Decoded cached gallery fixture");
+        String session = commit(app, spec);
+        File file = PreparedGalleryThumbnails.file(app, item(1));
+        Files.createDirectories(file.getParentFile().toPath());
+        android.graphics.Bitmap thumbnail = android.graphics.Bitmap.createBitmap(120, 80,
+                android.graphics.Bitmap.Config.ARGB_8888);
+        try (java.io.OutputStream output = Files.newOutputStream(file.toPath())) {
+            assertTrue(thumbnail.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, output));
+        }
+        var prepared = ShitTokCreatorGalleryPreloader.restorePreview(app, spec);
+        assertEquals(1, prepared.artwork.size());
+        assertEquals(120, prepared.artwork.get(item(1).url).getWidth());
+        assertEquals(item(1).url, prepared.banner.url);
+        assertEquals(2, prepared.tiles.size());
+
+        Activity host = Robolectric.buildActivity(Activity.class).setup().get();
+        View source = new View(host);
+        source.layout(0, 0, 360, 640);
+        String token = ShitTokTransitionSnapshotStore.beginCapture(host, source, null);
+        ShitTokTransitionSnapshotStore.keepGalleryArtwork(token, prepared);
+        assertSame(prepared, ShitTokTransitionSnapshotStore.galleryArtwork(token, session));
+        android.widget.ImageView banner = new android.widget.ImageView(host);
+        CreatorGalleryHero hero = new CreatorGalleryHero(banner, new android.widget.ImageView(host));
+        hero.seed(prepared.artwork.get(item(1).url), prepared.banner);
+        hero.active(true);
+        hero.items(List.of(item(2)), false);
+        assertSame(prepared.artwork.get(item(1).url),
+                ((android.graphics.drawable.BitmapDrawable) banner.getDrawable()).getBitmap());
+        assertNull(ReflectionHelpers.getField(hero, "pending"));
+        hero.close();
+        assertNull(ShitTokTransitionSnapshotStore.galleryArtwork(token, "other-session"));
+        ShitTokTransitionSnapshotStore.remove(token);
+        assertNull(ShitTokTransitionSnapshotStore.galleryArtwork(token, session));
+    }
+
     @Test public void fastSettleFinishesSoonerAndNoDistanceCompletesImmediately() {
         assertTrue(ShitTokHorizontalSwipe.settleDuration(240, 5300, 2)
                 < ShitTokHorizontalSwipe.settleDuration(240, 100, 2));

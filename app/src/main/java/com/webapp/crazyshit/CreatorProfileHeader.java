@@ -29,6 +29,7 @@ final class CreatorProfileHeader extends LinearLayout {
     static final int HERO_HEIGHT_DP = 336;
     static final int OVERLAY_HEIGHT_DP = 56;
     private final ImageView banner;
+    private boolean swipeBannerSeeded;
     private SmartCacheIndicator cacheRing, compactCacheRing;
     private TextView cacheChip;
     private LinearLayout creatorMeta;
@@ -311,6 +312,14 @@ final class CreatorProfileHeader extends LinearLayout {
             } catch (IOException ignored) {
             }
         });
+    }
+
+    void seedSwipeBanner(ShitTokCreatorGalleryPreloader.Preview prepared) {
+        if (swipeBannerSeeded || prepared == null || prepared.banner == null) return;
+        swipeBannerSeeded = true;
+        // The preview's cache-only banner request must not replace the chosen banner.
+        Glide.with(banner).clear(banner);
+        rotation.seed(prepared.artwork.get(prepared.banner.url), prepared.banner);
     }
 
     void setGalleryItems(List<NativeContentItem> items, boolean append) { rotation.items(items, append); }

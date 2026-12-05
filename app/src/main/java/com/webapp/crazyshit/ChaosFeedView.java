@@ -263,7 +263,9 @@ public final class ChaosFeedView extends FrameLayout {
     private java.util.concurrent.Future<?> galleryPreviewJob;
     private int galleryPreviewGeneration;
     private final Runnable loadGalleryPreview = this::loadSelectedGalleryPreview;
-    private final Runnable releaseGalleryReturn = this::resetCreatorSwipePreview;
+    private android.view.ViewTreeObserver.OnPreDrawListener galleryReturnDraw;
+    private android.graphics.Rect capturedGalleryVideoBounds, capturedGalleryMediaBounds;
+    private int capturedGalleryWidth, capturedGalleryHeight;
     private InlineCommentsDialog commentsDialog;
     private ShitTokShareSheet shareSheet;
     private AlertDialog actionDialog;
@@ -1020,7 +1022,7 @@ public final class ChaosFeedView extends FrameLayout {
                 View content = creatorSwipeSourceView();
                 if (content != null) content.setAlpha(1f);
                 if (creatorSwipePreview != null) creatorSwipePreview.setVisibility(View.INVISIBLE);
-                postDelayed(releaseGalleryReturn, 900L);
+                watchGalleryReturnFrame();
             } else resetCreatorSwipePreview();
         }
         if (active && !searchCoverActive) {
@@ -2987,8 +2989,77 @@ public final class ChaosFeedView extends FrameLayout {
                 .start();
     }
 
+    private void watchGalleryReturnFrame() {
+        stopWatchingGalleryReturn();
+        galleryReturnDraw = new android.view.ViewTreeObserver.OnPreDrawListener() {
+            private android.graphics.Rect lastBounds;
+            private int stableDraws;
+
+            @Override public boolean onPreDraw() {
+                ChaosHolder holder = holderAt(selectedPosition);
+                if (holder == null || holder.item == null || !holder.item.url.equals(galleryReturnUrl)) return true;
+                if (holder.failure.getVisibility() == View.VISIBLE) {
+                    resetCreatorSwipePreview();
+                    return true;
+                }
+                View surface = holder.playerView.getVideoSurfaceView();
+                View source = creatorSwipeSourceView();
+                if (surface == null || source == null || holder.root.isLayoutRequested()
+                        || holder.playerView.isLayoutRequested() || surface.isLayoutRequested()
+                        || !playbackOwner.hasRenderedFrame(galleryReturnUrl, holder.playerView)) {
+                    lastBounds = null;
+                    stableDraws = 0;
+                    return true;
+                }
+                android.graphics.Rect current = ShitTokTransitionSnapshotStore.relativeBounds(source, surface);
+                if (!galleryFrameFits(current, holder.videoAspectRatio)) {
+                    lastBounds = null;
+                    stableDraws = 0;
+                    return true;
+                }
+                boolean sameViewport = source.getWidth() == capturedGalleryWidth
+                        && source.getHeight() == capturedGalleryHeight
+                        && ShitTokTransitionSnapshotStore.relativeBounds(source, holder.mediaLayer)
+                                .equals(capturedGalleryMediaBounds);
+                android.graphics.Rect expected = sameViewport ? capturedGalleryVideoBounds : null;
+                boolean sameAspect = expected != null && galleryFrameFits(expected, holder.videoAspectRatio);
+                boolean matchesCapture = sameAspect && galleryBoundsMatch(expected, current);
+                if (sameAspect && !matchesCapture) {
+                    lastBounds = null;
+                    stableDraws = 0;
+                    return true;
+                }
+                // A genuinely different format or viewport still needs a stable new layout.
+                if (expected != null && !matchesCapture && holder.videoAspectRatio <= 0f) return true;
+                stableDraws = current.equals(lastBounds) ? stableDraws + 1 : 1;
+                lastBounds = current;
+                if (stableDraws >= (matchesCapture ? 2 : 3)) resetCreatorSwipePreview();
+                else postInvalidateOnAnimation();
+                return true;
+            }
+        };
+        getViewTreeObserver().addOnPreDrawListener(galleryReturnDraw);
+    }
+
+    static boolean galleryBoundsMatch(android.graphics.Rect expected, android.graphics.Rect actual) {
+        return Math.abs(expected.left - actual.left) <= 1 && Math.abs(expected.top - actual.top) <= 1
+                && Math.abs(expected.right - actual.right) <= 1 && Math.abs(expected.bottom - actual.bottom) <= 1;
+    }
+
+    static boolean galleryFrameFits(android.graphics.Rect bounds, float aspect) {
+        return bounds.width() > 0 && bounds.height() > 0 && (aspect <= 0f
+                || Math.abs(bounds.width() / (float) bounds.height() / aspect - 1f) <= .02f);
+    }
+
+    private void stopWatchingGalleryReturn() {
+        if (galleryReturnDraw != null && getViewTreeObserver().isAlive())
+            getViewTreeObserver().removeOnPreDrawListener(galleryReturnDraw);
+        galleryReturnDraw = null;
+    }
+
     private void resetCreatorSwipePreview() {
-        removeCallbacks(releaseGalleryReturn);
+        stopWatchingGalleryReturn();
+        capturedGalleryVideoBounds = capturedGalleryMediaBounds = null;
         galleryReturnUrl = null;
         if (!creatorGalleryHandoff && galleryOpeningToken != null) {
             ShitTokTransitionSnapshotStore.remove(galleryOpeningToken);
@@ -5613,6 +5684,7 @@ public final class ChaosFeedView extends FrameLayout {
             creatorSwipeOpensErome = !album.isEmpty();
             creatorSwipeAlbumUrl = album;
             View sourceSurface = creatorSwipeSourceView();
+            rememberGalleryBounds(sourceSurface);
             creatorSwipeTransitionToken = ShitTokTransitionSnapshotStore.beginCapture(activity,
                     sourceSurface == null ? root : sourceSurface, playerView.getVideoSurfaceView());
             if (creatorSwipeOpensErome) beginEromeSwipePreview(item, creatorSwipeTransitionToken);
@@ -6527,8 +6599,6 @@ public final class ChaosFeedView extends FrameLayout {
                         syncPoster();
                         if (boundPosition != selectedPosition) return;
                         syncLoading();
-                        if (!creatorGalleryHandoff && listenerUrl.equals(galleryReturnUrl)
-                                && creatorSwipeSourceSnapshot != null) postOnAnimation(releaseGalleryReturn);
                         updateLiveAmbientSampling();
                         prepareSelectedGalleryPreview();
                         long frameAt = android.os.SystemClock.elapsedRealtime();
@@ -6911,6 +6981,15 @@ public final class ChaosFeedView extends FrameLayout {
             return following == null ? CreatorGallerySpec.from(creatorIdentity) : following;
         }
 
+        private void rememberGalleryBounds(View source) {
+            View surface = playerView.getVideoSurfaceView();
+            if (source == null || surface == null) return;
+            capturedGalleryWidth = source.getWidth();
+            capturedGalleryHeight = source.getHeight();
+            capturedGalleryVideoBounds = ShitTokTransitionSnapshotStore.relativeBounds(source, surface);
+            capturedGalleryMediaBounds = ShitTokTransitionSnapshotStore.relativeBounds(source, mediaLayer);
+        }
+
         private void openCreatorGallery(boolean seamless, String transitionToken) {
             pinch.reset();
             if (item == null) return;
@@ -6920,12 +6999,14 @@ public final class ChaosFeedView extends FrameLayout {
             String returnToken = transitionToken == null ? "" : transitionToken.trim();
             if (returnToken.isEmpty()) {
                 View sourceSurface = creatorSwipeSourceView();
+                rememberGalleryBounds(sourceSurface);
                 returnToken = ShitTokTransitionSnapshotStore.beginCapture(
                         activity,
                         sourceSurface == null ? root : sourceSurface,
                         playerView.getVideoSurfaceView()
                 );
             }
+            if (!seamless && !returnToken.isEmpty()) installCreatorSwipeSourceSnapshot(returnToken);
             rememberSelectedPosition();
             pauseAndRecord();
             CreatorGallerySpec spec = swipeGallerySpec();
@@ -6936,6 +7017,8 @@ public final class ChaosFeedView extends FrameLayout {
                             : preparedSession);
             galleryReturnUrl = item.url;
             creatorGalleryHandoff = true;
+            if (!preparedSession.isEmpty())
+                ShitTokTransitionSnapshotStore.keepGalleryArtwork(returnToken, creatorSwipePreview.prepared());
             if (!returnToken.isEmpty()) {
                 intent.putExtra(
                         NativeFeedBrowserActivity.EXTRA_SHITTOK_RETURN_TRANSITION,

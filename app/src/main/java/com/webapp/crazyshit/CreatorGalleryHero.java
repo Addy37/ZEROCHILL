@@ -38,6 +38,17 @@ final class CreatorGalleryHero {
     private String displayedUrl = "";
     private Photo fallback;
     private boolean fallbackFailed;
+    private boolean seeded;
+
+    void seed(android.graphics.Bitmap bitmap, NativeContentItem item) {
+        if (closed || bitmap == null || item == null || seeded) return;
+        cancelPending();
+        visible.view.setImageBitmap(bitmap);
+        visible.view.setAlpha(1f);
+        displayedUrl = photoUrl(item);
+        seeded = true;
+        schedule();
+    }
     private Photo waitingForLayout;
     private final android.view.View.OnLayoutChangeListener layoutReady = (view, l, t, r, b, ol, ot, or, ob) -> {
         if (waitingForLayout != null && active && !closed && r > l && b > t) {
@@ -70,7 +81,7 @@ final class CreatorGalleryHero {
         if (closed || !photos.isEmpty() || !http(url)) return;
         if (fallback == null || !url.equals(fallback.url)) fallbackFailed = false;
         fallback = new Photo(url, referer);
-        if (active && !fallbackFailed && !url.equals(displayedUrl) && pending == null) request(fallback);
+        if (active && !seeded && !fallbackFailed && !url.equals(displayedUrl) && pending == null) request(fallback);
     }
 
     void items(List<NativeContentItem> items, boolean append) {
@@ -84,7 +95,7 @@ final class CreatorGalleryHero {
             String referer = photoReferer(item);
             photos.put(url, new Photo(url, referer));
         }
-        if (active && pending == null && !photos.isEmpty() && !photos.containsKey(displayedUrl)) chooseNext();
+        if (active && !seeded && pending == null && !photos.isEmpty() && !photos.containsKey(displayedUrl)) chooseNext();
         else if (active && photos.isEmpty() && displayedUrl.isEmpty()) tryFallback();
         else schedule();
     }
@@ -99,7 +110,7 @@ final class CreatorGalleryHero {
             finishFade();
             return;
         }
-        if (displayedUrl.isEmpty()) {
+        if (displayedUrl.isEmpty() && !seeded) {
             if (!photos.isEmpty()) chooseNext();
             else tryFallback();
         } else schedule();
@@ -148,7 +159,9 @@ final class CreatorGalleryHero {
                     visible = next;
                     pending = null;
                     displayedUrl = photo.url;
-                    if (outgoing.owner != null && ZeroChillMotion.animationsEnabled(context)) {
+                    boolean replacingSeed = seeded;
+                    seeded = false;
+                    if ((outgoing.owner != null || replacingSeed) && ZeroChillMotion.animationsEnabled(context)) {
                         retiring = outgoing;
                         next.view.setAlpha(0f);
                         fade = android.animation.ValueAnimator.ofFloat(0f, 1f);

@@ -686,6 +686,8 @@ public class NativeFeedBrowserActivity extends Activity {
                     creatorGalleryCacheKey,
                     creatorAliases
             );
+            creatorProfile.seedSwipeBanner(ShitTokTransitionSnapshotStore.galleryArtwork(
+                    shitTokReturnTransition, bunkrGallerySessionId));
             creatorProfile.bindCompactFavorite(compactCreatorFavorite,compactCreatorAvatar);
             if(!creatorAvatarPickerMode){
                 creatorProfile.bindShare();
@@ -1505,6 +1507,11 @@ public class NativeFeedBrowserActivity extends Activity {
         creatorGalleryColumns = savedCreatorGalleryColumnCount();
         for (int index = 0; index < CREATOR_TAB_COUNT; index++) {
             creatorTabAdapters[index] = createBunkrGalleryAdapter(true);
+            if (index == CREATOR_TAB_ALL) {
+                ShitTokCreatorGalleryPreloader.Preview prepared = ShitTokTransitionSnapshotStore.galleryArtwork(
+                        shitTokReturnTransition, bunkrGallerySessionId);
+                if (prepared != null) creatorTabAdapters[index].setHandoffArtwork(prepared.artwork);
+            }
         }
         bunkrGalleryAdapter = creatorTabAdapters[CREATOR_TAB_ALL];
 
