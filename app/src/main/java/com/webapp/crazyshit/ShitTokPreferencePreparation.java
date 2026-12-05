@@ -27,6 +27,8 @@ final class ShitTokPreferencePreparation {
             this.networkAllowed = networkAllowed;
         }
 
+        boolean isForeground() { return foreground; }
+
         boolean allowed() {
             return !cancelled && (foreground || healthy && networkAllowed.getAsBoolean());
         }
@@ -58,6 +60,11 @@ final class ShitTokPreferencePreparation {
         } else if (job.foreground || !key.equals(job.origin)) {
             job.cancelled = true;
         }
+    }
+
+    synchronized void forgetAttempt(String key) {
+        attempted.remove(key);
+        if (running != null && running.key.equals(key)) running.cancelled = true;
     }
 
     void playbackHealthy(boolean value) { healthy = value; }
@@ -104,7 +111,7 @@ final class ShitTokPreferencePreparation {
                     if (job.allowed()) outcome = Outcome.MISS;
                 } finally {
                     synchronized (ShitTokPreferencePreparation.this) {
-                        if (outcome != Outcome.DEFERRED) {
+                        if (!job.cancelled && outcome != Outcome.DEFERRED) {
                             attempted.add(key);
                             if (outcome == Outcome.READY) ready++; else misses++;
                         }

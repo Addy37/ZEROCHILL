@@ -119,6 +119,33 @@ public class ShitTokCategoryPrebufferTest {
         }
     }
 
+    @Test public void warmedFollowingIsAdoptedWithoutASecondDiscoveryOrAudioDuringActivation() {
+        try (ShitTokContinuityTest.Fixture fixture = new ShitTokContinuityTest.Fixture()) {
+            ChaosFeedView feed = fixture.feed;
+            android.content.Context context = fixture.host.get();
+            NativeContentItem creator = new NativeContentItem("creator", "Fixture", "https://fapello.com/fixture/",
+                    "", "", "", "", "", "Fixture");
+            NativeContentItem clip = new NativeContentItem("media", "Wide", "https://fapello.com/fixture/101/",
+                    "", "", "", "", "Fapello", "", 0L, 1.78f);
+            CreatorFavoriteStore.mergeNames(context, java.util.Collections.singleton("fixture"));
+            org.robolectric.util.ReflectionHelpers.callInstanceMethod(feed, "checkFollowingFavorites");
+            java.util.Map<String, CreatorGallerySpec> owners =
+                    org.robolectric.util.ReflectionHelpers.getField(feed, "followingCreators");
+            owners.put(clip.url, CreatorGallerySpec.from(creator));
+            ShitTokWarmCategoryCache warm = org.robolectric.util.ReflectionHelpers.getField(feed, "warmCategories");
+            CrazyShitRepository.StreamInfo stream = ShitTokContinuityTest.stream(clip);
+            warm.save(ShitTokSourceMode.ALL, ContentPreference.FOLLOWING, java.util.Collections.singletonList(clip),
+                    java.util.Collections.singletonMap(clip.url, stream), android.os.SystemClock.elapsedRealtime());
+            org.robolectric.util.ReflectionHelpers.setField(feed, "queuePreference", ContentPreference.ALL);
+            ShitTokContentPreference.set(context, ContentPreference.FOLLOWING);
+            org.robolectric.util.ReflectionHelpers.callInstanceMethod(feed, "applyContentPreference");
+            assertTrue(fixture.items.contains(clip));
+            assertSame(stream, fixture.cache.get(clip.url));
+            ShitTokPlaybackOwner owner = org.robolectric.util.ReflectionHelpers.getField(feed, "playbackOwner");
+            assertTrue(owner.summary().contains("audible=0"));
+        }
+    }
+
     @Test public void wrongCategoryAndCoveredSearchCannotStartSilentPreparation() {
         FakePlayer fake = new FakePlayer();
         ShitTokPlaybackOwner owner = new ShitTokPlaybackOwner(

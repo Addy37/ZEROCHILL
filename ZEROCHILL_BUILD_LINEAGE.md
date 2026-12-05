@@ -2,6 +2,22 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 8.0.0 Beta 2 ShitTok performance
+
+Draft PR #523 continues from signed Beta 1 candidate
+`80921da3c35284a5ece63e0da251e8b044446a60` on main baseline
+`f9c464e11e25b9906b131ccca226358a7c1d24e5`. The candidate is
+`8.0.0-beta.2` / `7999003` with the production package and signing key.
+The signed workflow checks upgrades from published 7.7.2 and the exact
+Beta 1 replacement candidate (Actions run `47465171998`, artifact
+`15909800036`). The Beta 1 upgrade fixture includes a nondefault Your Mix
+selection and the local Following tab preference.
+
+Following uses locally prepared inventory and bounded provider acquisition
+with creator rotation. ShitTok can prepare an inactive feed through its retained
+category and playback infrastructure. Physical-device performance and owner
+acceptance are pending.
+
 ## ZEROCHILL 8.0.0 Beta 1 Your Mix and Following
 
 The beta starts from remote main `f9c464e11e25b9906b131ccca226358a7c1d24e5`.

@@ -221,7 +221,14 @@ public final class ChaosFeedView extends FrameLayout {
     private volatile FollowingInventory followingInventory;
     private FollowingInventory.State followingState = FollowingInventory.State.MORE;
     private boolean followingFetching;
-    private int followingEmptyPages;
+    private long followingRetryAfter;
+    private String timedSelectionUrl = "";
+    private long timedSelectionAt;
+    private long visibleFeedAt;
+    private boolean visibleFeedWasWarm;
+    private int followingRepeatCount, followingEmittedCount;
+    private long lastRunwayDiagnostic;
+    private final LinkedHashMap<String, Integer> followingDistribution = new LinkedHashMap<>();
     private final ChaosSourceMixer sourceMixer = new ChaosSourceMixer(repository, random);
     private final Deque<NativeContentItem> orientationPending = new ArrayDeque<>();
     private ShitTokOrientationAdmission orientationAdmission;
@@ -260,7 +267,11 @@ public final class ChaosFeedView extends FrameLayout {
     }
     private void cancelInventoryBatch() {
         if (inventoryBatch != null) inventoryBatch.cancel();
-        for (NativeContentItem item : orientationAdmission.cancelPending()) sourceMixer.abandon(item);
+        for (NativeContentItem item : orientationAdmission.cancelPending()) {
+            if (queuePreference == ContentPreference.FOLLOWING && followingCreators.containsKey(item.url)) {
+                if (!followingReady.contains(item)) followingReady.add(item);
+            } else sourceMixer.abandon(item);
+        }
         inventoryBatch = null;
         activeAdmissions = inventoryCandidateCount = 0;
         poolLoading = false;
@@ -421,7 +432,8 @@ public final class ChaosFeedView extends FrameLayout {
         empty.setOnClickListener(v -> {
             if (queuePreference != ContentPreference.FOLLOWING) return;
             if (followingState == FollowingInventory.State.MORE) {
-                followingEmptyPages = consecutiveDryLoads = 0;
+                followingRetryAfter = 0L;
+                consecutiveDryLoads = 0;
                 loadMorePool();
             } else if (followingState != FollowingInventory.State.NO_FAVORITES) refresh();
         });
@@ -487,6 +499,10 @@ public final class ChaosFeedView extends FrameLayout {
                     if (position > previousPosition) runway.forward(android.os.SystemClock.elapsedRealtime());
                 }
                 if (changed) {
+                    if (!pendingCategoryActivation && categoryTapAtMs == 0L) {
+                        timedSelectionUrl = items.get(position).url;
+                        timedSelectionAt = android.os.SystemClock.elapsedRealtime();
+                    }
                     playbackVisit++;
                     replaySelectedOnSettle = true;
                     autoAdvanceIssuedFrom = -1;
@@ -595,7 +611,14 @@ public final class ChaosFeedView extends FrameLayout {
         if (firstAdmitted) modeMinRunway = Math.min(modeMinRunway, usable);
         if (usable < desiredRunway()) { if (modeBelowAt == 0) modeBelowAt = now; }
         else if (modeBelowAt != 0) { modeBelowMs += now - modeBelowAt; modeBelowAt = 0; }
+        if (!ShitTokPoolDiagnostics.isEnabled() || (!"report".equals(reason) && now - lastRunwayDiagnostic < 1_000L)) return;
+        lastRunwayDiagnostic = now;
         String detail = "reason=" + reason + " selected=" + selectedPosition
+                + " followingRaw=" + followingReady.size() + " followingFetching=" + followingFetching
+                + " followingCreators=" + followingDistribution.size()
+                + " followingRepeatsWithin5=" + followingRepeatCount + "/" + followingEmittedCount
+                + " followingLargestCreatorCount=" + (followingDistribution.isEmpty() ? 0
+                        : Collections.max(followingDistribution.values()))
                 + " queued=" + items.size() + " usable=" + usable + " desired=" + desiredRunway()
                 + " rapid=" + runway.rapid(now) + " unresolved=" + resolving.size()
                 + " unresolvedAhead=" + unresolvedAhead + " candidateQueue=" + inventoryCandidateCount
@@ -627,6 +650,10 @@ public final class ChaosFeedView extends FrameLayout {
                 + " currentRefills=" + modeRefills + " currentDryRefills=" + modeDryRefills;
         ShitTokPoolDiagnostics.record("runway", detail);
         ShitTokPoolDiagnostics.snapshot("Uptime ms: " + now + "\n" + detail + "\n" + frameDiagnostics.summary()
+                + "\n" + playbackOwner.summary()
+                + "\nHeap used MiB: " + ((Runtime.getRuntime().totalMemory()
+                        - Runtime.getRuntime().freeMemory()) / (1024L * 1024L))
+                + " nativeAllocatedMiB=" + android.os.Debug.getNativeHeapAllocatedSize() / (1024L * 1024L)
                 + "\nSeen identities: " + seenStore.seenSize() + " / " + ShitTokSeenStore.SEEN_LIMIT
                 + "; liked exclusions: " + seenStore.likedSize() + " / " + ShitTokSeenStore.LIKED_LIMIT
                 + "\nProvider IDs: 1=CrazyShit, 2=eFukt, 3=Kaotic, 4=ShitShow, 5=Fapello, 6=OnlyHaven, 7=BaddieHub, 9=Bunkr"
@@ -920,6 +947,8 @@ public final class ChaosFeedView extends FrameLayout {
         playbackOwner.permission(value && hostResumed && !isPaging() && !closed
                 && !pendingCategoryActivation, chaosMuted);
         if (active && hostResumed && !searchCoverActive) {
+            visibleFeedAt = android.os.SystemClock.elapsedRealtime();
+            visibleFeedWasWarm = hasSelectedPage() && streamCache.containsKey(selectedUrl);
             /* Category changes are shown by the ShitTok strip, not the OnlyFap notice. */
             setFeedPagingEnabled(true);
             reconcilePlaybackWindow();
@@ -1066,6 +1095,7 @@ public final class ChaosFeedView extends FrameLayout {
         if (isPaging()) { deferUiApply(this::refresh); return; }
         applyContentPreference();
         boolean following = queuePreference == ContentPreference.FOLLOWING;
+        warmCategories.remove(queueSources, queuePreference);
         if (following) {
             feedSessions.remove(queueSources, ContentPreference.FOLLOWING);
             resetFollowing(true);
@@ -1220,6 +1250,8 @@ public final class ChaosFeedView extends FrameLayout {
     private void onChaosMixChanged() {
         if (closed) return;
         ChaosStartupPreloader.stopPreparation();
+        warmCategories.remove(ShitTokSourceMode.ALL, ContentPreference.ALL);
+        playbackOwner.clearCategoryStandby();
         sourceMixer.mixChanged(activity);
         if (queuePreference != ContentPreference.ALL) return;
         feedGeneration++;
@@ -1301,6 +1333,7 @@ public final class ChaosFeedView extends FrameLayout {
         horizontalCategoryDirection = horizontalPreferenceDirection(from, to);
         if (departingCategoryFrame != null) {
             // Rapid tabs keep the one frozen outgoing frame until the latest feed is ready.
+            slidingCategoryFrame = null;
             departingCategoryFrame.animate().withEndAction(null).cancel();
             departingCategoryFrame.setTranslationX(0f);
             pager.animate().withEndAction(null).cancel();
@@ -1326,9 +1359,29 @@ public final class ChaosFeedView extends FrameLayout {
         initialProgress.bringToFront();
     }
 
+    private ImageView slidingCategoryFrame;
+
+    private void revealCategoryAfterFrame(int selection) {
+        if (departingCategoryFrame == null) return;
+        ChaosHolder holder = holderAt(selectedPosition);
+        if (holder != null && playbackOwner.hasRenderedFrame(selectedUrl, holder.playerView)) {
+            finishHorizontalCategorySlide();
+        } else {
+            // Preserve the existing animation duration. Keep the outgoing card while the
+            // actual frame arrives, with a bounded fallback for paused or failing videos.
+            postDelayed(() -> {
+                if (selection == categorySelectionVersion && !pendingCategoryActivation)
+                    finishHorizontalCategorySlide();
+            }, 200L);
+        }
+    }
+
     private void finishHorizontalCategorySlide() {
         final ImageView old = departingCategoryFrame;
-        if (old == null) return;
+        if (old == null || slidingCategoryFrame == old) return;
+        slidingCategoryFrame = old;
+        final long started = android.os.SystemClock.elapsedRealtime();
+        final int selection = categorySelectionVersion;
         int width = pager.getWidth();
         if (!ZeroChillMotion.animationsEnabled(activity) || width <= 0 || !isAttachedToWindow()) {
             cancelHorizontalCategorySlide();
@@ -1344,11 +1397,15 @@ public final class ChaosFeedView extends FrameLayout {
         pager.animate().translationX(0f)
                 .setDuration(240L).setInterpolator(ZeroChillMotion.EASE_OUT)
                 .withEndAction(() -> {
-                    if (departingCategoryFrame == old) cancelHorizontalCategorySlide();
+                    if (departingCategoryFrame == old && categorySelectionVersion == selection) {
+                        ShitTokPoolDiagnostics.timing("Category slide", android.os.SystemClock.elapsedRealtime() - started);
+                        cancelHorizontalCategorySlide();
+                    }
                 }).start();
     }
 
     private void cancelHorizontalCategorySlide() {
+        slidingCategoryFrame = null;
         if (departingCategoryFrame != null) {
             ImageView old = departingCategoryFrame;
             departingCategoryFrame = null;
@@ -1440,7 +1497,10 @@ public final class ChaosFeedView extends FrameLayout {
             modeTailHits = modeRefills = modeDryRefills = 0;
             modeMinRunway = Integer.MAX_VALUE; modeBelowAt = modeBelowMs = 0;
             cancelPendingAutoAdvance();
-            for (NativeContentItem item : orientationPending) sourceMixer.abandon(item);
+            if (previous == ContentPreference.FOLLOWING) {
+                for (NativeContentItem item : orientationPending)
+                    if (!followingReady.contains(item)) followingReady.add(item);
+            } else for (NativeContentItem item : orientationPending) sourceMixer.abandon(item);
             orientationPending.clear();
             consecutiveDryLoads = 0;
             refillDeferred = true;
@@ -1483,6 +1543,8 @@ public final class ChaosFeedView extends FrameLayout {
                     pendingCategoryReturnUrl = "";
                 }
             }
+            seedWarmCategory();
+            verifiedQueueEmpty = items.isEmpty();
             int returnIndex = indexOfUrl(pendingCategoryReturnUrl);
             CrazyShitRepository.StreamInfo returningStream = returnIndex < 0 ? null
                     : streamCache.get(pendingCategoryReturnUrl);
@@ -1510,6 +1572,47 @@ public final class ChaosFeedView extends FrameLayout {
         } finally {
             endQueueUpdate();
         }
+    }
+
+    /** Adopt already verified inventory at the same queue boundary as a saved session. */
+    private void seedWarmCategory() {
+        if (!items.isEmpty()) return;
+        for (ShitTokWarmCategoryCache.Entry entry : warmCategories.take(queueSources, queuePreference,
+                android.os.SystemClock.elapsedRealtime())) {
+            if (hiddenUrls.contains(entry.item.url) || !eligiblePreference(entry.item, queuePreference)
+                    || isBlockedCreator(entry.item)) continue;
+            streamCache.put(entry.item.url, entry.stream);
+            appendUnique(Collections.singletonList(entry.item));
+        }
+        if (!items.isEmpty()) {
+            pendingCategoryReturnUrl = items.get(0).url;
+            queueSelectedUrl = pendingCategoryReturnUrl;
+        }
+    }
+
+    private void publishWarmCategory(ShitTokSourceMode sources, ContentPreference mode,
+            ShitTokOrientationAdmission.Result result) {
+        if (closed || result.items.isEmpty()) return;
+        warmCategories.save(sources, mode, result.items, result.streams, android.os.SystemClock.elapsedRealtime());
+        if ((mode == ContentPreference.FOLLOWING && queuePreference == ContentPreference.ALL
+                || mode == ContentPreference.ALL && queuePreference == ContentPreference.FOLLOWING)
+                && active && hostResumed && !searchCoverActive && !isPaging()
+                && !poolLoading && usableUpcomingCount() >= 2 && ChaosPreloadPolicy.allowsLookAhead(activity)) {
+            NativeContentItem starter = result.items.get(0);
+            CrazyShitRepository.StreamInfo stream = result.streams.get(starter.url);
+            if (stream != null && (mode != ContentPreference.ALL || ChaosMix.allows(activity, starter))
+                    && !hiddenUrls.contains(starter.url) && !ShitTokBlockedCreatorStore.isBlocked(blockedCreatorKeys, starter))
+                playbackOwner.prepareCategoryStandby(starter.url, stream);
+        }
+        if (!active || !hostResumed || !pendingCategoryActivation || queuePreference != mode
+                || searchCoverActive || isPaging() || !items.isEmpty()) return;
+        beginQueueUpdate();
+        try {
+            seedWarmCategory();
+            if (!items.isEmpty()) publishQueueChange(() -> adapter.notifyDataSetChanged());
+        } finally { endQueueUpdate(); }
+        post(this::prebufferReturningCategory);
+        post(this::activatePendingCategory);
     }
 
     /** Prepare one cached return clip without starting playback or a new player pool. */
@@ -1642,7 +1745,10 @@ public final class ChaosFeedView extends FrameLayout {
         } else {
             pager.setCurrentItem(next, false);
         }
-        pager.postOnAnimation(this::finishHorizontalCategorySlide);
+        int selection = categorySelectionVersion;
+        pager.postOnAnimation(() -> {
+            if (selection == categorySelectionVersion) revealCategoryAfterFrame(selection);
+        });
     }
 
     private void pruneIncompatibleHistory() {
@@ -1707,6 +1813,11 @@ public final class ChaosFeedView extends FrameLayout {
         if (now - preferencePreparationHealthySince < 1_500L || poolLoading) return;
         sourceMixer.preferencePreparation.playbackHealthy(true);
         ShitTokSourceMode sources = queueSources;
+        if (queuePreference == ContentPreference.ALL && usableUpcomingCount() >= 2
+                && feedSessions.get(sources, ContentPreference.FOLLOWING) == null) {
+            checkFollowingFavorites();
+            if (requestFollowingInventory(true)) return;
+        }
         Set<String> hidden = new HashSet<>(hiddenUrls);
         Set<String> blocked = new HashSet<>(blockedCreatorKeys);
         Set<String> recent = new HashSet<>(recentSet);
@@ -1752,7 +1863,10 @@ public final class ChaosFeedView extends FrameLayout {
         ShitTokPoolDiagnostics.record("preferenceStarterAdmission",
                 tab.value + " ms=" + (android.os.SystemClock.elapsedRealtime() - started)
                         + " eligible=" + result.items.size());
-        if (!result.items.isEmpty()) return ShitTokPreferencePreparation.Outcome.READY;
+        if (!result.items.isEmpty()) {
+            post(() -> publishWarmCategory(sources, tab.preference, result));
+            return ShitTokPreferencePreparation.Outcome.READY;
+        }
         return result.deferred ? ShitTokPreferencePreparation.Outcome.DEFERRED
                 : ShitTokPreferencePreparation.Outcome.MISS;
     }
@@ -1776,58 +1890,110 @@ public final class ChaosFeedView extends FrameLayout {
 
     private void resetFollowing(boolean refresh) {
         followingFavoriteNames = CreatorFavoriteStore.names(activity);
+        sourceMixer.preferencePreparation.forgetAttempt(ShitTokSourceMode.ALL.key(ContentPreference.FOLLOWING));
         followingInventory = new FollowingInventory(activity, refresh);
         followingCreators.clear();
         followingReady.clear();
-        followingEmptyPages = 0;
+        followingRetryAfter = 0L;
+        warmCategories.remove(ShitTokSourceMode.ALL, ContentPreference.FOLLOWING);
+        if (queuePreference != ContentPreference.ALL) playbackOwner.clearCategoryStandby();
         followingState = FollowingInventory.State.MORE;
     }
 
-    private void requestFollowingInventory() {
-        if (followingFetching || followingState != FollowingInventory.State.MORE
-                || followingEmptyPages >= 6 || consecutiveDryLoads >= 4) {
-            showFollowingStatus();
-            return;
+    private boolean requestFollowingInventory(boolean warm) {
+        String key = ShitTokSourceMode.ALL.key(ContentPreference.FOLLOWING);
+        if (followingFetching || sourceMixer.preferencePreparation.owns(key)
+                || followingState != FollowingInventory.State.MORE
+                || android.os.SystemClock.elapsedRealtime() < followingRetryAfter) {
+            if (!warm && queuePreference == ContentPreference.FOLLOWING) showFollowingStatus();
+            return false;
         }
         if (followingInventory == null) resetFollowing(false);
+        if (warm && followingFavoriteNames.isEmpty()) return false;
         FollowingInventory inventory = followingInventory;
+        if (warm) {
+            return sourceMixer.preferencePreparation.start(key, io,
+                    () -> ChaosPreloadPolicy.allowsLookAhead(activity), job ->
+                            refillFollowing(inventory, job::allowed, () -> !job.isForeground(), true),
+                    () -> post(this::loadMorePool));
+        }
         followingFetching = true;
         showFollowingStatus();
-        io.execute(() -> {
-            FollowingInventory.Batch result;
-            try {
-                result = inventory.next(() -> !closed && active && hostResumed && !searchCoverActive
-                        && followingInventory == inventory && !Thread.currentThread().isInterrupted()
-                        && ShitTokContentPreference.get(activity) == ContentPreference.FOLLOWING);
-            } catch (RuntimeException error) {
-                result = new FollowingInventory.Batch(Collections.emptyList(), FollowingInventory.State.FAILED);
-            }
-            FollowingInventory.Batch batch = result;
-            activity.runOnUiThread(() -> {
-                followingFetching = false;
-                if (closed) return;
-                if (followingInventory == inventory) {
-                    followingState = batch.state;
-                    followingEmptyPages = batch.items.isEmpty() ? followingEmptyPages + 1 : 0;
-                    for (FollowingInventory.Candidate candidate : batch.items) {
+        io.execute(() -> refillFollowing(inventory,
+                () -> ShitTokContentPreference.get(activity) == ContentPreference.FOLLOWING
+                        && (verifiedQueueEmpty || orientationWorkAllowed),
+                () -> false, false));
+        return true;
+    }
+
+    private ShitTokPreferencePreparation.Outcome refillFollowing(FollowingInventory inventory,
+            java.util.function.BooleanSupplier permitted, java.util.function.BooleanSupplier warm, boolean preparation) {
+        java.util.function.BooleanSupplier allowed = () -> !closed && active && hostResumed
+                && !searchCoverActive && followingInventory == inventory && !Thread.currentThread().isInterrupted()
+                && permitted.getAsBoolean();
+        FollowingInventory.State state = FollowingInventory.State.FAILED;
+        boolean[] produced = {false}, prepared = {false};
+        long started = android.os.SystemClock.elapsedRealtime();
+        try {
+            state = inventory.refill(allowed, warm, item -> seenStore.seen(item.url, null), candidates -> {
+                produced[0] = true;
+                ShitTokOrientationAdmission.Result starter = null;
+                if (warm.getAsBoolean() && !prepared[0] && allowed.getAsBoolean()) {
+                    ArrayList<NativeContentItem> clips = new ArrayList<>();
+                    for (FollowingInventory.Candidate candidate : candidates) {
+                        if (clips.size() == 3) break;
+                        clips.add(candidate.item);
+                    }
+                    starter = orientationAdmission.preparePreferenceStarter(clips, item -> {
+                        if (!allowed.getAsBoolean() || !inventoryResolutionSlots.tryAcquire())
+                            throw new ShitTokOrientationAdmission.Deferred();
+                        try { return resolvePlayable(item); }
+                        finally { inventoryResolutionSlots.release(); }
+                    }, allowed, true);
+                    prepared[0] = !starter.items.isEmpty();
+                }
+                ShitTokOrientationAdmission.Result verified = starter;
+                post(() -> {
+                    if (closed || followingInventory != inventory) return;
+                    for (FollowingInventory.Candidate candidate : candidates) {
                         followingCreators.putIfAbsent(candidate.item.url, candidate.creator);
                         followingReady.add(candidate.item);
                     }
-                }
-                if (active && hostResumed && !searchCoverActive && queuePreference == ContentPreference.FOLLOWING) {
-                    // A run of empty pages yields before asking the next creator's provider.
-                    if (batch.items.isEmpty()) {
-                        showFollowingStatus();
-                    } else post(this::loadMorePool);
+                    if (verified != null) publishWarmCategory(ShitTokSourceMode.ALL, ContentPreference.FOLLOWING, verified);
+                    if (queuePreference == ContentPreference.FOLLOWING) loadMorePool();
+                });
+            });
+        } catch (RuntimeException failure) {
+            ShitTokPoolDiagnostics.record("followingDiscoveryError", failure.getClass().getSimpleName());
+        } finally {
+            FollowingInventory.State outcome = state;
+            boolean emitted = produced[0];
+            ShitTokPoolDiagnostics.record("followingDiscovery",
+                    "ms=" + (android.os.SystemClock.elapsedRealtime() - started)
+                            + " clips=" + emitted + " warm=" + prepared[0] + " state=" + outcome);
+            post(() -> {
+                if (!preparation) followingFetching = false;
+                if (closed || followingInventory != inventory) return;
+                followingState = outcome;
+                if (!emitted && outcome == FollowingInventory.State.MORE)
+                    followingRetryAfter = android.os.SystemClock.elapsedRealtime() + 750L;
+                if (queuePreference == ContentPreference.FOLLOWING && active && hostResumed && !searchCoverActive) {
+                    showFollowingStatus();
+                    if (outcome == FollowingInventory.State.MORE)
+                        postDelayed(this::loadMorePool, emitted ? 0L : 750L);
+                    else if (!followingReady.isEmpty()) loadMorePool();
                 }
             });
-        });
+        }
+        if (prepared[0]) return ShitTokPreferencePreparation.Outcome.READY;
+        return allowed.getAsBoolean() ? ShitTokPreferencePreparation.Outcome.MISS
+                : ShitTokPreferencePreparation.Outcome.DEFERRED;
     }
 
     private void showFollowingStatus() {
         if (!items.isEmpty()) return;
-        boolean loading = followingFetching || followingState == FollowingInventory.State.MORE
-                && followingEmptyPages < 6 && consecutiveDryLoads < 4;
+        boolean loading = followingFetching || poolLoading || !followingReady.isEmpty()
+                || followingState == FollowingInventory.State.MORE;
         initialProgress.setVisibility(loading ? View.VISIBLE : View.GONE);
         empty.setVisibility(loading ? View.GONE : View.VISIBLE);
         if (loading) return;
@@ -1863,12 +2029,10 @@ public final class ChaosFeedView extends FrameLayout {
             refresh();
             return;
         }
-        if (poolLoading) return;
         if (!needsContinuity()) return;
-        if (followingReady.isEmpty() && orientationPending.isEmpty() && !orientationAdmission.hasPending()) {
-            requestFollowingInventory();
-            return;
-        }
+        if (followingReady.size() < 6 && (items.isEmpty() || playbackOwner.allowsSpeculativeWork()))
+            requestFollowingInventory(false);
+        if (poolLoading || followingReady.isEmpty() && orientationPending.isEmpty() && !orientationAdmission.hasPending()) return;
     } else requestPreferenceCandidates();
     // A late matching result gets a bounded turn through the SAME admission gates even
     // when normal providers already filled the runway or left an orientation reservoir.
@@ -2085,10 +2249,10 @@ public final class ChaosFeedView extends FrameLayout {
                 () -> continuityWorkNeeded,
                 () -> Math.min(MAX_QUEUED_AHEAD, admissionLimit + Math.max(0, selectedPosition - batchPosition)
                         + Math.max(0, desiredRunway() - batchTarget)), partial -> {
-                    if (followingBatch) return;
                     if (!work.cancelled && batchGeneration == feedGeneration) sourceMixer.verifiedCandidates(partial.items);
                     activity.runOnUiThread(() -> deferUiApply(() -> timedAdmissionApply("partial", () -> {
                         if (closed || work.cancelled || inventoryBatch != work || batchGeneration != feedGeneration) return;
+                        if (followingBatch && !items.isEmpty() && usableUpcomingCount() > 0) return;
                         if (!preferenceBatch && !items.isEmpty()
                                 && (!continuityBatch || usableUpcomingCount() >= desiredRunway())) return;
                         streamCache.putAll(partial.streams);
@@ -2172,8 +2336,7 @@ public final class ChaosFeedView extends FrameLayout {
 
             if (followingBatch) {
                 if (items.isEmpty()) showFollowingStatus();
-                if (freshAdded > 0 || !orientationPending.isEmpty() || orientationAdmission.hasPending())
-                    requestContinuity();
+                requestContinuity();
                 return;
             }
             requestContinuity();
@@ -2504,6 +2667,7 @@ public final class ChaosFeedView extends FrameLayout {
             String mediaIdentity = candidateStream == null ? "" : ShitTokContentIdentity.media(candidateStream.mediaUrl);
             if (sessionIdentities.contains(identity) || (!mediaIdentity.isEmpty() && sessionIdentities.contains(mediaIdentity))) continue;
             if (!acceptUnique(item, hiddenUrls, sessionUrls)) continue;
+            if (queuePreference == ContentPreference.FOLLOWING) recordFollowingDistribution(item);
             items.add(item);
             sourceMixer.contributed(item);
             sessionIdentities.add(identity);
@@ -2552,16 +2716,34 @@ public final class ChaosFeedView extends FrameLayout {
     }
 
     private List<NativeContentItem> orderFollowing(List<NativeContentItem> verified) {
-        CreatorGallerySpec previous = items.isEmpty() ? null : followingCreators.get(items.get(items.size() - 1).url);
+        ArrayList<String> preceding = new ArrayList<>();
+        for (int i = Math.max(0, items.size() - 16); i < items.size(); i++) {
+            CreatorGallerySpec creator = followingCreators.get(items.get(i).url);
+            if (creator != null) preceding.add(creator.sessionKey);
+        }
         ArrayList<FollowingInventory.Candidate> clips = new ArrayList<>();
         for (NativeContentItem item : verified) {
             CreatorGallerySpec creator = followingCreators.get(item.url);
-            if (creator != null) clips.add(new FollowingInventory.Candidate(item, creator));
+            if (creator != null && !sessionUrls.contains(item.url)) clips.add(new FollowingInventory.Candidate(item, creator));
         }
         ArrayList<NativeContentItem> ordered = new ArrayList<>();
-        for (FollowingInventory.Candidate candidate : FollowingInventory.order(clips, previous == null ? "" : previous.sessionKey))
-            ordered.add(candidate.item);
+        for (FollowingInventory.Candidate candidate : FollowingInventory.order(clips, preceding,
+                item -> seenStore.seen(item.url, null))) ordered.add(candidate.item);
         return ordered;
+    }
+
+    private void recordFollowingDistribution(NativeContentItem item) {
+        CreatorGallerySpec creator = followingCreators.get(item.url);
+        if (creator == null) return;
+        followingEmittedCount++;
+        followingDistribution.merge(creator.sessionKey, 1, Integer::sum);
+        for (int i = items.size() - 1; i >= Math.max(0, items.size() - 5); i--) {
+            CreatorGallerySpec earlier = followingCreators.get(items.get(i).url);
+            if (earlier != null && earlier.sessionKey.equals(creator.sessionKey)) {
+                followingRepeatCount++;
+                break;
+            }
+        }
     }
 
     private boolean eligibleVideoAspect(float aspect) {
@@ -5873,7 +6055,26 @@ public final class ChaosFeedView extends FrameLayout {
                         if (boundPosition != selectedPosition) return;
                         syncLoading();
                         updateLiveAmbientSampling();
+                        long frameAt = android.os.SystemClock.elapsedRealtime();
+                        if (visibleFeedAt != 0L) {
+                            ShitTokPoolDiagnostics.timing((visibleFeedWasWarm ? "Warm " : "Cold ")
+                                    + queuePreference.label + " first frame", frameAt - visibleFeedAt);
+                            ShitTokPoolDiagnostics.record("feedVisibleFirstFrame",
+                                    "warm=" + visibleFeedWasWarm + " feed=" + queuePreference.value
+                                            + " ms=" + (frameAt - visibleFeedAt));
+                            visibleFeedAt = 0L;
+                        }
+                        if (listenerUrl.equals(timedSelectionUrl) && timedSelectionAt != 0L) {
+                            ShitTokPoolDiagnostics.timing("Vertical " + queuePreference.label + " first frame",
+                                    frameAt - timedSelectionAt);
+                            ShitTokPoolDiagnostics.record("verticalFirstFrame",
+                                    "feed=" + queuePreference.value + " ms=" + (frameAt - timedSelectionAt));
+                            timedSelectionAt = 0L;
+                        }
                         if (categoryTapAtMs != 0L) {
+                            ShitTokPoolDiagnostics.timing("Switch to " + queuePreference.label + " first frame",
+                                    frameAt - categoryTapAtMs);
+                            finishHorizontalCategorySlide();
                             ShitTokPoolDiagnostics.record("categoryFirstFrame",
                                     "elapsedMs=" + (android.os.SystemClock.elapsedRealtime() - categoryTapAtMs)
                                             + " bufferedMs=" + playbackOwner.selectedBufferedMs());
@@ -6333,7 +6534,8 @@ public final class ChaosFeedView extends FrameLayout {
 
         void applyMuteState() {
             syncMuteButtons();
-            playbackOwner.permission(active && hostResumed && !closed && !isPaging(), chaosMuted);
+            playbackOwner.permission(active && hostResumed && !closed && !isPaging()
+                    && !pendingCategoryActivation, chaosMuted);
             if (player != null && !ownsPlayback()) silencePlayer(player);
         }
 

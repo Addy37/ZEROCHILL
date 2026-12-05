@@ -86,6 +86,22 @@ public class ShitTokCategoryStripTest {
         assertEquals(View.GONE, refresh.getVisibility());
     }
 
+    @Test public void mixChevronUsesTheAccentAndFitsTheCompactScrollableHeader() {
+        AppearanceTheme.setAccent(activity, AppearanceTheme.Accent.PURPLE);
+        ShitTokCategoryStrip strip = new ShitTokCategoryStrip(activity);
+        strip.measure(View.MeasureSpec.makeMeasureSpec(dp(320), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(dp(48), View.MeasureSpec.EXACTLY));
+        strip.layout(0, 0, dp(320), dp(48));
+        android.widget.ImageView chevron = strip.findViewWithTag("shittok_your_mix");
+        assertEquals(AppearanceTheme.Accent.PURPLE.color,
+                chevron.getImageTintList().getDefaultColor());
+        assertEquals(dp(44), chevron.getWidth());
+        assertEquals(dp(42), chevron.getHeight());
+        assertTrue(strip.getChildAt(0).canScrollHorizontally(1));
+        assertTrue(strip.findViewWithTag("shittok_overlay_search").getRight()
+                <= strip.findViewWithTag("shittok_overlay_more").getLeft());
+    }
+
     private int dp(int value) {
         return Math.round(value * activity.getResources().getDisplayMetrics().density);
     }

@@ -8,6 +8,8 @@ import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Collections;
+import java.util.Random;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -15,12 +17,31 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ExecutorCompletionService;
+import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /** Demand-driven favorite creator pages and cached gallery inventory. One worker owns its cursors. */
 final class FollowingInventory {
     enum State { MORE, NO_FAVORITES, EMPTY, UNAVAILABLE, FAILED }
     private static final int BATCH_SIZE = 12;
-    private static final int CACHE_PER_CREATOR = 12;
+    private static final int CACHE_PER_CREATOR = 6;
+    private static final int CACHE_LOOKUPS = 12;
+    private static final int RESERVOIR = 60;
+    private static final int RECENT_CREATORS = 5;
+    private static final int PAGE_LANES = 2;
+    private static final int PAGES_PER_REFILL = 6;
+    private static final ThreadPoolExecutor PROVIDERS = new ThreadPoolExecutor(
+            PAGE_LANES, PAGE_LANES, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<>(4), task -> {
+                Thread thread = new Thread(task, "FollowingProvider");
+                thread.setDaemon(true);
+                return thread;
+            });
 
     static final class Candidate {
         final NativeContentItem item;
@@ -50,49 +71,153 @@ final class FollowingInventory {
     private final boolean refresh;
     private final PageLoader loader;
     private final ArrayDeque<Gallery> galleries = new ArrayDeque<>();
-    private final Set<String> offered = new HashSet<>();
+    private final Set<String> offered = new LinkedHashSet<>();
+    private final Random random;
+    private final Map<String, Long> creatorTurns = new LinkedHashMap<>();
+    private final ArrayDeque<String> recentCreators = new ArrayDeque<>();
+    private long turn;
     private final ArrayList<Candidate> ready = new ArrayList<>();
     private boolean initialized, hasFavorites, loadedPage, unavailable, failed;
-    private String lastCreator = "";
-
     FollowingInventory(Context context, boolean refresh) {
-        this(context, refresh, null);
+        this(context, refresh, null, new Random());
     }
 
     FollowingInventory(Context context, boolean refresh, PageLoader loader) {
+        this(context, refresh, loader, new Random());
+    }
+
+    FollowingInventory(Context context, boolean refresh, PageLoader loader, Random random) {
         this.context = context.getApplicationContext();
         this.refresh = refresh;
         this.loader = loader;
+        this.random = random;
     }
 
     Batch next(BooleanSupplier allowed) {
-        if (!initialized) initialize();
-        // A demand may read three local snapshots and fetch one remote page.
+        ArrayList<Candidate> delivered = new ArrayList<>();
+        State state = refill(allowed, () -> false, item -> false, delivered::addAll);
+        return new Batch(delivered, state);
+    }
+
+    /** The coordinator owns gallery rotation and completion order. Workers only fetch a reserved page. */
+    State refill(BooleanSupplier allowed, BooleanSupplier background,
+            Predicate<NativeContentItem> watched, Consumer<List<Candidate>> deliver) {
+        if (!initialized && allowed.getAsBoolean()) initialize();
+        if (!allowed.getAsBoolean()) return State.MORE;
         int visits = 0;
+        Set<String> identities = new HashSet<>();
         for (Gallery gallery : galleries) {
-            if (visits++ == 3 || !allowed.getAsBoolean()) break;
-            if (!refresh || gallery.profiles.isEmpty()) readCache(gallery);
-        }
-        int remaining = galleries.size();
-        while (remaining-- > 0 && allowed.getAsBoolean() && ready.size() < 4) {
-            Gallery gallery = galleries.removeFirst();
-            boolean requested = readPage(gallery);
+            if (!allowed.getAsBoolean() || visits == CACHE_LOOKUPS || ready.size() >= RESERVOIR) break;
+            if (gallery.cacheRead || refresh && !gallery.profiles.isEmpty()) continue;
             readCache(gallery);
-            if (!gallery.cacheRead || !gallery.profiles.isEmpty()) galleries.addLast(gallery);
-            if (requested) break;
+            visits++;
+        }
+        for (Candidate item : ready) identities.add(item.creator.sessionKey);
+        int delivered = 0;
+        if (!ready.isEmpty() && (!refresh || identities.size() > 1)) {
+            int limit = background.getAsBoolean() ? 3 : ready.size() >= BATCH_SIZE ? BATCH_SIZE : Math.max(1, identities.size());
+            delivered += emit(limit, watched, deliver);
+        }
+
+        if (delivered >= 3 && (background.getAsBoolean() || galleries.size() <= 1)) return State.MORE;
+        ExecutorCompletionService<PageResult> completions = new ExecutorCompletionService<>(PROVIDERS);
+        Map<Future<PageResult>, Gallery> pending = new LinkedHashMap<>();
+        Set<Gallery> tried = new HashSet<>();
+        int requests = 0;
+        while (!pending.isEmpty() || delivered < BATCH_SIZE && ready.size() < RESERVOIR) {
+            int lanes = background.getAsBoolean() ? 1 : PAGE_LANES;
+            int budget = background.getAsBoolean() ? 2 : PAGES_PER_REFILL;
+            while (allowed.getAsBoolean() && pending.size() < lanes && requests < budget
+                    && delivered < (background.getAsBoolean() ? 3 : BATCH_SIZE) && ready.size() < RESERVOIR) {
+                Gallery gallery = reserve(tried);
+                if (gallery == null) break;
+                ProfileCursor cursor = gallery.profiles.peekFirst();
+                try {
+                    Future<PageResult> future = completions.submit(() -> fetchPage(cursor));
+                    pending.put(future, gallery);
+                    requests++;
+                } catch (RejectedExecutionException busy) {
+                    galleries.addFirst(gallery);
+                    break;
+                }
+            }
+            if (pending.isEmpty()) break;
+            Future<PageResult> completed;
+            try {
+                completed = completions.take();
+                Gallery gallery = pending.remove(completed);
+                PageResult result = completed.get();
+                acceptPage(gallery, result);
+                readCache(gallery);
+                galleries.addLast(gallery);
+                // Publish a healthy peer immediately. Keep the rest in reserve until other
+                // creators have made progress through this acquisition round.
+                boolean newCreatorReady = ready.stream()
+                        .anyMatch(item -> !recentCreators.contains(item.creator.sessionKey));
+                if (allowed.getAsBoolean() && !ready.isEmpty()
+                        && (delivered == 0 || newCreatorReady || galleries.size() <= 1 && pending.isEmpty())
+                        && delivered < (background.getAsBoolean() ? 3 : BATCH_SIZE)) {
+                    int limit = (background.getAsBoolean() ? 3 : BATCH_SIZE) - delivered;
+                    delivered += emit(pending.isEmpty() && galleries.size() <= 1 ? limit : 1, watched, deliver);
+                }
+            } catch (InterruptedException cancelled) {
+                pending.forEach((future, gallery) -> { future.cancel(true); galleries.addLast(gallery); });
+                Thread.currentThread().interrupt();
+                break;
+            } catch (java.util.concurrent.ExecutionException failure) {
+                // fetchPage converts provider failures into a result. A programming error
+                // must still surface rather than spinning on the same cursor.
+                failed = true;
+            }
         }
         galleries.removeIf(gallery -> gallery.cacheRead && gallery.profiles.isEmpty());
+        int limit = (background.getAsBoolean() ? 3 : BATCH_SIZE) - delivered;
+        if (allowed.getAsBoolean() && limit > 0 && !ready.isEmpty()) {
+            Set<String> nextCreators = new HashSet<>();
+            for (Candidate item : ready) nextCreators.add(item.creator.sessionKey);
+            // A refill can advance to further creators before repeating this round's
+            // only productive gallery. A lone available creator still gets continuity.
+            emit(galleries.size() > 1 ? Math.min(limit, nextCreators.size()) : limit, watched, deliver);
+        }
+        if (!initialized || !galleries.isEmpty() || !ready.isEmpty()) return State.MORE;
+        if (!hasFavorites) return State.NO_FAVORITES;
+        if (failed) return State.FAILED;
+        return unavailable && !loadedPage ? State.UNAVAILABLE : State.EMPTY;
+    }
 
-        List<Candidate> ranked = order(ready, lastCreator);
-        // Let the next creator contribute before using up the first available creator's page.
-        int limit = galleries.isEmpty() ? BATCH_SIZE : 4;
-        ArrayList<Candidate> items = new ArrayList<>(ranked.subList(0, Math.min(limit, ranked.size())));
-        ready.removeAll(items);
-        if (!items.isEmpty()) lastCreator = items.get(items.size() - 1).creator.sessionKey;
-        if (!galleries.isEmpty() || !ready.isEmpty()) return new Batch(items, State.MORE);
-        if (!hasFavorites) return new Batch(items, State.NO_FAVORITES);
-        if (failed) return new Batch(items, State.FAILED);
-        return new Batch(items, unavailable && !loadedPage ? State.UNAVAILABLE : State.EMPTY);
+    private Gallery reserve(Set<Gallery> tried) {
+        java.util.Iterator<Gallery> iterator = galleries.iterator();
+        while (iterator.hasNext()) {
+            Gallery gallery = iterator.next();
+            if (!tried.add(gallery)) continue;
+            while (!gallery.profiles.isEmpty() && !available(gallery.profiles.peekFirst().source)) {
+                gallery.profiles.removeFirst();
+                unavailable = true;
+            }
+            JSONObject record = gallery.record == null ? null
+                    : GalleryIndexWorker.record(context, gallery.record.optString("key"));
+            if (record != null && GalleryIndexWorker.running(record)) {
+                gallery.profiles.clear();
+                unavailable = true;
+            }
+            if (gallery.profiles.isEmpty()) continue;
+            iterator.remove();
+            return gallery;
+        }
+        return null;
+    }
+
+    private int emit(int limit, Predicate<NativeContentItem> watched, Consumer<List<Candidate>> deliver) {
+        ArrayList<Candidate> batch = new ArrayList<>();
+        Predicate<NativeContentItem> isWatched = memoizeWatched(watched);
+        while (batch.size() < limit && !ready.isEmpty()) {
+            Candidate choice = pick(ready, recentCreators, creatorTurns, isWatched);
+            ready.remove(choice);
+            batch.add(choice);
+            remember(choice.creator.sessionKey, recentCreators, creatorTurns, ++turn);
+        }
+        if (!batch.isEmpty()) deliver.accept(batch);
+        return batch.size();
     }
 
     private void initialize() {
@@ -101,6 +226,7 @@ final class FollowingInventory {
         hasFavorites = !groups.isEmpty();
         if (!hasFavorites) return;
         List<JSONObject> records = GalleryIndexWorker.records(context);
+        Collections.shuffle(groups, random);
         for (CreatorCatalog.FavoriteGroup group : groups) {
             CreatorGallerySpec spec = CreatorGallerySpec.from(group);
             String key = GalleryIndexWorker.resolvedKey(spec.sessionKey, spec.profileHint,
@@ -116,9 +242,9 @@ final class FollowingInventory {
     }
 
     private void readCache(Gallery gallery) {
-        if (gallery.cacheRead || ready.size() >= 48) return;
+        if (gallery.cacheRead || ready.size() >= RESERVOIR) return;
         gallery.cacheRead = true;
-        int limit = Math.min(48, ready.size() + CACHE_PER_CREATOR);
+        int limit = Math.min(RESERVOIR, ready.size() + CACHE_PER_CREATOR);
         if (gallery.record != null) {
             String session = gallery.record.optString("session");
             BunkrGallerySessionStore.Snapshot cached = BunkrGallerySessionStore.restore(context, session);
@@ -134,50 +260,56 @@ final class FollowingInventory {
         }
     }
 
-    private boolean readPage(Gallery gallery) {
-        while (!gallery.profiles.isEmpty()) {
-            ProfileCursor cursor = gallery.profiles.removeFirst();
-            if (!available(cursor.source)) { unavailable = true; continue; }
-            JSONObject record = gallery.record == null ? null
-                    : GalleryIndexWorker.record(context, gallery.record.optString("key"));
-            if (record != null && GalleryIndexWorker.running(record)) {
-                // Smart Cache owns the active scan. Consume its published snapshot and let a
-                // later explicit refresh pick up its new inventory.
-                unavailable = true;
-                gallery.profiles.clear();
-                return false;
-            }
-            try {
-                List<NativeContentItem> items;
-                boolean more;
-                if ("pawchive".equals(cursor.source)) {
-                    PawchiveRepository.GalleryPage page = new PawchiveRepository().followingVideos(
-                            cursor.pawchive, (cursor.page - 1) * PawchiveRepository.PAGE_SIZE);
-                    items = page.items;
-                    more = page.hasMore;
-                } else {
-                    items = loader == null ? cursor.profile.fetchPage(context, cursor.page)
-                            : loader.load(cursor.profile, cursor.page);
-                    more = !items.isEmpty();
-                }
-                loadedPage = true;
-                int newRows = 0;
-                for (NativeContentItem item : items)
-                    if (item != null && cursor.rows.add(CreatorUpdateIdentity.key(cursor.source, item))) newRows++;
-                cursor.repeatedPages = newRows > 0 ? 0 : cursor.repeatedPages + 1;
-                cursor.photoPages = items.stream().anyMatch(item -> item != null && item.isVideo())
-                        ? 0 : cursor.photoPages + 1;
-                if (more && cursor.repeatedPages < 2 && cursor.photoPages < 3) {
-                    cursor.page++;
-                    gallery.profiles.addLast(cursor);
-                }
-                add(gallery, items, Integer.MAX_VALUE);
-            } catch (IOException | RuntimeException error) {
-                failed = true;
-            }
-            return true;
+    private static final class PageResult {
+        final List<NativeContentItem> items;
+        final boolean more, failed;
+
+        PageResult(List<NativeContentItem> items, boolean more, boolean failed) {
+            this.items = items;
+            this.more = more;
+            this.failed = failed;
         }
-        return false;
+    }
+
+    private PageResult fetchPage(ProfileCursor cursor) {
+        long started = android.os.SystemClock.elapsedRealtime();
+        PageResult result;
+        try {
+            if ("pawchive".equals(cursor.source)) {
+                PawchiveRepository.GalleryPage page = new PawchiveRepository().followingVideos(
+                        cursor.pawchive, (cursor.page - 1) * PawchiveRepository.PAGE_SIZE);
+                result = new PageResult(page.items, page.hasMore, false);
+            } else {
+                List<NativeContentItem> items = loader == null ? cursor.profile.fetchPage(context, cursor.page)
+                        : loader.load(cursor.profile, cursor.page);
+                result = new PageResult(items, !items.isEmpty(), false);
+            }
+        } catch (IOException | RuntimeException error) {
+            result = new PageResult(Collections.emptyList(), false, true);
+        }
+        long duration = android.os.SystemClock.elapsedRealtime() - started;
+        ShitTokPoolDiagnostics.timing("Following provider " + cursor.source, duration);
+        ShitTokPoolDiagnostics.record("followingProvider", "source=" + cursor.source
+                + " page=" + cursor.page + " rows=" + result.items.size() + " failed=" + result.failed
+                + " ms=" + duration);
+        return result;
+    }
+
+    private void acceptPage(Gallery gallery, PageResult result) {
+        ProfileCursor cursor = gallery.profiles.removeFirst();
+        if (!result.failed) loadedPage = true;
+        failed |= result.failed;
+        int newRows = 0;
+        for (NativeContentItem item : result.items)
+            if (item != null && cursor.rows.add(CreatorUpdateIdentity.key(cursor.source, item))) newRows++;
+        cursor.repeatedPages = newRows > 0 ? 0 : cursor.repeatedPages + 1;
+        cursor.photoPages = result.items.stream().anyMatch(item -> item != null && item.isVideo())
+                ? 0 : cursor.photoPages + 1;
+        if (result.more && cursor.repeatedPages < 2 && cursor.photoPages < 3) {
+            cursor.page++;
+            gallery.profiles.addLast(cursor);
+        }
+        add(gallery, result.items, Math.min(RESERVOIR, ready.size() + BATCH_SIZE));
     }
 
     private void add(Gallery gallery, List<NativeContentItem> items, int limit) {
@@ -193,6 +325,7 @@ final class FollowingInventory {
             offered.add(url);
             offered.add(post);
             if (!media.isEmpty()) offered.add(media);
+            while (offered.size() > 32768) offered.remove(offered.iterator().next());
             ready.add(new Candidate(item, gallery.spec));
         }
     }
@@ -205,26 +338,48 @@ final class FollowingInventory {
     }
 
     static List<Candidate> order(List<Candidate> items, String precedingCreator) {
-        Map<String, ArrayDeque<Candidate>> byCreator = new LinkedHashMap<>();
-        ArrayList<Candidate> sorted = new ArrayList<>(items);
-        sorted.sort(Comparator.comparingLong((Candidate candidate) -> candidate.item.publishedAtMillis).reversed());
-        for (Candidate candidate : sorted)
-            byCreator.computeIfAbsent(candidate.creator.sessionKey, ignored -> new ArrayDeque<>()).add(candidate);
-        ArrayList<Candidate> result = new ArrayList<>();
-        String previous = precedingCreator;
-        while (!byCreator.isEmpty()) {
-            String pick = null;
-            for (Map.Entry<String, ArrayDeque<Candidate>> entry : byCreator.entrySet()) {
-                if (byCreator.size() > 1 && entry.getKey().equals(previous)) continue;
-                if (pick == null || entry.getValue().peekFirst().item.publishedAtMillis
-                        > byCreator.get(pick).peekFirst().item.publishedAtMillis) pick = entry.getKey();
-            }
-            ArrayDeque<Candidate> queue = byCreator.get(pick);
-            result.add(queue.removeFirst());
-            if (queue.isEmpty()) byCreator.remove(pick);
-            previous = pick;
+        return order(items, precedingCreator.isEmpty() ? Collections.emptyList()
+                : Collections.singletonList(precedingCreator), item -> false);
+    }
+
+    static List<Candidate> order(List<Candidate> items, List<String> precedingCreators,
+            Predicate<NativeContentItem> watched) {
+        ArrayDeque<String> recent = new ArrayDeque<>();
+        Map<String, Long> turns = new LinkedHashMap<>();
+        long turn = 0;
+        for (String key : precedingCreators) remember(key, recent, turns, ++turn);
+        ArrayList<Candidate> remaining = new ArrayList<>(items);
+        ArrayList<Candidate> result = new ArrayList<>(items.size());
+        Predicate<NativeContentItem> isWatched = memoizeWatched(watched);
+        while (!remaining.isEmpty()) {
+            Candidate choice = pick(remaining, recent, turns, isWatched);
+            remaining.remove(choice);
+            result.add(choice);
+            remember(choice.creator.sessionKey, recent, turns, ++turn);
         }
         return result;
+    }
+
+    private static Predicate<NativeContentItem> memoizeWatched(Predicate<NativeContentItem> watched) {
+        Map<String, Boolean> status = new java.util.HashMap<>();
+        return item -> status.computeIfAbsent(item.url, ignored -> watched.test(item));
+    }
+
+    private static Candidate pick(List<Candidate> items, ArrayDeque<String> recent,
+            Map<String, Long> turns, Predicate<NativeContentItem> watched) {
+        // Least recently served wins across creators. Among equally eligible
+        // creators prefer unwatched and newer uploads, preserving provider order on ties.
+        return Collections.min(items, Comparator
+                .comparing((Candidate item) -> recent.contains(item.creator.sessionKey))
+                .thenComparingLong(item -> turns.getOrDefault(item.creator.sessionKey, 0L))
+                .thenComparing(item -> watched.test(item.item))
+                .thenComparingLong(item -> -item.item.publishedAtMillis));
+    }
+
+    private static void remember(String key, ArrayDeque<String> recent, Map<String, Long> turns, long turn) {
+        turns.put(key, turn);
+        recent.addLast(key);
+        if (recent.size() > RECENT_CREATORS) recent.removeFirst();
     }
 
     static String source(NativeContentItem item) {

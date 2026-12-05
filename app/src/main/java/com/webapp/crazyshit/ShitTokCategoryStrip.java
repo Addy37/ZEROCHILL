@@ -57,6 +57,7 @@ final class ShitTokCategoryStrip extends LinearLayout {
     private final EnumMap<Tab, View> indicators = new EnumMap<>(Tab.class);
     private final EnumMap<Tab, View> cells = new EnumMap<>(Tab.class);
     private final ImageView followingRefresh;
+    private ImageView mixControl;
     private final ImageView search, more;
     private Runnable selectionChanged;
     private Tab displayed;
@@ -102,7 +103,8 @@ final class ShitTokCategoryStrip extends LinearLayout {
             cell.setGravity(Gravity.CENTER);
             cell.setMinimumHeight(dp(46));
             cell.setMinimumWidth(dp(option.label.length() > 6 ? 68 : 48));
-            cell.setPadding(dp(6), 0, dp(6), 0);
+            int padding = option == Tab.CHAOS || option == Tab.FOLLOWING ? dp(4) : dp(6);
+            cell.setPadding(padding, 0, padding, 0);
             cell.setTag("shittok_category_cell_" + option.value);
             cell.setClickable(true);
             cell.setFocusable(true);
@@ -121,11 +123,12 @@ final class ShitTokCategoryStrip extends LinearLayout {
                 row.addView(title, new LinearLayout.LayoutParams(-2, dp(30)));
                 ImageView control = followingRefresh;
                 if (option == Tab.CHAOS) {
-                    control = action(context, R.drawable.ic_more_chevron, "Your Mix", "shittok_your_mix");
-                    control.setRotation(90f);
-                    control.setOnClickListener(v -> ShitTokMixSheet.show(getContext()));
+                    mixControl = action(context, R.drawable.ic_shittok_mix_chevron, "Your Mix", "shittok_your_mix");
+                    mixControl.setOnClickListener(v -> ShitTokMixSheet.show(getContext()));
+                    control = mixControl;
                 }
-                row.addView(control, new LinearLayout.LayoutParams(dp(34), dp(34)));
+                control.setPadding(dp(10), dp(10), dp(10), dp(10));
+                row.addView(control, new LinearLayout.LayoutParams(dp(44), dp(42)));
                 cell.addView(row);
             } else {
                 cell.addView(title, new LinearLayout.LayoutParams(-2, dp(30)));
@@ -157,7 +160,7 @@ final class ShitTokCategoryStrip extends LinearLayout {
         ImageView view = new ImageView(context);
         view.setImageResource(icon);
         view.setPadding(dp(context, 9), dp(context, 9), dp(context, 9), dp(context, 9));
-        view.setColorFilter(Color.WHITE);
+        view.setImageTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
         view.setContentDescription(description);
         view.setTag(tag);
         view.setClickable(true);
@@ -179,6 +182,8 @@ final class ShitTokCategoryStrip extends LinearLayout {
         if (displayed == current && displayedAccent == accent) return;
         displayed = current;
         displayedAccent = accent;
+        mixControl.setImageTintList(android.content.res.ColorStateList.valueOf(accent));
+        followingRefresh.setImageTintList(android.content.res.ColorStateList.valueOf(accent));
         followingRefresh.setVisibility(current == Tab.FOLLOWING ? View.VISIBLE : View.GONE);
         for (Tab option : Tab.values()) {
             boolean selected = option == current;

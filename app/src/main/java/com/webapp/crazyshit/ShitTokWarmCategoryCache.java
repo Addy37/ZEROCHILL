@@ -5,7 +5,7 @@ import java.util.*;
 /** Already-admitted future clips only; all exclusions are rechecked on restore. No disk writes. */
 final class ShitTokWarmCategoryCache {
     static final int MAX_PER_CATEGORY = 10;
-    static final long MAX_AGE_MS = 10 * 60_000L;
+    static final long MAX_AGE_MS = 60_000L;
     static final class Entry {
         final NativeContentItem item;
         final CrazyShitRepository.StreamInfo stream;
@@ -25,13 +25,20 @@ final class ShitTokWarmCategoryCache {
         ArrayList<Entry> entries = new ArrayList<>();
         for (NativeContentItem item : future) {
             CrazyShitRepository.StreamInfo stream = streams.get(item.url);
-            if (stream == null || !ShitTokOrientation.eligible(item.aspectRatioHint)) continue;
+            boolean eligible = ChaosFeedView.allowsLandscape(mode)
+                    ? ShitTokOrientation.immersiveEligible(item.aspectRatioHint)
+                    : ShitTokOrientation.eligible(item.aspectRatioHint);
+            if (stream == null || !eligible) continue;
             entries.add(new Entry(item, stream, now));
             if (entries.size() == MAX_PER_CATEGORY) break;
         }
         // An empty visit must not destroy an earlier still-warm category.
         if (!entries.isEmpty()) categories.put(sources.key(mode), entries);
     }
+    void remove(ShitTokSourceMode sources, ContentPreference mode) {
+        if (sources != null && mode != null) categories.remove(sources.key(mode));
+    }
+
     List<Entry> take(ContentPreference mode, long now) {
         return take(ShitTokSourceMode.ALL, mode, now);
     }

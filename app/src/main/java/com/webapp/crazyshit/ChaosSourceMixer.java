@@ -155,14 +155,31 @@ final class ChaosSourceMixer {
 
     private List<NativeContentItem> regularStarter(Context context, java.util.function.BooleanSupplier allowed)
             throws Exception {
-        if (!ChaosMix.CRAZYSHIT.enabled(context)) return Collections.emptyList();
-        List<NativeContentItem> cached = sourcePool.peekCached(BATCH_REGULAR);
-        if (!cached.isEmpty() || !allowed.getAsBoolean()) return cached;
-        List<NativeContentItem> items = source(BATCH_REGULAR, () -> loadRegularBatch(context, null, true));
-        if (!allowed.getAsBoolean() || !ChaosMix.CRAZYSHIT.enabled(context)) return Collections.emptyList();
-        sourcePool.putCached(BATCH_REGULAR, items);
-        if (!items.isEmpty()) starterPending = false;
-        return items;
+        int[] providers = { BATCH_REGULAR, BATCH_KAOTIC, BATCH_EFUKT, BATCH_SHIT_SHOW };
+        for (int provider : providers) {
+            if (!allowed.getAsBoolean()) return Collections.emptyList();
+            if (!chaosProvider(provider).enabled(context)) continue;
+            List<NativeContentItem> cached = new ArrayList<>(sourcePool.peekCached(provider));
+            cached.removeIf(item -> !ChaosMix.allows(context, item));
+            if (!cached.isEmpty()) return cached;
+        }
+        // ShitShow warming can require a live WebView, so leave its cold path
+        // to foreground demand. Other enabled lanes can provide a starter.
+        for (int provider : providers) {
+            if (!allowed.getAsBoolean() || provider == BATCH_SHIT_SHOW) break;
+            if (!chaosProvider(provider).enabled(context)) continue;
+            List<NativeContentItem> items = source(provider, () -> {
+                if (provider == BATCH_REGULAR) return loadRegularBatch(context, null, true);
+                if (provider == BATCH_KAOTIC) return loadKaoticBatch(context);
+                return loadEfuktBatch(context);
+            });
+            if (!allowed.getAsBoolean() || !chaosProvider(provider).enabled(context)) return Collections.emptyList();
+            if (items.isEmpty()) continue;
+            sourcePool.putCached(provider, items);
+            starterPending = false;
+            return items;
+        }
+        return Collections.emptyList();
     }
 
     private boolean preparingRegular() {
@@ -267,11 +284,13 @@ final class ChaosSourceMixer {
             providerTimings.put(source, "active");
             try {
                 List<NativeContentItem> items = sourceLoader == null ? loader.call() : sourceLoader.load(source);
-                providerTimings.put(source, "ms=" + (android.os.SystemClock.elapsedRealtime() - at) + ",candidates=" + items.size());
+                long duration = android.os.SystemClock.elapsedRealtime() - at;
+                providerTimings.put(source, "ms=" + duration + ",candidates=" + items.size());
                 return new SourceBatch(source, items);
             } finally {
                 providerTimings.computeIfPresent(source, (key, state) -> state.equals("active")
                         ? "ms=" + (android.os.SystemClock.elapsedRealtime() - at) + ",status=cancelledOrFailed" : state);
+                ShitTokPoolDiagnostics.timing("Chaos provider " + source, android.os.SystemClock.elapsedRealtime() - at);
                 activeFetches.decrementAndGet(); fetching.remove(source);
                 ShitTokPoolDiagnostics.record("provider", "source=" + source + " " + providerTimings.get(source));
             }
