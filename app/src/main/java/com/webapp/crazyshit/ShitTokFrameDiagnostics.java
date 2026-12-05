@@ -19,7 +19,8 @@ final class ShitTokFrameDiagnostics {
         frames.incrementAndGet(); dropped.addAndGet(lost);
         long duration = metrics.getMetric(FrameMetrics.TOTAL_DURATION);
         worstNs.accumulateAndGet(duration, Math::max);
-        if (duration > budgetNs) longFrames.incrementAndGet();
+        long deadline = android.os.Build.VERSION.SDK_INT >= 31 ? metrics.getMetric(FrameMetrics.DEADLINE) : 0L;
+        if (duration > (deadline > 0 ? deadline : budgetNs)) longFrames.incrementAndGet();
     };
     void start(Activity activity) {
         if (thread != null || !ShitTokPoolDiagnostics.isEnabled()) return;

@@ -1,6 +1,9 @@
-# ZEROCHILL 7.7.2
+# ZEROCHILL 8.0: The Gadzooks Update
 
-See how many times the ZEROCHILL community has watched a video.
+Make ShitTok yours with Your Mix and Following, smoother gallery transitions, and more reliable OnlyFap galleries.
 
-- See ZEROCHILL view counts on video pages and in ShitTok.
-- Signed-in playback adds one view per video per UTC day after five seconds on screen.
+- Choose the sources that appear in your Chaos feed with Your Mix.
+- Watch videos from your favorite creators in the new Following feed.
+- Switch feeds and open creator galleries with smoother interactive swipes.
+- Cached creator previews and video playback handoffs feel more continuous.
+- OnlyHaven galleries filter unrelated artwork and repeated media variants.

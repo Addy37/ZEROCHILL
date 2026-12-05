@@ -22,14 +22,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /** Polls current ZEROCHILL source feeds and GitHub while the matching alert type is enabled. */
 public final class ContentUpdateWorker extends Worker {
     private static final String APP_PREFS = "app_prefs";
     private static final String STATE_PREFS = "notification_state";
-    private static final Pattern NUMBER = Pattern.compile("\\d+");
 
     public ContentUpdateWorker(@NonNull Context context, @NonNull WorkerParameters params) {
         super(context, params);
@@ -145,17 +142,15 @@ public final class ContentUpdateWorker extends Worker {
             List<NotificationCoordinator.SourceAlert> alerts
     ) {
         try {
-            List<NativeContentItem> items = check.loader.load();
-            int itemCount = countFeedItems(items);
-            if (itemCount == 0) throw new Exception("No content found");
+            FavoriteCreatorUpdateScanner.Scan scan = check.loader.load();
+            int itemCount = scan.items.size();
+            if (itemCount == 0 && !"onlyhaven".equals(check.profile.source))
+                throw new Exception("No content found");
+            if (!scan.confirmed)
+                return new CheckResult(true, "No eligible content in scanned pages", false);
             boolean alreadyWatching = state.getBoolean("seen_initialized_" + check.profile.watchKey, false);
             NotificationCoordinator.SourceAlert alert =
-                    FavoriteCreatorUpdateScanner.detect(state, check.profile, items);
-            if (alert != null) {
-                alerts.addAll(UpdateInboxStore.record(context,
-                        java.util.Collections.singletonList(alert)));
-                FavoriteCreatorUpdateScanner.markSeen(state, check.profile, items);
-            }
+                    FavoriteCreatorUpdateScanner.recordUpdates(context, state, check.profile, scan, alerts);
             return new CheckResult(true, sourceStatus(alreadyWatching, itemCount, alert), false);
         } catch (Exception error) {
             return new CheckResult(false, friendlyError(error), error instanceof UpdateInboxStore.PersistenceException);
@@ -165,17 +160,6 @@ public final class ContentUpdateWorker extends Worker {
     private String status(Map<String, String> statuses, String key) {
         String value = statuses.get(key);
         return value == null ? "Not checked" : value;
-    }
-
-    private int countFeedItems(List<NativeContentItem> items) {
-        int count = 0;
-        if (items == null) return count;
-        for (NativeContentItem item : items) {
-            if (item != null && !item.isSection() && item.url != null && !item.url.trim().isEmpty()) {
-                count++;
-            }
-        }
-        return count;
     }
 
     private String sourceStatus(
@@ -205,7 +189,7 @@ public final class ContentUpdateWorker extends Worker {
     }
 
     private interface SourceLoader {
-        List<NativeContentItem> load() throws Exception;
+        FavoriteCreatorUpdateScanner.Scan load() throws Exception;
     }
 
     private static final class SourceCheck {
@@ -349,27 +333,7 @@ public final class ContentUpdateWorker extends Worker {
     }
 
     private int compareVersions(String left, String right) {
-        List<Integer> a = numbers(left);
-        List<Integer> b = numbers(right);
-        int count = Math.max(a.size(), b.size());
-        for (int i = 0; i < count; i++) {
-            int av = i < a.size() ? a.get(i) : 0;
-            int bv = i < b.size() ? b.get(i) : 0;
-            if (av != bv) return Integer.compare(av, bv);
-        }
-        return 0;
-    }
-
-    private List<Integer> numbers(String value) {
-        ArrayList<Integer> result = new ArrayList<>();
-        Matcher matcher = NUMBER.matcher(value == null ? "" : value);
-        while (matcher.find()) {
-            try {
-                result.add(Integer.parseInt(matcher.group()));
-            } catch (NumberFormatException ignored) {
-            }
-        }
-        return result;
+        return ReleaseVersionOrder.compare(left, right);
     }
 
     private static final class Release {

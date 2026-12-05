@@ -127,6 +127,7 @@ def main():
     parser.add_argument('--check-launcher', action='store_true')
     parser.add_argument('--disable-emulator-launcher', action='store_true')
     parser.add_argument('--smart-cache-fixture', action='store_true')
+    parser.add_argument('--shittok-beta-fixture', action='store_true')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     try:
@@ -196,6 +197,11 @@ def verify(args):
         fixtures['shared_prefs/whats_new_state.xml'] = prefs(
             acknowledged_version_code=args.earlier_code,
             first_install_time=0)
+    if args.shittok_beta_fixture:
+        app_preferences = ET.fromstring(fixtures['shared_prefs/app_prefs.xml'])
+        ET.SubElement(app_preferences, 'int', name='shittok_chaos_mix', value='9')
+        ET.SubElement(app_preferences, 'string', name='shittok_content_preference').text = 'following'
+        fixtures['shared_prefs/app_prefs.xml'] = ET.tostring(app_preferences, encoding='utf-8', xml_declaration=True)
     temporary = args.output / 'fixture'
     for relative, data in fixtures.items():
         temporary.write_bytes(data)
@@ -339,6 +345,7 @@ def verify(args):
         'first_install_preserved':True, 'uid_preserved':True,
         'seeded_saved_stores_and_download_preserved':True,
         'seeded_smart_cache_preserved':args.smart_cache_fixture,
+        'seeded_shittok_preferences_preserved':args.shittok_beta_fixture,
         'launcher_upgrade_popup_acknowledged':args.check_launcher,
         'offline_startup_and_navigation':True, 'android':shell('getprop','ro.build.version.release').strip(),
         'limitations':'Synthetic emulator data; no live playback/login or OEM crash reproduction.'}, indent=2))

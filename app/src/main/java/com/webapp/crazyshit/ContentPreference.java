@@ -12,7 +12,8 @@ enum ContentPreference {
     TRANS_MEN("trans_men", "Trans men", "⚧"),
     GROUPS("groups", "Groups", ""),
     PAWCHIVE("pawchive", "Pawchive", ""),
-    TRANS("trans", "Trans", "⚧");
+    TRANS("trans", "Trans", "⚧"),
+    FOLLOWING("following", "Following", "");
 
     private static final String PAWCHIVE_SELECTED = "onlyfap_pawchive_selected";
     static ContentPreference[] standardValues() {
@@ -58,7 +59,7 @@ enum ContentPreference {
         return ALL;
     }
     static synchronized boolean set(Context context, ContentPreference value) {
-        if (value == null || value == PAWCHIVE || value == TRANS || (value == get(context) && getOnlyFap(context) != PAWCHIVE)) return false;
+        if (value == null || value == PAWCHIVE || value == TRANS || value == FOLLOWING || (value == get(context) && getOnlyFap(context) != PAWCHIVE)) return false;
         SharedPreferences prefs = prefs(context);
         prefs.edit().putBoolean(PAWCHIVE_SELECTED, false).putString(KEY, value.value)
                 .putLong(REVISION, prefs.getLong(REVISION, 0L) + 1L).apply();

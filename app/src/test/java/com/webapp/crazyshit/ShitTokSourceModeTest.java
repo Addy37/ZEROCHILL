@@ -367,6 +367,21 @@ public class ShitTokSourceModeTest {
         }
     }
 
+    @Test public void returningToChaosNeverRestoresAClipFromADisabledSource() {
+        try (DeepFeed f = new DeepFeed()) {
+            NativeContentItem parked = f.items.get(10);
+            assertEquals(ChaosMix.KAOTIC, ChaosMix.provider(ShitTokAspectPriority.sourceKey(parked)));
+            ShitTokContentPreference.set(f.host.get(), ContentPreference.WOMEN);
+            ReflectionHelpers.callInstanceMethod(f.feed, "applyContentPreference");
+            assertTrue(ChaosMix.set(f.host.get(), ChaosMix.SHIT_SHOW.bit));
+            ShitTokContentPreference.set(f.host.get(), ContentPreference.ALL);
+            ReflectionHelpers.callInstanceMethod(f.feed, "applyContentPreference");
+            assertFalse(f.items.contains(parked));
+            assertFalse(f.items.stream().anyMatch(item ->
+                    ChaosMix.excludesAdmitted(f.host.get(), item)));
+        }
+    }
+
     @Test public void genderSwitchStoresDeepPositionAndRestoresFullOriginalPlaylist() {
         try (DeepFeed f = new DeepFeed()) {
             NativeContentItem current = f.items.get(10);

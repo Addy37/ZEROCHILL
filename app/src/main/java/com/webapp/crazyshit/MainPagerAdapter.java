@@ -200,6 +200,10 @@ public final class MainPagerAdapter extends RecyclerView.Adapter<MainPagerAdapte
         return "Home";
     }
 
+    void bindShitTokCategoryStrip(ShitTokCategoryStrip strip) {
+        chaosView.bindCategoryStrip(strip);
+    }
+
     public int viewMode(int position) {
         if (position == PAGE_CHAOS) return NativeFeedAdapter.VIEW_CARDS;
         Page page = pageAt(position);

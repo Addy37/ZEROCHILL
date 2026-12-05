@@ -52,6 +52,15 @@ elif version in ("7.7.1", "7.7.2"):
     bullets = [line for line in release.splitlines() if line.startswith("- ")]
     assert len(bullets) == bullet_count and all(len(line) <= 90 for line in bullets)
     assert bundled.splitlines() == [title, "", summary, "", *bullets]
+elif version == "8.0.0":
+    assert code == "8000000"
+    title = "# ZEROCHILL 8.0: The Gadzooks Update"
+    strings = {node.attrib["name"]: node.text for node in ET.parse(
+        "app/src/main/res/values/release_7_5_1.xml").getroot()}
+    assert summary == strings["whats_new_summary"] == "Make ShitTok yours with Your Mix and Following, smoother gallery transitions, and more reliable OnlyFap galleries."
+    bullets = [line for line in release.splitlines() if line.startswith("- ")]
+    assert len(bullets) == 5 and all(len(line) <= 90 for line in bullets)
+    assert bundled.splitlines() == [title, "", summary, "", *bullets]
 else:
     assert version == "7.5.1" and code == "7005100"
     title = "# ZEROCHILL 7.5.1"

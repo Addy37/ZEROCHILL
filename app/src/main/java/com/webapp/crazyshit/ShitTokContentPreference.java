@@ -22,6 +22,7 @@ final class ShitTokContentPreference {
             prefs.edit().putString(KEY, previous.value).commit();
             return previous;
         }
+        if (ContentPreference.FOLLOWING.value.equals(value)) return ContentPreference.FOLLOWING;
         for (ContentPreference option : ContentPreference.standardValues()) {
             if (option.value.equals(value)) return option;
         }

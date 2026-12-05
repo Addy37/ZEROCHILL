@@ -793,7 +793,8 @@ public final class UpdateInboxActivity extends Activity {
             Glide.with(holder.avatar).clear(holder.avatar);
             holder.avatar.setImageResource(R.drawable.ic_zerochill_devil);
             if (!CreatorNotificationNavigator.isRetired(entry.creatorItem)) {
-                loadImage(holder.avatar, item.imageUrl, mediaReferer(item), R.drawable.ic_zerochill_devil, false);
+                loadImage(holder.avatar, CreatorNotificationRows.artwork(entry.creatorItem),
+                            mediaReferer(item), R.drawable.ic_zerochill_devil, false);
             }
         }
 
@@ -907,7 +908,8 @@ public final class UpdateInboxActivity extends Activity {
                 Glide.with(holder.avatar).clear(holder.avatar);
                 holder.avatar.setImageResource(R.drawable.ic_zerochill_devil);
                 if (!CreatorNotificationNavigator.isRetired(entry.creatorItem)) {
-                    loadImage(holder.avatar, item.imageUrl, mediaReferer(item), R.drawable.ic_zerochill_devil, false);
+                    loadImage(holder.avatar, CreatorNotificationRows.artwork(entry.creatorItem),
+                            mediaReferer(item), R.drawable.ic_zerochill_devil, false);
                 }
             } else bindAvatar(holder.avatar, entry);
             bindThumbnail(holder, entry);
@@ -1171,10 +1173,11 @@ public final class UpdateInboxActivity extends Activity {
             java.util.ArrayList<String> stack = new java.util.ArrayList<>();
             java.util.ArrayList<String> referers = new java.util.ArrayList<>();
             if (UpdateInboxStore.CATEGORY_ONLYFAP.equals(entry.category)) {
+                java.util.HashSet<String> artwork = new java.util.HashSet<>();
                 for (UpdateInboxStore.CreatorItem child : entry.children) {
                     if (child == null || child.item == null || WikiFeetRepository.isRetiredItem(child.item)) continue;
-                    String childImage = child.item.imageUrl == null ? "" : child.item.imageUrl.trim();
-                    if (childImage.isEmpty()) continue;
+                    String childImage = CreatorNotificationRows.artwork(child).trim();
+                    if (childImage.isEmpty() || !artwork.add(CreatorUpdateIdentity.canonical(childImage))) continue;
                     stack.add(childImage);
                     referers.add(mediaReferer(child.item));
                     if (stack.size() == 3) break;

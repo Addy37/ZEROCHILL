@@ -2,6 +2,160 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 8.0.0 Beta 10 release readiness
+
+Continues owner-approved Beta 9 at `c4ab131ea78988314b077259d5182b261fb81d93`
+on draft PR #523. The workstream includes remote main
+`f9c464e11e25b9906b131ccca226358a7c1d24e5` and the stacked audit fixes
+from PR #524 at `d0d6b2d1615216b7a4b88740753cd2e664ddeb33`.
+
+Candidate `8.0.0-beta.10` / `7999011` uses the production package and signing
+identity. The workflow checks in-place upgrades from published 7.7.2
+and the exact signed Beta 9 archive (run `47556460208`, artifact
+`15948800773`). Stable `8.0.0` reserves Android code `8000000`.
+
+OnlyHaven consumers keep provider pagination even when a page has no eligible
+media. Following checks deferred creators again as cached inventory or index
+ownership changes. Account refresh uses a conditional write against the
+originating local session. The gallery return keeps the fitted-frame handoff
+and clears the frozen frame when the live render is delayed or interrupted.
+
+See [Beta 10 release checks](docs/ZEROCHILL_8_BETA_10.md) for the OnePlus
+procedure, EFukt triage and deferred audit findings. Live creator notifications
+and physical playback acceptance are pending.
+
+## ZEROCHILL 8.0.0 Beta 9 OnlyHaven content integrity
+
+Continues owner-approved Beta 8 at `8d5f7813fbee70c74c3e0e557fb40cf205477605`
+on draft PR #523. Candidate `8.0.0-beta.9` / `7999010` uses the existing
+production application ID and signing identity. The signed workflow verifies
+in-place upgrades from stable 7.7.2 and exact signed Beta 8
+(run `47553225427`, artifact `15946891942`).
+
+OnlyHaven uses post records for gallery admission and limits HTML recovery to
+creator-scoped post evidence when the API fails. Creator galleries repair
+known site assets and duplicate storage variants as their snapshots are restored.
+Creator update tracking reuses existing seen history and inbox read state.
+Physical-device verification of gallery and notification reports is pending.
+
+## ZEROCHILL 8.0.0 Beta 8 final motion corrections
+
+Continues signed Beta 7 `7fde7f196474f68a8319d4ea024dacc2b4c2744e` on
+draft PR #523, retaining the test-only follow-up. Candidate
+`8.0.0-beta.8` / `7999009` uses the production package and signer.
+The existing workflow verifies in-place upgrades from 7.7.2 and exact
+Beta 7 (run `47546324959`, artifact `15943856338`).
+
+The gallery return waits for a fitted live frame. Creator swipes decode
+bounded cached artwork before binding and share the initial tile and
+banner artwork with the destination. Physical-device validation is pending.
+
+## ZEROCHILL 8.0.0 Beta 7 motion continuity
+
+Continues approved `a45b6ab870463c3854a9743ff073ddc621387db4` on draft PR #523.
+Candidate `8.0.0-beta.7` / `7999008` uses the production package and signing
+identity. The signed workflow verifies upgrades from 7.7.2 and the exact
+signed Beta 6 APK (run `47540179499`, artifact `15941078973`).
+
+The ShitTok gallery swipe prepares one selected creator from the existing
+gallery index and snapshots, with bounded cache-only thumbnail binding.
+Entry and return reuse the actual gallery and feed frames. Category
+transitions share progress between video, labels, underline and action
+controls, and preserve the existing playback sessions and player budget.
+Physical acceptance, including OnePlus frame pacing, is pending.
+
+## ZEROCHILL 8.0.0 Beta 6 active header controls
+
+Continues owner-approved Beta 5 `4f64d3f9a4e72ff78501082f4e4e8bd8e1d4d9ce` on draft PR #523.
+Candidate `8.0.0-beta.6` / `7999007` preserves the production package
+and signer. Upgrade checks use published 7.7.2 and exact signed Beta 5
+(run `47536386529`, artifact `15939298504`, APK SHA-256
+`dd37683f0ea9ad2008c40310cb9a66d5e6fb2aef815a1820464e4915b7552147`).
+
+Only the selected tab shows its chevron or refresh control. Invisible
+slots retain the approved label geometry and cannot be tapped or focused.
+A 160ms fade and small upward entrance run after a committed tab change,
+respecting motion settings. Cancelled swipes retain the current control.
+No changes to playback, gesture routing, preferences, backend or source
+configuration. Validation pending.
+
+## ZEROCHILL 8.0.0 Beta 5 ShitTok header refinement
+
+Continues Beta 4 `2703bef5cda9d8ed778c1110867bb6f6eb9d6f4f` on draft PR #523.
+Candidate `8.0.0-beta.5` / `7999006` preserves the existing production
+package and signer. Upgrade checks use published 7.7.2 and signed Beta 4
+(run `47534214602`, artifact `15938657571`, APK SHA-256
+`24573321c49b0d0d7d2878e46785edd76dd030b39a35acc51c3788c2b86d29bc`).
+
+Refine the 17sp header with stronger selected type, muted inactive labels
+and chevrons, thinner artwork, a shorter underline closer to text, a
+readability gradient and color interpolation during existing category
+drags. Chevron rotation follows sheet visibility; refresh gets a brief
+tap animation. Motion settings are respected. No changes to feed or
+gesture logic, persisted settings, or backend. Validation pending.
+
+## ZEROCHILL 8.0.0 Beta 4 ShitTok sheet polish
+
+Continues owner-approved Beta 3 `470ec2f3df7e58c3c1e6f5e48b1fa87f824a1157` on draft PR #523.
+Candidate `8.0.0-beta.4` / `7999005` uses the existing production
+package and signer. Upgrade baselines are published 7.7.2 and the exact
+signed Beta 3 APK (run `47528570042`, artifact `15936193485`,
+APK SHA-256 `bdc529eb0b0a17421b35879e8d1be6676e7ba3328a76bd1ca6cf223e3271466e`).
+
+Rename the ShitTok Explore tab to OnlyFap, retaining the stored selection
+and original content categories. Both header chevrons use the same
+native bottom-sheet presentation. Your Mix retains immediate source
+switches; OnlyFap applies one category on Done. No changes to gestures,
+playback, source behavior, dedicated OnlyFap, or backend. Tests, signed
+candidate verification and physical acceptance are pending.
+
+## ZEROCHILL 8.0.0 Beta 3 ShitTok interactions
+
+Draft PR #523 continues the owner-approved Beta 2 head `9834f8ad` and includes
+the prepared header commit `34fdbd7a`. Candidate `8.0.0-beta.3` / `7999004`
+uses the production package and signing key. The signed workflow verifies
+in-place upgrades from published 7.7.2 and the exact signed Beta 2 candidate
+(Actions run `47519775002`, artifact `15932479403`).
+
+On the video surface, horizontal drags starting in the left 75% page between
+Explore, Following, and Chaos. The right-side zone keeps the creator gallery
+swipe. Vertical paging works across both zones. Category drags reuse retained
+frames and cached artwork while Beta 2's playback owner prepares the destination.
+Physical-device acceptance is required before the OnlyFap integrity work starts.
+
+## ZEROCHILL 8.0.0 Beta 2 ShitTok performance
+
+Draft PR #523 continues from signed Beta 1 candidate
+`80921da3c35284a5ece63e0da251e8b044446a60` on main baseline
+`f9c464e11e25b9906b131ccca226358a7c1d24e5`. The candidate is
+`8.0.0-beta.2` / `7999003` with the production package and signing key.
+The signed workflow checks upgrades from published 7.7.2 and the exact
+Beta 1 replacement candidate (Actions run `47465171998`, artifact
+`15909800036`). The Beta 1 upgrade fixture includes a nondefault Your Mix
+selection and the local Following tab preference.
+
+Following uses locally prepared inventory and bounded provider acquisition
+with creator rotation. ShitTok can prepare an inactive feed through its retained
+category and playback infrastructure. Physical-device performance and owner
+acceptance are pending.
+
+## ZEROCHILL 8.0.0 Beta 1 Your Mix and Following
+
+The beta starts from remote main `f9c464e11e25b9906b131ccca226358a7c1d24e5`.
+Candidate `8.0.0-beta.1+2` uses code `7999002`, above published `7.7.2`
+(`7007902`) and below the 8.0.0 stable version range. The candidate uses the
+production Android package and existing signing key. The branch-scoped Actions
+workflow records the exact build revision and verifies the signed APK and an
+in-place upgrade from v7.7.2.
+
+Your Mix saves an install-local Chaos source mask. Following uses the local
+Favorite Creators catalog, prepared gallery snapshots and foreground provider
+pages. Both run through ShitTok admission and playback. The beta requires no
+new backend, remote source configuration, account or data migration. Physical
+phone acceptance is pending. Build metadata `+2` distinguishes the replacement
+candidate from the initial `7999001` build, which lacked the in-feed Following
+refresh control.
+
 ## ZEROCHILL 7.7.2 native video views
 
 7.7.2 is a patch release from PR #521, based on published 7.7.1

@@ -234,12 +234,12 @@ public class NativeFeedBrowserActivity extends Activity {
     private FrameLayout shitTokTransitionHost;
     private View shitTokTransitionContent;
     private ImageView shitTokReturnSnapshot;
-    private View shitTokReturnHeaderMask;
     private ImageView creatorHandoffPreview;
     private float shitTokReturnDownX;
     private float shitTokReturnDownY;
     private boolean shitTokReturnTracking;
     private boolean shitTokReturnFinishing;
+    private android.view.VelocityTracker shitTokReturnVelocity;
 
     public static Intent create(Activity activity, String title, String baseUrl, boolean memeMode) {
         return create(activity, title, baseUrl, memeMode, SOURCE_CRAZYSHIT);
@@ -507,7 +507,13 @@ public class NativeFeedBrowserActivity extends Activity {
         }
         if (isCreatorGallery() && !creatorAvatarPickerMode) {
             String indexedSession = GalleryIndexWorker.activeSession(this, creatorGallerySessionKey);
-            if (!indexedSession.isEmpty()) bunkrGallerySessionId = indexedSession;
+            if (!indexedSession.isEmpty()) {
+                BunkrGallerySessionStore.Snapshot swipeSession = wantsShitTokReturn()
+                        && !bunkrGallerySessionId.isEmpty()
+                        ? BunkrGallerySessionStore.snapshot(bunkrGallerySessionId) : null;
+                if (!isMatchingCreatorSession(swipeSession) || swipeSession.items.isEmpty())
+                    bunkrGallerySessionId = indexedSession;
+            }
         }
         buildUi();
         if (isCreatorGallery()) BunkrGallerySessionStore.pin(bunkrGallerySessionId);
@@ -680,6 +686,8 @@ public class NativeFeedBrowserActivity extends Activity {
                     creatorGalleryCacheKey,
                     creatorAliases
             );
+            creatorProfile.seedSwipeBanner(ShitTokTransitionSnapshotStore.galleryArtwork(
+                    shitTokReturnTransition, bunkrGallerySessionId));
             creatorProfile.bindCompactFavorite(compactCreatorFavorite,compactCreatorAvatar);
             if(!creatorAvatarPickerMode){
                 creatorProfile.bindShare();
@@ -1124,7 +1132,6 @@ public class NativeFeedBrowserActivity extends Activity {
                 shitTokReturnSnapshot,
                 new FrameLayout.LayoutParams(-1, -1)
         );
-        installShitTokReturnHeaderMask();
 
         shitTokTransitionContent = content;
         shitTokTransitionContent.setElevation(dp(10));
@@ -1139,6 +1146,7 @@ public class NativeFeedBrowserActivity extends Activity {
             creatorHandoffPreview = new ImageView(this);
             creatorHandoffPreview.setScaleType(ImageView.ScaleType.FIT_XY);
             creatorHandoffPreview.setImageBitmap(galleryFrame);
+            creatorHandoffPreview.setElevation(dp(11));
             creatorHandoffPreview.setImportantForAccessibility(
                     View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             shitTokTransitionHost.addView(creatorHandoffPreview,
@@ -1159,6 +1167,12 @@ public class NativeFeedBrowserActivity extends Activity {
                             if (creatorGalleryFirstFrameReady()) {
                                 shitTokTransitionHost.getViewTreeObserver()
                                         .removeOnPreDrawListener(this);
+                                if (ZeroChillMotion.animationsEnabled(NativeFeedBrowserActivity.this)) {
+                                    creatorHandoffPreview.animate().alpha(0f).setDuration(100L)
+                                            .withEndAction(NativeFeedBrowserActivity.this::clearCreatorHandoffPreview)
+                                            .start();
+                                    return true;
+                                }
                                 clearCreatorHandoffPreview();
                                 return false;
                             }
@@ -1168,55 +1182,13 @@ public class NativeFeedBrowserActivity extends Activity {
         }
     }
 
-    private void installShitTokReturnHeaderMask() {
-        if (shitTokTransitionHost == null || shitTokReturnHeaderMask != null) return;
-
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(18), 0, dp(12), 0);
-        bar.setBackgroundColor(ZeroChillUi.background(this));
-        bar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        bar.setClickable(false);
-        bar.setFocusable(false);
-
-        TextView titleView = new TextView(this);
-        ZeroChillUi.styleTitle(titleView);
-        titleView.setTextSize(28f);
-        titleView.setSingleLine(true);
-        titleView.setText(ZeroChillUi.sectionTitle(this, "ShitTok", 4, 7));
-        bar.addView(titleView, new LinearLayout.LayoutParams(0, -2, 1f));
-
-        ImageView search = new ImageView(this);
-        search.setImageResource(R.drawable.ic_nav_search);
-        search.setPadding(dp(10), dp(10), dp(10), dp(10));
-        search.setColorFilter(Color.WHITE);
-        search.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        bar.addView(search, new LinearLayout.LayoutParams(dp(44), dp(48)));
-
-        ImageView more = new ImageView(this);
-        more.setImageResource(R.drawable.ic_more_overflow);
-        more.setPadding(dp(10), dp(10), dp(10), dp(10));
-        more.setColorFilter(Color.WHITE);
-        more.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        LinearLayout.LayoutParams moreParams =
-                new LinearLayout.LayoutParams(dp(44), dp(48));
-        moreParams.setMarginStart(dp(2));
-        bar.addView(more, moreParams);
-
-        shitTokReturnHeaderMask = bar;
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
-                -1,
-                ZeroChillUi.dimension(this, R.dimen.zc_top_bar_height),
-                Gravity.TOP
-        );
-        shitTokTransitionHost.addView(bar, params);
-    }
-
     private void clearCreatorHandoffPreview() {
         if (creatorHandoffPreview == null) return;
-        shitTokTransitionHost.removeView(creatorHandoffPreview);
+        ImageView cover = creatorHandoffPreview;
         creatorHandoffPreview = null;
+        cover.animate().withEndAction(null).cancel();
+        cover.setImageDrawable(null);
+        shitTokTransitionHost.removeView(cover);
     }
 
     private boolean creatorGalleryFirstFrameReady() {
@@ -1230,12 +1202,15 @@ public class NativeFeedBrowserActivity extends Activity {
         if (first == null || galleryAdapter == null || first.getWidth() == 0) return false;
         if (galleryAdapter.size() == 0) return !loading;
         if (first.getChildCount() == 0) return false;
-        View tile = first.getChildAt(0);
-        if (!(tile instanceof ViewGroup)) return true;
-        View image = ((ViewGroup) tile).getChildAt(0);
-        return image instanceof ImageView
-                && ((ImageView) image).getDrawable() != null
-                && !(((ImageView) image).getDrawable() instanceof ColorDrawable);
+        // A partially prepared gallery can have real artwork after a missing first tile.
+        for (int i = 0; i < first.getChildCount(); i++) {
+            View tile = first.getChildAt(i);
+            if (!(tile instanceof ViewGroup)) continue;
+            View image = ((ViewGroup) tile).getChildAt(0);
+            if (image instanceof ImageView && ((ImageView) image).getDrawable() != null
+                    && !(((ImageView) image).getDrawable() instanceof ColorDrawable)) return true;
+        }
+        return false;
     }
 
     private void refreshShitTokReturnSnapshot(int attempt) {
@@ -1266,6 +1241,7 @@ public class NativeFeedBrowserActivity extends Activity {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
+        if (shitTokReturnFinishing) return true;
         if (event != null && event.getActionMasked() == MotionEvent.ACTION_DOWN
                 && creatorHandoffPreview != null) {
             clearCreatorHandoffPreview();
@@ -1282,7 +1258,9 @@ public class NativeFeedBrowserActivity extends Activity {
 
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
-            shitTokReturnDownX = event.getX();
+            recycleShitTokReturnVelocity();
+            shitTokTransitionContent.animate().withEndAction(null).cancel();
+            shitTokReturnDownX = event.getX() - shitTokTransitionContent.getTranslationX();
             shitTokReturnDownY = event.getY();
             shitTokReturnTracking = false;
             return super.dispatchTouchEvent(event);
@@ -1299,6 +1277,7 @@ public class NativeFeedBrowserActivity extends Activity {
         if (action == MotionEvent.ACTION_MOVE && !shitTokReturnTracking) {
             if (dx > dp(12) && Math.abs(dx) > Math.abs(dy) * 1.15f) {
                 shitTokReturnTracking = true;
+                shitTokReturnVelocity = android.view.VelocityTracker.obtain();
                 MotionEvent cancel = MotionEvent.obtain(event);
                 cancel.setAction(MotionEvent.ACTION_CANCEL);
                 super.dispatchTouchEvent(cancel);
@@ -1311,7 +1290,7 @@ public class NativeFeedBrowserActivity extends Activity {
         }
 
         if (shitTokReturnTracking && action == MotionEvent.ACTION_MOVE) {
-            shitTokTransitionContent.animate().cancel();
+            shitTokReturnVelocity.addMovement(event);
             shitTokTransitionContent.setTranslationX(
                     shitTokReturnTranslation(dx, shitTokTransitionContent.getWidth())
             );
@@ -1325,11 +1304,12 @@ public class NativeFeedBrowserActivity extends Activity {
             boolean finish = action == MotionEvent.ACTION_UP
                     && shouldCommitShitTokReturn(dx, dy, threshold);
             shitTokReturnTracking = false;
-            if (finish) {
-                finishShitTokReturnGesture(width);
-            } else {
-                cancelShitTokReturnGesture();
-            }
+            shitTokReturnVelocity.addMovement(event);
+            shitTokReturnVelocity.computeCurrentVelocity(1_000);
+            float velocity = shitTokReturnVelocity.getXVelocity();
+            recycleShitTokReturnVelocity();
+            if (finish) finishShitTokReturnGesture(width, velocity);
+            else cancelShitTokReturnGesture(-velocity);
             return true;
         }
 
@@ -1369,17 +1349,31 @@ public class NativeFeedBrowserActivity extends Activity {
     }
 
     private void cancelShitTokReturnGesture() {
+        cancelShitTokReturnGesture(0f);
+    }
+
+    private void recycleShitTokReturnVelocity() {
+        if (shitTokReturnVelocity == null) return;
+        shitTokReturnVelocity.recycle();
+        shitTokReturnVelocity = null;
+    }
+
+    private void cancelShitTokReturnGesture(float velocity) {
         if (shitTokTransitionContent == null) return;
         shitTokReturnTracking = false;
-        shitTokTransitionContent.animate().cancel();
+        recycleShitTokReturnVelocity();
+        long duration = ShitTokHorizontalSwipe.settleDuration(shitTokTransitionContent.getTranslationX(),
+                velocity, getResources().getDisplayMetrics().density);
+        shitTokTransitionContent.animate().withEndAction(null).cancel();
         shitTokTransitionContent.animate()
                 .translationX(0f)
-                .setDuration(ZeroChillMotion.QUICK_MS)
+                .setDuration(ZeroChillMotion.duration(this, duration))
+                .setInterpolator(ZeroChillMotion.EASE_OUT)
                 .withEndAction(this::restoreShitTokReturnInput)
                 .start();
     }
 
-    private void finishShitTokReturnGesture(float width) {
+    private void finishShitTokReturnGesture(float width, float velocity) {
         if (shitTokTransitionContent == null) {
             finishToShitTok();
             return;
@@ -1389,11 +1383,13 @@ public class NativeFeedBrowserActivity extends Activity {
                 0f,
                 Math.min(1f, shitTokTransitionContent.getTranslationX() / width)
         );
-        long duration = Math.max(80L, Math.min(170L, Math.round((1f - progress) * 170f)));
+        long duration = ShitTokHorizontalSwipe.settleDuration((1f - progress) * width, velocity,
+                getResources().getDisplayMetrics().density);
         shitTokTransitionContent.animate().cancel();
         shitTokTransitionContent.animate()
                 .translationX(width)
-                .setDuration(duration)
+                .setDuration(ZeroChillMotion.duration(this, duration))
+                .setInterpolator(ZeroChillMotion.EASE_OUT)
                 .withEndAction(this::finishToShitTok)
                 .start();
     }
@@ -1405,6 +1401,13 @@ public class NativeFeedBrowserActivity extends Activity {
 
     private void finishToShitTok() {
         if (isFinishing()) return;
+        if (!shitTokReturnFinishing && shitTokTransitionContent != null && shitTokReturnSnapshot != null
+                && shitTokReturnSnapshot.getDrawable() != null
+                && ZeroChillMotion.animationsEnabled(this)) {
+            clearCreatorHandoffPreview();
+            finishShitTokReturnGesture(Math.max(1, shitTokTransitionContent.getWidth()), 0f);
+            return;
+        }
         if (CreatorGalleryTransition.isScoped(getIntent())) {
             if (creatorGalleryReveal != null && creatorGalleryReveal.close(() -> {
                 finish();
@@ -1504,6 +1507,11 @@ public class NativeFeedBrowserActivity extends Activity {
         creatorGalleryColumns = savedCreatorGalleryColumnCount();
         for (int index = 0; index < CREATOR_TAB_COUNT; index++) {
             creatorTabAdapters[index] = createBunkrGalleryAdapter(true);
+            if (index == CREATOR_TAB_ALL) {
+                ShitTokCreatorGalleryPreloader.Preview prepared = ShitTokTransitionSnapshotStore.galleryArtwork(
+                        shitTokReturnTransition, bunkrGallerySessionId);
+                if (prepared != null) creatorTabAdapters[index].setHandoffArtwork(prepared.artwork);
+            }
         }
         bunkrGalleryAdapter = creatorTabAdapters[CREATOR_TAB_ALL];
 
@@ -3834,6 +3842,7 @@ public class NativeFeedBrowserActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        recycleShitTokReturnVelocity();
         galleryThumbnailUi.removeCallbacks(indexTick);
         galleryThumbnailUi.removeCallbacks(flushImageOmissions);
         pendingImageOmissions.clear();

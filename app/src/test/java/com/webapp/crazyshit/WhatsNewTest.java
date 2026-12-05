@@ -166,11 +166,14 @@ public class WhatsNewTest {
         WhatsNewDialog fragment = (WhatsNewDialog) activity.getFragmentManager().findFragmentByTag(WhatsNewDialog.TAG);
         java.util.List<String> notes = WhatsNewDialog.notes(activity, "7.0-test");
         assertEquals(java.util.Arrays.asList(
-                "See ZEROCHILL view counts on video pages and in ShitTok.",
-                "Signed-in playback adds one view per video per UTC day after five seconds on screen."
+                "Choose the sources that appear in your Chaos feed with Your Mix.",
+                "Watch videos from your favorite creators in the new Following feed.",
+                "Switch feeds and open creator galleries with smoother interactive swipes.",
+                "Cached creator previews and video playback handoffs feel more continuous.",
+                "OnlyHaven galleries filter unrelated artwork and repeated media variants."
         ), notes);
-        assertEquals("See how many times the ZEROCHILL community has watched a video.",
-                WhatsNewDialog.summary(activity, "7.7.2"));
+        assertEquals("Make ShitTok yours with Your Mix and Following, smoother gallery transitions, and more reliable OnlyFap galleries.",
+                WhatsNewDialog.summary(activity, "8.0.0"));
         assertNotNull(find(fragment.getDialog().getWindow().getDecorView(),
                 WhatsNewDialog.summary(activity, BuildConfig.VERSION_NAME)));
         assertEquals(notes, WhatsNewDialog.notes(activity, "6.0.1-dev"));

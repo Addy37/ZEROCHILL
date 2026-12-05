@@ -156,7 +156,7 @@ public class HeaderProfileAvatarTest {
         view.close();
     }
 
-    @Test public void retiredSelectorStaysHiddenAndFiveFeedStripSurvivesAccountChanges() {
+    @Test public void retiredSelectorStaysHiddenAndThreeTabStripSurvivesAccountChanges() {
         NativeMainActivity main = Robolectric.buildActivity(NativeMainActivity.class).get();
         AccountProfileCache.record(main, state("a", ""));
         LinearLayout bar = ReflectionHelpers.callInstanceMethod(main, "buildTopBar");
@@ -178,10 +178,10 @@ public class HeaderProfileAvatarTest {
             layoutHeader(bar, width);
             assertEquals(View.VISIBLE, avatar.getVisibility());
             assertEquals(View.GONE, selector.getVisibility());
-            for (ShitTokCategoryStrip.Tab tab : ShitTokCategoryStrip.Tab.values())
-                assertNotNull(strip.findViewWithTag("shittok_category_" + tab.value));
+            for (String tab : new String[]{"explore", "following", "chaos"})
+                assertNotNull(strip.findViewWithTag("shittok_category_" + tab));
         }
-        strip.findViewWithTag("shittok_category_cell_guys").performClick();
+        strip.selectExplore(ShitTokCategoryStrip.Tab.GUYS);
         assertEquals(ShitTokCategoryStrip.Tab.GUYS, ShitTokCategoryStrip.Tab.selected(main));
         avatar.close();
     }
