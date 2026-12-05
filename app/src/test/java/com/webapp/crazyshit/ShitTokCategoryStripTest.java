@@ -25,11 +25,13 @@ public class ShitTokCategoryStripTest {
         ContentPreference.prefs(activity).edit().clear().commit();
     }
 
-    @Test public void showsFiveOverlayTabsAndFixedSearchMoreActions() {
+    @Test public void showsFollowingAfterChaosAndFixedSearchMoreActions() {
         ShitTokCategoryStrip strip = new ShitTokCategoryStrip(activity);
         HorizontalScrollView scroll = (HorizontalScrollView) strip.getChildAt(0);
         LinearLayout row = (LinearLayout) scroll.getChildAt(0);
-        assertEquals(5, row.getChildCount());
+        assertEquals(6, row.getChildCount());
+        assertEquals("shittok_category_cell_chaos", row.getChildAt(0).getTag());
+        assertEquals("shittok_category_cell_following", row.getChildAt(1).getTag());
         assertTrue("Compact layouts should center tabs when they fit", scroll.isFillViewport());
         assertEquals(android.view.Gravity.CENTER, row.getGravity());
         assertTrue(strip.getPaddingLeft() >= dp(8));
@@ -57,6 +59,16 @@ public class ShitTokCategoryStripTest {
         assertTrue(ChaosMix.set(recreated, ChaosMix.DEFAULT));
         for (ChaosMix source : ChaosMix.values()) assertTrue(source.selected(ChaosMix.get(activity)));
         assertNotNull(new ShitTokCategoryStrip(activity).findViewWithTag("shittok_your_mix"));
+    }
+
+    @Test public void followingSelectionIsLocalToShitTok() {
+        ContentPreference.set(activity, ContentPreference.WOMEN);
+        ShitTokCategoryStrip strip = new ShitTokCategoryStrip(activity);
+        strip.findViewWithTag("shittok_category_cell_following").performClick();
+        assertEquals(ShitTokCategoryStrip.Tab.FOLLOWING, ShitTokCategoryStrip.Tab.selected(activity));
+        assertEquals(ContentPreference.WOMEN, ContentPreference.getOnlyFap(activity));
+        strip.findViewWithTag("shittok_category_cell_chaos").performClick();
+        assertEquals(ShitTokCategoryStrip.Tab.CHAOS, ShitTokCategoryStrip.Tab.selected(activity));
     }
 
     private int dp(int value) {

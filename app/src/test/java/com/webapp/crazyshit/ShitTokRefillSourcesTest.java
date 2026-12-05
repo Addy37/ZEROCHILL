@@ -77,6 +77,43 @@ public class ShitTokRefillSourcesTest {
         } finally { mixer.stopPreference(); }
     }
 
+    @Test public void mixExcludesCachedAndInFlightSourcesWhileKeepingDedicatedInventory() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1), finished = new CountDownLatch(1);
+        Set<Integer> requested = ConcurrentHashMap.newKeySet();
+        NativeContentItem stale = ShitTokContinuityTest.item("stale-kaotic");
+        NativeContentItem cachedShow = new NativeContentItem("media", "cached show",
+                "https://crazyshit.com/shitshow/cached", "", "", "Shit Show", "");
+        ChaosSourceMixer mixer = new ChaosSourceMixer(new CrazyShitRepository(), new Random(7), source -> {
+            requested.add(source);
+            if (source != 3) return Collections.emptyList();
+            entered.countDown();
+            while (release.getCount() != 0) {
+                try { release.await(); } catch (InterruptedException ignored) {}
+            }
+            finished.countDown();
+            return Collections.singletonList(stale);
+        });
+        try {
+            ChaosMix.set(app, ChaosMix.KAOTIC.bit);
+            mixer.recoverSources(app);
+            assertTrue(entered.await(2, TimeUnit.SECONDS));
+            assertEquals(Collections.singleton(3), requested);
+            ShitTokSourcePool pool = ReflectionHelpers.getField(mixer, "sourcePool");
+            pool.putCached(4, Collections.singletonList(cachedShow));
+            ChaosMix.set(app, ChaosMix.CRAZYSHIT.bit);
+            mixer.mixChanged(app);
+            release.countDown();
+            assertTrue(finished.await(2, TimeUnit.SECONDS));
+            assertTrue(mixer.takeReadyCandidates().isEmpty());
+            assertEquals(Collections.singletonList(cachedShow), pool.takeCached(4, 1));
+            assertTrue(pool.peekCached(3).isEmpty());
+        } finally {
+            release.countDown();
+            mixer.stopPreference();
+        }
+    }
+
     @Test public void shitShowResolverCanReuseLiveHostFromApplicationContext() {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         ShitShowPlayableResolver.rememberHost(activity);

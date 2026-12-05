@@ -19,6 +19,7 @@ import java.util.EnumMap;
 final class ShitTokCategoryStrip extends LinearLayout {
     enum Tab {
         CHAOS("chaos", "Chaos", ContentPreference.ALL),
+        FOLLOWING("following", "Following", ContentPreference.FOLLOWING),
         LADIES("ladies", "Straight", ContentPreference.WOMEN),
         GUYS("guys", "Gay", ContentPreference.MEN),
         TRANS("trans", "Trans", ContentPreference.TRANS_WOMEN),
@@ -33,6 +34,7 @@ final class ShitTokCategoryStrip extends LinearLayout {
         }
         static Tab selected(Context context) {
             ContentPreference current = ShitTokContentPreference.get(context);
+            if (current == ContentPreference.FOLLOWING) return FOLLOWING;
             if (current == ContentPreference.WOMEN) return LADIES;
             if (current == ContentPreference.MEN) return GUYS;
             if (current == ContentPreference.TRANS_MEN ||
@@ -67,7 +69,7 @@ final class ShitTokCategoryStrip extends LinearLayout {
         setClipChildren(false);
         setClipToPadding(false);
         setContentDescription("ShitTok content feeds");
-        // Normalize older test-build selections to the new five-feed model.
+        // Normalize the retired source selector.
         // OnlyFap's own saved gender preference remains untouched.
         ShitTokSourceMode.set(context, ShitTokSourceMode.ALL);
         if (ShitTokContentPreference.get(context) == ContentPreference.TRANS_MEN)

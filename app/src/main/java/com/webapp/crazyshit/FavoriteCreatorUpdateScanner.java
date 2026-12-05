@@ -22,51 +22,61 @@ final class FavoriteCreatorUpdateScanner {
         final String name;
         final NativeContentItem item;
         final String watchKey;
+        private FapelloRepository.Model model;
+        private String album;
         Profile(String source, NativeContentItem item) {
             this.source = source;
             this.item = item;
             name = item.title.isEmpty() ? item.searchQuery : item.title;
             watchKey = "favorite_posts_v2:" + source + ":" + CreatorFavoriteStore.key(item);
         }
-        List<NativeContentItem> fetch(Context context) throws IOException {
-            List<NativeContentItem> result;
+        List<NativeContentItem> fetchPage(Context context, int page) throws IOException {
+            return fetchPage(context, page, true);
+        }
+
+        private List<NativeContentItem> fetchPage(Context context, int page, boolean galleryCache) throws IOException {
             if ("fapello".equals(source)) {
                 FapelloRepository repository = new FapelloRepository();
-                FapelloRepository.Model model = null;
-                if (FapelloRepository.isModelUrl(item.url)) model = new FapelloRepository.Model(name, item.url, item.imageUrl);
-                else for (FapelloRepository.Model candidate : repository.searchConfirmedModels(context, name, 2)) {
+                if (model == null && FapelloRepository.isModelUrl(item.url))
+                    model = new FapelloRepository.Model(name, item.url, item.imageUrl);
+                if (model == null) for (FapelloRepository.Model candidate : repository.searchConfirmedModels(context, name, 2)) {
                     if (CreatorNameMatcher.normalized(name).equals(CreatorNameMatcher.normalized(candidate.name))
                             || CreatorIdentity.sameReviewedIdentity(name, candidate.name)) { model = candidate; break; }
                 }
                 if (model == null) throw new IOException("Favorite creator profile not found");
-                result = repository.fetchModelMedia(context, model, 1);
-            } else if ("onlyhaven".equals(source)) {
+                return galleryCache ? repository.fetchGalleryModelMediaPage(context, model, page).items
+                        : repository.fetchModelMedia(context, model, page);
+            }
+            if ("onlyhaven".equals(source)) {
                 Matcher profile = RemoteSourceConfigManager.snapshot().onlyHaven.creatorUrlPattern.matcher(item.url);
                 if (!profile.find() || profile.groupCount() < 2) throw new IOException("Invalid OnlyHaven creator profile");
-                result = new OnlyHavenRepository().fetchCreatorMedia(context, new OnlyHavenRepository.Creator(
-                        profile.group(1), profile.group(2), name, item.url, item.imageUrl), 1, MAX_MEDIA_PER_PROFILE);
-            } else if ("bunkr".equals(source)) {
+                return new OnlyHavenRepository().fetchCreatorMedia(context, new OnlyHavenRepository.Creator(
+                        profile.group(1), profile.group(2), name, item.url, item.imageUrl), page, MAX_MEDIA_PER_PROFILE);
+            }
+            if ("bunkr".equals(source)) {
                 BunkrRepository repository = new BunkrRepository();
-                String album = item.url;
-                if (!BunkrRepository.isAlbumUrl(album)) {
-                    album = "";
-                    for (NativeContentItem candidate : repository.searchAlbums(context, name, 1)) {
-                        String creator = NotificationCoordinator.onlyFapCreatorName(
-                                new NotificationCoordinator.ExperienceItem("bunkr", candidate));
-                        if (CreatorNameMatcher.normalized(name).equals(CreatorNameMatcher.normalized(creator))) {
-                            album = candidate.url; break;
-                        }
+                if (album == null && BunkrRepository.isAlbumUrl(item.url)) album = item.url;
+                if (album == null) for (NativeContentItem candidate : repository.searchAlbums(context, name, 1)) {
+                    String creator = NotificationCoordinator.onlyFapCreatorName(
+                            new NotificationCoordinator.ExperienceItem("bunkr", candidate));
+                    if (CreatorNameMatcher.normalized(name).equals(CreatorNameMatcher.normalized(creator))) {
+                        album = candidate.url;
+                        break;
                     }
                 }
-                if (album.isEmpty()) throw new IOException("Favorite creator album not found");
-                result = repository.fetchAlbum(context, album, 1);
-            } else if ("wikifeetx".equals(source)) {
-                result = new WikiFeetRepository().fetchCreatorMedia(context,
-                        new WikiFeetRepository.Creator(WikiFeetRepository.Site.WIKIFEET_X,
-                                name, item.url, item.imageUrl, 0), 1, MAX_MEDIA_PER_PROFILE);
-            } else {
-                return java.util.Collections.emptyList();
+                if (album == null) throw new IOException("Favorite creator album not found");
+                return repository.fetchAlbum(context, album, page);
             }
+            if ("wikifeetx".equals(source)) {
+                return new WikiFeetRepository().fetchCreatorMedia(context,
+                        new WikiFeetRepository.Creator(WikiFeetRepository.Site.WIKIFEET_X,
+                                name, item.url, item.imageUrl, 0), page, MAX_MEDIA_PER_PROFILE);
+            }
+            return java.util.Collections.emptyList();
+        }
+
+        List<NativeContentItem> fetch(Context context) throws IOException {
+            List<NativeContentItem> result = fetchPage(context, 1, false);
             ArrayList<NativeContentItem> media = new ArrayList<>();
             for (NativeContentItem content : result) {
                 if (content == null || !(content.isImage() || content.isVideo()) || content.url.isEmpty()) continue;

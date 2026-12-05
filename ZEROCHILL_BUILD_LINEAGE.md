@@ -2,6 +2,21 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 8.0.0 Beta 1 Your Mix and Following
+
+The beta starts from remote main `f9c464e11e25b9906b131ccca226358a7c1d24e5`.
+Candidate `8.0.0-beta.1` uses code `7999001`, above published `7.7.2`
+(`7007902`) and below the 8.0.0 stable version range. The candidate uses the
+production Android package and existing signing key. The branch-scoped Actions
+workflow records the exact build revision and verifies the signed APK and an
+in-place upgrade from v7.7.2.
+
+Your Mix saves an install-local Chaos source mask. Following uses the local
+Favorite Creators catalog, prepared gallery snapshots and foreground provider
+pages. Both run through ShitTok admission and playback. The beta requires no
+new backend, remote source configuration, account or data migration. Physical
+phone acceptance is pending.
+
 ## ZEROCHILL 7.7.2 native video views
 
 7.7.2 is a patch release from PR #521, based on published 7.7.1

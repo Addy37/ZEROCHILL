@@ -9,7 +9,7 @@ import java.util.Map;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
-/** Five video queues, not five players: each tab resumes its own clip and position. */
+/** Each tab resumes its own clip and position. */
 public class ShitTokFeedSessionStoreTest {
     private static NativeContentItem clip(String id) {
         return new NativeContentItem(NativeContentItem.KIND_MEDIA, id,
@@ -19,9 +19,9 @@ public class ShitTokFeedSessionStoreTest {
         return new CrazyShitRepository.StreamInfo(item.url + ".mp4", item.url, "clip");
     }
 
-    @Test public void eachOfFiveTabsRetainsOwnVideoTimestampPauseAndQueue() {
+    @Test public void eachTabRetainsOwnVideoTimestampPauseAndQueue() {
         ShitTokFeedSessionStore sessions = new ShitTokFeedSessionStore();
-        ContentPreference[] tabs = {ContentPreference.ALL, ContentPreference.WOMEN,
+        ContentPreference[] tabs = {ContentPreference.ALL, ContentPreference.FOLLOWING, ContentPreference.WOMEN,
                 ContentPreference.MEN, ContentPreference.TRANS_WOMEN, ContentPreference.GROUPS};
         for (int i = 0; i < tabs.length; i++) {
             NativeContentItem previous = clip("prev-" + i);
@@ -59,6 +59,19 @@ public class ShitTokFeedSessionStoreTest {
         assertEquals(pages.get(200), saved.queue.get(saved.selectedIndex));
         assertTrue(saved.selectedIndex > 0);
         assertEquals(87654L, saved.positionMs);
+    }
+
+    @Test public void refreshingFollowingRetainsChaosAndCategorySessions() {
+        ShitTokFeedSessionStore sessions = new ShitTokFeedSessionStore();
+        for (ContentPreference tab : Arrays.asList(ContentPreference.ALL, ContentPreference.FOLLOWING,
+                ContentPreference.WOMEN)) {
+            sessions.save(ShitTokSourceMode.ALL, tab, Collections.singletonList(clip(tab.value)),
+                    0, 5_000, true, Collections.emptyMap());
+        }
+        sessions.remove(ShitTokSourceMode.ALL, ContentPreference.FOLLOWING);
+        assertNull(sessions.get(ShitTokSourceMode.ALL, ContentPreference.FOLLOWING));
+        assertEquals(5000, sessions.get(ShitTokSourceMode.ALL, ContentPreference.ALL).positionMs);
+        assertTrue(sessions.get(ShitTokSourceMode.ALL, ContentPreference.WOMEN).paused);
     }
 
     @Test public void aDeepReturnKeepsNextStreamsWarmBeforeOlderHistory() {

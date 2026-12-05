@@ -119,6 +119,7 @@ final class ChaosSourceMixer {
         }
         // Broad buffers survive filtering, but only the selected category inventory can drain.
         sourcePool.filterExcept(-1);
+        if (mode == ContentPreference.FOLLOWING) return;
         if (context instanceof android.app.Activity)
             ShitShowPlayableResolver.rememberHost((android.app.Activity) context);
         filteredInventory(context).request(sources, mode, demand, available,
@@ -139,6 +140,7 @@ final class ChaosSourceMixer {
 
     boolean preparePreference(Context context, ShitTokSourceMode sources, ContentPreference mode,
                               StarterAdmission admission, Runnable available) {
+        if (mode == ContentPreference.FOLLOWING) return false;
         // Legacy OnlyFap + Chaos has no eligible Haven lane. The five-tab strip normalizes to All.
         if (sources == ShitTokSourceMode.ONLY_FAP && mode == ContentPreference.ALL) return false;
         return preferencePreparation.start(sources.key(mode), SOURCE_IO,
