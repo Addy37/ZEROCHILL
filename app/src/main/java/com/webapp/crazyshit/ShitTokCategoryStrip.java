@@ -61,6 +61,7 @@ final class ShitTokCategoryStrip extends LinearLayout {
     private static final String EXPLORE_KEY = "shittok_last_explore_category";
     private static final Tab[] EXPLORE_OPTIONS = {Tab.LADIES, Tab.GUYS, Tab.TRANS, Tab.GROUPS};
     private static final int FONT_SP = 17;
+    private static final int INACTIVE_TEXT = 0xFFB0B3BA;
     private static final int CONTROL_WIDTH_DP = 28;
     private static final Tab[] SLOTS = {Tab.LADIES, Tab.FOLLOWING, Tab.CHAOS};
 
@@ -94,7 +95,7 @@ final class ShitTokCategoryStrip extends LinearLayout {
     private Tab dragFrom, dragTo;
     private float dragProgress;
     private final ImageView followingRefresh, mixControl, exploreControl, search, more;
-    private BottomSheetDialog exploreMenu;
+    private BottomSheetDialog exploreMenu, mixMenu;
     private Runnable selectionChanged;
     private Tab displayed;
     private int displayedAccent = Integer.MIN_VALUE;
@@ -113,7 +114,7 @@ final class ShitTokCategoryStrip extends LinearLayout {
         if (ShitTokContentPreference.get(context) == ContentPreference.TRANS_MEN)
             ShitTokContentPreference.set(context, ContentPreference.TRANS_WOMEN);
         GradientDrawable fade = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x99000000, 0x48000000, 0x00000000});
+                new int[]{0xB8000000, 0x76000000, 0x00000000});
         setBackground(fade);
 
         scroller = new HorizontalScrollView(context);
@@ -129,9 +130,9 @@ final class ShitTokCategoryStrip extends LinearLayout {
                 canvas.save();
                 float center = labelCenter(dragFrom == null ? displayed : dragFrom);
                 if (dragTo != null) center += (labelCenter(dragTo) - center) * dragProgress;
-                int halfWidth = dp(14);
-                int bottom = getHeight() - dp(3);
-                canvas.drawRoundRect(center - halfWidth, bottom - dp(3), center + halfWidth,
+                int halfWidth = dp(11);
+                int bottom = Math.min(getHeight() - dp(3), labelBaseline(displayed) + dp(7));
+                canvas.drawRoundRect(center - halfWidth, bottom - dp(2.5f), center + halfWidth,
                         bottom, dp(2), dp(2), underline);
                 canvas.restore();
             }
@@ -152,7 +153,7 @@ final class ShitTokCategoryStrip extends LinearLayout {
                 "Refresh Following", "shittok_following_refresh");
         mixControl = action(context, R.drawable.ic_shittok_mix_chevron,
                 "Your Mix", "shittok_your_mix");
-        mixControl.setOnClickListener(v -> ShitTokMixSheet.show(getContext()));
+        mixControl.setOnClickListener(v -> showMixMenu());
 
         addTab(Tab.LADIES, "OnlyFap", "explore", exploreControl);
         addTab(Tab.FOLLOWING, "Following", "following", followingRefresh);
@@ -160,8 +161,8 @@ final class ShitTokCategoryStrip extends LinearLayout {
 
         search = action(context, R.drawable.ic_nav_search, "Search ShitTok", "shittok_overlay_search");
         more = action(context, R.drawable.ic_more_overflow, "More options", "shittok_overlay_more");
-        search.setPadding(dp(8), dp(8), dp(8), dp(8));
-        more.setPadding(dp(8), dp(8), dp(8), dp(8));
+        search.setPadding(dp(10), dp(10), dp(10), dp(10));
+        more.setPadding(dp(10), dp(10), dp(10), dp(10));
         addView(search, new LinearLayout.LayoutParams(dp(44), dp(48)));
         addView(more, new LinearLayout.LayoutParams(dp(44), dp(48)));
         refresh(false);
@@ -184,7 +185,7 @@ final class ShitTokCategoryStrip extends LinearLayout {
         title.setText(label);
         title.setTextSize(FONT_SP);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        title.setShadowLayer(dp(2), 0f, dp(1), 0xB9000000);
+        title.setShadowLayer(dp(1), 0f, dp(1), 0x80000000);
         title.setSingleLine(true);
         title.setGravity(Gravity.CENTER);
         title.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -225,12 +226,48 @@ final class ShitTokCategoryStrip extends LinearLayout {
         BottomSheetDialog menu = ShitTokMixSheet.categorySheet(
                 getContext(), EXPLORE_OPTIONS, lastExplore(getContext()), this::selectExplore);
         exploreMenu = menu;
-        menu.setOnDismissListener(dialog -> { if (exploreMenu == menu) exploreMenu = null; });
+        menu.setOnShowListener(dialog -> rotateChevron(exploreControl, true));
+        menu.setOnDismissListener(dialog -> {
+            if (exploreMenu == menu) {
+                exploreMenu = null;
+                rotateChevron(exploreControl, false);
+            }
+        });
         menu.show();
+    }
+
+    private void showMixMenu() {
+        if (!isAttachedToWindow()) return;
+        if (mixMenu != null) mixMenu.dismiss();
+        BottomSheetDialog menu = ShitTokMixSheet.mixSheet(getContext());
+        mixMenu = menu;
+        menu.setOnShowListener(dialog -> rotateChevron(mixControl, true));
+        menu.setOnDismissListener(dialog -> {
+            if (mixMenu == menu) {
+                mixMenu = null;
+                rotateChevron(mixControl, false);
+            }
+        });
+        menu.show();
+    }
+
+    private void rotateChevron(ImageView icon, boolean opened) {
+        icon.animate().cancel();
+        float target = opened ? 180f : 0f;
+        if (isAttachedToWindow() && ZeroChillMotion.animationsEnabled(getContext()))
+            icon.animate().rotation(target).setDuration(150).start();
+        else icon.setRotation(target);
     }
 
     @Override protected void onDetachedFromWindow() {
         if (exploreMenu != null) exploreMenu.dismiss();
+        if (mixMenu != null) mixMenu.dismiss();
+        exploreControl.animate().cancel();
+        mixControl.animate().cancel();
+        followingRefresh.animate().cancel();
+        exploreControl.setRotation(0f);
+        mixControl.setRotation(0f);
+        followingRefresh.setRotation(0f);
         super.onDetachedFromWindow();
     }
 
@@ -251,7 +288,13 @@ final class ShitTokCategoryStrip extends LinearLayout {
     void setOnSearchClickListener(View.OnClickListener listener) { search.setOnClickListener(listener); }
     void setOnMoreClickListener(View.OnClickListener listener) { more.setOnClickListener(listener); }
     void setOnFollowingRefreshClickListener(View.OnClickListener listener) {
-        followingRefresh.setOnClickListener(listener);
+        followingRefresh.setOnClickListener(listener == null ? null : v -> {
+            followingRefresh.animate().cancel();
+            followingRefresh.setRotation(0f);
+            if (isAttachedToWindow() && ZeroChillMotion.animationsEnabled(getContext()))
+                followingRefresh.animate().rotation(360f).setDuration(300).start();
+            listener.onClick(v);
+        });
     }
     void setOnSelectionChanged(Runnable listener) { selectionChanged = listener; }
 
@@ -261,6 +304,26 @@ final class ShitTokCategoryStrip extends LinearLayout {
         TextView label = labels.get(slot(tab));
         View row = (View) label.getParent();
         return cells.get(slot(tab)).getLeft() + row.getLeft() + label.getLeft() + label.getWidth() * .5f;
+    }
+
+    private int labelBaseline(Tab tab) {
+        TextView label = labels.get(slot(tab));
+        View row = (View) label.getParent();
+        return cells.get(slot(tab)).getTop() + row.getTop() + label.getTop() + label.getBaseline();
+    }
+
+    // Color-only interpolation: no layout or preference writes while the finger moves.
+    private void updateLabelColors() {
+        for (int i = 0; i < SLOTS.length; i++) {
+            Tab option = SLOTS[i];
+            float emphasis = option == slot(displayed) ? 1f : 0f;
+            if (dragFrom != null && dragTo != null) {
+                emphasis = option == slot(dragFrom) ? 1f - dragProgress
+                        : option == slot(dragTo) ? dragProgress : 0f;
+            }
+            labels.get(option).setTextColor(androidx.core.graphics.ColorUtils.blendARGB(
+                    INACTIVE_TEXT, Color.WHITE, Math.max(0f, Math.min(1f, emphasis))));
+        }
     }
 
     void setCategoryDrag(Tab from, Tab to, float progress) {
@@ -273,6 +336,7 @@ final class ShitTokCategoryStrip extends LinearLayout {
         } else if (to == null) {
             revealSelected(false);
         }
+        updateLabelColors();
         tabs.invalidate();
     }
 
@@ -286,8 +350,9 @@ final class ShitTokCategoryStrip extends LinearLayout {
         tabs.invalidate();
         rememberExplore(getContext(), current);
         android.content.res.ColorStateList tint = android.content.res.ColorStateList.valueOf(accent);
-        mixControl.setImageTintList(tint);
-        exploreControl.setImageTintList(tint);
+        android.content.res.ColorStateList muted = android.content.res.ColorStateList.valueOf(INACTIVE_TEXT);
+        mixControl.setImageTintList(current == Tab.CHAOS ? tint : muted);
+        exploreControl.setImageTintList(current.isExplore() ? tint : muted);
         followingRefresh.setImageTintList(tint);
         followingRefresh.setVisibility(current == Tab.FOLLOWING ? View.VISIBLE : View.INVISIBLE);
         View following = cells.get(Tab.FOLLOWING);
@@ -298,7 +363,9 @@ final class ShitTokCategoryStrip extends LinearLayout {
         for (Tab option : SLOTS) {
             boolean selected = option == slot(current);
             TextView title = labels.get(option);
-            title.setTextColor(selected ? Color.WHITE : 0xFFD5D8DE);
+            // Keep the same measured width across selections and gesture frames.
+            title.getPaint().setFakeBoldText(selected);
+            title.invalidate();
             title.setSelected(selected);
             View cell = cells.get(option);
             cell.setSelected(selected);
@@ -306,6 +373,7 @@ final class ShitTokCategoryStrip extends LinearLayout {
                     ? "OnlyFap: " + lastExplore(getContext()).label : option.label;
             cell.setContentDescription("ShitTok feed: " + description + (selected ? ", selected" : ""));
         }
+        updateLabelColors();
         post(() -> {
             if (displayed != current || dragTo != null || !isAttachedToWindow()) return;
             revealSelected(animate);
@@ -331,6 +399,7 @@ final class ShitTokCategoryStrip extends LinearLayout {
     }
 
     private int dp(int value) { return dp(getContext(), value); }
+    private float dp(float value) { return value * getResources().getDisplayMetrics().density; }
     private static int dp(Context context, int value) {
         return Math.round(context.getResources().getDisplayMetrics().density * value);
     }

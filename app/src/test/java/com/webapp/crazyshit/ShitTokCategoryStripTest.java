@@ -207,6 +207,28 @@ public class ShitTokCategoryStripTest {
         assertEquals(ChaosMix.DEFAULT, ChaosMix.get(activity));
     }
 
+    @Test public void refinedHeaderEmphasizesSelectionAndTracksDragColor() {
+        AppearanceTheme.setAccent(activity, AppearanceTheme.Accent.PURPLE);
+        ShitTokCategoryStrip strip = new ShitTokCategoryStrip(activity);
+        TextView chaos = strip.findViewWithTag("shittok_category_chaos");
+        TextView following = strip.findViewWithTag("shittok_category_following");
+        android.widget.ImageView mix = strip.findViewWithTag("shittok_your_mix");
+        android.widget.ImageView onlyFap = strip.findViewWithTag("shittok_explore_options");
+        assertTrue(chaos.getPaint().isFakeBoldText());
+        assertFalse(following.getPaint().isFakeBoldText());
+        assertEquals(android.graphics.Color.WHITE, chaos.getCurrentTextColor());
+        assertEquals(0xFFB0B3BA, following.getCurrentTextColor());
+        assertEquals(AppearanceTheme.Accent.PURPLE.color, mix.getImageTintList().getDefaultColor());
+        assertEquals(0xFFB0B3BA, onlyFap.getImageTintList().getDefaultColor());
+        strip.setCategoryDrag(ShitTokCategoryStrip.Tab.CHAOS, ShitTokCategoryStrip.Tab.FOLLOWING, .5f);
+        assertEquals(chaos.getCurrentTextColor(), following.getCurrentTextColor());
+        strip.setCategoryDrag(null, null, 0f);
+        assertEquals(android.graphics.Color.WHITE, chaos.getCurrentTextColor());
+        strip.selectExplore(ShitTokCategoryStrip.Tab.GUYS);
+        assertEquals(0xFFB0B3BA, mix.getImageTintList().getDefaultColor());
+        assertEquals(AppearanceTheme.Accent.PURPLE.color, onlyFap.getImageTintList().getDefaultColor());
+    }
+
     private int dp(int value) {
         return Math.round(value * activity.getResources().getDisplayMetrics().density);
     }

@@ -24,6 +24,10 @@ final class ShitTokMixSheet {
     private ShitTokMixSheet() {}
 
     static void show(Context context) {
+        mixSheet(context).show();
+    }
+
+    static BottomSheetDialog mixSheet(Context context) {
         BottomSheetDialog sheet = new BottomSheetDialog(context);
         LinearLayout content = sheetContent(sheet.getContext(), context,
                 "Your Mix", "Customize Chaos");
@@ -71,7 +75,7 @@ final class ShitTokMixSheet {
         update.run();
 
         setContent(sheet, content);
-        sheet.show();
+        return sheet;
     }
 
     /** Both header chevrons use the same sheet, without changing the underlying feed IDs. */

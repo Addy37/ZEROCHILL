@@ -2,6 +2,21 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 8.0.0 Beta 5 ShitTok header refinement
+
+Continues Beta 4 `2703bef5cda9d8ed778c1110867bb6f6eb9d6f4f` on draft PR #523.
+Candidate `8.0.0-beta.5` / `7999006` preserves the existing production
+package and signer. Upgrade checks use published 7.7.2 and signed Beta 4
+(run `47534214602`, artifact `15938657571`, APK SHA-256
+`24573321c49b0d0d7d2878e46785edd76dd030b39a35acc51c3788c2b86d29bc`).
+
+Refine the 17sp header with stronger selected type, muted inactive labels
+and chevrons, thinner artwork, a shorter underline closer to text, a
+readability gradient and color interpolation during existing category
+drags. Chevron rotation follows sheet visibility; refresh gets a brief
+tap animation. Motion settings are respected. No changes to feed or
+gesture logic, persisted settings, or backend. Validation pending.
+
 ## ZEROCHILL 8.0.0 Beta 4 ShitTok sheet polish
 
 Continues owner-approved Beta 3 `470ec2f3df7e58c3c1e6f5e48b1fa87f824a1157` on draft PR #523.
