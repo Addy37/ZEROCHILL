@@ -27,7 +27,7 @@ import static org.junit.Assert.*;
 @Config(application = Application.class, sdk = 35)
 public class ShitTokTransitionContinuityTest {
     @Test public void restoresIndexedGalleryFromDiskAndUsesPreparedFilesWithoutReordering() throws Exception {
-        Context app = RuntimeEnvironment.getApplication();
+        Context app = cacheFixtureContext();
         CreatorGallerySpec spec = creator("Creator disk fixture");
         String id = commit(app, spec);
         app.getSharedPreferences("gallery_index_queue_v1", 0).edit().putString(spec.sessionKey,
@@ -49,7 +49,7 @@ public class ShitTokTransitionContinuityTest {
     }
 
     @Test public void warmGalleryReusesTheSessionAndUncachedGalleryRemainsEmpty() throws Exception {
-        Context app = RuntimeEnvironment.getApplication();
+        Context app = cacheFixtureContext();
         CreatorGallerySpec spec = creator("Creator warm fixture");
         String id = commit(app, spec);
         var warm = ShitTokCreatorGalleryPreloader.restorePreview(app, spec);
@@ -125,12 +125,25 @@ public class ShitTokTransitionContinuityTest {
         ReflectionHelpers.callInstanceMethod(host, "clearCreatorHandoffPreview");
         assertEquals(2, transition.getChildCount());
         ShitTokTransitionSnapshotStore.remove(token);
+        ((java.util.concurrent.ExecutorService) ReflectionHelpers.getField(host, "io")).shutdownNow();
     }
 
     @Test public void fastSettleFinishesSoonerAndNoDistanceCompletesImmediately() {
         assertTrue(ShitTokHorizontalSwipe.settleDuration(240, 5300, 2)
                 < ShitTokHorizontalSwipe.settleDuration(240, 100, 2));
         assertEquals(0L, ShitTokHorizontalSwipe.settleDuration(0, 0, 2));
+    }
+
+    private Context cacheFixtureContext() {
+        return new android.content.ContextWrapper(RuntimeEnvironment.getApplication()) {
+            @Override public Context getApplicationContext() { return this; }
+
+            @Override public File getNoBackupFilesDir() {
+                return new File(super.getNoBackupFilesDir().getPath()) {
+                    @Override public long getUsableSpace() { return 2 * SmartCacheStorage.RESERVE; }
+                };
+            }
+        };
     }
 
     private String commit(Context app, CreatorGallerySpec spec) throws Exception {

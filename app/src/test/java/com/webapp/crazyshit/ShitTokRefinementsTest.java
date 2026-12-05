@@ -33,7 +33,7 @@ public class ShitTokRefinementsTest {
         ShitTokCategoryStrip strip = new ShitTokCategoryStrip(activity);
 
         assertEquals("Chaos", label(strip, "chaos"));
-        assertEquals("Explore", label(strip, "explore"));
+        assertEquals("OnlyFap", label(strip, "explore"));
         assertEquals("Straight", ShitTokCategoryStrip.Tab.LADIES.label);
         assertEquals("Gay", ShitTokCategoryStrip.Tab.GUYS.label);
         assertEquals("Trans", ShitTokCategoryStrip.Tab.TRANS.label);
