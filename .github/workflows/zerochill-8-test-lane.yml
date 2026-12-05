@@ -1,0 +1,115 @@
+name: ZEROCHILL 8 beta validation
+on:
+  push:
+    branches: [ci/zerochill-8-beta-1-validation]
+permissions:
+  contents: read
+jobs:
+  android:
+    name: Android ${{ matrix.variant }} validation
+    if: github.repository == 'Addy37/ZEROCHILL'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [debug, release]
+    env:
+      ZEROCHILL_SOURCE_SHA: bd55059dbff1f9135d254b9d21fe72150a28e0f5
+      APP_VERSION_NAME: '8.0.0-beta.1'
+      APP_VERSION_CODE: '7999001'
+      ROBOLECTRIC_FIXTURE_DIR: ${{ runner.temp }}/robolectric
+      ZEROCHILL_V7_TRAFFIC: 'true'
+      SUPABASE_URL: https://aavjpykssueavbseqdlf.supabase.co
+      SUPABASE_PUBLISHABLE_KEY: sb_publishable_oSQALszxzeeHxDwEeclucA_5dGEpOLs
+      FEEDBACK_ANON_KEY: sb_publishable_oSQALszxzeeHxDwEeclucA_5dGEpOLs
+      FEEDBACK_ENDPOINT: https://aavjpykssueavbseqdlf.supabase.co/functions/v1/dynamic-api
+      SOURCE_CONFIG_ENDPOINT: https://aavjpykssueavbseqdlf.supabase.co/functions/v1/app-config
+      ANALYTICS_ENDPOINT: ''
+      ANALYTICS_V2_ENDPOINT: ''
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.ZEROCHILL_SOURCE_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact candidate source
+        run: bash tools/verify-android-build-lineage.sh
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            21
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - run: sdkmanager 'platforms;android-35' 'platforms;android-36' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.11.1'
+          cache-provider: basic
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.ROBOLECTRIC_FIXTURE_DIR }}
+          key: robolectric-4.16-all-api26-36-i7-${{ runner.os }}
+      - name: Prepare Robolectric SDK fixtures
+        run: |
+          set -euo pipefail
+          mkdir -p "$ROBOLECTRIC_FIXTURE_DIR"
+          cd "$ROBOLECTRIC_FIXTURE_DIR"
+          for version in 8.0.0_r4-robolectric-r1-i7 8.1.0-robolectric-4611349-i7 \
+            9-robolectric-4913185-2-i7 10-robolectric-5803371-i7 11-robolectric-6757853-i7 \
+            12-robolectric-7732740-i7 12.1-robolectric-8229987-i7 13-robolectric-9030017-i7 \
+            14-robolectric-10818077-i7 15-robolectric-13954326-i7 16-robolectric-13921718-i7; do
+            jar="android-all-instrumented-$version.jar"
+            if test -s "$jar" && test -s "$jar.sha512" &&
+              printf '%s  %s\n' "$(cat "$jar.sha512")" "$jar" | sha512sum --check; then
+              continue
+            fi
+            base="https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented/$version/$jar"
+            curl -fsSL --retry 3 "$base.sha512" -o "$jar.sha512"
+            curl -fsSL --retry 3 "$base" -o "$jar"
+            printf '%s  %s\n' "$(cat "$jar.sha512")" "$jar" | sha512sum --check
+          done
+      - name: Run full Android tests
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Drobolectric.offline=true -Drobolectric.dependency.dir=$ROBOLECTRIC_FIXTURE_DIR"
+          if [[ "$VARIANT" == debug ]]; then
+            gradle --no-daemon --console=plain --continue --max-workers=3 :app:testDebugUnitTest :app:assembleDebug
+          else
+            gradle --no-daemon --console=plain --max-workers=3 :app:testReleaseUnitTest
+          fi
+      - name: Report unit test totals
+        if: always()
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          python3 - <<'PYREPORT'
+          import os
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          variant = os.environ['VARIANT'].capitalize()
+          directory = Path(f'app/build/test-results/test{variant}UnitTest')
+          suites = [ET.parse(path).getroot() for path in directory.glob('TEST-*.xml')]
+          keys = 'tests failures errors skipped'.split()
+          totals = {key: sum(int(suite.get(key, 0)) for suite in suites) for key in keys}
+          summary = f'{variant}: {len(suites)} suites, {totals}'
+          print(summary)
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as output:
+              print(summary, file=output)
+          for suite in suites:
+              for case in suite.findall('testcase'):
+                  issue = case.find('failure')
+                  if issue is None:
+                      issue = case.find('error')
+                  if issue is not None:
+                      print(suite.get('name'), case.get('name'), issue.get('message', ''))
+          if not suites:
+              raise SystemExit('No recorded suites')
+          PYREPORT
+      - name: Run Android lint audit
+        if: always() && matrix.variant == 'debug'
+        run: gradle --no-daemon --console=plain --max-workers=3 :app:lintDebug
