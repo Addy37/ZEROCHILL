@@ -455,6 +455,13 @@ final class VideoDownloadStore {
                         toast(app, "This source doesn't provide a downloadable video file."); return;
                     }
                     boolean pawchive = PawchiveRepository.isDirectMedia(entry.pageUrl);
+                    // Current Pawchive downloads always use DownloadManager. Do not discard
+                    // an unexpected legacy custom download's partial file to switch engines.
+                    if (pawchive && entry.id < 0L
+                            && (current.downloadedBytes > 0 || !current.localUri.isEmpty())) {
+                        toast(app, "This older download cannot be resumed. Your saved progress is still available.");
+                        return;
+                    }
                     if (pawchive || entry.id >= 0L || Build.VERSION.SDK_INT < 29) {
                         remove(app, current);
                         enqueue(app, entry.title, entry.pageUrl, entry.imageUrl, media,
