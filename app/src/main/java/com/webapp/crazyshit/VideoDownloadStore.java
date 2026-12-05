@@ -414,6 +414,20 @@ final class VideoDownloadStore {
         }
     }
 
+    // Pawchive's saved identity is not a playable URL. Retain the verified delivery
+    // route from older download rows and use the item-aware resolver for its metadata.
+    static CrazyShitRepository.StreamInfo resolveRetry(Context context, Entry entry) throws java.io.IOException {
+        if (entry == null || entry.pageUrl.isEmpty()) return null;
+        if (!PawchiveRepository.isDirectMedia(entry.pageUrl))
+            return PlayableSourceRouter.resolve(context, entry.pageUrl);
+        NativeContentItem item = entry.content != null && entry.pageUrl.equals(entry.content.url)
+                ? entry.content : OnlyFapVideoMetadata.basic(entry.title, entry.pageUrl, entry.imageUrl);
+        if (PawchiveRepository.original(item).isEmpty()
+                && PawchiveRepository.isDeliveryFor(entry.pageUrl, entry.mediaUrl))
+            item = item.withSourceMedia(entry.mediaUrl, item.sourcePageUrl);
+        return PlayableSourceRouter.resolve(context, item);
+    }
+
     static void retry(Context context, Entry entry) {
         if (entry == null) return;
         Context app = context.getApplicationContext();
@@ -424,7 +438,7 @@ final class VideoDownloadStore {
         toast(app, "Refreshing download link…");
         RESOLVER.execute(() -> {
             CrazyShitRepository.StreamInfo resolved = null;
-            try { if (!entry.pageUrl.isEmpty()) resolved = PlayableSourceRouter.resolve(app, entry.pageUrl); }
+            try { resolved = resolveRetry(app, entry); }
             catch (Exception ignored) { }
             CrazyShitRepository.StreamInfo stream = resolved;
             MAIN.post(() -> {
@@ -440,10 +454,12 @@ final class VideoDownloadStore {
                             || lower.contains(".m3u8") || lower.contains(".mpd")) {
                         toast(app, "This source doesn't provide a downloadable video file."); return;
                     }
-                    if (entry.id >= 0L || Build.VERSION.SDK_INT < 29) {
+                    boolean pawchive = PawchiveRepository.isDirectMedia(entry.pageUrl);
+                    if (pawchive || entry.id >= 0L || Build.VERSION.SDK_INT < 29) {
                         remove(app, current);
                         enqueue(app, entry.title, entry.pageUrl, entry.imageUrl, media,
-                                defaultUserAgent(app), cookiesFor(media, entry.pageUrl), stream.requestReferer, entry.content);
+                                defaultUserAgent(app), pawchive ? "" : cookiesFor(media, entry.pageUrl),
+                                stream.requestReferer, entry.content);
                     } else {
                         saveMetadata(app, new Entry(entry.id, entry.title, entry.pageUrl, entry.imageUrl, media,
                                 mimeType(media), entry.createdAt, DownloadManager.STATUS_PENDING,
