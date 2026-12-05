@@ -1,6 +1,8 @@
 package com.webapp.crazyshit;
 
 import android.app.Application;
+import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.SharedPreferences;
 
 import org.json.JSONObject;
@@ -12,6 +14,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
+import java.io.File;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.Collections;
@@ -112,20 +115,27 @@ public class OnlyHavenContentIntegrityTest {
 
     @Test public void restoresMixedPreparedGalleryAndRemovesOnlyKnownAssetsAndVariants() throws Exception {
         Application app = RuntimeEnvironment.getApplication();
+        File storage = new File(app.getNoBackupFilesDir().getPath()) {
+            @Override public long getUsableSpace() { return 10 * SmartCacheStorage.GB; }
+        };
+        Context cache = new ContextWrapper(app) {
+            @Override public Context getApplicationContext() { return this; }
+            @Override public File getNoBackupFilesDir() { return storage; }
+        };
         String id = ScreenSnapshotStore.newId();
         NativeContentItem other = new NativeContentItem(NativeContentItem.KIND_IMAGE, "Other provider",
                 "https://other.example/assets/logo.jpg", "", "", "", "", "Bunkr");
         List<NativeContentItem> dirty = Arrays.asList(media(LOGO, false, LOGO), media(AVATAR, false, AVATAR),
                 media(IMAGE, false, IMAGE), media(IMAGE + "?signature=2", false, IMAGE),
                 media(VIDEO, true, SHARED_ARTWORK), other);
-        assertTrue(ScreenSnapshotStore.saveChecked(app, id, new JSONObject()
+        assertTrue(ScreenSnapshotStore.saveChecked(cache, id, new JSONObject()
                 .put("query", "fixture").put("page", 3).put("end", true)
                 .put("cursor", new JSONObject().put("query", "fixture"))
                 .put("items", ContentItemCodec.encodeList(dirty, 100))));
         GalleryIndexWorker.preferences(app).edit().putString("fixture", new JSONObject()
                 .put("session", id).put("items", 6).put("total", 6).put("ready", 6)
                 .put("thumbnailOffset", 6).put("status", "Completed").toString()).commit();
-        BunkrGallerySessionStore.Snapshot repaired = BunkrGallerySessionStore.restore(app, id);
+        BunkrGallerySessionStore.Snapshot repaired = BunkrGallerySessionStore.restore(cache, id);
         assertEquals(3, repaired.items.size());
         assertEquals(3, repaired.currentPage);
         assertTrue(repaired.endReached);
@@ -138,7 +148,7 @@ public class OnlyHavenContentIntegrityTest {
         long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
         while (GalleryIndexWorker.record(app, "fixture").optInt("items") != 3
                 && System.nanoTime() < deadline) Thread.sleep(10);
-        assertEquals(3, ScreenSnapshotStore.read(app, id).getJSONArray("items").length());
+        assertEquals(3, ScreenSnapshotStore.read(cache, id).getJSONArray("items").length());
         assertEquals(3, GalleryIndexWorker.record(app, "fixture").optInt("items"));
         assertEquals(3, GalleryIndexWorker.record(app, "fixture").optInt("ready"));
     }
