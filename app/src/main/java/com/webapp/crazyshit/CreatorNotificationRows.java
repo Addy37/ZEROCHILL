@@ -22,6 +22,17 @@ final class CreatorNotificationRows {
     }
     ArrayList<String> expandedKeys() { return new ArrayList<>(expanded); }
     void restore(List<String> keys) { expanded.clear(); if (keys != null) expanded.addAll(keys); }
+    static String artwork(UpdateInboxStore.CreatorItem child) {
+        NativeContentItem item = child.item;
+        String artwork = item.imageUrl;
+        if ("onlyhaven".equals(child.sourceKey) && item.isVideo()) {
+            SourceConfig.OnlyHaven config = RemoteSourceConfigManager.snapshot().onlyHaven;
+            String ownArtwork = OnlyHavenMedia.videoArtwork(item.url, config);
+            if (!ownArtwork.isEmpty()) return ownArtwork;
+        }
+        return artwork;
+    }
+
     private String key(UpdateInboxStore.Entry entry) {
         return "creator:" + CreatorNameMatcher.normalized(entry.creatorName);
     }

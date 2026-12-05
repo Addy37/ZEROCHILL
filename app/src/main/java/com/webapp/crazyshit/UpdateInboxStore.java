@@ -400,6 +400,12 @@ final class UpdateInboxStore {
             cutoffs = readCutoffsLocked(context);
             for (Entry deleted : readDeletedLocked(context)) {
                 fingerprints.add(deleted.accountId + "|" + deleted.fingerprint);
+                String oldOnlyHaven = "item:onlyhaven:url:";
+                if (deleted.fingerprint.startsWith(oldOnlyHaven)) {
+                    String url = deleted.fingerprint.substring(oldOnlyHaven.length());
+                    fingerprints.add(deleted.accountId + "|item:onlyhaven:" + OnlyHavenMedia.identity(
+                            url, RemoteSourceConfigManager.snapshot().onlyHaven));
+                }
             }
         }
         boolean contains(Entry entry) {
@@ -1102,6 +1108,17 @@ final class UpdateInboxStore {
 
         void refreshCreatorState() {
             if (!CATEGORY_ONLYFAP.equals(category) || children.isEmpty()) return;
+            // Decoding recalculates identities, including duplicate URLs from older installs.
+            LinkedHashMap<String, CreatorItem> unique = new LinkedHashMap<>();
+            for (CreatorItem child : children) {
+                CreatorItem existing = unique.putIfAbsent(child.id, child);
+                if (existing != null) {
+                    existing.read |= child.read;
+                    existing.item = existing.item.merge(child.item);
+                }
+            }
+            children.clear();
+            children.addAll(unique.values());
             children.sort((a, b) -> Long.compare(b.timestamp, a.timestamp));
             count = children.size();
             videoCount = 0;

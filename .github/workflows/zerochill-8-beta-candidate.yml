@@ -26,8 +26,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
-      APP_VERSION_NAME: '8.0.0-beta.8'
-      APP_VERSION_CODE: '7999009'
+      APP_VERSION_NAME: '8.0.0-beta.9'
+      APP_VERSION_CODE: '7999010'
       PREVIOUS_VERSION: '7.7.2'
       PREVIOUS_CODE: '7007902'
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -62,6 +62,12 @@ jobs:
         with:
           gradle-version: '8.11.1'
           cache-provider: basic
+      - name: Run gallery and creator update regressions
+        run: >-
+          gradle --no-daemon --console=plain --max-workers=3 :app:testDebugUnitTest
+          --tests '*OnlyHaven*' --tests '*SourceExpansionTest' --tests '*UpdateInboxStoreTest'
+          --tests '*CreatorNotificationsTest' --tests '*FavoriteCreatorNotificationConsistencyTest'
+          --tests '*GalleryIndexRecoveryTest'
       - name: Restore existing production signing identity
         env:
           SIGNING_BUNDLE: ${{ secrets.ANDROID_SIGNING_BUNDLE }}
@@ -132,24 +138,24 @@ jobs:
             if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 5))"; fi
           done
           exit 1
-      - name: Fetch the exact Beta 7 upgrade baseline
+      - name: Fetch the exact Beta 8 upgrade baseline
         uses: actions/download-artifact@v4
         with:
           repository: ${{ github.repository }}
           github-token: ${{ github.token }}
-          run-id: 47546324959
-          artifact-ids: 15943856338
+          run-id: 47553225427
+          artifact-ids: 15946891942
           path: previous-beta
           merge-multiple: true
-      - name: Verify Beta 7 checksum and lineage
+      - name: Verify Beta 8 checksum and lineage
         run: |
           set -euo pipefail
-          grep -Fx 'BUILD_SHA=7fde7f196474f68a8319d4ea024dacc2b4c2744e' previous-beta/BUILD_LINEAGE.txt
+          grep -Fx 'BUILD_SHA=8d5f7813fbee70c74c3e0e557fb40cf205477605' previous-beta/BUILD_LINEAGE.txt
           mapfile -t apks < <(find previous-beta -maxdepth 1 -type f -name '*.apk')
           test "${#apks[@]}" -eq 1
-          printf '%s  %s\n' 9356dc5718bab28604b41f489b9ebcdfb1c9b3aefefaeaf9b177fcbac8069c36 "${apks[0]}" | sha256sum -c -
-          printf 'BETA_7_APK=%s/%s\n' "$GITHUB_WORKSPACE" "${apks[0]}" >> "$GITHUB_ENV"
-      - name: Check installation over the published APK and Beta 7
+          printf '%s  %s\n' aed3df4af079afb2b5a77704d786619de16827c354b0d415023e5b3b972c5a57 "${apks[0]}" | sha256sum -c -
+          printf 'BETA_8_APK=%s/%s\n' "$GITHUB_WORKSPACE" "${apks[0]}" >> "$GITHUB_ENV"
+      - name: Check installation over the published APK and Beta 8
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -161,7 +167,7 @@ jobs:
           script: |
             python3 tools/verify_release_upgrade.py --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$PREVIOUS_CODE" --disable-emulator-launcher --smart-cache-fixture --output candidate/upgrade/stable
             adb uninstall com.addy37.crazyshitunofficial
-            python3 tools/verify_release_upgrade.py --previous "$BETA_7_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7999008 --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/beta7
+            python3 tools/verify_release_upgrade.py --previous "$BETA_8_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7999009 --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/beta8
       - name: Upload verified signed APK
         uses: actions/upload-artifact@v4
         with:

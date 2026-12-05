@@ -421,11 +421,47 @@ final class BunkrGallerySessionStore {
             restored.currentPage = value.optInt("page");
             restored.endReached = value.optBoolean("end");
             org.json.JSONObject cursor = value.optJSONObject("cursor");
+            boolean repaired = !restored.creatorQuery.isEmpty() && repairOnlyHaven(restored, cursor);
             restored.cursor = cursor == null ? "" : cursor.toString();
             SESSIONS.put(id, restored);
             trim(id);
+            if (repaired) {
+                if (ScreenSnapshotStore.hasPrepared(context, id)) enqueueIndexCheckpoint(context, id);
+                else persist(context, id);
+                android.content.Context app = context.getApplicationContext();
+                SNAPSHOT_IO.execute(() -> GalleryIndexWorker.repairRestoredInventory(
+                        app, restored.creatorQuery, id));
+            }
             return new Snapshot(restored, false);
         }
+    }
+
+    private static boolean repairOnlyHaven(Session session, org.json.JSONObject cursor) {
+        SourceConfig.OnlyHaven config = null;
+        java.util.Set<String> identities = new java.util.HashSet<>();
+        java.util.Set<String> removed = new java.util.HashSet<>();
+        for (java.util.Iterator<NativeContentItem> iterator = session.items.iterator(); iterator.hasNext();) {
+            NativeContentItem item = iterator.next();
+            if (!OnlyHavenMedia.isGalleryItem(item)) continue;
+            if (config == null) config = RemoteSourceConfigManager.snapshot().onlyHaven;
+            if (OnlyHavenMedia.isSiteAsset(item.url, config, null)
+                    || !identities.add(OnlyHavenMedia.identity(item.url, config))) {
+                removed.add(item.url);
+                iterator.remove();
+            }
+        }
+        if (removed.isEmpty()) return false;
+        session.committedCount = session.items.size();
+        org.json.JSONArray previous = cursor == null ? null : cursor.optJSONArray("media");
+        if (previous != null) {
+            org.json.JSONArray kept = new org.json.JSONArray();
+            for (int i = 0; i < previous.length(); i++) {
+                String url = previous.optString(i);
+                if (!removed.contains(url)) kept.put(url);
+            }
+            try { cursor.put("media", kept); } catch (org.json.JSONException ignored) { }
+        }
+        return true;
     }
 
     private static String creatorKey(String query) {

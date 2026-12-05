@@ -134,11 +134,22 @@ final class FavoriteCreatorUpdateScanner {
             current.putIfAbsent(CreatorUpdateIdentity.key(profile.source, item), item);
             if (current.size() == MAX_MEDIA_PER_PROFILE) break;
         }
-        if (current.isEmpty()) return null; // A failure/empty response never overwrites a good baseline.
+        boolean onlyHaven = "onlyhaven".equals(profile.source);
+        if (current.isEmpty() && (!onlyHaven || items == null)) return null;
         String seenKey = "seen_ids_" + profile.watchKey;
         LinkedHashSet<String> previous = new LinkedHashSet<>();
         String encoded = state.getString(seenKey, "");
-        if (encoded != null) for (String line : encoded.split("\n")) if (!line.isEmpty()) previous.add(line);
+        SourceConfig.OnlyHaven config = onlyHaven ? RemoteSourceConfigManager.snapshot().onlyHaven : null;
+        String legacyPrefix = "onlyhaven:url:";
+        if (encoded != null) for (String line : encoded.split("\n")) {
+            if (line.isEmpty()) continue;
+            if (onlyHaven && line.startsWith(legacyPrefix)) {
+                String url = line.substring(legacyPrefix.length());
+                if (OnlyHavenMedia.isSiteAsset(url, config, null)) continue;
+                line = "onlyhaven:" + OnlyHavenMedia.identity(url, config);
+            }
+            previous.add(line);
+        }
         boolean initialized = state.getBoolean("seen_initialized_" + profile.watchKey, false);
         ArrayList<NativeContentItem> added = new ArrayList<>();
         if (initialized) for (java.util.Map.Entry<String, NativeContentItem> entry : current.entrySet())

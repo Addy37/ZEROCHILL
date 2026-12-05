@@ -417,6 +417,28 @@ public final class GalleryIndexWorker extends Worker {
         setSharedProgress(context, key, session, committedItems, true);
     }
 
+    static void repairRestoredInventory(Context context, String key, String session) {
+        synchronized (LOCK) {
+            JSONObject task = read(context, key);
+            if (task == null || !session.equals(task.optString("session"))) return;
+            BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.committedSnapshot(session);
+            if (snapshot == null) return;
+            int count = snapshot.items.size();
+            int previousTotal = Math.max(task.optInt("items"),
+                    Math.max(task.optInt("total"), task.optInt("thumbnailOffset")));
+            int removed = previousTotal - count;
+            if (removed <= 0) return;
+            try {
+                int total = Math.min(count, task.optInt("total"));
+                int ready = Math.max(0, Math.min(total, task.optInt("ready") - removed));
+                task.put("items", count).put("ready", ready).put("total", total)
+                        .put("thumbnailOffset", 0);
+                prefs(context).edit().putString(key, task.toString()).apply();
+                if (active(task)) notifyProgress(context, task);
+            } catch (org.json.JSONException ignored) { }
+        }
+    }
+
     private static void setSharedProgress(Context context, String key, String session,
             int committedItems, boolean restored) {
         synchronized (LOCK) {

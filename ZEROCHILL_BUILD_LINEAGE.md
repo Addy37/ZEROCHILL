@@ -2,6 +2,20 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 8.0.0 Beta 9 OnlyHaven content integrity
+
+Continues owner-approved Beta 8 at `8d5f7813fbee70c74c3e0e557fb40cf205477605`
+on draft PR #523. Candidate `8.0.0-beta.9` / `7999010` uses the existing
+production application ID and signing identity. The signed workflow verifies
+in-place upgrades from stable 7.7.2 and exact signed Beta 8
+(run `47553225427`, artifact `15946891942`).
+
+OnlyHaven uses post records for gallery admission and limits HTML recovery to
+creator-scoped post evidence when the API fails. Creator galleries repair
+known site assets and duplicate storage variants as their snapshots are restored.
+Creator update tracking reuses existing seen history and inbox read state.
+Physical-device verification of gallery and notification reports is pending.
+
 ## ZEROCHILL 8.0.0 Beta 8 final motion corrections
 
 Continues signed Beta 7 `7fde7f196474f68a8319d4ea024dacc2b4c2744e` on

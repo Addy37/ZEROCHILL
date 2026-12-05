@@ -474,14 +474,25 @@ final class OnlyHavenRepository {
         return clean(value).toLowerCase(Locale.US).replaceAll("[^a-z0-9]", "");
     }
 
-    List<NativeContentItem> fetchCreatorMedia(
-            Context context,
-            Creator creator,
-            int page,
-            int limit
-    ) throws IOException {
+    static final class MediaPage {
+        final List<NativeContentItem> items;
+        final boolean hasNext;
+
+        MediaPage(List<NativeContentItem> items, boolean hasNext) {
+            this.items = items;
+            this.hasNext = hasNext;
+        }
+    }
+
+    List<NativeContentItem> fetchCreatorMedia(Context context, Creator creator, int page, int limit)
+            throws IOException {
+        return fetchCreatorMediaPage(context, creator, page, limit).items;
+    }
+
+    MediaPage fetchCreatorMediaPage(Context context, Creator creator, int page, int limit)
+            throws IOException {
         if (creator == null || creator.service.isEmpty() || creator.id.isEmpty()) {
-            return new ArrayList<>();
+            return new MediaPage(new ArrayList<>(), false);
         }
         SourceConfig.OnlyHaven config = config();
         if (!config.enabled) throw new IOException("OnlyHaven is temporarily unavailable");
@@ -495,58 +506,67 @@ final class OnlyHavenRepository {
                 .replace("{offset}", String.valueOf(offset))
                 .replace("{limit}", String.valueOf(safeLimit));
 
-        IOException apiFailure = null;
-        try {
-            String body = fetchConfiguredText(context, config, config.baseUrl + apiRoute);
-            List<NativeContentItem> apiItems =
-                    parseCreatorMediaJson(body, config, creator, safeLimit);
-            if (!apiItems.isEmpty()) return apiItems;
-        } catch (IOException error) {
-            apiFailure = error;
-        }
-
         String route = config.creatorPageRoute
                 .replace("{service}", urlToken(creator.service))
                 .replace("{id}", urlToken(creator.id))
                 .replace("{page}", String.valueOf(safePage));
-        try {
-            Document document = fetchConfigured(context, config, config.baseUrl + route);
-            List<NativeContentItem> htmlItems =
-                    parseMedia(document, config, creator, safeLimit);
-            if (!htmlItems.isEmpty() || apiFailure == null) return htmlItems;
-        } catch (IOException htmlFailure) {
-            if (apiFailure == null) throw htmlFailure;
-        }
-
-        throw apiFailure == null
-                ? new IOException("OnlyHaven returned no creator media")
-                : apiFailure;
+        return loadPosts(config, creator, offset, safeLimit,
+                () -> fetchConfiguredText(context, config, config.baseUrl + apiRoute),
+                () -> fetchConfigured(context, config, config.baseUrl + route));
     }
 
-    List<NativeContentItem> parseCreatorMediaJson(
-            String body,
-            SourceConfig.OnlyHaven config,
-            Creator creator,
-            int limit
-    ) throws IOException {
+    interface PostsResponse<T> {
+        T read() throws IOException;
+    }
+
+    MediaPage loadPosts(SourceConfig.OnlyHaven config, Creator creator, int offset, int limit,
+            PostsResponse<String> api, PostsResponse<Document> html) throws IOException {
         try {
-            Object root = new JSONTokener(body == null ? "" : body).nextValue();
-            JSONArray posts = null;
-            if (root instanceof JSONArray) {
-                posts = (JSONArray) root;
-            } else if (root instanceof JSONObject) {
-                JSONObject object = (JSONObject) root;
+            return parsePosts(api.read(), config, creator, offset, limit);
+        } catch (IOException apiFailure) {
+            try {
+                MediaPage fallback = parseMedia(html.read(), config, creator, offset, limit);
+                if (fallback != null) return fallback;
+            } catch (IOException htmlFailure) {
+                apiFailure.addSuppressed(htmlFailure);
+            }
+            throw apiFailure;
+        }
+    }
+
+    List<NativeContentItem> parseCreatorMediaJson(String body, SourceConfig.OnlyHaven config,
+            Creator creator, int limit) throws IOException {
+        return parsePosts(body, config, creator, 0, limit).items;
+    }
+
+    private MediaPage parsePosts(String body, SourceConfig.OnlyHaven config, Creator creator,
+            int offset, int limit) throws IOException {
+        try {
+            JSONTokener tokener = new JSONTokener(body == null ? "" : body);
+            Object root = tokener.nextValue();
+            if (tokener.nextClean() != 0) throw new IOException("Trailing data in OnlyHaven posts");
+            JSONObject envelope = root instanceof JSONObject ? (JSONObject) root : null;
+            JSONArray posts = root instanceof JSONArray ? (JSONArray) root : null;
+            if (envelope != null) {
+                Object error = envelope.opt("error");
+                JSONArray errors = envelope.optJSONArray("errors");
+                if ((error != null && error != JSONObject.NULL && !Boolean.FALSE.equals(error))
+                        || (!envelope.isNull("errors") && (errors == null || errors.length() > 0))
+                        || !envelope.optBoolean("success", true)) {
+                    throw new IOException("OnlyHaven posts response reported an error");
+                }
                 for (String key : new String[]{"posts", "items", "results", "data"}) {
-                    posts = object.optJSONArray(key);
+                    posts = envelope.optJSONArray(key);
                     if (posts != null) break;
                 }
             }
-            if (posts == null) return new ArrayList<>();
+            if (posts == null) throw new IOException("OnlyHaven posts array missing");
 
             LinkedHashMap<String, NativeContentItem> items = new LinkedHashMap<>();
-            for (int index = 0; index < posts.length() && items.size() < limit; index++) {
+            for (int index = 0; index < posts.length(); index++) {
                 JSONObject post = posts.optJSONObject(index);
-                if (post == null) continue;
+                if (post == null) throw new IOException("Invalid OnlyHaven post record");
+                if (!matchesPostOwner(post, creator)) continue;
                 String title = firstJsonText(post, "title", "caption", "name");
                 if (title.isEmpty()) title = creator.name.isEmpty() ? "OnlyHaven media" : creator.name;
 
@@ -556,25 +576,13 @@ final class OnlyHavenRepository {
                 addJsonArray(files, post.optJSONArray("files"));
                 addJsonArray(files, post.optJSONArray("media"));
 
-                String preview = "";
                 for (JSONObject file : files) {
-                    String candidate = mediaUrl(config, file);
-                    if (isDirectImage(candidate)) {
-                        preview = candidate;
-                        break;
-                    }
-                }
-
-                for (JSONObject file : files) {
-                    if (items.size() >= limit) break;
                     String candidate = mediaUrl(config, file);
                     boolean video = isDirectVideo(candidate);
-                    boolean image = isDirectImage(candidate);
-                    if (!video && !image) continue;
-                    String itemPreview = firstUseful(
-                            videoPreviewUrl(config, file),
-                            image ? candidate : preview
-                    );
+                    if ((!video && !isDirectImage(candidate)) || !isHttpUrl(candidate)
+                            || OnlyHavenMedia.isSiteAsset(candidate, config, creator)) continue;
+                    String itemPreview = firstUseful(videoPreviewUrl(config, file),
+                            video ? OnlyHavenMedia.videoArtwork(candidate, config) : candidate);
                     NativeContentItem item = new NativeContentItem(
                             video ? NativeContentItem.KIND_MEDIA : NativeContentItem.KIND_IMAGE,
                             title,
@@ -585,12 +593,35 @@ final class OnlyHavenRepository {
                             "",
                             creator.service + " · OnlyHaven", creator.name
                     );
-                    items.putIfAbsent(candidate, item);
+                    items.putIfAbsent(OnlyHavenMedia.identity(candidate, config), item);
                 }
             }
-            return new ArrayList<>(items.values());
+            int total = envelope == null ? -1 : envelope.optInt("total", -1);
+            boolean hasNext = posts.length() > 0 && (total >= 0 ? offset + posts.length() < total
+                    : envelope != null && envelope.has("hasNext") ? envelope.optBoolean("hasNext")
+                    : posts.length() >= limit);
+            return new MediaPage(new ArrayList<>(items.values()), hasNext);
+        } catch (IOException error) {
+            throw error;
         } catch (Exception error) {
             throw new IOException("OnlyHaven posts API returned unreadable JSON", error);
+        }
+    }
+
+    private boolean matchesPostOwner(JSONObject post, Creator creator) {
+        String service = firstJsonText(post, "service");
+        String owner = firstJsonText(post, "user", "userId", "user_id", "creatorId", "creator_id");
+        return (service.isEmpty() || service.equalsIgnoreCase(creator.service))
+                && (owner.isEmpty() || owner.equals(creator.id));
+    }
+
+    private boolean isHttpUrl(String url) {
+        try {
+            URI uri = new URI(url);
+            return uri.getHost() != null && uri.getUserInfo() == null
+                    && ("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()));
+        } catch (Exception ignored) {
+            return false;
         }
     }
 
@@ -821,79 +852,68 @@ final class OnlyHavenRepository {
         }
     }
 
-    private List<NativeContentItem> parseMedia(
-            Document document,
-            SourceConfig.OnlyHaven config,
-            Creator creator,
-            int limit
-    ) {
+    private MediaPage parseMedia(Document document, SourceConfig.OnlyHaven config, Creator creator,
+            int offset, int limit) throws IOException {
+        // The HTML fallback accepts structured posts scoped to this creator, or explicitly linked
+        // post cards. Generic page scripts, images and surrounding profile markup are not evidence.
+        for (Element script : document.select(
+                "script[type=application/json][data-creator-posts][data-service][data-creator-id]")) {
+            if (!creator.service.equalsIgnoreCase(script.attr("data-service"))
+                    || !creator.id.equals(script.attr("data-creator-id"))) continue;
+            return parsePosts(script.data(), config, creator, offset, limit);
+        }
+
         LinkedHashMap<String, NativeContentItem> items = new LinkedHashMap<>();
-        for (Element element : document.select(config.mediaLinksSelector)) {
-            String candidate = "";
-            if (element.hasAttr("href")) candidate = absolute(element, "href", document.location());
-            if (candidate.isEmpty() && element.hasAttr("src")) {
-                candidate = absolute(element, "src", document.location());
-            }
-            addDirect(items, candidate, element, creator, document.location());
-            if (items.size() >= limit) break;
-
-            if (candidate.contains("/posts/")) {
-                Element scope = cardScope(element);
-                if (scope != null) {
-                    for (Element media : scope.select("video[src],video source[src],a[href],img[src]")) {
-                        String direct = media.hasAttr("href")
-                                ? absolute(media, "href", document.location())
-                                : absolute(media, "src", document.location());
-                        addDirect(items, direct, media, creator, document.location());
-                        if (items.size() >= limit) break;
-                    }
+        boolean verifiedPosts = false;
+        String postCards = "article, [data-post-id], .post-card";
+        for (Element card : document.select(postCards)) {
+            for (Element link : card.select("a[href]")) {
+                if (link.closest(postCards) != card) continue;
+                String postUrl = absolute(link, "href", document.location());
+                if (!isCreatorPostUrl(postUrl, config, creator)) continue;
+                verifiedPosts = true;
+                for (Element media : card.select(config.mediaLinksSelector)) {
+                    if (media.closest(postCards) != card) continue;
+                    String attribute = media.hasAttr("href") ? "href" : "src";
+                    String url = absolute(media, attribute, document.location());
+                    boolean video = isDirectVideo(url);
+                    boolean attachment = media.hasAttr("href")
+                            || media.closest("[data-post-media], .post-media") != null
+                            || !OnlyHavenMedia.identity(url, config).startsWith("url:");
+                    if ((!video && (!attachment || !isDirectImage(url))) || !isHttpUrl(url)
+                            || OnlyHavenMedia.isSiteAsset(url, config, creator)) continue;
+                    NativeContentItem item = new NativeContentItem(
+                            video ? NativeContentItem.KIND_MEDIA : NativeContentItem.KIND_IMAGE,
+                            creator.name, url, video ? "" : url, "", creator.url, "",
+                            creator.service + " · OnlyHaven", creator.name);
+                    items.putIfAbsent(OnlyHavenMedia.identity(url, config), item);
                 }
+                break;
             }
         }
-
-        if (items.size() < limit) {
-            for (Element script : document.select("script")) {
-                String body = script.data();
-                if (body == null || body.isEmpty()) body = script.html();
-                if (body == null || body.isEmpty()) continue;
-                body = body.replace("\\/", "/").replace("&amp;", "&");
-                Matcher matcher = config.scriptMediaUrlPattern.matcher(body);
-                while (matcher.find() && items.size() < limit) {
-                    addDirect(items, matcher.group(), null, creator, document.location());
-                }
-            }
-        }
-        return new ArrayList<>(items.values());
+        if (!verifiedPosts) return null;
+        int nextPage = offset / limit + 2;
+        boolean hasNext = document.select("a[rel=next][href]").stream().anyMatch(link -> {
+            String url = absolute(link, "href", document.location());
+            if (!OnlyHavenMedia.sameResource(url, creator.url)) return false;
+            String query = URI.create(url).getRawQuery();
+            return query != null && java.util.Arrays.asList(query.split("&")).contains("page=" + nextPage);
+        });
+        return new MediaPage(new ArrayList<>(items.values()), hasNext);
     }
 
-    private void addDirect(
-            LinkedHashMap<String, NativeContentItem> items,
-            String candidate,
-            Element element,
-            Creator creator,
-            String base
-    ) {
-        String url = cleanUrl(candidate);
-        boolean video = isDirectVideo(url);
-        boolean image = isDirectImage(url);
-        if (!video && !image) return;
-        String preview = image ? url : "";
-        if (video && element != null) {
-            Element scope = cardScope(element);
-            preview = image(scope == null ? element : scope, base);
+    private boolean isCreatorPostUrl(String url, SourceConfig.OnlyHaven config, Creator creator) {
+        try {
+            URI uri = new URI(url);
+            if (!OnlyHavenMedia.isSiteHost(uri.getHost(), config) || uri.getUserInfo() != null) return false;
+            String creatorPath = urlToken(creator.service) + "/" + urlToken(creator.id);
+            String path = uri.getRawPath().replaceFirst("/+$", "");
+            return path.matches("/(?:creators/" + creatorPath + "/posts|posts/" + creatorPath
+                    + "|" + urlToken(creator.service) + "/user/" + urlToken(creator.id)
+                    + "/post)/[A-Za-z0-9_-]+");
+        } catch (Exception ignored) {
+            return false;
         }
-        String title = creator.name.isEmpty() ? "OnlyHaven media" : creator.name;
-        NativeContentItem item = new NativeContentItem(
-                video ? NativeContentItem.KIND_MEDIA : NativeContentItem.KIND_IMAGE,
-                title,
-                url,
-                preview,
-                "OnlyHaven",
-                creator.url,
-                "",
-                creator.service + " · OnlyHaven", creator.name
-        );
-        items.putIfAbsent(url, item);
     }
 
     private String scriptMedia(Document document, SourceConfig.OnlyHaven config, boolean videoOnly) {

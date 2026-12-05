@@ -147,7 +147,8 @@ public final class ContentUpdateWorker extends Worker {
         try {
             List<NativeContentItem> items = check.loader.load();
             int itemCount = countFeedItems(items);
-            if (itemCount == 0) throw new Exception("No content found");
+            if (itemCount == 0 && !"onlyhaven".equals(check.profile.source))
+                throw new Exception("No content found");
             boolean alreadyWatching = state.getBoolean("seen_initialized_" + check.profile.watchKey, false);
             NotificationCoordinator.SourceAlert alert =
                     FavoriteCreatorUpdateScanner.detect(state, check.profile, items);
