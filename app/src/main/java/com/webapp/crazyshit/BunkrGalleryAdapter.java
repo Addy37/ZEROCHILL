@@ -389,7 +389,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
 
     private void queueReveal(Holder holder, NativeContentItem item) {
         holder.artworkReady = true;
-        if (PreparedGalleryThumbnails.cached(context, item) != null || hasRevealed(item.url) || !ZeroChillMotion.animationsEnabled(context)) {
+        if (swipePreview || PreparedGalleryThumbnails.cached(context, item) != null || hasRevealed(item.url) || !ZeroChillMotion.animationsEnabled(context)) {
             cancelReveal(holder, false);
             finishReveal(holder);
             return;
@@ -402,6 +402,51 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         holder.revealPending = true;
         holder.image.setRevealProgress(0f);
         scheduleRevealTick(0L);
+    }
+
+    private boolean swipePreview;
+    private Runnable onSwipePreviewArtwork;
+    private java.util.Map<String, File> swipePreviewFiles = java.util.Collections.emptyMap();
+
+    void setSwipePreviewArtworkListener(Runnable listener) {
+        onSwipePreviewArtwork = listener;
+    }
+
+    void setSwipePreviewFiles(java.util.Map<String, File> files) {
+        swipePreview = true;
+        swipePreviewFiles = files;
+    }
+
+    private void bindSwipePreview(Holder holder, NativeContentItem item) {
+        File file = swipePreviewFiles.get(item.url);
+        if (file != null) {
+            holder.preparedFile = file;
+            loadMediaPreview(holder, item, file);
+            return;
+        }
+        String artwork = PreparedGalleryThumbnails.artwork(item);
+        if (artwork.isEmpty()) {
+            Glide.with(holder.image).clear(holder.image);
+            holder.image.setImageDrawable(new ColorDrawable(GalleryRevealImageView.MATTE));
+        } else {
+            int binding = holder.bindGeneration;
+            RequestBuilder<Drawable> request = Glide.with(holder.image).load(withHeaders(artwork, imageReferer(item)))
+                    .onlyRetrieveFromCache(true).disallowHardwareConfig().override(384, 384).dontAnimate()
+                    .placeholder(new ColorDrawable(GalleryRevealImageView.MATTE))
+                    .listener(new RequestListener<Drawable>() {
+                        @Override public boolean onLoadFailed(GlideException failure, Object model,
+                                Target<Drawable> target, boolean first) { return false; }
+                        @Override public boolean onResourceReady(Drawable drawable, Object model,
+                                Target<Drawable> target, DataSource source, boolean first) {
+                            if (binding == holder.bindGeneration) {
+                                applyAspectRatio(holder, item, drawable);
+                                if (onSwipePreviewArtwork != null) onSwipePreviewArtwork.run();
+                            }
+                            return false;
+                        }
+                    });
+            formatThumbnail(request, item).into(holder.image);
+        }
     }
 
     void setThumbnailPipeline(GalleryThumbnailPipeline pipeline) { thumbnailPipeline = pipeline; }
@@ -814,7 +859,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
             params.setFullSpan(full);
             holder.tile.requestLayout();
         }
-        if (full) scheduleQuality();
+        if (full && !swipePreview) scheduleQuality();
         else if (holder.qualityAttempted) cancelQuality(holder, true);
     }
 
@@ -1147,6 +1192,10 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         holder.wantsMediaPreview = false;
         holder.previewAttempted = false;
         holder.failedArtwork.clear();
+        if (swipePreview) {
+            bindSwipePreview(holder, item);
+            return;
+        }
         boolean pawchiveVideo = pawchiveVideoPreview(item);
         File cachedPreview = BunkrRepository.isBunkrUrl(item.url) || pawchiveVideo
                 ? BunkrMediaPreview.cached(context, item) : null;
@@ -1494,7 +1543,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
                         if (binding == holder.bindGeneration) {
                             cancelReveal(holder, false);
                             if(file.equals(holder.preparedFile))holder.preparedFile=null;
-                            file.delete(); // Regenerate an evicted/corrupt entry on the next attachment.
+                            if (!swipePreview) file.delete(); // Regenerate an evicted/corrupt entry on the next attachment.
                             holder.unavailable.setVisibility(View.VISIBLE);
                             if (PawchiveRepository.isDirectMedia(item.url))
                                 PawchiveMediaRequests.trace(item.url, "tile Glide failed");
@@ -1510,10 +1559,12 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
                         if (binding == holder.bindGeneration) {
                             holder.unavailable.setVisibility(View.GONE);
                             queueReveal(holder, item);
+                            if (swipePreview && onSwipePreviewArtwork != null) onSwipePreviewArtwork.run();
                         }
                         return false;
                     }
                 });
+        if (swipePreview) preview = preview.disallowHardwareConfig();
         formatThumbnail(preview, item).into(holder.image);
     }
 
@@ -1559,6 +1610,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
     @Override public void onAttachedToRecyclerView(@NonNull RecyclerView recycler) {
         super.onAttachedToRecyclerView(recycler);
         previewViewport = recycler;
+        if (swipePreview) return;
         updatePreparationBudget();
         BunkrMediaPreview.addPlaybackPreviewListener(playbackPreviewListener);
         PreparedGalleryThumbnails.addListener(preparedListener);
@@ -1587,6 +1639,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         super.onViewAttachedToWindow(holder);
         previewHolders.add(holder);
         holder.attached = true;
+        if (swipePreview) return;
         if (holder.revealPending) scheduleRevealTick(0L);
         if (holder.artworkReady && fullWidthLandscape(holder.tile.aspectRatio)) scheduleQuality();
         NativeContentItem item = holder.boundItem;

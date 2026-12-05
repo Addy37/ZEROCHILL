@@ -15,7 +15,6 @@ import androidx.recyclerview.widget.StaggeredGridLayoutManager;
 import com.google.android.material.tabs.TabLayout;
 
 import java.util.ArrayList;
-import java.util.List;
 
 /**
  * Real creator-gallery components revealed under ShitTok during the interactive forward swipe.
@@ -38,7 +37,8 @@ final class ShitTokCreatorSwipePreview extends FrameLayout {
     private boolean albumMode;
     private String currentCreator = "";
     private String currentSessionId = "";
-    private int refreshGeneration;
+    private final View backOverlay;
+    private ShitTokCreatorGalleryPreloader.Preview boundPreview;
 
     ShitTokCreatorSwipePreview(Activity activity) {
         super(activity);
@@ -73,9 +73,19 @@ final class ShitTokCreatorSwipePreview extends FrameLayout {
         more = moreView;
         top.addView(more, new LinearLayout.LayoutParams(dp(48), dp(52)));
         shell.addView(top, new LinearLayout.LayoutParams(-1, dp(64)));
+        top.setTag("album_toolbar");
+        TextView galleryBack = text("‹", 34, Color.WHITE);
+        galleryBack.setGravity(Gravity.CENTER);
+        galleryBack.setBackground(BrowseUi.rounded(activity, Color.argb(190, 12, 14, 18), 24));
+        FrameLayout.LayoutParams backParams = new FrameLayout.LayoutParams(dp(48), dp(48),
+                Gravity.TOP | Gravity.START);
+        backParams.topMargin = dp(4);
+        backParams.setMarginStart(dp(8));
+        addView(galleryBack, backParams);
+        backOverlay = galleryBack;
 
         profileSlot = new FrameLayout(activity);
-        shell.addView(profileSlot, new LinearLayout.LayoutParams(-1, dp(184)));
+        shell.addView(profileSlot, new LinearLayout.LayoutParams(-1, dp(CreatorProfileHeader.HERO_HEIGHT_DP)));
         albumSlot = new FrameLayout(activity);
         albumSlot.setVisibility(View.GONE);
         shell.addView(albumSlot, new LinearLayout.LayoutParams(-1, -2));
@@ -115,6 +125,9 @@ final class ShitTokCreatorSwipePreview extends FrameLayout {
         gallery.setClipToPadding(false);
         gallery.setPadding(0, dp(5), 0, dp(18));
         gallery.setItemAnimator(null);
+        adapter.setSwipePreviewFiles(java.util.Collections.emptyMap());
+        adapter.setWideLandscapeRows(true);
+        adapter.setGridColumns(creatorColumns());
         gallery.setAdapter(adapter);
         gallery.setLayoutManager(new StaggeredGridLayoutManager(
                 creatorColumns(),
@@ -130,24 +143,51 @@ final class ShitTokCreatorSwipePreview extends FrameLayout {
         loadingParams.gravity = Gravity.CENTER;
         galleryHost.addView(galleryLoading, loadingParams);
         galleryLoading.setVisibility(View.GONE);
+        adapter.setSwipePreviewArtworkListener(() -> {
+            if (!albumMode) galleryLoading.setVisibility(View.GONE);
+        });
         shell.addView(galleryHost, new LinearLayout.LayoutParams(-1, 0, 1f));
     }
 
-    void showCreator(String creator, String sessionId) {
-        showCreatorChrome();
-        String cleanCreator = clean(creator);
-        if (!cleanCreator.equals(currentCreator)) {
-            currentCreator = cleanCreator;
-            rebuildProfile();
-        }
-        currentSessionId = clean(sessionId);
+    void showCreator(CreatorGallerySpec spec, ShitTokCreatorGalleryPreloader.Preview prepared) {
+        bindCreator(spec, prepared);
         setVisibility(View.VISIBLE);
-        refreshCreator(currentCreator, currentSessionId);
     }
+
+    void bindCreator(CreatorGallerySpec spec, ShitTokCreatorGalleryPreloader.Preview prepared) {
+        boolean same = !albumMode && spec.sessionKey.equals(currentCreator);
+        if (same && prepared == boundPreview) return;
+        showCreatorChrome();
+        if (!same) {
+            currentCreator = spec.sessionKey;
+            profileSlot.removeAllViews();
+            CreatorProfileHeader profile = new CreatorProfileHeader(activity, spec.item.title,
+                    spec.query, spec.profileHint, spec.cacheKey, spec.aliases, true);
+            profile.bindShare();
+            profileSlot.addView(profile, new FrameLayout.LayoutParams(-1, -1));
+        }
+        boundPreview = prepared;
+        currentSessionId = prepared == null ? "" : prepared.sessionId;
+        boolean empty = prepared == null || prepared.tiles.isEmpty();
+        adapter.setSwipePreviewFiles(empty ? java.util.Collections.emptyMap() : prepared.files);
+        adapter.replace(empty ? java.util.Collections.emptyList() : prepared.tiles, false);
+        setTab(0, "All", empty ? 0 : prepared.all);
+        setTab(1, "Pictures", empty ? 0 : prepared.pictures);
+        setTab(2, "Videos", empty ? 0 : prepared.videos);
+        gallerySkeleton.setVisibility(empty ? View.VISIBLE : View.GONE);
+        galleryLoading.setVisibility(empty || prepared.files.isEmpty() ? View.VISIBLE : View.GONE);
+        if (!same) gallery.scrollToPosition(0);
+    }
+
+    String sessionId() { return currentSessionId; }
+    boolean matches(CreatorGallerySpec spec) { return !albumMode && spec.sessionKey.equals(currentCreator); }
 
     void showEromeAlbum(String title, String uploader) {
         albumMode = true;
-        refreshGeneration++;
+        boundPreview = null;
+        currentSessionId = "";
+        findViewWithTag("album_toolbar").setVisibility(View.VISIBLE);
+        backOverlay.setVisibility(View.GONE);
         currentCreator = "";
         heading.setText("Album");
         more.setVisibility(View.GONE);
@@ -164,8 +204,8 @@ final class ShitTokCreatorSwipePreview extends FrameLayout {
 
     private void showCreatorChrome() {
         albumMode = false;
-        heading.setText("OnlyFap");
-        more.setVisibility(View.VISIBLE);
+        findViewWithTag("album_toolbar").setVisibility(View.GONE);
+        backOverlay.setVisibility(View.VISIBLE);
         profileSlot.setVisibility(View.VISIBLE);
         tabs.setVisibility(View.VISIBLE);
         albumSlot.setVisibility(View.GONE);
@@ -195,95 +235,6 @@ final class ShitTokCreatorSwipePreview extends FrameLayout {
         }
         row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1f));
         return row;
-    }
-
-    void refreshCreator(String creator, String sessionId) {
-        if (albumMode) return;
-        String cleanCreator = clean(creator);
-        if (!cleanCreator.isEmpty() && !cleanCreator.equals(currentCreator)) {
-            currentCreator = cleanCreator;
-            rebuildProfile();
-        }
-        String cleanSession = clean(sessionId);
-        if (!cleanSession.isEmpty()) currentSessionId = cleanSession;
-
-        BunkrGallerySessionStore.Snapshot snapshot =
-                BunkrGallerySessionStore.snapshot(currentSessionId);
-        if (snapshot != null && !snapshot.items.isEmpty()) {
-            bindItems(snapshot.items);
-            return;
-        }
-
-        adapter.replace(new ArrayList<>(), false);
-        updateTabs(new ArrayList<>());
-        gallerySkeleton.setVisibility(View.VISIBLE);
-        galleryLoading.setVisibility(View.VISIBLE);
-        int generation = ++refreshGeneration;
-        scheduleRefresh(generation, 0);
-    }
-
-    private void rebuildProfile() {
-        profileSlot.removeAllViews();
-        if (currentCreator.isEmpty()) return;
-        CreatorProfileHeader profile = new CreatorProfileHeader(
-                activity,
-                currentCreator,
-                currentCreator,
-                BunkrRepository.searchUrl(currentCreator)
-        );
-        profileSlot.addView(profile, new FrameLayout.LayoutParams(-1, -1));
-    }
-
-    private void scheduleRefresh(int generation, int attempt) {
-        if (attempt >= 6) return;
-        postDelayed(() -> {
-            if (albumMode || generation != refreshGeneration || getVisibility() != View.VISIBLE) return;
-            String newest = ShitTokCreatorGalleryPreloader.sessionId(activity, currentCreator);
-            if (!newest.isEmpty()) currentSessionId = newest;
-            BunkrGallerySessionStore.Snapshot later =
-                    BunkrGallerySessionStore.snapshot(currentSessionId);
-            if (later != null && !later.items.isEmpty()) {
-                bindItems(later.items);
-                return;
-            }
-            scheduleRefresh(generation, attempt + 1);
-        }, attempt == 0 ? 60L : 100L);
-    }
-
-    private void bindItems(List<NativeContentItem> items) {
-        List<NativeContentItem> visible = adapter.snapshot();
-        boolean same = visible.size() == items.size();
-        for (int i = 0; same && i < items.size(); i++) {
-            NativeContentItem old = visible.get(i);
-            NativeContentItem next = items.get(i);
-            same = old != null && next != null && old.url != null
-                    && old.url.equals(next.url);
-        }
-        if (!same) adapter.replace(items, false);
-        gallerySkeleton.setVisibility(View.GONE);
-        galleryLoading.setVisibility(View.GONE);
-        updateTabs(items);
-        if (!same && gallery.getLayoutManager() instanceof StaggeredGridLayoutManager) {
-            ((StaggeredGridLayoutManager) gallery.getLayoutManager())
-                    .scrollToPositionWithOffset(0, 0);
-        }
-    }
-
-    private void updateTabs(List<NativeContentItem> items) {
-        int all = 0;
-        int pictures = 0;
-        int videos = 0;
-        if (items != null) {
-            for (NativeContentItem item : items) {
-                if (item == null) continue;
-                all++;
-                if (item.isImage()) pictures++;
-                if (item.isVideo()) videos++;
-            }
-        }
-        setTab(0, "All", all);
-        setTab(1, "Pictures", pictures);
-        setTab(2, "Videos", videos);
     }
 
     private void setTab(int index, String label, int count) {

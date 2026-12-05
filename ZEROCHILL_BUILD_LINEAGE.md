@@ -2,6 +2,20 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 8.0.0 Beta 7 motion continuity
+
+Continues approved `a45b6ab870463c3854a9743ff073ddc621387db4` on draft PR #523.
+Candidate `8.0.0-beta.7` / `7999008` uses the production package and signing
+identity. The signed workflow verifies upgrades from 7.7.2 and the exact
+signed Beta 6 APK (run `47540179499`, artifact `15941078973`).
+
+The ShitTok gallery swipe prepares one selected creator from the existing
+gallery index and snapshots, with bounded cache-only thumbnail binding.
+Entry and return reuse the actual gallery and feed frames. Category
+transitions share progress between video, labels, underline and action
+controls, and preserve the existing playback sessions and player budget.
+Physical acceptance, including OnePlus frame pacing, is pending.
+
 ## ZEROCHILL 8.0.0 Beta 6 active header controls
 
 Continues owner-approved Beta 5 `4f64d3f9a4e72ff78501082f4e4e8bd8e1d4d9ce` on draft PR #523.

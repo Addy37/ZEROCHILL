@@ -40,7 +40,9 @@ final class ShitTokCategoryStrip extends LinearLayout {
         }
         boolean isExplore() { return this != CHAOS && this != FOLLOWING; }
         static Tab selected(Context context) {
-            ContentPreference current = ShitTokContentPreference.get(context);
+            return forPreference(ShitTokContentPreference.get(context));
+        }
+        static Tab forPreference(ContentPreference current) {
             if (current == ContentPreference.FOLLOWING) return FOLLOWING;
             if (current == ContentPreference.WOMEN) return LADIES;
             if (current == ContentPreference.MEN) return GUYS;
@@ -94,6 +96,14 @@ final class ShitTokCategoryStrip extends LinearLayout {
     private final EnumMap<Tab, View> cells = new EnumMap<>(Tab.class);
     private final Paint underline = new Paint(Paint.ANTI_ALIAS_FLAG);
     private Tab dragFrom, dragTo;
+    private boolean transitionDriven;
+    private ImageView outgoingAction, incomingAction;
+    private boolean actionProgressEnabled;
+
+    void driveTransitions(Runnable selection) {
+        transitionDriven = true;
+        setOnSelectionChanged(selection);
+    }
     private float dragProgress;
     private final ImageView followingRefresh, mixControl, exploreControl, search, more;
     private BottomSheetDialog exploreMenu, mixMenu;
@@ -329,6 +339,38 @@ final class ShitTokCategoryStrip extends LinearLayout {
     }
 
     void setCategoryDrag(Tab from, Tab to, float progress) {
+        setCategoryDrag(from, to, progress, false);
+    }
+
+    void setCategoryDrag(Tab from, Tab to, float progress, boolean revealAction) {
+        if (dragFrom != from || dragTo != to || actionProgressEnabled != revealAction) {
+            actionProgressEnabled = revealAction;
+            if (outgoingAction != null || incomingAction != null) {
+                cancelControlReveal();
+                outgoingAction = incomingAction = null;
+                if (displayed != null) {
+                    updateControlVisibility(displayed, false);
+                    android.content.res.ColorStateList muted = android.content.res.ColorStateList.valueOf(INACTIVE_TEXT);
+                    if (displayed != Tab.CHAOS) mixControl.setImageTintList(muted);
+                    if (!displayed.isExplore()) exploreControl.setImageTintList(muted);
+                }
+            }
+            if (revealAction && from != null && to != null && slot(from) != slot(to)) {
+                if (ZeroChillMotion.animationsEnabled(getContext())) {
+                    outgoingAction = control(from);
+                    incomingAction = control(to);
+                    incomingAction.setImageTintList(android.content.res.ColorStateList.valueOf(displayedAccent));
+                    outgoingAction.setImageTintList(android.content.res.ColorStateList.valueOf(displayedAccent));
+                    ImageView selected = control(displayed);
+                    // The arriving action participates in drawing only until selection commits.
+                    ImageView inactive = selected == incomingAction ? outgoingAction : incomingAction;
+                    inactive.setEnabled(false);
+                    inactive.setClickable(false);
+                    inactive.setFocusable(false);
+                    inactive.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                }
+            }
+        }
         dragFrom = from;
         dragTo = to;
         dragProgress = progress;
@@ -338,8 +380,20 @@ final class ShitTokCategoryStrip extends LinearLayout {
         } else if (to == null) {
             revealSelected(false);
         }
+        if (outgoingAction != null && incomingAction != null) {
+            float controlProgress = Math.max(0f, (progress - .4f) / .6f);
+            outgoingAction.setAlpha(1f - progress);
+            outgoingAction.setVisibility(progress < 1f ? View.VISIBLE : View.INVISIBLE);
+            incomingAction.setAlpha(controlProgress);
+            incomingAction.setTranslationY(dp(3) * (1f - controlProgress));
+            incomingAction.setVisibility(controlProgress > 0f ? View.VISIBLE : View.INVISIBLE);
+        }
         updateLabelColors();
         tabs.invalidate();
+    }
+
+    private ImageView control(Tab tab) {
+        return tab == Tab.CHAOS ? mixControl : tab == Tab.FOLLOWING ? followingRefresh : exploreControl;
     }
 
     private void cancelControlReveal() {
@@ -410,7 +464,7 @@ final class ShitTokCategoryStrip extends LinearLayout {
         mixControl.setImageTintList(current == Tab.CHAOS ? tint : muted);
         exploreControl.setImageTintList(current.isExplore() ? tint : muted);
         followingRefresh.setImageTintList(tint);
-        if (initial || slotChanged) updateControlVisibility(current, slotChanged);
+        if (initial || slotChanged) updateControlVisibility(current, slotChanged && !transitionDriven);
         for (Tab option : SLOTS) {
             boolean selected = option == slot(current);
             TextView title = labels.get(option);

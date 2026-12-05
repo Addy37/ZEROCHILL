@@ -143,7 +143,8 @@ public class ShitTokCategoryStripTest {
                 View child = strip.findViewWithTag("shittok_" + tag);
                 android.graphics.Rect bounds = new android.graphics.Rect(0, 0, child.getWidth(), child.getHeight());
                 strip.offsetDescendantRectToMyCoords(child, bounds);
-                if (width >= 360) {
+                // Beta 6 reserves every action slot, including invisible slots outside a narrow viewport.
+                if (width >= 360 && child.getVisibility() == View.VISIBLE) {
                     assertTrue(tag + " starts before the viewport at " + width, bounds.left >= scroll.getLeft());
                     assertTrue(tag + " ends beyond the viewport at " + width, bounds.right <= scroll.getRight());
                 }

@@ -63,6 +63,11 @@ final class CreatorProfileHeader extends LinearLayout {
 
     CreatorProfileHeader(Context context, String title, String query, String url,
                          String galleryCacheKey, java.util.List<String> aliases) {
+        this(context, title, query, url, galleryCacheKey, aliases, false);
+    }
+
+    CreatorProfileHeader(Context context, String title, String query, String url,
+                         String galleryCacheKey, java.util.List<String> aliases, boolean swipePreview) {
         super(context);
         setOrientation(VERTICAL);
         setBackgroundColor(Color.BLACK);
@@ -220,10 +225,18 @@ final class CreatorProfileHeader extends LinearLayout {
         addView(hero, new LayoutParams(-1, -1));
         setMinimumHeight(dp(OVERLAY_HEIGHT_DP));
 
-        loadAvatar(avatar);
-        showHero(creator.imageUrl, creator.url);
-
-        if (pawchive == null) loadOnlyHavenHero(query, url, aliases);
+        if (swipePreview) {
+            if (!creator.imageUrl.isEmpty()) {
+                Glide.with(avatar).load(withReferer(creator.imageUrl, creator.url))
+                        .onlyRetrieveFromCache(true).disallowHardwareConfig().circleCrop().dontAnimate().into(avatar);
+                Glide.with(banner).load(withReferer(creator.imageUrl, creator.url))
+                        .onlyRetrieveFromCache(true).disallowHardwareConfig().centerCrop().dontAnimate().into(banner);
+            }
+        } else {
+            loadAvatar(avatar);
+            showHero(creator.imageUrl, creator.url);
+            if (pawchive == null) loadOnlyHavenHero(query, url, aliases);
+        }
         refresh();
     }
 

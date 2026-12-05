@@ -38,5 +38,11 @@ final class ShitTokHorizontalSwipe {
         return progress >= .28f || progress >= .08f && directedVelocity >= flingVelocity;
     }
 
+    static long settleDuration(float remainingPx, float velocityTowardTarget, float density) {
+        if (remainingPx <= 0f) return 0;
+        float speed = Math.max(1_350f * density, velocityTowardTarget);
+        return Math.max(48L, Math.min(200L, Math.round(1_000f * remainingPx / speed)));
+    }
+
     private ShitTokHorizontalSwipe() {}
 }
