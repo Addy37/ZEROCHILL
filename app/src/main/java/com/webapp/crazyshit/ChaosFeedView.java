@@ -5307,7 +5307,8 @@ public final class ChaosFeedView extends FrameLayout {
             float dx = event.getRawX() - horizontalDownX;
             float dy = event.getRawY() - horizontalDownY;
             if (action == MotionEvent.ACTION_MOVE) {
-                if (videoTaps.ownsHorizontalConflict()) horizontalZone = ShitTokHorizontalSwipe.Zone.EDGE;
+                if (videoTaps.blocksHorizontalDrag(horizontalZone == ShitTokHorizontalSwipe.Zone.GALLERY))
+                    horizontalZone = ShitTokHorizontalSwipe.Zone.EDGE;
                 if (canDecideHorizontalIntent()) {
                     horizontalIntent = ShitTokHorizontalSwipe.intent(dx, dy, horizontalSlop);
                     if (horizontalIntent == ShitTokHorizontalSwipe.Intent.HORIZONTAL) {
@@ -5376,7 +5377,7 @@ public final class ChaosFeedView extends FrameLayout {
             // The nested vertical RecyclerView sees MOVE before PlayerView. Give a
             // clearly horizontal move a chance to reach its original video target.
             if (event.getPointerCount() == 1 && canDecideHorizontalIntent()
-                    && !videoTaps.ownsHorizontalConflict()
+                    && !videoTaps.blocksHorizontalDrag(horizontalZone == ShitTokHorizontalSwipe.Zone.GALLERY)
                     && ShitTokHorizontalSwipe.intent(event.getRawX() - horizontalDownX,
                             event.getRawY() - horizontalDownY, horizontalSlop)
                             == ShitTokHorizontalSwipe.Intent.HORIZONTAL) {

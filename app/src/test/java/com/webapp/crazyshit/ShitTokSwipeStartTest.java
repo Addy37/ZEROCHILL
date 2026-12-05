@@ -83,15 +83,10 @@ public class ShitTokSwipeStartTest {
 
     @Test public void secondFingerCancelsCreatorSwipeAndReleasesPager() {
         Harness h = new Harness();
-        ReflectionHelpers.setField(h.holder, "item", new NativeContentItem(
-                NativeContentItem.KIND_MEDIA, "Fixture creator", "https://example.invalid/creator",
-                "", "", "", "", "OnlyHaven", "OnlyHaven"));
-        ReflectionHelpers.callInstanceMethod(h.holder, "bindCreatorChrome",
-                org.robolectric.util.ReflectionHelpers.ClassParameter.from(NativeContentItem.class,
-                        ReflectionHelpers.<NativeContentItem>getField(h.holder, "item")));
+        h.enableCreatorDrag();
         h.directPlayer = true;
-        h.event(0, 0, MotionEvent.ACTION_DOWN, 400, 700);
-        h.event(0, 16, MotionEvent.ACTION_MOVE, 300, 699);
+        h.event(0, 0, MotionEvent.ACTION_DOWN, 650, 700);
+        h.event(0, 16, MotionEvent.ACTION_MOVE, 550, 699);
         assertTrue(ReflectionHelpers.<Boolean>getField(h.holder, "creatorSwipeTracking"));
         assertFalse(h.pager.isUserInputEnabled());
         h.pointers(0, 24, MotionEvent.ACTION_POINTER_DOWN | (1 << 8), 699, 900);
@@ -102,18 +97,13 @@ public class ShitTokSwipeStartTest {
 
     @Test public void horizontalCreatorSwipeStillOwnsAndReleasesInput() {
         Harness h = new Harness();
-        ReflectionHelpers.setField(h.holder, "item", new NativeContentItem(
-                NativeContentItem.KIND_MEDIA, "Fixture creator", "https://example.invalid/creator",
-                "", "", "", "", "OnlyHaven", "OnlyHaven"));
-        ReflectionHelpers.callInstanceMethod(h.holder, "bindCreatorChrome",
-                org.robolectric.util.ReflectionHelpers.ClassParameter.from(NativeContentItem.class,
-                        ReflectionHelpers.<NativeContentItem>getField(h.holder, "item")));
-        h.event(0, 0, MotionEvent.ACTION_DOWN, 400, 700);
-        h.event(0, 16, MotionEvent.ACTION_MOVE, 300, 699);
+        h.enableCreatorDrag();
+        h.event(0, 0, MotionEvent.ACTION_DOWN, 650, 700);
+        h.event(0, 16, MotionEvent.ACTION_MOVE, 550, 699);
         assertTrue(ReflectionHelpers.<Boolean>getField(h.holder, "creatorSwipeTracking"));
         assertFalse(h.pager.isUserInputEnabled());
         assertEquals(-1, h.dragAt);
-        h.event(0, 32, MotionEvent.ACTION_CANCEL, 300, 699);
+        h.event(0, 32, MotionEvent.ACTION_CANCEL, 550, 699);
         assertTrue(h.pager.isUserInputEnabled());
         assertFalse(ReflectionHelpers.<Boolean>getField(h.holder, "creatorSwipeTracking"));
         assertEquals(0, h.clicks);
@@ -200,6 +190,15 @@ public class ShitTokSwipeStartTest {
             event(down, down + pagingSlop * 16 + 8, MotionEvent.ACTION_UP,
                     400, 700 - pagingSlop * 4);
             assertTrue("Gesture must restore input", pager.isUserInputEnabled());
+        }
+
+        void enableCreatorDrag() {
+            ReflectionHelpers.setField(feed, "closed", false);
+            ReflectionHelpers.setField(feed, "active", true);
+            ReflectionHelpers.setField(feed, "hostResumed", true);
+            ReflectionHelpers.setField(holder, "creatorIdentity", new NativeContentItem(
+                    NativeContentItem.KIND_CREATOR, "Fixture creator", "https://example.invalid/creator",
+                    "", "", "", ""));
         }
 
         void event(long down, long at, int action, float x, float y) {
