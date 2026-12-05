@@ -229,6 +229,46 @@ public class ShitTokCategoryStripTest {
         assertEquals(AppearanceTheme.Accent.PURPLE.color, onlyFap.getImageTintList().getDefaultColor());
     }
 
+    @Test public void onlySelectedTabControlIsVisibleAndLayoutStaysFixed() {
+        ShitTokCategoryStrip strip = new ShitTokCategoryStrip(activity);
+        java.util.concurrent.atomic.AtomicInteger refreshes = new java.util.concurrent.atomic.AtomicInteger();
+        strip.setOnFollowingRefreshClickListener(v -> refreshes.incrementAndGet());
+        String[] labels = {"shittok_category_explore", "shittok_category_following", "shittok_category_chaos"};
+        String[] controls = {"shittok_explore_options", "shittok_following_refresh", "shittok_your_mix"};
+        ShitTokCategoryStrip.Tab[] order = {ShitTokCategoryStrip.Tab.LADIES,
+                ShitTokCategoryStrip.Tab.FOLLOWING, ShitTokCategoryStrip.Tab.CHAOS};
+        int[] left = new int[3];
+        for (int pass = 0; pass < 4; pass++) {
+            int selected = pass == 0 ? 2 : pass - 1;
+            strip.selectTab(order[selected]);
+            strip.measure(View.MeasureSpec.makeMeasureSpec(dp(411), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(dp(48), View.MeasureSpec.EXACTLY));
+            strip.layout(0, 0, dp(411), dp(48));
+            for (int i = 0; i < 3; i++) {
+                View label = strip.findViewWithTag(labels[i]);
+                View control = strip.findViewWithTag(controls[i]);
+                android.graphics.Rect bounds = new android.graphics.Rect(0, 0, label.getWidth(), label.getHeight());
+                strip.offsetDescendantRectToMyCoords(label, bounds);
+                if (pass == 0) left[i] = bounds.left;
+                else assertEquals(left[i], bounds.left);
+                assertEquals(i == selected ? View.VISIBLE : View.INVISIBLE, control.getVisibility());
+                assertEquals(i == selected, control.isEnabled());
+                assertEquals(i == selected, control.isClickable());
+                assertEquals(i == selected, control.isFocusable());
+                assertEquals(dp(28), control.getWidth());
+                assertEquals(1f, control.getAlpha(), .001f);
+                assertEquals(0f, control.getTranslationY(), .001f);
+            }
+            if (selected != 1) strip.findViewWithTag(controls[1]).performClick();
+        }
+        assertEquals(0, refreshes.get());
+        strip.setCategoryDrag(ShitTokCategoryStrip.Tab.CHAOS, ShitTokCategoryStrip.Tab.FOLLOWING, .7f);
+        assertEquals(View.VISIBLE, strip.findViewWithTag(controls[2]).getVisibility());
+        assertEquals(View.INVISIBLE, strip.findViewWithTag(controls[1]).getVisibility());
+        strip.setCategoryDrag(null, null, 0f);
+        assertEquals(View.VISIBLE, strip.findViewWithTag(controls[2]).getVisibility());
+    }
+
     private int dp(int value) {
         return Math.round(value * activity.getResources().getDisplayMetrics().density);
     }

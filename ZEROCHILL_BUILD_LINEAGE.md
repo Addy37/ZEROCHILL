@@ -2,6 +2,21 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 8.0.0 Beta 6 active header controls
+
+Continues owner-approved Beta 5 `4f64d3f9a4e72ff78501082f4e4e8bd8e1d4d9ce` on draft PR #523.
+Candidate `8.0.0-beta.6` / `7999007` preserves the production package
+and signer. Upgrade checks use published 7.7.2 and exact signed Beta 5
+(run `47536386529`, artifact `15939298504`, APK SHA-256
+`dd37683f0ea9ad2008c40310cb9a66d5e6fb2aef815a1820464e4915b7552147`).
+
+Only the selected tab shows its chevron or refresh control. Invisible
+slots retain the approved label geometry and cannot be tapped or focused.
+A 160ms fade and small upward entrance run after a committed tab change,
+respecting motion settings. Cancelled swipes retain the current control.
+No changes to playback, gesture routing, preferences, backend or source
+configuration. Validation pending.
+
 ## ZEROCHILL 8.0.0 Beta 5 ShitTok header refinement
 
 Continues Beta 4 `2703bef5cda9d8ed778c1110867bb6f6eb9d6f4f` on draft PR #523.

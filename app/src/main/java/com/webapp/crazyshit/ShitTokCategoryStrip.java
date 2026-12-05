@@ -1,5 +1,6 @@
 package com.webapp.crazyshit;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -96,6 +97,7 @@ final class ShitTokCategoryStrip extends LinearLayout {
     private float dragProgress;
     private final ImageView followingRefresh, mixControl, exploreControl, search, more;
     private BottomSheetDialog exploreMenu, mixMenu;
+    private ValueAnimator controlReveal;
     private Runnable selectionChanged;
     private Tab displayed;
     private int displayedAccent = Integer.MIN_VALUE;
@@ -202,10 +204,6 @@ final class ShitTokCategoryStrip extends LinearLayout {
                 else selectTab(lastExplore(context));
             } else selectTab(slot);
         });
-        if (slot == Tab.CHAOS) ViewCompat.addAccessibilityAction(cell, "Your Mix",
-                (view, args) -> control.performClick());
-        if (slot == Tab.LADIES) ViewCompat.addAccessibilityAction(cell, "Choose OnlyFap category",
-                (view, args) -> control.performClick());
         tabs.addView(cell, new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT));
     }
 
@@ -221,7 +219,7 @@ final class ShitTokCategoryStrip extends LinearLayout {
     }
 
     private void showExploreMenu() {
-        if (!isAttachedToWindow()) return;
+        if (!isAttachedToWindow() || !Tab.selected(getContext()).isExplore()) return;
         if (exploreMenu != null) exploreMenu.dismiss();
         BottomSheetDialog menu = ShitTokMixSheet.categorySheet(
                 getContext(), EXPLORE_OPTIONS, lastExplore(getContext()), this::selectExplore);
@@ -237,7 +235,7 @@ final class ShitTokCategoryStrip extends LinearLayout {
     }
 
     private void showMixMenu() {
-        if (!isAttachedToWindow()) return;
+        if (!isAttachedToWindow() || Tab.selected(getContext()) != Tab.CHAOS) return;
         if (mixMenu != null) mixMenu.dismiss();
         BottomSheetDialog menu = ShitTokMixSheet.mixSheet(getContext());
         mixMenu = menu;
@@ -268,6 +266,7 @@ final class ShitTokCategoryStrip extends LinearLayout {
         exploreControl.setRotation(0f);
         mixControl.setRotation(0f);
         followingRefresh.setRotation(0f);
+        cancelControlReveal();
         super.onDetachedFromWindow();
     }
 
@@ -289,12 +288,15 @@ final class ShitTokCategoryStrip extends LinearLayout {
     void setOnMoreClickListener(View.OnClickListener listener) { more.setOnClickListener(listener); }
     void setOnFollowingRefreshClickListener(View.OnClickListener listener) {
         followingRefresh.setOnClickListener(listener == null ? null : v -> {
+            if (Tab.selected(getContext()) != Tab.FOLLOWING) return;
             followingRefresh.animate().cancel();
             followingRefresh.setRotation(0f);
             if (isAttachedToWindow() && ZeroChillMotion.animationsEnabled(getContext()))
                 followingRefresh.animate().rotation(360f).setDuration(300).start();
             listener.onClick(v);
         });
+        // setOnClickListener can re-enable clickability on an invisible view.
+        followingRefresh.setClickable(listener != null && followingRefresh.getVisibility() == View.VISIBLE);
     }
     void setOnSelectionChanged(Runnable listener) { selectionChanged = listener; }
 
@@ -340,10 +342,64 @@ final class ShitTokCategoryStrip extends LinearLayout {
         tabs.invalidate();
     }
 
+    private void cancelControlReveal() {
+        if (controlReveal != null) {
+            controlReveal.cancel();
+            controlReveal = null;
+        }
+        for (ImageView control : new ImageView[]{exploreControl, followingRefresh, mixControl}) {
+            control.setAlpha(1f);
+            control.setTranslationY(0f);
+        }
+    }
+
+    private void updateControlVisibility(Tab current, boolean reveal) {
+        cancelControlReveal();
+        ImageView active = current == Tab.CHAOS ? mixControl
+                : current == Tab.FOLLOWING ? followingRefresh : exploreControl;
+        for (ImageView control : new ImageView[]{exploreControl, followingRefresh, mixControl}) {
+            boolean selected = control == active;
+            // INVISIBLE retains the exact label/underline layout; no off-tab hit target.
+            control.setVisibility(selected ? View.VISIBLE : View.INVISIBLE);
+            control.setEnabled(selected);
+            control.setClickable(selected && control.hasOnClickListeners());
+            control.setFocusable(selected);
+            control.setImportantForAccessibility(selected ? View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                    : View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+        updateControlAccessibility(Tab.LADIES, exploreControl, "Choose OnlyFap category", current.isExplore());
+        updateControlAccessibility(Tab.FOLLOWING, followingRefresh, "Refresh Following", current == Tab.FOLLOWING);
+        updateControlAccessibility(Tab.CHAOS, mixControl, "Your Mix", current == Tab.CHAOS);
+        if (!reveal || !isAttachedToWindow() || !isShown()
+                || !ZeroChillMotion.animationsEnabled(getContext())) return;
+        // Independent alpha/translation animator: does not contend with press scale,
+        // menu-chevron rotation or the refresh spin.
+        active.setAlpha(0f);
+        active.setTranslationY(dp(3));
+        controlReveal = ValueAnimator.ofFloat(0f, 1f);
+        controlReveal.setDuration(160);
+        controlReveal.setInterpolator(new android.view.animation.DecelerateInterpolator());
+        controlReveal.addUpdateListener(animation -> {
+            float progress = (Float) animation.getAnimatedValue();
+            active.setAlpha(progress);
+            active.setTranslationY(dp(3) * (1f - progress));
+        });
+        controlReveal.start();
+    }
+
+    private void updateControlAccessibility(Tab tab, ImageView control, String description, boolean selected) {
+        ViewCompat.replaceAccessibilityAction(cells.get(tab),
+                androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_LONG_CLICK,
+                selected ? description : null,
+                selected ? (view, args) -> control.performClick() : null);
+    }
+
     void refresh(boolean animate) {
         Tab current = Tab.selected(getContext());
         int accent = AppearanceTheme.accent(getContext());
         if (displayed == current && displayedAccent == accent) return;
+        boolean slotChanged = displayed != null && slot(displayed) != slot(current);
+        boolean initial = displayed == null;
         displayed = current;
         displayedAccent = accent;
         underline.setColor(accent);
@@ -354,12 +410,7 @@ final class ShitTokCategoryStrip extends LinearLayout {
         mixControl.setImageTintList(current == Tab.CHAOS ? tint : muted);
         exploreControl.setImageTintList(current.isExplore() ? tint : muted);
         followingRefresh.setImageTintList(tint);
-        followingRefresh.setVisibility(current == Tab.FOLLOWING ? View.VISIBLE : View.INVISIBLE);
-        View following = cells.get(Tab.FOLLOWING);
-        ViewCompat.replaceAccessibilityAction(following,
-                androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_LONG_CLICK,
-                current == Tab.FOLLOWING ? "Refresh Following" : null,
-                current == Tab.FOLLOWING ? (view, args) -> followingRefresh.performClick() : null);
+        if (initial || slotChanged) updateControlVisibility(current, slotChanged);
         for (Tab option : SLOTS) {
             boolean selected = option == slot(current);
             TextView title = labels.get(option);
