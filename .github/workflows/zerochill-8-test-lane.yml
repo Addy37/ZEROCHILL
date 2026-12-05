@@ -15,9 +15,9 @@ jobs:
       matrix:
         variant: [debug, release]
     env:
-      ZEROCHILL_SOURCE_SHA: bd55059dbff1f9135d254b9d21fe72150a28e0f5
-      APP_VERSION_NAME: '8.0.0-beta.1'
-      APP_VERSION_CODE: '7999001'
+      ZEROCHILL_SOURCE_SHA: 80921da3c35284a5ece63e0da251e8b044446a60
+      APP_VERSION_NAME: '8.0.0-beta.1+2'
+      APP_VERSION_CODE: '7999002'
       ROBOLECTRIC_FIXTURE_DIR: ${{ github.workspace }}/.robolectric-sdk-jars
       ZEROCHILL_V7_TRAFFIC: 'true'
       SUPABASE_URL: https://aavjpykssueavbseqdlf.supabase.co
