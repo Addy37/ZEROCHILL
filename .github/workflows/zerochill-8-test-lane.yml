@@ -18,7 +18,7 @@ jobs:
       ZEROCHILL_SOURCE_SHA: bd55059dbff1f9135d254b9d21fe72150a28e0f5
       APP_VERSION_NAME: '8.0.0-beta.1'
       APP_VERSION_CODE: '7999001'
-      ROBOLECTRIC_FIXTURE_DIR: ${{ runner.temp }}/robolectric
+      ROBOLECTRIC_FIXTURE_DIR: ${{ github.workspace }}/.robolectric-sdk-jars
       ZEROCHILL_V7_TRAFFIC: 'true'
       SUPABASE_URL: https://aavjpykssueavbseqdlf.supabase.co
       SUPABASE_PUBLISHABLE_KEY: sb_publishable_oSQALszxzeeHxDwEeclucA_5dGEpOLs
