@@ -110,9 +110,9 @@ public class ShitTokFeedSessionStoreTest {
     }
 
     @Test public void tabDirectionMatchesVisibleHeaderAndDoesNotSwipePlayerGestures() {
-        assertEquals(1, ChaosFeedView.horizontalPreferenceDirection(ContentPreference.ALL, ContentPreference.WOMEN));
+        assertEquals(-1, ChaosFeedView.horizontalPreferenceDirection(ContentPreference.ALL, ContentPreference.WOMEN));
         assertEquals(1, ChaosFeedView.horizontalPreferenceDirection(ContentPreference.WOMEN, ContentPreference.GROUPS));
-        assertEquals(-1, ChaosFeedView.horizontalPreferenceDirection(ContentPreference.GROUPS, ContentPreference.MEN));
-        assertEquals(-1, ChaosFeedView.horizontalPreferenceDirection(ContentPreference.WOMEN, ContentPreference.ALL));
+        assertEquals(-1, ChaosFeedView.horizontalPreferenceDirection(ContentPreference.FOLLOWING, ContentPreference.MEN));
+        assertEquals(1, ChaosFeedView.horizontalPreferenceDirection(ContentPreference.WOMEN, ContentPreference.ALL));
     }
 }

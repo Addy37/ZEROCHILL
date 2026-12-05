@@ -1,7 +1,10 @@
 package com.webapp.crazyshit;
 
 import android.content.Context;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
@@ -9,6 +12,7 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import androidx.core.view.ViewCompat;
 
 import java.util.EnumMap;
 
@@ -56,8 +60,8 @@ final class ShitTokCategoryStrip extends LinearLayout {
     private static final String EXPLORE_KEY = "shittok_last_explore_category";
     private static final Tab[] EXPLORE_OPTIONS = {Tab.LADIES, Tab.GUYS, Tab.TRANS, Tab.GROUPS};
     private static final int FONT_SP = 17;
-    private static final int CONTROL_WIDTH_DP = 40;
-    private static final int ROW_HEIGHT_DP = 40;
+    private static final int CONTROL_WIDTH_DP = 28;
+    private static final Tab[] SLOTS = {Tab.LADIES, Tab.FOLLOWING, Tab.CHAOS};
 
     /** Keep the original feed identities; only presentation and navigation order change. */
     static Tab lastExplore(Context context) {
@@ -75,7 +79,7 @@ final class ShitTokCategoryStrip extends LinearLayout {
             prefs.edit().putString(EXPLORE_KEY, tab.value).apply();
     }
 
-    /** Left-to-right order for the future interactive category gesture. */
+    /** Left-to-right order shared by the header and category gestures. */
     static Tab[] primaryOrder(Context context) {
         return new Tab[]{lastExplore(context), Tab.FOLLOWING, Tab.CHAOS};
     }
@@ -84,8 +88,10 @@ final class ShitTokCategoryStrip extends LinearLayout {
     private final LinearLayout tabs;
     // LADIES is the visual Explore slot, not a replacement for any content category.
     private final EnumMap<Tab, TextView> labels = new EnumMap<>(Tab.class);
-    private final EnumMap<Tab, View> indicators = new EnumMap<>(Tab.class);
     private final EnumMap<Tab, View> cells = new EnumMap<>(Tab.class);
+    private final Paint underline = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private Tab dragFrom, dragTo;
+    private float dragProgress;
     private final ImageView followingRefresh, mixControl, exploreControl, search, more;
     private ZeroChillMenu exploreMenu;
     private Runnable selectionChanged;
@@ -95,6 +101,7 @@ final class ShitTokCategoryStrip extends LinearLayout {
     ShitTokCategoryStrip(Context context) {
         super(context);
         setTag("shittok_category_strip");
+        setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         setOrientation(HORIZONTAL);
         setGravity(Gravity.CENTER_VERTICAL);
         setPadding(dp(4), 0, dp(4), 0);
@@ -114,7 +121,20 @@ final class ShitTokCategoryStrip extends LinearLayout {
         scroller.setFillViewport(true);
         scroller.setClipChildren(true);
         scroller.setClipToPadding(true);
-        tabs = new LinearLayout(context);
+        tabs = new LinearLayout(context) {
+            @Override protected void dispatchDraw(Canvas canvas) {
+                super.dispatchDraw(canvas);
+                if (displayed == null) return;
+                canvas.save();
+                float center = labelCenter(dragFrom == null ? displayed : dragFrom);
+                if (dragTo != null) center += (labelCenter(dragTo) - center) * dragProgress;
+                int halfWidth = dp(14);
+                int bottom = getHeight() - dp(3);
+                canvas.drawRoundRect(center - halfWidth, bottom - dp(3), center + halfWidth,
+                        bottom, dp(2), dp(2), underline);
+                canvas.restore();
+            }
+        };
         tabs.setGravity(Gravity.CENTER);
         tabs.setOrientation(HORIZONTAL);
         tabs.setClipChildren(true);
@@ -141,8 +161,8 @@ final class ShitTokCategoryStrip extends LinearLayout {
         more = action(context, R.drawable.ic_more_overflow, "More options", "shittok_overlay_more");
         search.setPadding(dp(8), dp(8), dp(8), dp(8));
         more.setPadding(dp(8), dp(8), dp(8), dp(8));
-        addView(search, new LinearLayout.LayoutParams(dp(40), dp(48)));
-        addView(more, new LinearLayout.LayoutParams(dp(40), dp(48)));
+        addView(search, new LinearLayout.LayoutParams(dp(44), dp(48)));
+        addView(more, new LinearLayout.LayoutParams(dp(44), dp(48)));
         refresh(false);
     }
 
@@ -152,7 +172,6 @@ final class ShitTokCategoryStrip extends LinearLayout {
         cell.setOrientation(VERTICAL);
         cell.setGravity(Gravity.CENTER);
         cell.setMinimumWidth(dp(48));
-        cell.setPadding(dp(3), 0, dp(3), 0);
         cell.setTag("shittok_category_cell_" + tag);
         cell.setClickable(true);
         cell.setFocusable(true);
@@ -163,6 +182,7 @@ final class ShitTokCategoryStrip extends LinearLayout {
         title.setTag("shittok_category_" + tag);
         title.setText(label);
         title.setTextSize(FONT_SP);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         title.setShadowLayer(dp(2), 0f, dp(1), 0xB9000000);
         title.setSingleLine(true);
         title.setGravity(Gravity.CENTER);
@@ -170,14 +190,8 @@ final class ShitTokCategoryStrip extends LinearLayout {
         row.addView(title, new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT));
         // Explicit WRAP_CONTENT row avoids nested MATCH_PARENT measurement of the icon.
         row.addView(control, new LinearLayout.LayoutParams(dp(CONTROL_WIDTH_DP), LayoutParams.MATCH_PARENT));
-        cell.addView(row, new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(ROW_HEIGHT_DP)));
-
-        View indicator = new View(context);
-        LinearLayout.LayoutParams underline = new LinearLayout.LayoutParams(dp(28), dp(3));
-        underline.topMargin = dp(1);
-        cell.addView(indicator, underline);
+        cell.addView(row, new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT));
         labels.put(slot, title);
-        indicators.put(slot, indicator);
         cells.put(slot, cell);
         ZeroChillMotion.installPressFeedback(cell);
         cell.setOnClickListener(v -> {
@@ -186,6 +200,8 @@ final class ShitTokCategoryStrip extends LinearLayout {
                 else selectTab(lastExplore(context));
             } else selectTab(slot);
         });
+        if (slot == Tab.CHAOS) ViewCompat.addAccessibilityAction(cell, "Your Mix",
+                (view, args) -> control.performClick());
         tabs.addView(cell, new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT));
     }
 
@@ -193,7 +209,7 @@ final class ShitTokCategoryStrip extends LinearLayout {
         if (tab != null && tab.isExplore()) selectTab(tab);
     }
 
-    private void selectTab(Tab tab) {
+    void selectTab(Tab tab) {
         if (Tab.select(getContext(), tab)) {
             refresh(true);
             if (selectionChanged != null) selectionChanged.run();
@@ -247,33 +263,49 @@ final class ShitTokCategoryStrip extends LinearLayout {
 
     private static Tab slot(Tab tab) { return tab.isExplore() ? Tab.LADIES : tab; }
 
+    private float labelCenter(Tab tab) {
+        TextView label = labels.get(slot(tab));
+        View row = (View) label.getParent();
+        return cells.get(slot(tab)).getLeft() + row.getLeft() + label.getLeft() + label.getWidth() * .5f;
+    }
+
+    void setCategoryDrag(Tab from, Tab to, float progress) {
+        dragFrom = from;
+        dragTo = to;
+        dragProgress = progress;
+        if (to != null && tabs.getWidth() > scroller.getWidth()) {
+            int start = scrollTarget(from);
+            scroller.scrollTo(Math.round(start + (scrollTarget(to) - start) * progress), 0);
+        } else if (to == null) {
+            revealSelected(false);
+        }
+        tabs.invalidate();
+    }
+
     void refresh(boolean animate) {
         Tab current = Tab.selected(getContext());
         int accent = AppearanceTheme.accent(getContext());
         if (displayed == current && displayedAccent == accent) return;
         displayed = current;
         displayedAccent = accent;
+        underline.setColor(accent);
+        tabs.invalidate();
         rememberExplore(getContext(), current);
         android.content.res.ColorStateList tint = android.content.res.ColorStateList.valueOf(accent);
         mixControl.setImageTintList(tint);
         exploreControl.setImageTintList(tint);
         followingRefresh.setImageTintList(tint);
-        followingRefresh.setVisibility(current == Tab.FOLLOWING ? View.VISIBLE : View.GONE);
-        for (Tab option : new Tab[]{Tab.LADIES, Tab.FOLLOWING, Tab.CHAOS}) {
+        followingRefresh.setVisibility(current == Tab.FOLLOWING ? View.VISIBLE : View.INVISIBLE);
+        View following = cells.get(Tab.FOLLOWING);
+        ViewCompat.replaceAccessibilityAction(following,
+                androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_LONG_CLICK,
+                current == Tab.FOLLOWING ? "Refresh Following" : null,
+                current == Tab.FOLLOWING ? (view, args) -> followingRefresh.performClick() : null);
+        for (Tab option : SLOTS) {
             boolean selected = option == slot(current);
             TextView title = labels.get(option);
             title.setTextColor(selected ? Color.WHITE : 0xFFD5D8DE);
-            title.setTypeface(null, selected ? android.graphics.Typeface.BOLD
-                    : android.graphics.Typeface.NORMAL);
             title.setSelected(selected);
-            View indicator = indicators.get(option);
-            if (selected) {
-                GradientDrawable line = new GradientDrawable();
-                line.setColor(accent);
-                line.setCornerRadius(dp(2));
-                indicator.setBackground(line);
-            }
-            indicator.setVisibility(selected ? View.VISIBLE : View.INVISIBLE);
             View cell = cells.get(option);
             cell.setSelected(selected);
             String description = option == Tab.LADIES
@@ -281,17 +313,22 @@ final class ShitTokCategoryStrip extends LinearLayout {
             cell.setContentDescription("ShitTok feed: " + description + (selected ? ", selected" : ""));
         }
         post(() -> {
-            if (displayed != current || !isAttachedToWindow()) return;
+            if (displayed != current || dragTo != null || !isAttachedToWindow()) return;
             revealSelected(animate);
         });
     }
 
     private void revealSelected(boolean animate) {
         if (displayed == null || scroller.getWidth() <= 0) return;
-        View cell = cells.get(slot(displayed));
-        int target = Math.max(0, cell.getLeft() - (scroller.getWidth() - cell.getWidth()) / 2);
+        int target = scrollTarget(displayed);
         if (animate && ZeroChillMotion.animationsEnabled(getContext())) scroller.smoothScrollTo(target, 0);
         else scroller.scrollTo(target, 0);
+    }
+
+    private int scrollTarget(Tab tab) {
+        View cell = cells.get(slot(tab));
+        return Math.max(0, Math.min(tabs.getWidth() - scroller.getWidth(),
+                cell.getLeft() + (cell.getWidth() - scroller.getWidth()) / 2));
     }
 
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {

@@ -91,6 +91,28 @@ final class ShitTokTransitionSnapshotStore {
         }
     }
 
+    /** A small retained frame for an inactive category, captured only on committed exits. */
+    static Bitmap captureCategoryFrame(View surface) {
+        if (!(surface instanceof TextureView)) return null;
+        TextureView texture = (TextureView) surface;
+        int width = texture.getWidth();
+        int height = texture.getHeight();
+        if (!texture.isAvailable() || width <= 0 || height <= 0) return null;
+        float scale = Math.min(1f, 384f / Math.max(width, height));
+        try {
+            return texture.getBitmap(Math.max(1, Math.round(width * scale)),
+                    Math.max(1, Math.round(height * scale)));
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    static Bitmap scaleCategoryFrame(Bitmap frame) {
+        float scale = Math.min(1f, 384f / Math.max(frame.getWidth(), frame.getHeight()));
+        return Bitmap.createScaledBitmap(frame, Math.max(1, Math.round(frame.getWidth() * scale)),
+                Math.max(1, Math.round(frame.getHeight() * scale)), true);
+    }
+
     private static void captureFrame(String token, View view, View videoSurface, Bitmap target) {
         Canvas canvas = new Canvas(target);
         try {

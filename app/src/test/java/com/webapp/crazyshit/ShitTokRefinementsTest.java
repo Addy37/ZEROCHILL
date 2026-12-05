@@ -33,14 +33,15 @@ public class ShitTokRefinementsTest {
         ShitTokCategoryStrip strip = new ShitTokCategoryStrip(activity);
 
         assertEquals("Chaos", label(strip, "chaos"));
-        assertEquals("Straight", label(strip, "ladies"));
-        assertEquals("Gay", label(strip, "guys"));
-        assertEquals("Trans", label(strip, "trans"));
-        assertEquals("Groups", label(strip, "groups"));
-        assertTrue(((TextView) strip.findViewWithTag("shittok_category_ladies")).isSelected());
+        assertEquals("Explore", label(strip, "explore"));
+        assertEquals("Straight", ShitTokCategoryStrip.Tab.LADIES.label);
+        assertEquals("Gay", ShitTokCategoryStrip.Tab.GUYS.label);
+        assertEquals("Trans", ShitTokCategoryStrip.Tab.TRANS.label);
+        assertEquals("Groups", ShitTokCategoryStrip.Tab.GROUPS.label);
+        assertTrue(strip.findViewWithTag("shittok_category_explore").isSelected());
         assertEquals(ContentPreference.MEN, ContentPreference.get(activity));
 
-        strip.findViewWithTag("shittok_category_cell_groups").performClick();
+        strip.selectExplore(ShitTokCategoryStrip.Tab.GROUPS);
         assertEquals(ContentPreference.GROUPS, ShitTokContentPreference.get(activity));
         assertEquals(ShitTokCategoryStrip.Tab.GROUPS, ShitTokCategoryStrip.Tab.selected(activity));
         assertEquals("groups", ShitTokCategoryStrip.Tab.GROUPS.value);

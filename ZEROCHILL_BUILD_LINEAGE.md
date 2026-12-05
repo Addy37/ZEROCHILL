@@ -2,6 +2,20 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 8.0.0 Beta 3 ShitTok interactions
+
+Draft PR #523 continues the owner-approved Beta 2 head `9834f8ad` and includes
+the prepared header commit `34fdbd7a`. Candidate `8.0.0-beta.3` / `7999004`
+uses the production package and signing key. The signed workflow verifies
+in-place upgrades from published 7.7.2 and the exact signed Beta 2 candidate
+(Actions run `47519775002`, artifact `15932479403`).
+
+On the video surface, horizontal drags starting in the left 75% page between
+Explore, Following, and Chaos. The right-side zone keeps the creator gallery
+swipe. Vertical paging works across both zones. Category drags reuse retained
+frames and cached artwork while Beta 2's playback owner prepares the destination.
+Physical-device acceptance is required before the OnlyFap integrity work starts.
+
 ## ZEROCHILL 8.0.0 Beta 2 ShitTok performance
 
 Draft PR #523 continues from signed Beta 1 candidate

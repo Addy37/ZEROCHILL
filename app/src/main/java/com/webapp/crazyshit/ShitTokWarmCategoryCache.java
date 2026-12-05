@@ -39,6 +39,11 @@ final class ShitTokWarmCategoryCache {
         if (sources != null && mode != null) categories.remove(sources.key(mode));
     }
 
+    List<Entry> peek(ShitTokSourceMode sources, ContentPreference mode) {
+        List<Entry> entries = categories.get(sources.key(mode));
+        return entries == null ? Collections.emptyList() : entries;
+    }
+
     List<Entry> take(ContentPreference mode, long now) {
         return take(ShitTokSourceMode.ALL, mode, now);
     }

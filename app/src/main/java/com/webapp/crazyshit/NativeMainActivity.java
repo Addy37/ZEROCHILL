@@ -345,6 +345,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
             }
         });
 
+        primaryPagerAdapter.bindShitTokCategoryStrip(shitTokCategoryStrip);
         primaryPager = new ViewPager2(this);
         primaryPager.setOrientation(ViewPager2.ORIENTATION_HORIZONTAL);
         primaryPager.setClipChildren(false);

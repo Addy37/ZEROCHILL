@@ -20,6 +20,8 @@ final class ShitTokVideoTaps {
     private boolean holding;
     private boolean doubleTapSequence;
 
+    boolean ownsHorizontalConflict() { return holding || doubleTapSequence; }
+
     ShitTokVideoTaps(Context context, Supplier<Object> identity, BooleanSupplier eligible,
             Runnable singleTap, DoubleTap doubleTap) {
         this(context, identity, eligible, singleTap, doubleTap, () -> false, () -> {});
