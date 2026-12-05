@@ -45,6 +45,10 @@ public class ShitTokCategoryStripTest {
         assertEquals("Chaos", ((TextView) strip.findViewWithTag("shittok_category_chaos"))
                 .getText().toString());
         assertTrue(((TextView) strip.findViewWithTag("shittok_category_chaos")).isSelected());
+        assertEquals("OnlyFap", ((TextView) strip.findViewWithTag("shittok_category_explore"))
+                .getText().toString());
+        assertEquals("Choose OnlyFap category", strip.findViewWithTag("shittok_explore_options")
+                .getContentDescription());
         assertEquals(6, ShitTokCategoryStrip.Tab.values().length);
         assertNotNull(strip.findViewWithTag("shittok_explore_options"));
         assertNotNull(strip.findViewWithTag("shittok_overlay_search"));
@@ -173,6 +177,34 @@ public class ShitTokCategoryStripTest {
         assertTrue(bounds.left >= scroll.getLeft());
         assertTrue(bounds.right <= scroll.getRight());
         assertEquals(width - strip.getPaddingRight(), strip.findViewWithTag("shittok_overlay_more").getRight());
+    }
+
+    @Test public void onlyFapSheetStagesOneCategoryAndCommitsOnDone() {
+        ContentPreference.set(activity, ContentPreference.WOMEN);
+        ShitTokContentPreference.set(activity, ContentPreference.ALL);
+        ShitTokCategoryStrip strip = new ShitTokCategoryStrip(activity);
+        java.util.concurrent.atomic.AtomicInteger callbacks = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger closes = new java.util.concurrent.atomic.AtomicInteger();
+        strip.setOnSelectionChanged(callbacks::incrementAndGet);
+        LinearLayout content = ShitTokMixSheet.categoryContent(activity, activity,
+                new ShitTokCategoryStrip.Tab[]{ShitTokCategoryStrip.Tab.LADIES,
+                        ShitTokCategoryStrip.Tab.GUYS, ShitTokCategoryStrip.Tab.TRANS,
+                        ShitTokCategoryStrip.Tab.GROUPS}, ShitTokCategoryStrip.lastExplore(activity),
+                strip::selectExplore, closes::incrementAndGet);
+        android.widget.RadioButton straight = content.findViewWithTag("shittok_onlyfap_option_ladies");
+        android.widget.RadioButton groups = content.findViewWithTag("shittok_onlyfap_option_groups");
+        assertTrue(straight.isChecked());
+        groups.performClick();
+        assertTrue(groups.isChecked());
+        assertFalse(straight.isChecked());
+        assertEquals(0, callbacks.get());
+        assertEquals(ShitTokCategoryStrip.Tab.CHAOS, ShitTokCategoryStrip.Tab.selected(activity));
+        content.findViewWithTag("shittok_onlyfap_done").performClick();
+        assertEquals(1, callbacks.get());
+        assertEquals(1, closes.get());
+        assertEquals(ShitTokCategoryStrip.Tab.GROUPS, ShitTokCategoryStrip.Tab.selected(activity));
+        assertEquals(ContentPreference.WOMEN, ContentPreference.getOnlyFap(activity));
+        assertEquals(ChaosMix.DEFAULT, ChaosMix.get(activity));
     }
 
     private int dp(int value) {

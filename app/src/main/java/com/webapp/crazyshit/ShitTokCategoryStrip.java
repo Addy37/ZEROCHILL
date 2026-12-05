@@ -13,6 +13,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.core.view.ViewCompat;
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 
 import java.util.EnumMap;
 
@@ -93,7 +94,7 @@ final class ShitTokCategoryStrip extends LinearLayout {
     private Tab dragFrom, dragTo;
     private float dragProgress;
     private final ImageView followingRefresh, mixControl, exploreControl, search, more;
-    private ZeroChillMenu exploreMenu;
+    private BottomSheetDialog exploreMenu;
     private Runnable selectionChanged;
     private Tab displayed;
     private int displayedAccent = Integer.MIN_VALUE;
@@ -145,15 +146,15 @@ final class ShitTokCategoryStrip extends LinearLayout {
         addView(scroller, new LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f));
 
         exploreControl = action(context, R.drawable.ic_shittok_mix_chevron,
-                "Choose Explore category", "shittok_explore_options");
-        exploreControl.setOnClickListener(v -> showExploreMenu(v));
+                "Choose OnlyFap category", "shittok_explore_options");
+        exploreControl.setOnClickListener(v -> showExploreMenu());
         followingRefresh = action(context, R.drawable.ic_shittok_refresh,
                 "Refresh Following", "shittok_following_refresh");
         mixControl = action(context, R.drawable.ic_shittok_mix_chevron,
                 "Your Mix", "shittok_your_mix");
         mixControl.setOnClickListener(v -> ShitTokMixSheet.show(getContext()));
 
-        addTab(Tab.LADIES, "Explore", "explore", exploreControl);
+        addTab(Tab.LADIES, "OnlyFap", "explore", exploreControl);
         addTab(Tab.FOLLOWING, "Following", "following", followingRefresh);
         addTab(Tab.CHAOS, "Chaos", "chaos", mixControl);
 
@@ -196,11 +197,13 @@ final class ShitTokCategoryStrip extends LinearLayout {
         ZeroChillMotion.installPressFeedback(cell);
         cell.setOnClickListener(v -> {
             if (slot == Tab.LADIES) {
-                if (Tab.selected(context).isExplore()) showExploreMenu(v);
+                if (Tab.selected(context).isExplore()) showExploreMenu();
                 else selectTab(lastExplore(context));
             } else selectTab(slot);
         });
         if (slot == Tab.CHAOS) ViewCompat.addAccessibilityAction(cell, "Your Mix",
+                (view, args) -> control.performClick());
+        if (slot == Tab.LADIES) ViewCompat.addAccessibilityAction(cell, "Choose OnlyFap category",
                 (view, args) -> control.performClick());
         tabs.addView(cell, new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT));
     }
@@ -216,22 +219,13 @@ final class ShitTokCategoryStrip extends LinearLayout {
         }
     }
 
-    private void showExploreMenu(View anchor) {
+    private void showExploreMenu() {
+        if (!isAttachedToWindow()) return;
         if (exploreMenu != null) exploreMenu.dismiss();
-        ZeroChillMenu menu = new ZeroChillMenu(getContext(), anchor);
+        BottomSheetDialog menu = ShitTokMixSheet.categorySheet(
+                getContext(), EXPLORE_OPTIONS, lastExplore(getContext()), this::selectExplore);
         exploreMenu = menu;
-        Tab selected = lastExplore(getContext());
-        for (int i = 0; i < EXPLORE_OPTIONS.length; i++) {
-            Tab tab = EXPLORE_OPTIONS[i];
-            menu.getMenu().add(0, i + 1, i, tab.label + (tab == selected ? "  ✓" : ""));
-        }
-        menu.setOnMenuItemClickListener(item -> {
-            int index = item.getItemId() - 1;
-            if (index < 0 || index >= EXPLORE_OPTIONS.length) return false;
-            selectExplore(EXPLORE_OPTIONS[index]);
-            return true;
-        });
-        menu.setOnDismissListener(() -> { if (exploreMenu == menu) exploreMenu = null; });
+        menu.setOnDismissListener(dialog -> { if (exploreMenu == menu) exploreMenu = null; });
         menu.show();
     }
 
@@ -309,7 +303,7 @@ final class ShitTokCategoryStrip extends LinearLayout {
             View cell = cells.get(option);
             cell.setSelected(selected);
             String description = option == Tab.LADIES
-                    ? "Explore: " + lastExplore(getContext()).label : option.label;
+                    ? "OnlyFap: " + lastExplore(getContext()).label : option.label;
             cell.setContentDescription("ShitTok feed: " + description + (selected ? ", selected" : ""));
         }
         post(() -> {

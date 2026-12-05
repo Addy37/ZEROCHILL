@@ -2,6 +2,21 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 8.0.0 Beta 4 ShitTok sheet polish
+
+Continues owner-approved Beta 3 `470ec2f3df7e58c3c1e6f5e48b1fa87f824a1157` on draft PR #523.
+Candidate `8.0.0-beta.4` / `7999005` uses the existing production
+package and signer. Upgrade baselines are published 7.7.2 and the exact
+signed Beta 3 APK (run `47528570042`, artifact `15936193485`,
+APK SHA-256 `bdc529eb0b0a17421b35879e8d1be6676e7ba3328a76bd1ca6cf223e3271466e`).
+
+Rename the ShitTok Explore tab to OnlyFap, retaining the stored selection
+and original content categories. Both header chevrons use the same
+native bottom-sheet presentation. Your Mix retains immediate source
+switches; OnlyFap applies one category on Done. No changes to gestures,
+playback, source behavior, dedicated OnlyFap, or backend. Tests, signed
+candidate verification and physical acceptance are pending.
+
 ## ZEROCHILL 8.0.0 Beta 3 ShitTok interactions
 
 Draft PR #523 continues the owner-approved Beta 2 head `9834f8ad` and includes

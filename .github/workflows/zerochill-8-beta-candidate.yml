@@ -26,8 +26,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
-      APP_VERSION_NAME: '8.0.0-beta.3'
-      APP_VERSION_CODE: '7999004'
+      APP_VERSION_NAME: '8.0.0-beta.4'
+      APP_VERSION_CODE: '7999005'
       PREVIOUS_VERSION: '7.7.2'
       PREVIOUS_CODE: '7007902'
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -132,24 +132,24 @@ jobs:
             if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 5))"; fi
           done
           exit 1
-      - name: Fetch the exact Beta 2 upgrade baseline
+      - name: Fetch the exact Beta 3 upgrade baseline
         uses: actions/download-artifact@v4
         with:
           repository: ${{ github.repository }}
           github-token: ${{ github.token }}
-          run-id: 47519775002
-          artifact-ids: 15932479403
+          run-id: 47528570042
+          artifact-ids: 15936193485
           path: previous-beta
           merge-multiple: true
-      - name: Verify Beta 2 checksum and lineage
+      - name: Verify Beta 3 checksum and lineage
         run: |
           set -euo pipefail
-          grep -Fx 'BUILD_SHA=9834f8ad5e15445d7a3191aec7aeff8d9a825294' previous-beta/BUILD_LINEAGE.txt
+          grep -Fx 'BUILD_SHA=470ec2f3df7e58c3c1e6f5e48b1fa87f824a1157' previous-beta/BUILD_LINEAGE.txt
           mapfile -t apks < <(find previous-beta -maxdepth 1 -type f -name '*.apk')
           test "${#apks[@]}" -eq 1
-          printf '%s  %s\n' 7cdf97666bbfc8823fc3a545595d608abe9f3fb1a7cb4acf8a94e2cabebcdf21 "${apks[0]}" | sha256sum -c -
-          printf 'BETA_2_APK=%s/%s\n' "$GITHUB_WORKSPACE" "${apks[0]}" >> "$GITHUB_ENV"
-      - name: Check installation over the published APK and Beta 2
+          printf '%s  %s\n' bdc529eb0b0a17421b35879e8d1be6676e7ba3328a76bd1ca6cf223e3271466e "${apks[0]}" | sha256sum -c -
+          printf 'BETA_3_APK=%s/%s\n' "$GITHUB_WORKSPACE" "${apks[0]}" >> "$GITHUB_ENV"
+      - name: Check installation over the published APK and Beta 3
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -161,7 +161,7 @@ jobs:
           script: |
             python3 tools/verify_release_upgrade.py --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$PREVIOUS_CODE" --disable-emulator-launcher --smart-cache-fixture --output candidate/upgrade/stable
             adb uninstall com.addy37.crazyshitunofficial
-            python3 tools/verify_release_upgrade.py --previous "$BETA_2_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7999003 --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/beta2
+            python3 tools/verify_release_upgrade.py --previous "$BETA_3_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7999004 --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/beta3
       - name: Upload verified signed APK
         uses: actions/upload-artifact@v4
         with:
