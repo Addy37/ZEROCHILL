@@ -417,25 +417,46 @@ public final class GalleryIndexWorker extends Worker {
         setSharedProgress(context, key, session, committedItems, true);
     }
 
+    // Called by the snapshot IO worker after repairing a restored inventory.
     static void repairRestoredInventory(Context context, String key, String session) {
-        synchronized (LOCK) {
-            JSONObject task = read(context, key);
-            if (task == null || !session.equals(task.optString("session"))) return;
-            BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.committedSnapshot(session);
-            if (snapshot == null) return;
-            int count = snapshot.items.size();
-            int previousTotal = Math.max(task.optInt("items"),
-                    Math.max(task.optInt("total"), task.optInt("thumbnailOffset")));
-            int removed = previousTotal - count;
-            if (removed <= 0) return;
-            try {
-                int total = Math.min(count, task.optInt("total"));
-                int ready = Math.max(0, Math.min(total, task.optInt("ready") - removed));
-                task.put("items", count).put("ready", ready).put("total", total)
-                        .put("thumbnailOffset", 0);
-                prefs(context).edit().putString(key, task.toString()).apply();
-                if (active(task)) notifyProgress(context, task);
-            } catch (org.json.JSONException ignored) { }
+        for (int attempt = 0; attempt < 3; attempt++) {
+            BunkrGallerySessionStore.Snapshot snapshot;
+            String revision;
+            synchronized (LOCK) {
+                JSONObject task = read(context, key);
+                if (task == null || !session.equals(task.optString("session"))) return;
+                snapshot = BunkrGallerySessionStore.committedSnapshot(session);
+                if (snapshot == null) return;
+                int previousTotal = Math.max(task.optInt("items"),
+                        Math.max(task.optInt("total"), task.optInt("thumbnailOffset")));
+                if (previousTotal <= snapshot.items.size()) return;
+                revision = task.toString();
+            }
+            // A removed row might never have had a preview. Count surviving files,
+            // not the number of removed records, without holding the queue lock.
+            int total = 0, ready = 0;
+            for (NativeContentItem item : snapshot.items) {
+                if (!PreparedGalleryThumbnails.eligible(item)) continue;
+                total++;
+                if (PreparedGalleryThumbnails.cached(context, item) != null) ready++;
+            }
+            synchronized (LOCK) {
+                JSONObject task = read(context, key);
+                if (task == null || !session.equals(task.optString("session"))) return;
+                BunkrGallerySessionStore.Snapshot latest = BunkrGallerySessionStore.committedSnapshot(session);
+                if (latest == null) return;
+                if (!revision.equals(task.toString()) || latest.currentPage != snapshot.currentPage
+                        || !latest.items.equals(snapshot.items)) continue;
+                try {
+                    task.put("items", snapshot.items.size()).put("ready", ready).put("total", total)
+                            .put("thumbnailOffset", 0);
+                    if (task.optBoolean("thumbnailsComplete") && (total == 0 || ready != total))
+                        task.put("thumbnailsComplete", false);
+                    prefs(context).edit().putString(key, task.toString()).apply();
+                    if (active(task)) notifyProgress(context, task);
+                } catch (org.json.JSONException ignored) { }
+                return;
+            }
         }
     }
 

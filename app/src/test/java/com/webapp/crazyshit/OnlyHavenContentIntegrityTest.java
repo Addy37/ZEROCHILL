@@ -132,8 +132,16 @@ public class OnlyHavenContentIntegrityTest {
                 .put("query", "fixture").put("page", 3).put("end", true)
                 .put("cursor", new JSONObject().put("query", "fixture"))
                 .put("items", ContentItemCodec.encodeList(dirty, 100))));
+        // Two surviving previews and one removed preview are present.
+        // The other removed rows never had a preview.
+        for (NativeContentItem item : Arrays.asList(dirty.get(0), dirty.get(2), dirty.get(4))) {
+            File preview = PreparedGalleryThumbnails.file(cache, item);
+            assertTrue(preview.getParentFile().isDirectory() || preview.getParentFile().mkdirs());
+            java.nio.file.Files.write(preview.toPath(), new byte[]{(byte) 0xff, (byte) 0xd8,
+                    (byte) 0xff, (byte) 0xd9});
+        }
         GalleryIndexWorker.preferences(app).edit().putString("fixture", new JSONObject()
-                .put("session", id).put("items", 6).put("total", 6).put("ready", 6)
+                .put("session", id).put("items", 6).put("total", 6).put("ready", 3)
                 .put("thumbnailOffset", 6).put("status", "Completed").toString()).commit();
         BunkrGallerySessionStore.Snapshot repaired = BunkrGallerySessionStore.restore(cache, id);
         assertEquals(3, repaired.items.size());
@@ -150,7 +158,10 @@ public class OnlyHavenContentIntegrityTest {
                 && System.nanoTime() < deadline) Thread.sleep(10);
         assertEquals(3, ScreenSnapshotStore.read(cache, id).getJSONArray("items").length());
         assertEquals(3, GalleryIndexWorker.record(app, "fixture").optInt("items"));
-        assertEquals(3, GalleryIndexWorker.record(app, "fixture").optInt("ready"));
+        assertEquals(3, GalleryIndexWorker.record(app, "fixture").optInt("total"));
+        assertEquals(2, GalleryIndexWorker.record(app, "fixture").optInt("ready"));
+        assertNotNull(PreparedGalleryThumbnails.cached(cache, repaired.items.get(0)));
+        assertNotNull(PreparedGalleryThumbnails.cached(cache, repaired.items.get(1)));
     }
 
     @Test public void seenStateMigratesVariantsAndSignalsNewUploadsExactlyOnce() {
