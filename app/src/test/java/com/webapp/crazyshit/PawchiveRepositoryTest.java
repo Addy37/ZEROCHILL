@@ -217,6 +217,18 @@ public class PawchiveRepositoryTest {
         assertFalse(PawchiveRepository.isDeliveryFor(identity, "https://n3.pawchive.pw/data/ab/cd/another.mp4"));
     }
 
+    @Test public void legacyPartialCanExistBeforeProgressWasRecorded() throws IOException {
+        android.content.Context app = org.robolectric.RuntimeEnvironment.getApplication();
+        long legacyId = -4312L;
+        java.io.File parts = new java.io.File(app.getFilesDir(), "download-parts/4312");
+        assertFalse(AcceleratedDownloadService.hasPartialDownload(app, legacyId));
+        assertTrue(parts.mkdirs());
+        java.nio.file.Files.write(new java.io.File(parts, "resource.json").toPath(), new byte[]{1});
+        assertFalse(AcceleratedDownloadService.hasPartialDownload(app, legacyId));
+        java.nio.file.Files.write(new java.io.File(parts, "part-0").toPath(), new byte[]{1});
+        assertTrue(AcceleratedDownloadService.hasPartialDownload(app, legacyId));
+    }
+
     @Test public void downloadRetryUsesVerifiedDeliveryFromSavedItemOrLegacyRow() throws Exception {
         String identity = "https://file.pawchive.pw/data/ab/cd/clip.mp4";
         String delivery = "https://n3.pawchive.pw/data/ab/cd/clip.mp4";

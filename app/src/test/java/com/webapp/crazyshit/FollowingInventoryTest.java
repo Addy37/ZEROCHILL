@@ -3,16 +3,21 @@ package com.webapp.crazyshit;
 import android.app.Application;
 import android.content.Context;
 
+import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowSystemClock;
+import org.robolectric.util.ReflectionHelpers;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
@@ -68,6 +73,169 @@ public class FollowingInventoryTest {
         FollowingInventory inventory = new FollowingInventory(context, false,
                 (profile, page) -> { throw new AssertionError("Cached initial runway should satisfy demand"); });
         assertEquals(videos, videos(inventory.next(() -> true)));
+    }
+
+    @Test public void singleFavoriteReusesIndexProgressAndCompletionBeforeRequestingItsProvider() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        JSONObject task = indexTask(context, favorite(context, "FollowingIndexProgress"));
+        AtomicInteger requests = new AtomicInteger();
+        FollowingInventory inventory = new FollowingInventory(context, false, (profile, page) -> {
+            requests.incrementAndGet();
+            return Collections.emptyList();
+        });
+        Map<String, Integer> claims = indexClaims();
+        String token = task.optString("token");
+        claims.put(token, 1);
+        try {
+            assertEquals(FollowingInventory.State.MORE, inventory.next(() -> true).state);
+            NativeContentItem first = video("index-first", 50, .6f);
+            addIndexed(context, task, first);
+            assertEquals(Collections.singletonList(first), videos(inventory.next(() -> true)));
+
+            NativeContentItem second = video("index-second", 40, 1.78f);
+            addIndexed(context, task, second);
+            saveIndex(context, task.put("status", "Ready").put("paginationFinished", true));
+            assertEquals(Collections.singletonList(second), videos(inventory.next(() -> true)));
+            assertEquals(0, requests.get());
+        } finally {
+            claims.remove(token);
+        }
+    }
+
+    @Test public void healthyFavoriteContinuesAndAnExpiredIndexRecoversAfterFailure() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        JSONObject task = indexTask(context, favorite(context, "FollowingIndexFails"));
+        favorite(context, "FollowingIndexHealthyPeer");
+        List<NativeContentItem> peer = List.of(video("index-peer-one", 30, 1f), video("index-peer-two", 25, .6f),
+                video("index-peer-three", 20, 1.78f));
+        NativeContentItem recovered = video("index-recovered", 10, .65f);
+        AtomicInteger peerRequests = new AtomicInteger();
+        AtomicInteger deferredRequests = new AtomicInteger();
+        FollowingInventory inventory = new FollowingInventory(context, false, (profile, page) -> {
+            if (profile.name.endsWith("Peer")) {
+                assertEquals(peerRequests.incrementAndGet(), page);
+                return page == 1 ? peer : Collections.emptyList();
+            }
+            assertEquals(deferredRequests.incrementAndGet(), page);
+            return page == 1 ? List.of(recovered) : Collections.emptyList();
+        }, new Random(9));
+        Map<String, Integer> claims = indexClaims();
+        String token = task.optString("token");
+        claims.put(token, 1);
+        try {
+            assertEquals(peer, videos(inventory.next(() -> true)));
+            assertEquals(1, peerRequests.get());
+            ShadowSystemClock.advanceBy(Duration.ofMillis(FollowingInventory.INDEX_WAIT_MS));
+            FollowingInventory.Batch waiting = inventory.next(() -> true);
+            assertEquals(FollowingInventory.State.INDEX_PENDING, waiting.state);
+            assertTrue(waiting.items.isEmpty());
+            assertEquals(2, peerRequests.get());
+            assertEquals(0, deferredRequests.get());
+            assertFalse(inventory.indexChanged(task.optString("key")));
+            assertFalse(inventory.indexChanged("unrelated"));
+
+            saveIndex(context, task.put("status", "Failed"));
+            claims.remove(token);
+            assertTrue(inventory.indexChanged(task.optString("key")));
+            assertEquals(List.of(recovered), videos(inventory.next(() -> true)));
+            assertEquals(FollowingInventory.State.EMPTY, inventory.next(() -> true).state);
+            assertEquals(2, deferredRequests.get());
+        } finally {
+            claims.remove(token);
+        }
+    }
+
+    @Test public void refreshPreservesItsCursorThroughAnIndexThatStartsAndEntersBackoff() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        NativeContentItem creator = favorite(context, "FollowingIndexLate");
+        NativeContentItem first = video("index-late-first", 50, .6f);
+        NativeContentItem second = video("index-late-second", 10, 1.7f);
+        AtomicInteger requests = new AtomicInteger();
+        FollowingInventory inventory = new FollowingInventory(context, true, (profile, page) -> {
+            assertEquals(requests.incrementAndGet(), page);
+            if (page == 1) return List.of(first);
+            return page == 2 ? List.of(first, second) : Collections.emptyList();
+        });
+        assertEquals(List.of(first), videos(inventory.next(() -> true)));
+        JSONObject task = indexTask(context, creator);
+        String token = task.optString("token");
+        Map<String, Integer> claims = indexClaims();
+        claims.put(token, 1);
+        try {
+            assertTrue(inventory.next(() -> true).items.isEmpty());
+            assertEquals(1, requests.get());
+            FollowingInventory refreshed = new FollowingInventory(context, true, (profile, page) -> {
+                throw new AssertionError("Manual refresh must not duplicate active index acquisition");
+            });
+            assertEquals(FollowingInventory.State.MORE, refreshed.next(() -> true).state);
+            saveIndex(context, task.put("status", "Waiting").put("retryAt", System.currentTimeMillis() + 60_000L));
+        } finally {
+            claims.remove(token);
+        }
+        assertEquals(List.of(second), videos(inventory.next(() -> true)));
+        assertEquals(2, requests.get());
+        assertEquals(FollowingInventory.State.EMPTY, inventory.next(() -> true).state);
+    }
+
+    @Test public void thumbnailOnlyWorkAllowsRefreshAndOneProviderReservation() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        JSONObject task = indexTask(context, favorite(context, "FollowingIndexPreviews"));
+        saveIndex(context, task.put("status", "Preparing thumbnails").put("paginationFinished", true));
+        addIndexed(context, task, video("index-existing", 10, .6f));
+        NativeContentItem newest = video("index-new-upload", 20, 1.7f);
+        AtomicInteger requests = new AtomicInteger();
+        FollowingInventory inventory = new FollowingInventory(context, true, (profile, page) -> {
+            requests.incrementAndGet();
+            return List.of(newest);
+        });
+        Map<String, Integer> claims = indexClaims();
+        String token = task.optString("token");
+        String key = task.optString("key");
+        claims.put(token, 1);
+        try {
+            assertTrue(GalleryIndexWorker.tryFollowingPage(context, key));
+            try {
+                assertFalse(GalleryIndexWorker.tryFollowingPage(context, key));
+            } finally {
+                GalleryIndexWorker.releaseFollowingPage(context, key);
+            }
+            assertSame(newest, inventory.next(() -> true).items.get(0).item);
+            assertEquals(1, requests.get());
+        } finally {
+            claims.remove(token);
+        }
+    }
+
+    @Test public void onlyHavenAdvancesThroughFilteredPagesAndStopsAtTheProviderTerminalPage() {
+        Context context = RuntimeEnvironment.getApplication();
+        String name = "FollowingOnlyHavenPages";
+        favorite(context, new NativeContentItem("creator", name, "https://cum.st/creators/onlyfans/123",
+                "", "", "", "", "OnlyHaven", name));
+        NativeContentItem last = video("onlyhaven-page-last", 30, 1f);
+        AtomicInteger requests = new AtomicInteger();
+        FollowingInventory inventory = new FollowingInventory(context, true, new FollowingInventory.PageLoader() {
+            @Override public List<NativeContentItem> load(FavoriteCreatorUpdateScanner.Profile profile, int page) {
+                throw new AssertionError("OnlyHaven should supply its own continuation state");
+            }
+
+            @Override public OnlyHavenRepository.MediaPage loadOnlyHaven(
+                    FavoriteCreatorUpdateScanner.Profile profile, int page) {
+                assertEquals(requests.incrementAndGet(), page);
+                if (page <= 2) return new OnlyHavenRepository.MediaPage(Collections.emptyList(), true);
+                return new OnlyHavenRepository.MediaPage(List.of(last), false);
+            }
+        });
+        for (int filteredPage = 1; filteredPage <= 2; filteredPage++) {
+            FollowingInventory.Batch filtered = inventory.next(() -> true);
+            assertTrue(filtered.items.isEmpty());
+            assertEquals(FollowingInventory.State.MORE, filtered.state);
+            assertEquals(filteredPage, requests.get());
+        }
+        FollowingInventory.Batch terminal = inventory.next(() -> true);
+        assertEquals(List.of(last), videos(terminal));
+        assertEquals(FollowingInventory.State.EMPTY, terminal.state);
+        assertTrue(inventory.next(() -> true).items.isEmpty());
+        assertEquals(3, requests.get());
     }
 
     @Test public void ordersRecentVideosAndAlternatesSavedCreatorGroups() {
@@ -177,10 +345,35 @@ public class FollowingInventoryTest {
     }
 
     private static NativeContentItem favorite(Context context, String name) {
-        NativeContentItem creator = creator(name);
+        return favorite(context, creator(name));
+    }
+
+    private static NativeContentItem favorite(Context context, NativeContentItem creator) {
         CreatorCatalog.remember(context, Collections.singletonList(creator));
         CreatorFavoriteStore.mergeNames(context, Collections.singleton(CreatorFavoriteStore.key(creator)));
         return creator;
+    }
+
+    private static Map<String, Integer> indexClaims() {
+        return ReflectionHelpers.getStaticField(GalleryIndexWorker.class, "LIVE_TOKENS");
+    }
+
+    private static JSONObject indexTask(Context context, NativeContentItem creator) throws Exception {
+        CreatorGallerySpec spec = CreatorGallerySpec.from(creator);
+        String key = spec.sessionKey;
+        String session = BunkrGallerySessionStore.createCreator(creator.title, creator.url, key);
+        JSONObject task = new JSONObject().put("key", key).put("session", session).put("token", "token-" + key)
+                .put("profile", creator.url).put("status", "Fetching");
+        saveIndex(context, task);
+        return task;
+    }
+
+    private static void saveIndex(Context context, JSONObject task) {
+        GalleryIndexWorker.preferences(context).edit().putString(task.optString("key"), task.toString()).apply();
+    }
+
+    private static void addIndexed(Context context, JSONObject task, NativeContentItem item) {
+        BunkrGallerySessionStore.recordCreatorBatch(context, task.optString("session"), List.of(item), false, new JSONObject());
     }
 
     private static NativeContentItem creator(String name) {

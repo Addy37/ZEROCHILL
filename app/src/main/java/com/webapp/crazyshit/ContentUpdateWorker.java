@@ -142,18 +142,15 @@ public final class ContentUpdateWorker extends Worker {
             List<NotificationCoordinator.SourceAlert> alerts
     ) {
         try {
-            List<NativeContentItem> items = check.loader.load();
-            int itemCount = countFeedItems(items);
+            FavoriteCreatorUpdateScanner.Scan scan = check.loader.load();
+            int itemCount = scan.items.size();
             if (itemCount == 0 && !"onlyhaven".equals(check.profile.source))
                 throw new Exception("No content found");
+            if (!scan.confirmed)
+                return new CheckResult(true, "No eligible content in scanned pages", false);
             boolean alreadyWatching = state.getBoolean("seen_initialized_" + check.profile.watchKey, false);
             NotificationCoordinator.SourceAlert alert =
-                    FavoriteCreatorUpdateScanner.detect(state, check.profile, items);
-            if (alert != null) {
-                alerts.addAll(UpdateInboxStore.record(context,
-                        java.util.Collections.singletonList(alert)));
-                FavoriteCreatorUpdateScanner.markSeen(state, check.profile, items);
-            }
+                    FavoriteCreatorUpdateScanner.recordUpdates(context, state, check.profile, scan, alerts);
             return new CheckResult(true, sourceStatus(alreadyWatching, itemCount, alert), false);
         } catch (Exception error) {
             return new CheckResult(false, friendlyError(error), error instanceof UpdateInboxStore.PersistenceException);
@@ -163,17 +160,6 @@ public final class ContentUpdateWorker extends Worker {
     private String status(Map<String, String> statuses, String key) {
         String value = statuses.get(key);
         return value == null ? "Not checked" : value;
-    }
-
-    private int countFeedItems(List<NativeContentItem> items) {
-        int count = 0;
-        if (items == null) return count;
-        for (NativeContentItem item : items) {
-            if (item != null && !item.isSection() && item.url != null && !item.url.trim().isEmpty()) {
-                count++;
-            }
-        }
-        return count;
     }
 
     private String sourceStatus(
@@ -203,7 +189,7 @@ public final class ContentUpdateWorker extends Worker {
     }
 
     private interface SourceLoader {
-        List<NativeContentItem> load() throws Exception;
+        FavoriteCreatorUpdateScanner.Scan load() throws Exception;
     }
 
     private static final class SourceCheck {

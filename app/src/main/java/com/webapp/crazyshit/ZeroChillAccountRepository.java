@@ -17,12 +17,17 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
 
 /** Small REST client for first-party ZeroChill Supabase Auth and profiles. */
 final class ZeroChillAccountRepository {
     private static final ExecutorService NETWORK = Executors.newSingleThreadExecutor();
+    private static final ConcurrentHashMap<Long, FutureTask<ZeroChillSessionStore.Snapshot>> REFRESHES =
+            new ConcurrentHashMap<>();
     private static final long REFRESH_EARLY_SECONDS = 60L;
     static final String AUTH_REDIRECT_URI = "com.addy37.zerochill://auth/confirmed";
 
@@ -76,12 +81,15 @@ final class ZeroChillAccountRepository {
         }
     }
 
-    private static final class Session {
+    static final class Session {
+        final ZeroChillSessionStore.Snapshot snapshot;
         final String accessToken;
         final String refreshToken;
         final long expiresAtSeconds;
 
-        Session(String accessToken, String refreshToken, long expiresAtSeconds) {
+        Session(ZeroChillSessionStore.Snapshot snapshot, String accessToken, String refreshToken,
+                long expiresAtSeconds) {
+            this.snapshot = snapshot;
             this.accessToken = clean(accessToken);
             this.refreshToken = clean(refreshToken);
             this.expiresAtSeconds = expiresAtSeconds;
@@ -92,7 +100,11 @@ final class ZeroChillAccountRepository {
         }
     }
 
-    private static final class Response {
+    interface RefreshRequest {
+        Response execute(String refreshToken) throws Exception;
+    }
+
+    static final class Response {
         final int status;
         final String body;
         final long serverTime;
@@ -120,10 +132,10 @@ final class ZeroChillAccountRepository {
     }
 
     static void current(Context context, Callback<AccountState> callback) {
-        final String expected = ZeroChillSessionStore.currentUserId(context);
         NETWORK.execute(() -> {
+            Session session = null;
             try {
-                Session session = freshSession(context);
+                session = freshSession(context);
                 if (session == null || !session.valid()) {
                     callback.complete(AccountState.signedOut(), null);
                     return;
@@ -136,8 +148,8 @@ final class ZeroChillAccountRepository {
                 AccountProfileCache.record(context, state);
                 callback.complete(state, null);
             } catch (Exception error) {
-                if (error instanceof SessionExpiredException && expected.equals(ZeroChillSessionStore.currentUserId(context)))
-                    ZeroChillSessionStore.clear(context);
+                if (error instanceof SessionExpiredException && session != null)
+                    ZeroChillSessionStore.clearIfCurrent(context, session.snapshot);
                 callback.complete(null, error);
             }
         });
@@ -149,6 +161,7 @@ final class ZeroChillAccountRepository {
             Callback<AccountState> callback
     ) {
         NETWORK.execute(() -> {
+            Session session = null;
             try {
                 if (uri == null
                         || !"com.addy37.zerochill".equalsIgnoreCase(clean(uri.getScheme()))
@@ -180,14 +193,14 @@ final class ZeroChillAccountRepository {
                         .put("access_token", accessToken)
                         .put("refresh_token", refreshToken)
                         .put("expires_in", expiresIn);
-                Session session = saveSession(context, token);
+                session = saveSession(context, token);
                 AccountState state = loadAccount(session);
                 syncCreatorFavoritesBlocking(context, session);
                 ZeroChillNotificationPreferences.load(context, (preferences, failure) -> { });
                 AccountProfileCache.record(context, state);
                 callback.complete(state, null);
             } catch (Exception error) {
-                ZeroChillSessionStore.clear(context);
+                if (session != null) ZeroChillSessionStore.clearIfCurrent(context, session.snapshot);
                 callback.complete(null, error);
             }
         });
@@ -294,9 +307,7 @@ final class ZeroChillAccountRepository {
     }
 
     static void signOut(Context context, Callback<Boolean> callback) {
-        final Session exiting = readSession(context);
-        ZeroChillSessionStore.clear(context);
-        CreatorFavoriteStore.deactivateAccount(context);
+        final Session exiting = clearLocalSession(context);
         NETWORK.execute(() -> {
             Exception failure = null;
             try {
@@ -310,6 +321,15 @@ final class ZeroChillAccountRepository {
             }
             callback.complete(true, failure);
         });
+    }
+
+    static Session clearLocalSession(Context context) {
+        Session exiting = readSession(context, ZeroChillSessionStore.clear(context));
+        synchronized (CreatorFavoriteStore.class) {
+            if (ZeroChillSessionStore.currentUserId(context).isEmpty())
+                CreatorFavoriteStore.deactivateAccount(context);
+        }
+        return exiting;
     }
 
     static void updateProfile(Context context, String displayName, String bio, Callback<AccountState> callback) {
@@ -365,10 +385,7 @@ final class ZeroChillAccountRepository {
                 String result = restBlocking(context, expected, "POST", "/functions/v1/account-delete", new JSONObject().put("confirmation", "DELETE"));
                 if (!new JSONObject(result).optBoolean("deleted", false))
                     throw new IllegalStateException("Account deletion was not confirmed. Try again.");
-                if (expected.equals(ZeroChillSessionStore.currentUserId(context))) {
-                    ZeroChillSessionStore.clear(context);
-                    CreatorFavoriteStore.deactivateAccount(context);
-                }
+                ZeroChillSessionStore.clearForOwner(context, expected);
                 CreatorFavoriteStore.removeAccount(context, expected);
                 ZeroChillNotificationPreferences.clearAccount(context, expected);
                 UpdateInboxStore.removeAccount(context, expected);
@@ -383,8 +400,7 @@ final class ZeroChillAccountRepository {
                 body == null ? null : body.toString().getBytes(StandardCharsets.UTF_8),
                 body == null ? null : "application/json", "return=minimal");
         if (!response.ok()) {
-            if (response.status == 401 && expected.equals(ZeroChillSessionStore.currentUserId(context)))
-                ZeroChillSessionStore.clear(context);
+            if (response.status == 401) ZeroChillSessionStore.clearIfCurrent(context, session.snapshot);
             throw responseError(response, "Unable to update your account. Try again.");
         }
         if (!expected.equals(ZeroChillSessionStore.currentUserId(context)))
@@ -635,8 +651,11 @@ final class ZeroChillAccountRepository {
     private static void syncCreatorFavoritesBlocking(Context context, Session session) {
         try {
             String userId = jwtSubject(session.accessToken);
-            if (!userId.equals(ZeroChillSessionStore.currentUserId(context))) return;
-            Set<String> pending = CreatorFavoriteStore.activateAccount(context, userId);
+            Set<String> pending;
+            synchronized (CreatorFavoriteStore.class) {
+                if (userId.isEmpty() || !userId.equals(ZeroChillSessionStore.currentUserId(context))) return;
+                pending = CreatorFavoriteStore.activateAccount(context, userId);
+            }
             Response response = request("GET", "/rest/v1/creator_favorites?select=creator_key,creator_name&user_id=eq."
                     + encode(userId), session.accessToken, null, null, null);
             if (!response.ok()) return;
@@ -655,8 +674,10 @@ final class ZeroChillAccountRepository {
                 if (!upload.ok()) return;
                 remote.addAll(pending);
             }
-            if (userId.equals(ZeroChillSessionStore.currentUserId(context)))
-                CreatorFavoriteStore.replaceAccountNames(context, userId, remote);
+            synchronized (CreatorFavoriteStore.class) {
+                if (userId.equals(ZeroChillSessionStore.currentUserId(context)))
+                    CreatorFavoriteStore.replaceAccountNames(context, userId, remote);
+            }
         } catch (Exception ignored) { }
     }
 
@@ -668,67 +689,105 @@ final class ZeroChillAccountRepository {
         return session;
     }
 
-    private static synchronized Session freshSession(Context context) throws Exception {
-        Session current = readSession(context);
+    private static Session freshSession(Context context) throws Exception {
+        return freshSession(context, refreshToken -> request(
+                "POST",
+                "/auth/v1/token?grant_type=refresh_token",
+                "",
+                new JSONObject().put("refresh_token", refreshToken).toString().getBytes(StandardCharsets.UTF_8),
+                "application/json",
+                null
+        ));
+    }
+
+    static Session freshSession(Context context, RefreshRequest request) throws Exception {
+        ZeroChillSessionStore.Snapshot source = ZeroChillSessionStore.snapshot(context);
+        Session current = readSession(context, source);
         if (current == null || !current.valid()) return null;
         long now = System.currentTimeMillis() / 1000L;
         if (current.expiresAtSeconds > now + REFRESH_EARLY_SECONDS) return current;
 
-        JSONObject body = new JSONObject().put("refresh_token", current.refreshToken);
-        Response response = request(
-                "POST",
-                "/auth/v1/token?grant_type=refresh_token",
-                "",
-                body.toString().getBytes(StandardCharsets.UTF_8),
-                "application/json",
-                null
-        );
-        if (!response.ok()) {
-            if (response.status == 400 || response.status == 401) {
-                if (current.refreshToken.equals(readSession(context) == null ? "" : readSession(context).refreshToken))
-                    ZeroChillSessionStore.clear(context);
-                return null;
-            }
+        // Join refreshes for the same session so they do not race to rotate the same token.
+        FutureTask<ZeroChillSessionStore.Snapshot> first =
+                new FutureTask<>(() -> refreshSession(context, current, request));
+        FutureTask<ZeroChillSessionStore.Snapshot> pending = REFRESHES.putIfAbsent(source.revision, first);
+        if (pending == null) {
+            pending = first;
+            first.run();
+        }
+        try {
+            ZeroChillSessionStore.Snapshot result = pending.get();
+            if (!ZeroChillSessionStore.isCurrent(result)) throw accountChanged();
+            return readSession(context, result);
+        } catch (ExecutionException error) {
+            if (error.getCause() instanceof Exception) throw (Exception) error.getCause();
+            throw error;
+        } finally {
+            if (pending == first) REFRESHES.remove(source.revision, first);
+        }
+    }
+
+    private static ZeroChillSessionStore.Snapshot refreshSession(Context context, Session current,
+            RefreshRequest request) throws Exception {
+        ZeroChillSessionStore.Snapshot source = current.snapshot;
+        if (!ZeroChillSessionStore.isCurrent(source)) throw accountChanged();
+        Response response;
+        try {
+            response = request.execute(current.refreshToken);
+        } catch (Exception error) {
+            if (!ZeroChillSessionStore.isCurrent(source)) throw accountChanged();
+            throw error;
+        }
+        if (!ZeroChillSessionStore.isCurrent(source)) throw accountChanged();
+
+        ZeroChillSessionStore.Snapshot result;
+        if (response.ok()) {
+            result = ZeroChillSessionStore.replaceIfCurrent(context, source,
+                    sessionValue(jsonObject(response.body)));
+        } else if (response.status == 400 || response.status == 401) {
+            result = ZeroChillSessionStore.clearIfCurrent(context, source);
+        } else {
             throw new SessionRefreshException(response.status,
                     responseError(response, "Unable to refresh your session. Try again.").getMessage());
         }
-        if (!current.refreshToken.equals(readSession(context) == null ? "" : readSession(context).refreshToken))
-            return readSession(context);
-        return saveSession(context, jsonObject(response.body));
+        if (result == null) throw accountChanged();
+        return result;
     }
 
-    private static Session readSession(Context context) {
-        String raw = ZeroChillSessionStore.read(context);
-        if (raw.isEmpty()) return null;
+    private static IllegalStateException accountChanged() {
+        return new IllegalStateException("Account changed. Reopen this screen.");
+    }
+
+    private static Session readSession(Context context, ZeroChillSessionStore.Snapshot snapshot) {
+        if (snapshot.value.isEmpty()) return null;
         try {
-            JSONObject value = new JSONObject(raw);
-            return new Session(
-                    value.optString("access_token"),
-                    value.optString("refresh_token"),
-                    value.optLong("expires_at", 0L)
-            );
+            JSONObject value = new JSONObject(snapshot.value);
+            return new Session(snapshot, value.optString("access_token"), value.optString("refresh_token"),
+                    value.optLong("expires_at", 0L));
         } catch (Exception error) {
-            ZeroChillSessionStore.clear(context);
+            ZeroChillSessionStore.clearIfCurrent(context, snapshot);
             return null;
         }
     }
 
     private static Session saveSession(Context context, JSONObject value) throws Exception {
+        return readSession(context, ZeroChillSessionStore.save(context, sessionValue(value)));
+    }
+
+    private static String sessionValue(JSONObject value) throws Exception {
         long now = System.currentTimeMillis() / 1000L;
         long expiresAt = value.optLong("expires_at", 0L);
         if (expiresAt <= now) expiresAt = now + Math.max(60L, value.optLong("expires_in", 3600L));
-        Session session = new Session(
-                value.optString("access_token"),
-                value.optString("refresh_token"),
-                expiresAt
-        );
-        if (!session.valid()) throw new IllegalStateException("The sign-in session was incomplete.");
-        JSONObject stored = new JSONObject()
-                .put("access_token", session.accessToken)
-                .put("refresh_token", session.refreshToken)
-                .put("expires_at", session.expiresAtSeconds);
-        ZeroChillSessionStore.save(context, stored.toString());
-        return session;
+        String accessToken = clean(value.optString("access_token"));
+        String refreshToken = clean(value.optString("refresh_token"));
+        if (accessToken.isEmpty() || refreshToken.isEmpty()) {
+            throw new IllegalStateException("The sign-in session was incomplete.");
+        }
+        return new JSONObject()
+                .put("access_token", accessToken)
+                .put("refresh_token", refreshToken)
+                .put("expires_at", expiresAt)
+                .toString();
     }
 
     private static Response request(

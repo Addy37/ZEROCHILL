@@ -6,6 +6,7 @@ import android.content.ContextWrapper;
 import android.content.SharedPreferences;
 
 import org.json.JSONObject;
+import org.jsoup.HttpStatusException;
 import org.jsoup.Jsoup;
 import org.junit.Before;
 import org.junit.Test;
@@ -16,9 +17,12 @@ import org.robolectric.annotation.Config;
 
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.Assert.*;
 
@@ -94,6 +98,13 @@ public class OnlyHavenContentIntegrityTest {
                         + "';</script>", PROFILE)));
     }
 
+    @Test public void rateLimitedPostsDoNotTryAnHtmlFallback() {
+        HttpStatusException limit = new HttpStatusException("Rate limited", 429, PROFILE);
+        assertSame(limit, assertThrows(HttpStatusException.class,
+                () -> repository.loadPosts(config, creator, 0, 25, () -> { throw limit; },
+                        () -> { throw new AssertionError("Unexpected HTML request after HTTP 429"); })));
+    }
+
     @Test public void paginationUsesPostRowsAndKeepsDistinctAttachments() throws Exception {
         String first = "{\"total\":3,\"posts\":["
                 + "{\"id\":\"1\",\"user\":\"123\",\"attachments\":[{\"url\":\"" + IMAGE
@@ -154,7 +165,8 @@ public class OnlyHavenContentIntegrityTest {
 
         // The prepared file takes precedence over the transient copy at an equal page.
         long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
-        while (GalleryIndexWorker.record(app, "fixture").optInt("items") != 3
+        while ((GalleryIndexWorker.record(app, "fixture").optInt("items") != 3
+                || ScreenSnapshotStore.read(cache, id).getJSONArray("items").length() != 3)
                 && System.nanoTime() < deadline) Thread.sleep(10);
         assertEquals(3, ScreenSnapshotStore.read(cache, id).getJSONArray("items").length());
         assertEquals(3, GalleryIndexWorker.record(app, "fixture").optInt("items"));
@@ -162,6 +174,41 @@ public class OnlyHavenContentIntegrityTest {
         assertEquals(2, GalleryIndexWorker.record(app, "fixture").optInt("ready"));
         assertNotNull(PreparedGalleryThumbnails.cached(cache, repaired.items.get(0)));
         assertNotNull(PreparedGalleryThumbnails.cached(cache, repaired.items.get(1)));
+    }
+
+    @Test public void preparedCountReconcilesWhenGalleryAdvancesDuringRecount() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        NativeContentItem first = media(IMAGE, false, IMAGE);
+        NativeContentItem next = media(VIDEO, true, SHARED_ARTWORK);
+        String key = "recount-concurrent";
+        String id = BunkrGallerySessionStore.createCreator("Fixture", PROFILE, key);
+        BunkrGallerySessionStore.replace(id, Collections.singletonList(first), 1, false);
+        File preview = PreparedGalleryThumbnails.file(app, next);
+        assertTrue(preview.getParentFile().isDirectory() || preview.getParentFile().mkdirs());
+        java.nio.file.Files.write(preview.toPath(), new byte[]{1});
+        SharedPreferences prefs = GalleryIndexWorker.preferences(app);
+        JSONObject record = new JSONObject().put("session", id).put("items", 2)
+                .put("total", 2).put("ready", 1).put("thumbnailOffset", 2).put("status", "Completed");
+        assertTrue(prefs.edit().putString(key, record.toString()).commit());
+
+        java.util.concurrent.atomic.AtomicBoolean appendOnce = new java.util.concurrent.atomic.AtomicBoolean(true);
+        Context cache = new ContextWrapper(app) {
+            @Override public Context getApplicationContext() { return this; }
+            @Override public File getNoBackupFilesDir() {
+                if (appendOnce.getAndSet(false)) {
+                    BunkrGallerySessionStore.append(id, Collections.singletonList(next), 2, true);
+                    GalleryIndexWorker.sharedProgress(app, key, id, 2);
+                }
+                return super.getNoBackupFilesDir();
+            }
+        };
+        GalleryIndexWorker.repairRestoredInventory(cache, key, id);
+        JSONObject repaired = GalleryIndexWorker.record(app, key);
+        assertFalse(appendOnce.get());
+        assertEquals(2, repaired.optInt("items"));
+        assertEquals(2, repaired.optInt("total"));
+        assertEquals(1, repaired.optInt("ready"));
+        assertEquals(0, repaired.optInt("thumbnailOffset"));
     }
 
     @Test public void seenStateMigratesVariantsAndSignalsNewUploadsExactlyOnce() {
@@ -196,6 +243,146 @@ public class OnlyHavenContentIntegrityTest {
                 Collections.singletonList(media(VIDEO, true, SHARED_ARTWORK))));
     }
 
+    @Test public void filteredFirstPageFindsAllDistinctAttachmentsAndQuietlyExtendsBetaNineBaseline()
+            throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        SharedPreferences state = app.getSharedPreferences("onlyhaven-later-watch", 0);
+        FavoriteCreatorUpdateScanner.Profile profile = favoriteProfile();
+        CreatorFavoriteStore.toggle(app, profile.item);
+        state.edit().putBoolean("seen_initialized_" + profile.watchKey, true)
+                .putString("seen_ids_" + profile.watchKey, CreatorUpdateIdentity.key("onlyhaven",
+                        media("https://cdn.cum.st/media/known/original.jpg", false, SHARED_ARTWORK))).commit();
+        ArrayList<Integer> requested = new ArrayList<>();
+        FavoriteCreatorUpdateScanner.Scan scan = FavoriteCreatorUpdateScanner.scanOnlyHaven(page -> {
+            requested.add(page);
+            String body = page == 1 ? "{\"total\":2,\"posts\":[{\"file\":{\"url\":\"" + AVATAR + "\"}}]}"
+                    : "{\"total\":2,\"posts\":[{\"attachments\":[{\"url\":\"" + IMAGE + "\"},"
+                            + "{\"url\":\"" + VIDEO + "\"},{\"url\":\"" + VIDEO + "?sig=repeat\"}]}]}";
+            return repository.loadPosts(config, creator, page - 1, 1, () -> body,
+                    () -> { throw new AssertionError("Unexpected HTML request"); });
+        });
+        assertEquals(Arrays.asList(1, 2), requested);
+        assertEquals(Arrays.asList(IMAGE, VIDEO), Arrays.asList(scan.items.get(0).url, scan.items.get(1).url));
+        assertEquals(2, scan.items.size());
+        List<NotificationCoordinator.SourceAlert> persisted = new ArrayList<>();
+        assertNull(FavoriteCreatorUpdateScanner.recordUpdates(app, state, profile, scan, persisted));
+        assertNull(FavoriteCreatorUpdateScanner.recordUpdates(app, state, profile, scan, persisted));
+        assertTrue(persisted.isEmpty());
+
+        NativeContentItem upload = media("https://cdn.cum.st/media/new/original.mp4", true, SHARED_ARTWORK);
+        FavoriteCreatorUpdateScanner.Scan updated = new FavoriteCreatorUpdateScanner.Scan(
+                Arrays.asList(upload, scan.items.get(0), scan.items.get(1)), 2, true);
+        assertEquals(Collections.singletonList(upload),
+                FavoriteCreatorUpdateScanner.recordUpdates(app, state, profile, updated, persisted).items);
+        assertEquals(1, persisted.size());
+        assertNull(FavoriteCreatorUpdateScanner.recordUpdates(app, state, profile, updated, persisted));
+    }
+
+    @Test public void terminalEmptyScanStopsImmediatelyButFilteredLookaheadStopsAtBudget() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        SharedPreferences state = app.getSharedPreferences("onlyhaven-empty-pages", 0);
+        FavoriteCreatorUpdateScanner.Profile profile = favoriteProfile();
+        List<NotificationCoordinator.SourceAlert> persisted = new ArrayList<>();
+        List<Integer> requested = new ArrayList<>();
+        FavoriteCreatorUpdateScanner.Scan filtered = FavoriteCreatorUpdateScanner.scanOnlyHaven(page -> {
+            requested.add(page);
+            return new OnlyHavenRepository.MediaPage(Collections.emptyList(), true);
+        });
+        assertEquals(Arrays.asList(1, 2, 3), requested);
+        assertFalse(filtered.confirmed);
+        assertNull(FavoriteCreatorUpdateScanner.recordUpdates(app, state, profile, filtered, persisted));
+        assertFalse(state.getBoolean("seen_initialized_" + profile.watchKey, false));
+
+        FavoriteCreatorUpdateScanner.Scan terminal = FavoriteCreatorUpdateScanner.scanOnlyHaven(page -> {
+            assertEquals(1, page);
+            return repository.loadPosts(config, creator, 0, 1, () -> "[]",
+                    () -> { throw new AssertionError("Unexpected HTML request"); });
+        });
+        assertTrue(terminal.confirmed);
+        assertNull(FavoriteCreatorUpdateScanner.recordUpdates(app, state, profile, terminal, persisted));
+        assertNotNull(FavoriteCreatorUpdateScanner.detect(state, profile,
+                Collections.singletonList(media(VIDEO, true, SHARED_ARTWORK))));
+    }
+
+    @Test public void firstUploadBehindFilteredPageNotifiesAfterGenuineEmptyAndLegacyBlank() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        FavoriteCreatorUpdateScanner.Profile profile = favoriteProfile();
+        CreatorFavoriteStore.toggle(app, profile.item);
+        FavoriteCreatorUpdateScanner.Scan actualEmpty = FavoriteCreatorUpdateScanner.scanOnlyHaven(page ->
+                repository.loadPosts(config, creator, 0, 1, () -> "[]",
+                        () -> { throw new AssertionError("Unexpected HTML request"); }));
+        FavoriteCreatorUpdateScanner.Scan filteredTerminal = FavoriteCreatorUpdateScanner.scanOnlyHaven(page ->
+                repository.loadPosts(config, creator, 0, 1,
+                        () -> "{\"hasNext\":false,\"posts\":[{\"content\":\"Text only\"}]}",
+                        () -> { throw new AssertionError("Unexpected HTML request"); }));
+        assertTrue(actualEmpty.emptyProfile);
+        assertTrue(filteredTerminal.confirmed);
+        assertFalse(filteredTerminal.emptyProfile);
+        List<NativeContentItem> attachments = Arrays.asList(media(VIDEO, true, SHARED_ARTWORK), media(IMAGE, false, IMAGE));
+        FavoriteCreatorUpdateScanner.Scan firstUpload = FavoriteCreatorUpdateScanner.scanOnlyHaven(page ->
+                page == 1 ? new OnlyHavenRepository.MediaPage(Collections.emptyList(), true)
+                        : new OnlyHavenRepository.MediaPage(attachments, false));
+
+        List<NotificationCoordinator.SourceAlert> persisted = new ArrayList<>();
+        SharedPreferences filtered = app.getSharedPreferences("filtered-terminal-baseline", 0);
+        assertNull(FavoriteCreatorUpdateScanner.recordUpdates(app, filtered, profile, filteredTerminal, persisted));
+        assertNull(FavoriteCreatorUpdateScanner.recordUpdates(app, filtered, profile, firstUpload, persisted));
+        assertTrue(persisted.isEmpty());
+
+        SharedPreferences legacy = app.getSharedPreferences("legacy-blank-baseline", 0);
+        legacy.edit().putBoolean("seen_initialized_" + profile.watchKey, true).commit();
+        assertEquals(Collections.singletonList(attachments.get(0)),
+                FavoriteCreatorUpdateScanner.recordUpdates(app, legacy, profile, firstUpload, persisted).items);
+        assertNull(FavoriteCreatorUpdateScanner.recordUpdates(app, legacy, profile, firstUpload, persisted));
+
+        SharedPreferences empty = app.getSharedPreferences("genuine-empty-baseline", 0);
+        assertNull(FavoriteCreatorUpdateScanner.recordUpdates(app, empty, profile, actualEmpty, persisted));
+        assertEquals(attachments,
+                FavoriteCreatorUpdateScanner.recordUpdates(app, empty, profile, firstUpload, persisted).items);
+        assertNull(FavoriteCreatorUpdateScanner.recordUpdates(app, empty, profile, firstUpload, persisted));
+        assertEquals(2, UpdateInboxStore.all(app).get(0).children.size());
+    }
+
+    @Test public void inboxWriteFailureKeepsWatermarkAndSuccessfulReplayPreservesReadState() {
+        Application app = RuntimeEnvironment.getApplication();
+        SharedPreferences state = app.getSharedPreferences("onlyhaven-retry-watch", 0);
+        FavoriteCreatorUpdateScanner.Profile profile = favoriteProfile();
+        CreatorFavoriteStore.toggle(app, profile.item);
+        NativeContentItem known = media(IMAGE, false, IMAGE);
+        NativeContentItem upload = media(VIDEO, true, SHARED_ARTWORK);
+        assertNull(FavoriteCreatorUpdateScanner.detect(state, profile, Collections.singletonList(known)));
+        String key = "seen_ids_" + profile.watchKey;
+        String before = state.getString(key, "");
+        FavoriteCreatorUpdateScanner.Scan scan = new FavoriteCreatorUpdateScanner.Scan(Arrays.asList(upload, known), 1, true);
+        List<NotificationCoordinator.SourceAlert> persisted = new ArrayList<>();
+
+        Context failOnce = new ContextWrapper(app) {
+            private final SharedPreferences inbox = refuseFirstCommit(app.getSharedPreferences("zerochill_update_inbox_v1", 0));
+            @Override public Context getApplicationContext() { return this; }
+            @Override public SharedPreferences getSharedPreferences(String name, int mode) {
+                return "zerochill_update_inbox_v1".equals(name) ? inbox : super.getSharedPreferences(name, mode);
+            }
+        };
+        assertThrows(UpdateInboxStore.PersistenceException.class,
+                () -> FavoriteCreatorUpdateScanner.recordUpdates(failOnce, state, profile, scan, persisted));
+        assertEquals(before, state.getString(key, ""));
+        assertTrue(persisted.isEmpty());
+        assertTrue(UpdateInboxStore.all(app).isEmpty());
+
+        assertNotNull(FavoriteCreatorUpdateScanner.recordUpdates(app, state, profile, scan, persisted));
+        assertEquals(1, persisted.size());
+        UpdateInboxStore.Entry entry = UpdateInboxStore.all(app).get(0);
+        UpdateInboxStore.markRead(app, entry.id);
+        assertEquals(0, UpdateInboxStore.unreadCount(app));
+
+        state.edit().putString(key, before).commit(); // Recreate an interruption after the inbox commit.
+        assertNotNull(FavoriteCreatorUpdateScanner.recordUpdates(app, state, profile, scan, persisted));
+        assertNull(FavoriteCreatorUpdateScanner.recordUpdates(app, state, profile, scan, persisted));
+        assertEquals(1, persisted.size());
+        assertEquals(1, UpdateInboxStore.all(app).get(0).children.size());
+        assertEquals(0, UpdateInboxStore.unreadCount(app));
+    }
+
     @Test public void inboxCollapsesVideoVariantsAndKeepsDifferentPostsSharingArtwork() throws Exception {
         UpdateInboxStore.Entry parent = new UpdateInboxStore.Entry();
         parent.id = "fixture";
@@ -223,5 +410,25 @@ public class OnlyHavenContentIntegrityTest {
     private static NativeContentItem media(String url, boolean video, String artwork) {
         return new NativeContentItem(video ? NativeContentItem.KIND_MEDIA : NativeContentItem.KIND_IMAGE,
                 "Fixture", url, artwork, "", PROFILE, "", "onlyfans · OnlyHaven");
+    }
+
+    private static FavoriteCreatorUpdateScanner.Profile favoriteProfile() {
+        return new FavoriteCreatorUpdateScanner.Profile("onlyhaven", new NativeContentItem(
+                NativeContentItem.KIND_CREATOR, "Fixture", PROFILE, AVATAR, "", "", "", "OnlyHaven"));
+    }
+
+    private static SharedPreferences refuseFirstCommit(SharedPreferences preferences) {
+        AtomicBoolean failOnce = new AtomicBoolean(true);
+        return (SharedPreferences) Proxy.newProxyInstance(SharedPreferences.class.getClassLoader(),
+                new Class<?>[]{SharedPreferences.class}, (proxy, method, args) -> {
+                    if (!method.getName().equals("edit")) return method.invoke(preferences, args);
+                    SharedPreferences.Editor editor = preferences.edit();
+                    return Proxy.newProxyInstance(SharedPreferences.Editor.class.getClassLoader(),
+                            new Class<?>[]{SharedPreferences.Editor.class}, (editProxy, editMethod, editArgs) -> {
+                                Object result = editMethod.invoke(editor, editArgs);
+                                if (editMethod.getName().equals("commit") && failOnce.getAndSet(false)) return false;
+                                return result == editor ? editProxy : result;
+                            });
+                });
     }
 }

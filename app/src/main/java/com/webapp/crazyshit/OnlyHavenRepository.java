@@ -1,12 +1,14 @@
 package com.webapp.crazyshit;
 
 import android.content.Context;
+import android.os.SystemClock;
 import android.webkit.CookieManager;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.json.JSONTokener;
 import org.jsoup.Connection;
+import org.jsoup.HttpStatusException;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
@@ -19,11 +21,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Matcher;
 
 /** Creator search and mixed-media extraction for OnlyHaven (cum.st). */
 final class OnlyHavenRepository {
     static final String BASE = "https://cum.st/";
+    private static final long POSTS_RATE_LIMIT_MS = 60_000;
+    private static final AtomicLong POSTS_RETRY_AT = new AtomicLong();
 
     static final class Creator {
         final String service;
@@ -477,10 +482,16 @@ final class OnlyHavenRepository {
     static final class MediaPage {
         final List<NativeContentItem> items;
         final boolean hasNext;
+        final boolean rawEmpty;
 
         MediaPage(List<NativeContentItem> items, boolean hasNext) {
+            this(items, hasNext, false);
+        }
+
+        MediaPage(List<NativeContentItem> items, boolean hasNext, boolean rawEmpty) {
             this.items = items;
             this.hasNext = hasNext;
+            this.rawEmpty = rawEmpty;
         }
     }
 
@@ -498,6 +509,8 @@ final class OnlyHavenRepository {
         }
         SourceConfig.OnlyHaven config = config();
         if (!config.enabled) throw new IOException("OnlyHaven is temporarily unavailable");
+        if (SystemClock.elapsedRealtime() < POSTS_RETRY_AT.get())
+            throw new IOException("OnlyHaven HTTP 429 cooldown");
 
         int safePage = Math.max(1, page);
         int safeLimit = Math.max(1, limit);
@@ -512,9 +525,15 @@ final class OnlyHavenRepository {
                 .replace("{service}", urlToken(creator.service))
                 .replace("{id}", urlToken(creator.id))
                 .replace("{page}", String.valueOf(safePage));
-        return loadPosts(config, creator, offset, safeLimit,
-                () -> fetchConfiguredText(context, config, config.baseUrl + apiRoute),
-                () -> fetchConfigured(context, config, config.baseUrl + route));
+        try {
+            return loadPosts(config, creator, offset, safeLimit,
+                    () -> fetchConfiguredText(context, config, config.baseUrl + apiRoute),
+                    () -> fetchConfigured(context, config, config.baseUrl + route));
+        } catch (IOException failure) {
+            if (rateLimited(failure))
+                POSTS_RETRY_AT.accumulateAndGet(SystemClock.elapsedRealtime() + POSTS_RATE_LIMIT_MS, Math::max);
+            throw failure;
+        }
     }
 
     interface PostsResponse<T> {
@@ -526,14 +545,20 @@ final class OnlyHavenRepository {
         try {
             return parsePosts(api.read(), config, creator, offset, limit);
         } catch (IOException apiFailure) {
+            if (rateLimited(apiFailure)) throw apiFailure;
             try {
                 MediaPage fallback = parseMedia(html.read(), config, creator, offset, limit);
                 if (fallback != null) return fallback;
             } catch (IOException htmlFailure) {
+                if (rateLimited(htmlFailure)) throw htmlFailure;
                 apiFailure.addSuppressed(htmlFailure);
             }
             throw apiFailure;
         }
+    }
+
+    private static boolean rateLimited(IOException failure) {
+        return failure instanceof HttpStatusException && ((HttpStatusException) failure).getStatusCode() == 429;
     }
 
     List<NativeContentItem> parseCreatorMediaJson(String body, SourceConfig.OnlyHaven config,
@@ -602,7 +627,7 @@ final class OnlyHavenRepository {
             boolean hasNext = posts.length() > 0 && (total >= 0 ? offset + posts.length() < total
                     : envelope != null && envelope.has("hasNext") ? envelope.optBoolean("hasNext")
                     : posts.length() >= limit);
-            return new MediaPage(new ArrayList<>(items.values()), hasNext);
+            return new MediaPage(new ArrayList<>(items.values()), hasNext, posts.length() == 0);
         } catch (IOException error) {
             throw error;
         } catch (Exception error) {
@@ -968,6 +993,7 @@ final class OnlyHavenRepository {
                         throw new IOException("OnlyHaven upstream is unavailable");
                     return body;
                 } catch (IOException error) {
+                    if (rateLimited(error)) throw error;
                     failure = error;
                 }
             }
@@ -1005,6 +1031,7 @@ final class OnlyHavenRepository {
                     }
                     return connection.get();
                 } catch (IOException error) {
+                    if (rateLimited(error)) throw error;
                     failure = error;
                 }
             }

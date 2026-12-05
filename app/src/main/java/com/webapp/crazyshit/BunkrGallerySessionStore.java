@@ -95,6 +95,7 @@ final class BunkrGallerySessionStore {
         boolean endReached;
         String cursor = "";
         boolean reconciliationDirty;
+        Future<?> restoredInventoryRepair;
         final Map<String, Integer> mediaPositions = new java.util.HashMap<>();
 
         Session(String title, String albumUrl, String creatorQuery) {
@@ -426,14 +427,19 @@ final class BunkrGallerySessionStore {
             SESSIONS.put(id, restored);
             trim(id);
             if (repaired) {
+                android.content.Context app = context.getApplicationContext();
+                restored.restoredInventoryRepair = SNAPSHOT_IO.submit(() ->
+                        GalleryIndexWorker.repairRestoredInventory(app, restored.creatorQuery, id));
                 if (ScreenSnapshotStore.hasPrepared(context, id)) enqueueIndexCheckpoint(context, id);
                 else persist(context, id);
-                android.content.Context app = context.getApplicationContext();
-                SNAPSHOT_IO.execute(() -> GalleryIndexWorker.repairRestoredInventory(
-                        app, restored.creatorQuery, id));
             }
             return new Snapshot(restored, false);
         }
+    }
+
+    static synchronized Future<?> restoredInventoryRepair(String id) {
+        Session session = SESSIONS.get(id);
+        return session == null ? null : session.restoredInventoryRepair;
     }
 
     private static boolean repairOnlyHaven(Session session, org.json.JSONObject cursor) {

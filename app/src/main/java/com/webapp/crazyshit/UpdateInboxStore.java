@@ -37,6 +37,12 @@ final class UpdateInboxStore {
     /** Returns only newly persisted content, so system alerts cannot announce rejected items. */
     static List<NotificationCoordinator.SourceAlert> record(Context context,
             List<NotificationCoordinator.SourceAlert> alerts) {
+        return record(context, alerts, () -> {});
+    }
+
+    /** Acknowledge durable or intentionally deduplicated updates before advancing the scan. */
+    static List<NotificationCoordinator.SourceAlert> record(Context context,
+            List<NotificationCoordinator.SourceAlert> alerts, Runnable onHandled) {
         if (context == null || alerts == null || alerts.isEmpty()
                 || !ZeroChillNotificationPreferences.cached(context).creatorUpdates) return Collections.emptyList();
         synchronized (LOCK) {
@@ -49,7 +55,10 @@ final class UpdateInboxStore {
                 entry.refreshCreatorState();
             }
             incoming.removeIf(entry -> CATEGORY_ONLYFAP.equals(entry.category) && entry.children.isEmpty());
-            if (incoming.isEmpty()) return Collections.emptyList();
+            if (incoming.isEmpty()) {
+                onHandled.run();
+                return Collections.emptyList();
+            }
 
             ArrayList<Entry> existing = readLocked(context);
             pruneNonFavoriteContent(context, existing);
@@ -70,7 +79,10 @@ final class UpdateInboxStore {
                 entry.refreshCreatorState();
             }
             incoming.removeIf(entry -> entry.children.isEmpty());
-            if (incoming.isEmpty()) return Collections.emptyList();
+            if (incoming.isEmpty()) {
+                onHandled.run();
+                return Collections.emptyList();
+            }
             List<NotificationCoordinator.SourceAlert> accepted = acceptedAlerts(incoming);
             ArrayList<Entry> combined = new ArrayList<>(incoming);
             combined.addAll(existing);
@@ -83,6 +95,7 @@ final class UpdateInboxStore {
             for (NotificationCoordinator.SourceAlert alert : accepted)
                 alert.items.removeIf(item -> !persisted.contains(CreatorUpdateIdentity.canonical(item.url)));
             accepted.removeIf(alert -> alert.items.isEmpty());
+            onHandled.run();
             return accepted;
         }
     }
@@ -878,7 +891,8 @@ final class UpdateInboxStore {
             if (entry == null) continue;
             try {
                 values.put(entry.encode());
-            } catch (Exception ignored) {
+            } catch (Exception error) {
+                if (durable) return false;
             }
             if (values.length() >= MAX_ENTRIES) break;
         }

@@ -1,6 +1,7 @@
 package com.webapp.crazyshit;
 
 import android.content.Context;
+import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.ExecutorService;
 import java.util.function.LongSupplier;
@@ -9,6 +10,7 @@ import java.util.function.LongSupplier;
 final class ShitTokFilteredInventory {
     static final int HAVEN = 6, FAPELLO = 5, BUNKR = 9, SHOW = 4, BADDIEHUB = 7, EROME = 11;
     static final int PAGE_SIZE = 12, MAX_CREATORS = 48, MEDIA_PAGE = 36;
+    private static final int MAX_ONLYHAVEN_FILTERED_PAGES = 3;
     private final Map<String, Session> sessions = new LinkedHashMap<>();
     private ShitTokSourceMode sourceMode = ShitTokSourceMode.ALL;
     private final ExecutorService io;
@@ -19,6 +21,10 @@ final class ShitTokFilteredInventory {
     interface Backend {
         OnlyHavenRepository.CategoryPage creators(ContentPreference mode, int offset) throws Exception;
         List<NativeContentItem> media(int source, Cursor cursor) throws Exception;
+        default OnlyHavenRepository.MediaPage onlyHavenMedia(Cursor cursor) throws Exception {
+            List<NativeContentItem> items = media(HAVEN, cursor);
+            return new OnlyHavenRepository.MediaPage(items, !items.isEmpty() && !cursor.endReached);
+        }
         List<NativeContentItem> show() throws Exception;
         boolean available(int source);
         default boolean supportsBaddieHub() { return false; }
@@ -35,7 +41,7 @@ final class ShitTokFilteredInventory {
 
     static final class Cursor {
         final OnlyHavenRepository.Creator creator;
-        int page = 1, failures;
+        int page = 1, failures, onlyHavenFilteredPages;
         FapelloRepository.Model model;
         NativeContentItem album;
         boolean searched, endReached;
@@ -376,7 +382,15 @@ final class ShitTokFilteredInventory {
     private List<NativeContentItem> fetchCursor(Session session, Lane lane, int source, Cursor cursor) throws Exception {
         long diagnosticToken = ShitTokPoolDiagnostics.modeToken();
         List<NativeContentItem> loaded;
-        try { loaded = backend.media(source, cursor); }
+        try {
+            if (source == HAVEN) {
+                OnlyHavenRepository.MediaPage page = backend.onlyHavenMedia(cursor);
+                loaded = page.items;
+                cursor.endReached = !page.hasNext;
+            } else {
+                loaded = backend.media(source, cursor);
+            }
+        }
         catch (Exception failure) {
             synchronized (session) {
                 if (Thread.currentThread().isInterrupted() || failure instanceof InterruptedException
@@ -394,10 +408,16 @@ final class ShitTokFilteredInventory {
             cursor.failures = 0;
             cursor.page++;
             Set<String> pageUrls = new HashSet<>();
-            for (NativeContentItem item : loaded) if (item != null) pageUrls.add(item.url);
+            for (NativeContentItem item : loaded) if (item != null)
+                pageUrls.add(source == HAVEN ? CreatorUpdateIdentity.key("onlyhaven", item) : item.url);
             boolean repeated = !pageUrls.isEmpty() && pageUrls.equals(cursor.lastPage);
-            cursor.lastPage = pageUrls;
-            if (!loaded.isEmpty() && !repeated && !cursor.endReached) lane.continuing.addLast(cursor);
+            if (source != HAVEN || !pageUrls.isEmpty()) cursor.lastPage = pageUrls;
+            if (source == HAVEN)
+                cursor.onlyHavenFilteredPages = loaded.isEmpty() ? cursor.onlyHavenFilteredPages + 1 : 0;
+            boolean filteredContinuation = source == HAVEN
+                    && cursor.onlyHavenFilteredPages < MAX_ONLYHAVEN_FILTERED_PAGES;
+            if ((!loaded.isEmpty() || filteredContinuation) && !repeated && !cursor.endReached)
+                lane.continuing.addLast(cursor);
             return repeated ? Collections.emptyList() : loaded;
         }
     }
@@ -543,13 +563,14 @@ final class ShitTokFilteredInventory {
                         ? PAGE_SIZE / 2 : PAGE_SIZE;
                 return haven.fetchCategoryPage(app, mode, limit, offset);
             }
+            public OnlyHavenRepository.MediaPage onlyHavenMedia(Cursor cursor) throws IOException {
+                OnlyHavenRepository.MediaPage page = haven.fetchCreatorMediaPage(app, cursor.creator, cursor.page, PAGE_SIZE);
+                ArrayList<NativeContentItem> result = new ArrayList<>();
+                for (NativeContentItem item : page.items)
+                    result.add(ChaosSourceMixer.onlyHavenClip(item, cursor.creator));
+                return new OnlyHavenRepository.MediaPage(result, page.hasNext, page.rawEmpty);
+            }
             public List<NativeContentItem> media(int source, Cursor cursor) throws Exception {
-                if (source == HAVEN) {
-                    ArrayList<NativeContentItem> result = new ArrayList<>();
-                    for (NativeContentItem item : haven.fetchCreatorMedia(app, cursor.creator, cursor.page, PAGE_SIZE))
-                        result.add(ChaosSourceMixer.onlyHavenClip(item, cursor.creator));
-                    return result;
-                }
                 if (source == FAPELLO) {
                     if (!cursor.searched) {
                         cursor.model = ShitTokFilteredIdentity.uniqueFapello(cursor.creator,

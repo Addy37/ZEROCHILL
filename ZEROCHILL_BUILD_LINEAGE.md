@@ -2,6 +2,28 @@
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
+## ZEROCHILL 8.0.0 Beta 10 release readiness
+
+Continues owner-approved Beta 9 at `c4ab131ea78988314b077259d5182b261fb81d93`
+on draft PR #523. The workstream includes remote main
+`f9c464e11e25b9906b131ccca226358a7c1d24e5` and the stacked audit fixes
+from PR #524 at `d0d6b2d1615216b7a4b88740753cd2e664ddeb33`.
+
+Candidate `8.0.0-beta.10` / `7999011` uses the production package and signing
+identity. The workflow checks in-place upgrades from published 7.7.2
+and the exact signed Beta 9 archive (run `47556460208`, artifact
+`15948800773`). Stable `8.0.0` reserves Android code `8000000`.
+
+OnlyHaven consumers keep provider pagination even when a page has no eligible
+media. Following checks deferred creators again as cached inventory or index
+ownership changes. Account refresh uses a conditional write against the
+originating local session. The gallery return keeps the fitted-frame handoff
+and clears the frozen frame when the live render is delayed or interrupted.
+
+See [Beta 10 release checks](docs/ZEROCHILL_8_BETA_10.md) for the OnePlus
+procedure, EFukt triage and deferred audit findings. Live creator notifications
+and physical playback acceptance are pending.
+
 ## ZEROCHILL 8.0.0 Beta 9 OnlyHaven content integrity
 
 Continues owner-approved Beta 8 at `8d5f7813fbee70c74c3e0e557fb40cf205477605`

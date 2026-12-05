@@ -86,8 +86,8 @@ public class OnlyFapFilteredHeroTest {
             public OnlyHavenRepository.CategoryPage category(ContentPreference mode, int limit, int offset) {
                 return new OnlyHavenRepository.CategoryPage(Collections.emptyList(), false);
             }
-            public List<NativeContentItem> media(OnlyHavenRepository.Creator creator, int page, int limit) {
-                return Collections.emptyList();
+            public OnlyHavenRepository.MediaPage media(OnlyHavenRepository.Creator creator, int page, int limit) {
+                return new OnlyHavenRepository.MediaPage(Collections.emptyList(), false);
             }
         });
         ContentPreference.set(activity, ContentPreference.WOMEN);
@@ -574,10 +574,10 @@ public class OnlyFapFilteredHeroTest {
     public static class HomeCreatorMedia {
         static final List<String> requests = new CopyOnWriteArrayList<>();
 
-        @Implementation protected List<NativeContentItem> fetchCreatorMedia(
+        @Implementation protected OnlyHavenRepository.MediaPage fetchCreatorMediaPage(
                 android.content.Context context, OnlyHavenRepository.Creator creator, int page, int limit) {
             requests.add(creator.id + "/" + page);
-            return Collections.singletonList(art(creator.id));
+            return new OnlyHavenRepository.MediaPage(Collections.singletonList(art(creator.id)), false);
         }
     }
 
@@ -604,7 +604,7 @@ public class OnlyFapFilteredHeroTest {
             public OnlyHavenRepository.CategoryPage category(ContentPreference mode, int limit, int offset) {
                 return new OnlyHavenRepository.CategoryPage(Collections.emptyList(), false);
             }
-            public List<NativeContentItem> media(OnlyHavenRepository.Creator creator, int page, int limit)
+            public OnlyHavenRepository.MediaPage media(OnlyHavenRepository.Creator creator, int page, int limit)
                     throws IOException {
                 if (page == 2) throw new IOException("More posts temporarily unavailable");
                 List<NativeContentItem> items = new ArrayList<>();
@@ -618,7 +618,7 @@ public class OnlyFapFilteredHeroTest {
                             "https://cdn.example.invalid/" + creator.id + "-portrait.mp4",
                             "https://cdn.example.invalid/poster-" + creator.id + ".png", "", "", ""));
                 }
-                return items;
+                return new OnlyHavenRepository.MediaPage(items, true);
             }
         });
         startRealDiscovery();
@@ -649,12 +649,12 @@ public class OnlyFapFilteredHeroTest {
                 result.add(result.get(0)); // A repeated creator cannot take a slot.
                 return new OnlyHavenRepository.CategoryPage(result, false);
             }
-            public List<NativeContentItem> media(OnlyHavenRepository.Creator creator, int page, int limit) {
-                if (creator.id.endsWith("first")) return page == 1
-                        ? Collections.singletonList(art("tiny-" + mode.value)) : Collections.emptyList();
+            public OnlyHavenRepository.MediaPage media(OnlyHavenRepository.Creator creator, int page, int limit) {
+                if (creator.id.endsWith("first")) return new OnlyHavenRepository.MediaPage(
+                        Collections.singletonList(art("tiny-" + mode.value)), false);
                 // Two distinct creators with the exact same artwork must share no extra slot.
                 String image = creator.id.endsWith("good1") ? mode.value + "-good0" : creator.id;
-                return Collections.singletonList(art(image));
+                return new OnlyHavenRepository.MediaPage(Collections.singletonList(art(image)), false);
             }
         });
         startRealDiscovery();
@@ -708,12 +708,12 @@ public class OnlyFapFilteredHeroTest {
             public OnlyHavenRepository.CategoryPage category(ContentPreference mode, int limit, int offset) {
                 return new OnlyHavenRepository.CategoryPage(Collections.emptyList(), false);
             }
-            public List<NativeContentItem> media(OnlyHavenRepository.Creator creator, int page, int limit) throws IOException {
+            public OnlyHavenRepository.MediaPage media(OnlyHavenRepository.Creator creator, int page, int limit) throws IOException {
                 mediaPages.incrementAndGet();
-                if (page == 1) return Collections.singletonList(art("tiny-gallery"));
+                if (page == 1) return new OnlyHavenRepository.MediaPage(Collections.singletonList(art("tiny-gallery")), true);
                 try { if (!originalReady.await(5, TimeUnit.SECONDS)) throw new IOException("test gate timeout"); }
                 catch (InterruptedException e) { throw new IOException(e); }
-                return Collections.singletonList(art("sharp-original"));
+                return new OnlyHavenRepository.MediaPage(Collections.singletonList(art("sharp-original")), false);
             }
         });
         startRealDiscovery();
@@ -726,6 +726,34 @@ public class OnlyFapFilteredHeroTest {
         List<OnlyFapHeroPolicy.Artwork> choices = ReflectionHelpers.getField(current, "artwork");
         assertTrue(choices.get(0).url.contains("sharp-original")); assertEquals("Upgrade", title());
         assertEquals(2, mediaPages.get());
+    }
+
+    @Test public void filteredEmptyMediaPageCanReachAnOriginalAndTerminalPageStops() throws Exception {
+        changeMode(ContentPreference.MEN);
+        List<String> requests = new CopyOnWriteArrayList<>();
+        ReflectionHelpers.setField(hub, "categoryHeroSource", new OnlyFapHubView.CategoryHeroSource() {
+            public OnlyHavenRepository.CategoryPage category(ContentPreference mode, int limit, int offset) {
+                return new OnlyHavenRepository.CategoryPage(Collections.emptyList(), false);
+            }
+            public OnlyHavenRepository.MediaPage media(OnlyHavenRepository.Creator creator, int page, int limit) {
+                requests.add(creator.id + "/" + page);
+                if (creator.id.equals("terminal"))
+                    return new OnlyHavenRepository.MediaPage(Collections.emptyList(), false);
+                if (page == 1) return new OnlyHavenRepository.MediaPage(Collections.emptyList(), true);
+                return new OnlyHavenRepository.MediaPage(Collections.singletonList(art("later-original")), false);
+            }
+        });
+        startRealDiscovery();
+        layoutHero();
+        hub.setPreferenceCreators(Arrays.asList(OnlyHavenRepository.creatorItem(profile("later")),
+                OnlyHavenRepository.creatorItem(profile("terminal"))));
+        awaitCondition(() -> heroes().size() == 1 && requests.size() >= 3
+                && (boolean) ReflectionHelpers.getField(hub, "heroDiscoveryExhausted")
+                && (int) ReflectionHelpers.getField(hub, "heroResolveInFlight") == 0);
+        assertEquals(3, requests.size());
+        assertTrue(requests.containsAll(Arrays.asList("later/1", "later/2", "terminal/1")));
+        List<OnlyFapHeroPolicy.Artwork> artwork = ReflectionHelpers.getField(heroes().get(0), "artwork");
+        assertTrue(artwork.get(0).url.contains("later-original"));
     }
 
     @Test public void staleCategoryPageCannotCrossRapidGenderGenerations() throws Exception {
@@ -742,8 +770,8 @@ public class OnlyFapFilteredHeroTest {
                 }
                 return new OnlyHavenRepository.CategoryPage(Collections.singletonList(profile(mode.value + "-fresh")), false);
             }
-            public List<NativeContentItem> media(OnlyHavenRepository.Creator creator, int page, int limit) {
-                return Collections.singletonList(art(creator.id));
+            public OnlyHavenRepository.MediaPage media(OnlyHavenRepository.Creator creator, int page, int limit) {
+                return new OnlyHavenRepository.MediaPage(Collections.singletonList(art(creator.id)), false);
             }
         });
         startRealDiscovery();
@@ -769,8 +797,8 @@ public class OnlyFapFilteredHeroTest {
                 pages.incrementAndGet();
                 return new OnlyHavenRepository.CategoryPage(Collections.singletonList(profile("duplicate")), true);
             }
-            public List<NativeContentItem> media(OnlyHavenRepository.Creator creator, int page, int limit) {
-                return Collections.emptyList();
+            public OnlyHavenRepository.MediaPage media(OnlyHavenRepository.Creator creator, int page, int limit) {
+                return new OnlyHavenRepository.MediaPage(Collections.emptyList(), false);
             }
         });
         startRealDiscovery(); hub.setPreferenceCreators(Collections.emptyList());
@@ -789,8 +817,8 @@ public class OnlyFapFilteredHeroTest {
                 assertEquals(ContentPreference.TRANS, mode); requests.incrementAndGet();
                 return new OnlyHavenRepository.CategoryPage(Collections.emptyList(), false);
             }
-            public List<NativeContentItem> media(OnlyHavenRepository.Creator creator, int page, int limit) {
-                fail("Empty category must not resolve a creator"); return Collections.emptyList();
+            public OnlyHavenRepository.MediaPage media(OnlyHavenRepository.Creator creator, int page, int limit) {
+                fail("Empty category must not resolve a creator"); return new OnlyHavenRepository.MediaPage(Collections.emptyList(), false);
             }
         });
         startRealDiscovery(); hub.setPreferenceCreators(Collections.emptyList());
@@ -808,9 +836,9 @@ public class OnlyFapFilteredHeroTest {
             public OnlyHavenRepository.CategoryPage category(ContentPreference mode, int limit, int offset) {
                 return new OnlyHavenRepository.CategoryPage(Collections.emptyList(), false);
             }
-            public List<NativeContentItem> media(OnlyHavenRepository.Creator creator, int page, int limit) {
+            public OnlyHavenRepository.MediaPage media(OnlyHavenRepository.Creator creator, int page, int limit) {
                 assertTrue("Provider profile must be resolved only once", resolved.add(creator.id));
-                return Collections.singletonList(art(creator.id));
+                return new OnlyHavenRepository.MediaPage(Collections.singletonList(art(creator.id)), false);
             }
         });
         startRealDiscovery();

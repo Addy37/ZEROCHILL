@@ -437,14 +437,23 @@ final class VideoDownloadStore {
         if (!RESTARTING.add(entry.id)) return;
         toast(app, "Refreshing download link…");
         RESOLVER.execute(() -> {
+            boolean pawchive = PawchiveRepository.isDirectMedia(entry.pageUrl);
+            boolean legacyParts = pawchive && entry.id < 0L
+                    && (entry.downloadedBytes > 0L || !entry.localUri.isEmpty()
+                    || AcceleratedDownloadService.hasPartialDownload(app, entry.id));
             CrazyShitRepository.StreamInfo resolved = null;
-            try { resolved = resolveRetry(app, entry); }
+            try { if (!legacyParts) resolved = resolveRetry(app, entry); }
             catch (Exception ignored) { }
             CrazyShitRepository.StreamInfo stream = resolved;
             MAIN.post(() -> {
                 try {
                     Entry current = entry(app, entry.id);
-                    if (current == null) return;
+                    if (current == null || current.status == DownloadManager.STATUS_SUCCESSFUL) return;
+                    if (pawchive && current.id < 0L
+                            && (legacyParts || current.downloadedBytes > 0L || !current.localUri.isEmpty())) {
+                        toast(app, "This older download cannot be resumed. Your saved progress is still available.");
+                        return;
+                    }
                     if (stream == null || stream.mediaUrl == null || stream.mediaUrl.isEmpty()) {
                         toast(app, "Couldn't refresh this link. Your saved progress is still available."); return;
                     }
@@ -453,14 +462,6 @@ final class VideoDownloadStore {
                     if ((!lower.startsWith("https://") && !lower.startsWith("http://"))
                             || lower.contains(".m3u8") || lower.contains(".mpd")) {
                         toast(app, "This source doesn't provide a downloadable video file."); return;
-                    }
-                    boolean pawchive = PawchiveRepository.isDirectMedia(entry.pageUrl);
-                    // Current Pawchive downloads always use DownloadManager. Do not discard
-                    // an unexpected legacy custom download's partial file to switch engines.
-                    if (pawchive && entry.id < 0L
-                            && (current.downloadedBytes > 0 || !current.localUri.isEmpty())) {
-                        toast(app, "This older download cannot be resumed. Your saved progress is still available.");
-                        return;
                     }
                     if (pawchive || entry.id >= 0L || Build.VERSION.SDK_INT < 29) {
                         remove(app, current);
