@@ -25,25 +25,26 @@ public class ShitTokCategoryStripTest {
         ContentPreference.prefs(activity).edit().clear().commit();
     }
 
-    @Test public void showsFollowingAfterChaosAndFixedSearchMoreActions() {
+    @Test public void showsThreePrimaryTabsInReverseOrderAndFixedSearchMoreActions() {
         ShitTokCategoryStrip strip = new ShitTokCategoryStrip(activity);
         HorizontalScrollView scroll = (HorizontalScrollView) strip.getChildAt(0);
         LinearLayout row = (LinearLayout) scroll.getChildAt(0);
-        assertEquals(6, row.getChildCount());
-        assertEquals("shittok_category_cell_chaos", row.getChildAt(0).getTag());
+        assertEquals(3, row.getChildCount());
+        assertEquals("shittok_category_cell_explore", row.getChildAt(0).getTag());
         assertEquals("shittok_category_cell_following", row.getChildAt(1).getTag());
+        assertEquals("shittok_category_cell_chaos", row.getChildAt(2).getTag());
         assertTrue("Compact layouts should center tabs when they fit", scroll.isFillViewport());
         assertEquals(android.view.Gravity.CENTER, row.getGravity());
-        assertTrue(strip.getPaddingLeft() >= dp(8));
+        assertTrue(strip.getPaddingLeft() >= dp(4));
         View chaosCell = strip.findViewWithTag("shittok_category_cell_chaos");
         assertTrue(chaosCell.getMinimumWidth() >= dp(48));
-        assertEquals(14f, ((TextView) strip.findViewWithTag("shittok_category_chaos"))
+        assertEquals(17f, ((TextView) strip.findViewWithTag("shittok_category_chaos"))
                 .getTextSize() / activity.getResources().getDisplayMetrics().scaledDensity, .1f);
         assertEquals("Chaos", ((TextView) strip.findViewWithTag("shittok_category_chaos"))
                 .getText().toString());
         assertTrue(((TextView) strip.findViewWithTag("shittok_category_chaos")).isSelected());
-        for (ShitTokCategoryStrip.Tab tab : ShitTokCategoryStrip.Tab.values())
-            assertNotNull(strip.findViewWithTag("shittok_category_cell_" + tab.value));
+        assertEquals(6, ShitTokCategoryStrip.Tab.values().length);
+        assertNotNull(strip.findViewWithTag("shittok_explore_options"));
         assertNotNull(strip.findViewWithTag("shittok_overlay_search"));
         assertNotNull(strip.findViewWithTag("shittok_overlay_more"));
         assertEquals(3, strip.getChildCount());
@@ -82,7 +83,7 @@ public class ShitTokCategoryStripTest {
         assertTrue(refresh.performClick());
         assertEquals(1, refreshes.get());
         assertEquals(ShitTokCategoryStrip.Tab.FOLLOWING, ShitTokCategoryStrip.Tab.selected(activity));
-        strip.findViewWithTag("shittok_category_cell_guys").performClick();
+        strip.selectExplore(ShitTokCategoryStrip.Tab.GUYS);
         assertEquals(View.GONE, refresh.getVisibility());
     }
 
@@ -95,11 +96,44 @@ public class ShitTokCategoryStripTest {
         android.widget.ImageView chevron = strip.findViewWithTag("shittok_your_mix");
         assertEquals(AppearanceTheme.Accent.PURPLE.color,
                 chevron.getImageTintList().getDefaultColor());
-        assertEquals(dp(44), chevron.getWidth());
-        assertEquals(dp(42), chevron.getHeight());
-        assertTrue(strip.getChildAt(0).canScrollHorizontally(1));
+        assertEquals(dp(40), chevron.getWidth());
+        assertEquals(dp(40), chevron.getHeight());
+        assertTrue(((HorizontalScrollView) strip.getChildAt(0)).getClipChildren());
+        assertTrue(strip.getChildAt(0).getRight() <= strip.findViewWithTag("shittok_overlay_search").getLeft());
         assertTrue(strip.findViewWithTag("shittok_overlay_search").getRight()
                 <= strip.findViewWithTag("shittok_overlay_more").getLeft());
+    }
+
+    @Test public void exploreRemembersLastCategoryAndKeepsPrimaryOrder() {
+        ShitTokCategoryStrip strip = new ShitTokCategoryStrip(activity);
+        strip.selectExplore(ShitTokCategoryStrip.Tab.GROUPS);
+        strip.findViewWithTag("shittok_category_cell_chaos").performClick();
+        assertArrayEquals(new ShitTokCategoryStrip.Tab[]{
+                ShitTokCategoryStrip.Tab.GROUPS, ShitTokCategoryStrip.Tab.FOLLOWING,
+                ShitTokCategoryStrip.Tab.CHAOS}, ShitTokCategoryStrip.primaryOrder(activity));
+        ShitTokCategoryStrip recreated = new ShitTokCategoryStrip(activity);
+        recreated.findViewWithTag("shittok_category_cell_explore").performClick();
+        assertEquals(ShitTokCategoryStrip.Tab.GROUPS, ShitTokCategoryStrip.Tab.selected(activity));
+        assertTrue(recreated.findViewWithTag("shittok_category_explore").isSelected());
+        assertEquals(ContentPreference.ALL, ContentPreference.getOnlyFap(activity));
+    }
+
+    @Test public void compactAndWideHeadersReserveSpaceForSearchAndMore() {
+        ShitTokCategoryStrip strip = new ShitTokCategoryStrip(activity);
+        strip.findViewWithTag("shittok_category_cell_following").performClick();
+        for (int width : new int[]{320, 360, 411, 600}) {
+            strip.measure(View.MeasureSpec.makeMeasureSpec(dp(width), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(dp(48), View.MeasureSpec.EXACTLY));
+            strip.layout(0, 0, dp(width), dp(48));
+            View search = strip.findViewWithTag("shittok_overlay_search");
+            View more = strip.findViewWithTag("shittok_overlay_more");
+            assertTrue(strip.getChildAt(0).getRight() <= search.getLeft());
+            assertTrue(search.getRight() <= more.getLeft());
+            assertTrue(more.getRight() <= strip.getWidth());
+            assertEquals(dp(40), strip.findViewWithTag("shittok_following_refresh").getWidth());
+            assertTrue(strip.findViewWithTag("shittok_your_mix").getMeasuredWidth() > 0);
+            assertTrue(strip.findViewWithTag("shittok_explore_options").getMeasuredWidth() > 0);
+        }
     }
 
     private int dp(int value) {
@@ -115,14 +149,13 @@ public class ShitTokCategoryStripTest {
 
         int[] selections = {0};
         strip.setOnSelectionChanged(() -> selections[0]++);
-        View cell = strip.findViewWithTag("shittok_category_cell_trans");
-        cell.performClick();
+        strip.selectExplore(ShitTokCategoryStrip.Tab.TRANS);
         assertEquals(ContentPreference.TRANS_WOMEN, ShitTokContentPreference.get(activity));
         assertEquals(ContentPreference.WOMEN, ContentPreference.get(activity));
         assertEquals(ShitTokSourceMode.ALL, ShitTokSourceMode.get(activity));
         assertEquals(1, selections[0]);
-        assertTrue(((TextView) strip.findViewWithTag("shittok_category_trans")).isSelected());
-        cell.performClick();
+        assertTrue(((TextView) strip.findViewWithTag("shittok_category_explore")).isSelected());
+        strip.selectExplore(ShitTokCategoryStrip.Tab.TRANS);
         assertEquals(1, selections[0]);
     }
 
