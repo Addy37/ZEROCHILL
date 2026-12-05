@@ -1186,7 +1186,58 @@ public final class ChaosFeedView extends FrameLayout {
         removeCallbacks(resumeReturnDiscovery);
     }
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener preferenceListener =
-            (preferences, key) -> { if (ShitTokContentPreference.KEY.equals(key) || ShitTokSourceMode.KEY.equals(key)) post(this::applyContentPreference); };
+            (preferences, key) -> {
+                if (ChaosMix.KEY.equals(key)) onChaosMixChanged();
+                else if (ShitTokContentPreference.KEY.equals(key) || ShitTokSourceMode.KEY.equals(key))
+                    post(this::applyContentPreference);
+            };
+
+    private void onChaosMixChanged() {
+        if (closed) return;
+        sourceMixer.mixChanged(activity);
+        if (queuePreference != ContentPreference.ALL) return;
+        feedGeneration++;
+        cancelInventoryBatch();
+        for (NativeContentItem item : orientationPending) sourceMixer.abandon(item);
+        orientationPending.clear();
+        resolving.clear();
+        cancelPendingAutoAdvance();
+        consecutiveDryLoads = 0;
+        playbackOwner.cancelSilentReturnPrebuffer();
+        if (hasSelectedPage() && !ChaosMix.allows(activity, items.get(selectedPosition))) {
+            playbackOwner.permission(false, chaosMuted);
+            pauseAll();
+        }
+        deferUiApply(this::pruneChaosMix);
+    }
+
+    private void pruneChaosMix() {
+        if (queuePreference != ContentPreference.ALL) return;
+        beginQueueUpdate();
+        try {
+            ArrayList<Integer> removed = new ArrayList<>();
+            for (int i = items.size() - 1; i >= 0; i--) {
+                NativeContentItem item = items.get(i);
+                if (ChaosMix.allows(activity, item)) continue;
+                releaseFutureHolder(item.url);
+                CrazyShitRepository.StreamInfo stream = streamCache.remove(item.url);
+                if (stream != null) sessionIdentities.remove(ShitTokContentIdentity.media(stream.mediaUrl));
+                sessionIdentities.remove(ShitTokContentIdentity.page(item.url));
+                sessionUrls.remove(item.url);
+                items.remove(i);
+                if (i < queueSelectedPosition) queueSelectedPosition--;
+                if (item.url.equals(pendingCategoryReturnUrl)) pendingCategoryReturnUrl = "";
+                removed.add(i);
+            }
+            if (!removed.isEmpty()) {
+                verifiedQueueEmpty = items.isEmpty();
+                resetDeferredReturnDiscovery();
+                publishQueueChange(() -> { for (int index : removed) adapter.notifyItemRemoved(index); });
+            }
+        } finally { endQueueUpdate(); }
+        loadMorePool();
+    }
+
     private final Runnable sourceRecoveryTick = new Runnable() {
         @Override public void run() {
             if (closed) return;
@@ -1381,7 +1432,8 @@ public final class ChaosFeedView extends FrameLayout {
                     // previously watched clips and shift the saved page index.
                     // User-hidden videos and newly blocked creators remain excluded.
                     if (item == null || item.url == null || hiddenUrls.contains(item.url)
-                            || ShitTokBlockedCreatorStore.isBlocked(blockedCreatorKeys, item)) continue;
+                            || ShitTokBlockedCreatorStore.isBlocked(blockedCreatorKeys, item)
+                            || (current == ContentPreference.ALL && !ChaosMix.allows(activity, item))) continue;
                     items.add(item);
                     sessionUrls.add(item.url);
                     sessionIdentities.add(ShitTokContentIdentity.page(item.url));
@@ -1644,6 +1696,7 @@ public final class ChaosFeedView extends FrameLayout {
         ArrayList<NativeContentItem> fresh = new ArrayList<>();
         for (NativeContentItem item : candidates) {
             String provider = ShitTokAspectPriority.sourceKey(item);
+            if (tab == ShitTokCategoryStrip.Tab.CHAOS && !ChaosMix.allows(activity, item)) continue;
             if (!isMedia(item) || !ShitTokFeedSources.allows(tab, provider) || !sources.allowsSource(provider)
                     || !sourceMixer.matchesStarter(item, sources, tab.preference) || hidden.contains(item.url)
                     || ShitTokBlockedCreatorStore.isBlocked(blocked, item) || shouldDeferHistory(item, recent)) continue;
@@ -1879,7 +1932,10 @@ public final class ChaosFeedView extends FrameLayout {
                     try {
                         // Recheck after waiting for the shared URL-resolution lane, before any
                         // provider-specific resolver (including WebView validation) is started.
-                        if (!continuityWorkNeeded) throw new ShitTokOrientationAdmission.Deferred();
+                        if (!continuityWorkNeeded || work.cancelled || batchGeneration != feedGeneration)
+                            throw new ShitTokOrientationAdmission.Deferred();
+                        if (!eligiblePreference(item, batchPreference))
+                            throw new ShitTokOrientationAdmission.Filtered();
                         AppPerformance.startup("resolve_begin");
                         CrazyShitRepository.StreamInfo startup = ChaosStartupPreloader.takeResolved(item.url);
                         CrazyShitRepository.StreamInfo resolved = startup != null ? startup : resolvePlayable(item);
@@ -2363,7 +2419,9 @@ public final class ChaosFeedView extends FrameLayout {
     private boolean eligiblePreference(NativeContentItem item, ContentPreference mode) {
         ShitTokSourceMode sources = ShitTokSourceMode.get(activity);
         String provider = ShitTokAspectPriority.sourceKey(item);
-        return ShitTokFeedSources.allows(ShitTokCategoryStrip.Tab.selected(activity), provider)
+        ShitTokCategoryStrip.Tab tab = ShitTokCategoryStrip.Tab.selected(activity);
+        return (tab != ShitTokCategoryStrip.Tab.CHAOS || ChaosMix.allows(activity, item))
+                && ShitTokFeedSources.allows(tab, provider)
                 && sources.allowsSource(provider)
                 && (!sources.creatorInventory(mode) || sourceMixer.matchesPreference(item, mode));
     }

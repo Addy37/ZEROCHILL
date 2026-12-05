@@ -103,20 +103,18 @@ final class ChaosSourceMixer {
             sourcePool.pause(); shitShow.stop(); poolMode = mode; poolSources = sources;
             if (filtered != null) filtered.select(sources, mode);
         }
-        SourceConfig config = RemoteSourceConfigManager.snapshotOrNull();
         if (!sources.creatorInventory(mode)) {
+            int mask = ChaosMix.get(context);
             for (int source = 1; source <= 8; source++) {
                 // Chaos is exclusively wild-content providers. Creator feeds live
                 // behind Ladies / Guys / Trans / Groups, not the broad pool.
-                boolean shittokEligible = source == BATCH_REGULAR
-                        || source == BATCH_EFUKT
-                        || source == BATCH_KAOTIC
-                        || source == BATCH_SHIT_SHOW;
-                sourcePool.setEligibility(source, shittokEligible,
-                        shittokEligible && sourceAvailable(source, config));
+                ChaosMix provider = chaosProvider(source);
+                sourcePool.setEligibility(source, provider != null && provider.selected(mask),
+                        provider != null && provider.available());
             }
-            if (filtered != null) sourcePool.putCached(BATCH_SHIT_SHOW,
-                    filtered.returnShowToAll(sourcePool.cacheRoom(BATCH_SHIT_SHOW)));
+            if (filtered != null && ChaosMix.SHIT_SHOW.selected(mask))
+                sourcePool.putCached(BATCH_SHIT_SHOW,
+                        filtered.returnShowToAll(sourcePool.cacheRoom(BATCH_SHIT_SHOW)));
             return;
         }
         // Broad buffers survive filtering, but only the selected category inventory can drain.
@@ -155,9 +153,11 @@ final class ChaosSourceMixer {
 
     private List<NativeContentItem> regularStarter(Context context, java.util.function.BooleanSupplier allowed)
             throws Exception {
+        if (!ChaosMix.CRAZYSHIT.enabled(context)) return Collections.emptyList();
         List<NativeContentItem> cached = sourcePool.peekCached(BATCH_REGULAR);
         if (!cached.isEmpty() || !allowed.getAsBoolean()) return cached;
         List<NativeContentItem> items = source(BATCH_REGULAR, () -> loadRegularBatch(context, null, true));
+        if (!allowed.getAsBoolean() || !ChaosMix.CRAZYSHIT.enabled(context)) return Collections.emptyList();
         sourcePool.putCached(BATCH_REGULAR, items);
         if (!items.isEmpty()) starterPending = false;
         return items;
@@ -202,15 +202,22 @@ final class ChaosSourceMixer {
         shitShow.stop();
     }
 
-    private static boolean sourceAvailable(int source, SourceConfig config) {
-        if (config == null) return true;
+    private static ChaosMix chaosProvider(int source) {
         switch (source) {
-            case BATCH_KAOTIC: return config.kaotic.enabled;
-            case BATCH_ONLY_HAVEN: return config.onlyHaven.enabled;
-            case BATCH_FAPELLO: return !config.sourceKillSwitchesEnabled || config.fapello.enabled;
-            case BATCH_BADDIEHUB: return !config.sourceKillSwitchesEnabled || config.baddieHub.enabled;
-            default: return true;
+            case BATCH_REGULAR: return ChaosMix.CRAZYSHIT;
+            case BATCH_KAOTIC: return ChaosMix.KAOTIC;
+            case BATCH_EFUKT: return ChaosMix.EFUKT;
+            case BATCH_SHIT_SHOW: return ChaosMix.SHIT_SHOW;
+            default: return null;
         }
+    }
+
+    void mixChanged(Context context) {
+        if (ShitTokContentPreference.get(context) != ContentPreference.ALL) return;
+        preferencePreparation.suspend();
+        sourcePool.pause();
+        shitShow.stop();
+        requestPreference(context, () -> {}, false);
     }
 
     private volatile boolean starterPending = true;
@@ -316,7 +323,7 @@ final class ChaosSourceMixer {
         // The consumer can stop admission at any time. Provider work retains its own bounded
         // session buffers and survives that decision, until explicit lifecycle/mode cancellation.
         while (!Thread.currentThread().isInterrupted() && System.nanoTime() < deadline) {
-            List<NativeContentItem> ready = sourcePool.take(8, item -> true, preparingRegular() ? BATCH_REGULAR : -1);
+            List<NativeContentItem> ready = sourcePool.take(8, item -> ChaosMix.allows(context, item), preparingRegular() ? BATCH_REGULAR : -1);
             if (!ready.isEmpty()) {
                 result.addAll(ready);
                 if (onCandidates != null) onCandidates.accept(ready);
@@ -332,24 +339,26 @@ final class ChaosSourceMixer {
         return sourcePool.take(16, item -> true, preparingRegular() ? BATCH_REGULAR : -1);
     }
 
-    void recoverSources(Context context) {
+    synchronized void recoverSources(Context context) {
         if (ShitTokSourceMode.get(context).creatorInventory(ShitTokContentPreference.get(context))) return;
         if (context instanceof android.app.Activity) {
             ShitShowPlayableResolver.rememberHost((android.app.Activity) context);
         }
         requestPreference(context, () -> {});
-        SourceConfig config = RemoteSourceConfigManager.snapshotOrNull();
-        if (!preferencePreparation.reserveProvider(ShitTokSourceMode.ALL.key(ContentPreference.ALL)))
-            sourcePool.request(BATCH_REGULAR, true, true,
-                () -> source(BATCH_REGULAR, () -> loadRegularBatch(context, null, false)));
-        sourcePool.request(BATCH_KAOTIC, true, sourceAvailable(BATCH_KAOTIC, config), () -> source(BATCH_KAOTIC, () -> loadKaoticBatch(context)));
-        // Existing eFukt regional failure handling remains intact. A failed
-        // provider cannot delay the other three Chaos sources.
-        sourcePool.request(BATCH_EFUKT, true, sourceAvailable(BATCH_EFUKT, config), () -> source(BATCH_EFUKT, () -> loadEfuktBatch(context)));
-        if (explorationAllowed) {
-            sourcePool.request(BATCH_SHIT_SHOW, true, true, () -> source(BATCH_SHIT_SHOW,
-                    () -> shitShow.takeBatchOrWarm(context, SHIT_SHOW_PER_BATCH)));
+        int mask = ChaosMix.get(context);
+        if (ChaosMix.CRAZYSHIT.selected(mask)
+                && !preferencePreparation.reserveProvider(ShitTokSourceMode.ALL.key(ContentPreference.ALL)))
+            requestChaos(BATCH_REGULAR, mask, () -> loadRegularBatch(context, null, false));
+        requestChaos(BATCH_KAOTIC, mask, () -> loadKaoticBatch(context));
+        requestChaos(BATCH_EFUKT, mask, () -> loadEfuktBatch(context));
+        if (explorationAllowed || mask != ChaosMix.DEFAULT) {
+            requestChaos(BATCH_SHIT_SHOW, mask, () -> shitShow.takeBatchOrWarm(context, SHIT_SHOW_PER_BATCH));
         }
+    }
+
+    private void requestChaos(int source, int mask, java.util.concurrent.Callable<List<NativeContentItem>> loader) {
+        ChaosMix provider = chaosProvider(source);
+        sourcePool.request(source, provider.selected(mask), provider.available(), () -> source(source, loader));
     }
 
     private List<NativeContentItem> source(int id, java.util.concurrent.Callable<List<NativeContentItem>> loader) throws Exception {

@@ -47,6 +47,18 @@ public class ShitTokCategoryStripTest {
         assertEquals(3, strip.getChildCount());
     }
 
+    @Test public void mixPersistsAndRejectsDisablingTheLastSource() {
+        assertEquals(ChaosMix.DEFAULT, ChaosMix.get(activity));
+        assertTrue(ChaosMix.set(activity, ChaosMix.SHIT_SHOW.bit));
+        assertFalse(ChaosMix.set(activity, 0));
+        Activity recreated = Robolectric.buildActivity(Activity.class).setup().get();
+        assertTrue(ChaosMix.SHIT_SHOW.enabled(recreated));
+        assertFalse(ChaosMix.CRAZYSHIT.enabled(recreated));
+        assertTrue(ChaosMix.set(recreated, ChaosMix.DEFAULT));
+        for (ChaosMix source : ChaosMix.values()) assertTrue(source.selected(ChaosMix.get(activity)));
+        assertNotNull(new ShitTokCategoryStrip(activity).findViewWithTag("shittok_your_mix"));
+    }
+
     private int dp(int value) {
         return Math.round(value * activity.getResources().getDisplayMetrics().density);
     }

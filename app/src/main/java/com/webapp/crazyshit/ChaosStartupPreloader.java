@@ -35,7 +35,7 @@ final class ChaosStartupPreloader {
         synchronized (LOCK) {
             if (started) return;
             started = true;
-            preparation = new ShitTokStartupPreparation(item -> resolveListing(app, item),
+            preparation = new ShitTokStartupPreparation(item -> ChaosMix.allows(app, item) ? resolveListing(app, item) : null,
                     new ShitTokOrientationProbe(app));
             deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(ChaosStarterSources.STARTUP_MILLIS);
         }
@@ -67,6 +67,7 @@ final class ChaosStartupPreloader {
                     }
                     next = new ArrayList<>(READY);
                     READY.clear();
+                    next.removeIf(item -> !ChaosMix.allows(context, item));
                     done = finished || !started || System.nanoTime() >= deadline;
                 }
                 ShitTokStartupPreparation early;
@@ -152,11 +153,13 @@ final class ChaosStartupPreloader {
                 if (published.size() >= STARTER_ITEMS || added >= limit) break;
                 // Choose the first fresh candidate, rather than wasting a provider's fair early
                 // slot on a clip the feed will discard. This runs on the startup worker.
+                if (!ChaosMix.allows(app, item)) continue;
                 if (exclusions.seen(item.url, null) || exclusions.liked(item.url, null)) continue;
                 if (!published.add(item.url)) continue;
                 if (resolution == null) {
                     resolvingUrl = item.url;
                     resolution = new FutureTask<>(() -> {
+                        if (!ChaosMix.allows(app, item)) return null;
                         AppPerformance.startup("resolve_begin");
                         AppPerformance.startupItem("preload_resolve_start", item.url, "");
                         CrazyShitRepository.StreamInfo stream = PlayableSourceRouter.resolve(app, item);
@@ -186,9 +189,13 @@ final class ChaosStartupPreloader {
     private static void load(Context app) {
         try {
             Random random = new Random();
+            int[] enabled = java.util.stream.IntStream.of(ChaosStarterSources.CRAZYSHIT, ChaosStarterSources.KAOTIC)
+                    .filter(source -> (source == ChaosStarterSources.CRAZYSHIT ? ChaosMix.CRAZYSHIT : ChaosMix.KAOTIC)
+                            .enabled(app))
+                    .toArray();
             List<NativeContentItem> rest = ChaosStarterSources.first(
                     ChaosStarterSources.live(app, new CrazyShitRepository(), random),
-                    random, ChaosStarterSources.STARTUP_MILLIS, batch -> publish(app, batch));
+                    random, ChaosStarterSources.STARTUP_MILLIS, batch -> publish(app, batch), enabled);
             // If other providers failed, retain the winning source's remaining cheap fallbacks.
             publish(app, rest, STARTER_ITEMS);
         } catch (InterruptedException interrupted) {

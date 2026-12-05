@@ -50,9 +50,15 @@ final class ChaosStarterSources {
 
     static List<NativeContentItem> first(Loader loader, Random random, long budgetMillis,
             java.util.function.Consumer<List<NativeContentItem>> onCandidates) throws InterruptedException {
+        return first(loader, random, budgetMillis, onCandidates, new int[]{CRAZYSHIT, KAOTIC, FAPELLO});
+    }
+
+    static List<NativeContentItem> first(Loader loader, Random random, long budgetMillis,
+            java.util.function.Consumer<List<NativeContentItem>> onCandidates, int[] sources)
+            throws InterruptedException {
         CompletionService<StarterBatch> completions = new ExecutorCompletionService<>(IO);
         ArrayList<Future<?>> requests = new ArrayList<>();
-        for (int source : new int[]{CRAZYSHIT, KAOTIC, FAPELLO}) {
+        for (int source : sources) {
             final int selected = source;
             requests.add(completions.submit(() -> new StarterBatch(selected, loader.load(selected))));
         }

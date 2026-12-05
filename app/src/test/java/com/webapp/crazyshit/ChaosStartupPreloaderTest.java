@@ -71,9 +71,20 @@ public class ChaosStartupPreloaderTest {
         assertEquals(1, ready.size());
         assertEquals("fresh", ready.get(0).title);
     }
+    @Test public void changingMixRejectsBothCachedAndLateStartupInventory() throws Exception {
+        android.content.Context context = RuntimeEnvironment.getApplication();
+        publish(clip("cached-crazyshit"));
+        assertTrue(ChaosMix.set(context, ChaosMix.KAOTIC.bit));
+        publish(clip("late-crazyshit"));
+        NativeContentItem kaotic = sourceClip("kaotic", "Kaotic", "");
+        publish(kaotic);
+        set("finished", true);
+        assertEquals(Collections.singletonList(kaotic), ChaosStartupPreloader.collect(context, null));
+    }
+
     private Object lock;
     private NativeContentItem clip(String id) {
-        return new NativeContentItem("media", id, "https://fixture.invalid/" + id, "", "", "", "");
+        return new NativeContentItem("media", id, "https://crazyshit.com/" + id, "", "", "", "");
     }
     private NativeContentItem sourceClip(String id, String uploader, String description) {
         return new NativeContentItem("media", id, "https://fixture.invalid/" + id, "", "", uploader, "", description);
@@ -174,7 +185,7 @@ public class ChaosStartupPreloaderTest {
                         return new CrazyShitRepository.StreamInfo(item.url + ".mp4", item.url, item.title);
                     }, () -> true, 3, partial -> { if (partial.items.get(0).title.equals("portrait")) fast.countDown(); }, count -> {}));
             publish(sourceClip("general-a", "Kaotic", ""), sourceClip("general-a-2", "Kaotic", ""));
-            publish(sourceClip("general-b", "", "OnlyFap"), sourceClip("general-b-2", "", "OnlyFap"));
+            publish(sourceClip("general-b", "eFukt", ""), sourceClip("general-b-2", "eFukt", ""));
             assertTrue(slowStarted.await(1, TimeUnit.SECONDS));
             publish(sourceClip("portrait", "Shit Show", ""));
             assertTrue("the fast portrait candidate must be admitted while both other providers remain blocked",

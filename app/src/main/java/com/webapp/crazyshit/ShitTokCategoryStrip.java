@@ -109,7 +109,20 @@ final class ShitTokCategoryStrip extends LinearLayout {
             title.setGravity(Gravity.CENTER);
             title.setContentDescription("ShitTok feed: " + option.label);
             title.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            cell.addView(title, new LinearLayout.LayoutParams(-2, dp(30)));
+            if (option == Tab.CHAOS) {
+                LinearLayout row = new LinearLayout(context);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.addView(title, new LinearLayout.LayoutParams(-2, dp(30)));
+                ImageView mix = action(context, R.drawable.ic_more_chevron,
+                        "Your Mix", "shittok_your_mix");
+                mix.setRotation(90f);
+                mix.setPadding(dp(9), dp(9), dp(9), dp(9));
+                mix.setOnClickListener(v -> ShitTokMixSheet.show(getContext()));
+                row.addView(mix, new LinearLayout.LayoutParams(dp(34), dp(34)));
+                cell.addView(row);
+            } else {
+                cell.addView(title, new LinearLayout.LayoutParams(-2, dp(30)));
+            }
             View indicator = new View(context);
             LinearLayout.LayoutParams underline = new LinearLayout.LayoutParams(dp(25), dp(3));
             underline.topMargin = dp(1);
@@ -170,7 +183,7 @@ final class ShitTokCategoryStrip extends LinearLayout {
                 indicator.setBackground(line);
             }
             indicator.setVisibility(selected ? View.VISIBLE : View.INVISIBLE);
-            View cell = (View) title.getParent();
+            View cell = cellFor(option);
             cell.setSelected(selected);
             cell.setContentDescription(title.getContentDescription()
                     + (selected ? ", selected" : ""));
@@ -178,11 +191,16 @@ final class ShitTokCategoryStrip extends LinearLayout {
         TextView active = labels.get(current);
         if (active != null) post(() -> {
             if (displayed != current || !isAttachedToWindow()) return;
-            View cell = (View) active.getParent();
+            View cell = cellFor(current);
             int x = Math.max(0, cell.getLeft() - (scroller.getWidth() - cell.getWidth()) / 2);
             if (animate && ZeroChillMotion.animationsEnabled(getContext())) scroller.smoothScrollTo(x, 0);
             else scroller.scrollTo(x, 0);
         });
+    }
+
+    private View cellFor(Tab option) {
+        View parent = (View) labels.get(option).getParent();
+        return option == Tab.CHAOS ? (View) parent.getParent() : parent;
     }
 
     private int dp(int value) { return dp(getContext(), value); }
