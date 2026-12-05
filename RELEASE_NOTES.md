@@ -1,12 +1,17 @@
-# ZEROCHILL 7.7.2
+# ZEROCHILL 8.0: The Gadzooks Update
 
-See how many times the ZEROCHILL community has watched a video.
+Make ShitTok yours with Your Mix and Following, smoother gallery transitions, and more reliable OnlyFap galleries.
 
-- See ZEROCHILL view counts on video pages and in ShitTok.
-- Signed-in playback adds one view per video per UTC day after five seconds on screen.
+- Choose the sources that appear in your Chaos feed with Your Mix.
+- Watch videos from your favorite creators in the new Following feed.
+- Switch feeds and open creator galleries with smoother interactive swipes.
+- Cached creator previews and video playback handoffs feel more continuous.
+- OnlyHaven galleries filter unrelated artwork and repeated media variants.
 
 ## Updating
 
-Install **ZeroChill.apk** over your existing installation to retain your saved data and settings. ZEROCHILL 7.7.2 uses Android version code `7007902`.
+Install **ZeroChill.apk** over your existing installation to retain your saved data and settings. ZEROCHILL 8.0.0 uses Android version code `8000000`.
 
-[Compare changes since 7.7.1](https://github.com/Addy37/ZEROCHILL/compare/v7.7.1...v7.7.2)
+Users on an earlier 8.0 beta who do not receive the update offer can install the signed stable APK directly without uninstalling.
+
+[Compare changes since 7.7.2](https://github.com/Addy37/ZEROCHILL/compare/v7.7.2...v8.0.0)

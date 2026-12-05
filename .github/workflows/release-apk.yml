@@ -51,8 +51,9 @@ jobs:
           if not match:
               raise SystemExit("Stable version must be major.minor.patch")
           major, minor, patch = map(int, match.groups())
-          if major != 7 or (minor, patch) < (0, 2):
-              raise SystemExit("Only ZEROCHILL 7.0.2+ releases are allowed")
+          if not ((major == 7 and (minor, patch) >= (0, 2))
+                  or (major, minor, patch) == (8, 0, 0)):
+              raise SystemExit("Only ZEROCHILL 7.0.2+ within major 7 or 8.0.0 are allowed")
           if minor >= 1000 or patch >= 1000:
               raise SystemExit("Minor and patch versions must be below 1000")
           declared = pathlib.Path('RELEASE_VERSION').read_text().strip()
