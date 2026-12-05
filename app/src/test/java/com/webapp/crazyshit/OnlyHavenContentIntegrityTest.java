@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 
 import org.json.JSONObject;
 import org.jsoup.Jsoup;
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
@@ -29,9 +30,14 @@ public class OnlyHavenContentIntegrityTest {
     private static final String SHARED_ARTWORK = "https://images.example/cover.jpg";
 
     private final OnlyHavenRepository repository = new OnlyHavenRepository();
-    private final SourceConfig.OnlyHaven config = RemoteSourceConfigManager.snapshot().onlyHaven;
+    private SourceConfig.OnlyHaven config;
     private final OnlyHavenRepository.Creator creator =
             new OnlyHavenRepository.Creator("onlyfans", "123", "Fixture", PROFILE, AVATAR);
+
+    @Before public void setUp() {
+        RemoteSourceConfigManager.initialize(RuntimeEnvironment.getApplication());
+        config = RemoteSourceConfigManager.snapshot().onlyHaven;
+    }
 
     @Test public void successfulEmptyPostsNeverTouchTheHtmlFallback() throws Exception {
         for (String empty : Arrays.asList("[]", "{\"posts\":[],\"total\":0}", "{\"data\":[]}")) {

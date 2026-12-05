@@ -486,7 +486,9 @@ final class OnlyHavenRepository {
 
     List<NativeContentItem> fetchCreatorMedia(Context context, Creator creator, int page, int limit)
             throws IOException {
-        return fetchCreatorMediaPage(context, creator, page, limit).items;
+        int safeLimit = Math.max(1, limit);
+        List<NativeContentItem> items = fetchCreatorMediaPage(context, creator, page, safeLimit).items;
+        return items.size() <= safeLimit ? items : new ArrayList<>(items.subList(0, safeLimit));
     }
 
     MediaPage fetchCreatorMediaPage(Context context, Creator creator, int page, int limit)

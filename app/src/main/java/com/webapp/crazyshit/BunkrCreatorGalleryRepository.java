@@ -1094,7 +1094,7 @@ final class BunkrCreatorGalleryRepository {
             retryOnlyHaven(state, page.cursor);
             return;
         }
-        SourceConfig.OnlyHaven config = RemoteSourceConfigManager.snapshot().onlyHaven;
+        SourceConfig.OnlyHaven config = OnlyHavenMedia.currentConfig();
         if (state.onlyHavenMediaIds == null) {
             state.onlyHavenMediaIds = new HashSet<>();
             for (String url : state.loadedMediaUrls) {

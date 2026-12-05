@@ -26,7 +26,7 @@ final class CreatorNotificationRows {
         NativeContentItem item = child.item;
         String artwork = item.imageUrl;
         if ("onlyhaven".equals(child.sourceKey) && item.isVideo()) {
-            SourceConfig.OnlyHaven config = RemoteSourceConfigManager.snapshot().onlyHaven;
+            SourceConfig.OnlyHaven config = OnlyHavenMedia.currentConfig();
             String ownArtwork = OnlyHavenMedia.videoArtwork(item.url, config);
             if (!ownArtwork.isEmpty()) return ownArtwork;
         }

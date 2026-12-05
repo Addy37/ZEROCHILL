@@ -139,7 +139,7 @@ final class FavoriteCreatorUpdateScanner {
         String seenKey = "seen_ids_" + profile.watchKey;
         LinkedHashSet<String> previous = new LinkedHashSet<>();
         String encoded = state.getString(seenKey, "");
-        SourceConfig.OnlyHaven config = onlyHaven ? RemoteSourceConfigManager.snapshot().onlyHaven : null;
+        SourceConfig.OnlyHaven config = onlyHaven ? OnlyHavenMedia.currentConfig() : null;
         String legacyPrefix = "onlyhaven:url:";
         if (encoded != null) for (String line : encoded.split("\n")) {
             if (line.isEmpty()) continue;

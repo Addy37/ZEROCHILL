@@ -443,7 +443,7 @@ final class BunkrGallerySessionStore {
         for (java.util.Iterator<NativeContentItem> iterator = session.items.iterator(); iterator.hasNext();) {
             NativeContentItem item = iterator.next();
             if (!OnlyHavenMedia.isGalleryItem(item)) continue;
-            if (config == null) config = RemoteSourceConfigManager.snapshot().onlyHaven;
+            if (config == null) config = OnlyHavenMedia.currentConfig();
             if (OnlyHavenMedia.isSiteAsset(item.url, config, null)
                     || !identities.add(OnlyHavenMedia.identity(item.url, config))) {
                 removed.add(item.url);

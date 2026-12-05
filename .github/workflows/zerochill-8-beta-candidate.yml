@@ -65,9 +65,16 @@ jobs:
       - name: Run gallery and creator update regressions
         run: >-
           gradle --no-daemon --console=plain --max-workers=3 :app:testDebugUnitTest
-          --tests '*OnlyHaven*' --tests '*SourceExpansionTest' --tests '*UpdateInboxStoreTest'
-          --tests '*CreatorNotificationsTest' --tests '*FavoriteCreatorNotificationConsistencyTest'
-          --tests '*GalleryIndexRecoveryTest'
+          --tests 'com.webapp.crazyshit.OnlyHavenContentIntegrityTest'
+          --tests 'com.webapp.crazyshit.OnlyHavenHtmlFallbackTest'
+          --tests 'com.webapp.crazyshit.OnlyHavenCheckedResponseTest'
+          --tests 'com.webapp.crazyshit.OnlyHavenCreatorHeaderTest'
+          --tests 'com.webapp.crazyshit.OnlyHavenTrendingTest'
+          --tests 'com.webapp.crazyshit.SourceExpansionTest'
+          --tests 'com.webapp.crazyshit.UpdateInboxStoreTest'
+          --tests 'com.webapp.crazyshit.CreatorNotificationsTest'
+          --tests 'com.webapp.crazyshit.FavoriteCreatorNotificationConsistencyTest'
+          --tests 'com.webapp.crazyshit.GalleryIndexRecoveryTest'
       - name: Restore existing production signing identity
         env:
           SIGNING_BUNDLE: ${{ secrets.ANDROID_SIGNING_BUNDLE }}

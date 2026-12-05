@@ -404,7 +404,7 @@ final class UpdateInboxStore {
                 if (deleted.fingerprint.startsWith(oldOnlyHaven)) {
                     String url = deleted.fingerprint.substring(oldOnlyHaven.length());
                     fingerprints.add(deleted.accountId + "|item:onlyhaven:" + OnlyHavenMedia.identity(
-                            url, RemoteSourceConfigManager.snapshot().onlyHaven));
+                            url, OnlyHavenMedia.currentConfig()));
                 }
             }
         }
