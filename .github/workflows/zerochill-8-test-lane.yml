@@ -1,7 +1,7 @@
-name: ZEROCHILL 8 beta validation
+name: ZEROCHILL 8 Beta 2 validation
 on:
   push:
-    branches: [ci/zerochill-8-beta-1-validation]
+    branches: [ci/zerochill-8-beta-2-validation]
 permissions:
   contents: read
 jobs:
@@ -15,11 +15,12 @@ jobs:
       matrix:
         variant: [debug, release]
     env:
-      ZEROCHILL_SOURCE_SHA: 80921da3c35284a5ece63e0da251e8b044446a60
-      APP_VERSION_NAME: '8.0.0-beta.1+2'
-      APP_VERSION_CODE: '7999002'
+      ZEROCHILL_SOURCE_SHA: 9834f8ad5e15445d7a3191aec7aeff8d9a825294
+      APP_VERSION_NAME: '8.0.0-beta.2'
+      APP_VERSION_CODE: '7999003'
       ROBOLECTRIC_FIXTURE_DIR: ${{ github.workspace }}/.robolectric-sdk-jars
       ZEROCHILL_V7_TRAFFIC: 'true'
+      SHITTOK_POOL_DIAGNOSTICS: 'true'
       SUPABASE_URL: https://aavjpykssueavbseqdlf.supabase.co
       SUPABASE_PUBLISHABLE_KEY: sb_publishable_oSQALszxzeeHxDwEeclucA_5dGEpOLs
       FEEDBACK_ANON_KEY: sb_publishable_oSQALszxzeeHxDwEeclucA_5dGEpOLs
