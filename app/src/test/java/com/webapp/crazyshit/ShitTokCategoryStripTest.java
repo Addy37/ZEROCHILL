@@ -71,6 +71,21 @@ public class ShitTokCategoryStripTest {
         assertEquals(ShitTokCategoryStrip.Tab.CHAOS, ShitTokCategoryStrip.Tab.selected(activity));
     }
 
+    @Test public void refreshControlIsOnlyVisibleOnFollowingAndDoesNotChangeCategory() {
+        ShitTokCategoryStrip strip = new ShitTokCategoryStrip(activity);
+        View refresh = strip.findViewWithTag("shittok_following_refresh");
+        assertEquals(View.GONE, refresh.getVisibility());
+        java.util.concurrent.atomic.AtomicInteger refreshes = new java.util.concurrent.atomic.AtomicInteger();
+        strip.setOnFollowingRefreshClickListener(v -> refreshes.incrementAndGet());
+        strip.findViewWithTag("shittok_category_cell_following").performClick();
+        assertEquals(View.VISIBLE, refresh.getVisibility());
+        assertTrue(refresh.performClick());
+        assertEquals(1, refreshes.get());
+        assertEquals(ShitTokCategoryStrip.Tab.FOLLOWING, ShitTokCategoryStrip.Tab.selected(activity));
+        strip.findViewWithTag("shittok_category_cell_guys").performClick();
+        assertEquals(View.GONE, refresh.getVisibility());
+    }
+
     private int dp(int value) {
         return Math.round(value * activity.getResources().getDisplayMetrics().density);
     }

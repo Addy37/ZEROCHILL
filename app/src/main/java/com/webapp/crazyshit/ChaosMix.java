@@ -50,6 +50,12 @@ enum ChaosMix {
         return source.equals("shit-show") ? SHIT_SHOW : null;
     }
 
+    /** A returning session has already passed the category's source admission gate. */
+    static boolean excludesAdmitted(Context context, NativeContentItem item) {
+        ChaosMix provider = provider(ShitTokAspectPriority.sourceKey(item));
+        return provider != null && !provider.enabled(context);
+    }
+
     static boolean allows(Context context, NativeContentItem item) {
         ChaosMix provider = provider(ShitTokAspectPriority.sourceKey(item));
         return provider != null && provider.enabled(context);

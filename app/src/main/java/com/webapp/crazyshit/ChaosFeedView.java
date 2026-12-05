@@ -1062,7 +1062,9 @@ public final class ChaosFeedView extends FrameLayout {
     }
 
     public void refresh() {
-    if (isPaging()) { deferUiApply(this::refresh); return; }
+        if (closed) return;
+        if (isPaging()) { deferUiApply(this::refresh); return; }
+        applyContentPreference();
         boolean following = queuePreference == ContentPreference.FOLLOWING;
         if (following) {
             feedSessions.remove(queueSources, ContentPreference.FOLLOWING);
@@ -1228,7 +1230,7 @@ public final class ChaosFeedView extends FrameLayout {
         cancelPendingAutoAdvance();
         consecutiveDryLoads = 0;
         playbackOwner.cancelSilentReturnPrebuffer();
-        if (hasSelectedPage() && !ChaosMix.allows(activity, items.get(selectedPosition))) {
+        if (hasSelectedPage() && ChaosMix.excludesAdmitted(activity, items.get(selectedPosition))) {
             playbackOwner.permission(false, chaosMuted);
             pauseAll();
         }
@@ -1242,7 +1244,7 @@ public final class ChaosFeedView extends FrameLayout {
             ArrayList<Integer> removed = new ArrayList<>();
             for (int i = items.size() - 1; i >= 0; i--) {
                 NativeContentItem item = items.get(i);
-                if (ChaosMix.allows(activity, item)) continue;
+                if (!ChaosMix.excludesAdmitted(activity, item)) continue;
                 releaseFutureHolder(item.url);
                 CrazyShitRepository.StreamInfo stream = streamCache.remove(item.url);
                 if (stream != null) sessionIdentities.remove(ShitTokContentIdentity.media(stream.mediaUrl));
@@ -1461,7 +1463,7 @@ public final class ChaosFeedView extends FrameLayout {
                     // User-hidden videos and newly blocked creators remain excluded.
                     if (item == null || item.url == null || hiddenUrls.contains(item.url)
                             || ShitTokBlockedCreatorStore.isBlocked(blockedCreatorKeys, item)
-                            || (current == ContentPreference.ALL && !ChaosMix.allows(activity, item))
+                            || (current == ContentPreference.ALL && ChaosMix.excludesAdmitted(activity, item))
                             || (current == ContentPreference.FOLLOWING && !eligiblePreference(item, current))) continue;
                     items.add(item);
                     sessionUrls.add(item.url);

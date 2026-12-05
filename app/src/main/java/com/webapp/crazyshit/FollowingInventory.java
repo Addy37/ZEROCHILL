@@ -199,7 +199,7 @@ final class FollowingInventory {
 
     private static List<NativeContentItem> orderPage(List<NativeContentItem> items) {
         ArrayList<NativeContentItem> videos = new ArrayList<>();
-        for (NativeContentItem item : items) if (item != null && item.isVideo() && !item.url.isBlank()) videos.add(item);
+        for (NativeContentItem item : items) if (item != null && item.isVideo() && !item.url.trim().isEmpty()) videos.add(item);
         videos.sort(Comparator.comparingLong((NativeContentItem item) -> item.publishedAtMillis).reversed());
         return videos;
     }
@@ -255,7 +255,7 @@ final class FollowingInventory {
         urls.addAll(spec.seedUrls);
         ArrayDeque<ProfileCursor> profiles = new ArrayDeque<>();
         for (String url : urls) {
-            if (url.isBlank()) continue;
+            if (url.trim().isEmpty()) continue;
             PawchiveRepository.Creator paw = PawchiveRepository.profile(url, spec.query);
             NativeContentItem item = new NativeContentItem(NativeContentItem.KIND_CREATOR,
                     spec.item.title, url, spec.item.imageUrl, "", "", "", "", spec.query);

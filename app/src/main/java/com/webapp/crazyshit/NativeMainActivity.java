@@ -258,6 +258,11 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
             haptic(v);
             openContextualSearchFrom(v);
         });
+        shitTokCategoryStrip.setOnFollowingRefreshClickListener(v -> {
+            if (primaryPagerAdapter == null) return;
+            haptic(v);
+            primaryPagerAdapter.refresh(MainPagerAdapter.PAGE_CHAOS);
+        });
         shitTokCategoryStrip.setOnMoreClickListener(v -> {
             haptic(v);
             showMoreSheet(v);
