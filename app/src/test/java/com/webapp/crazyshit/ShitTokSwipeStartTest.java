@@ -46,26 +46,42 @@ public class ShitTokSwipeStartTest {
     }
 
     @Test public void smallTapMovementDoesNotStartPaging() {
-        Harness h = new Harness();
-        // Confirmed taps require a current visible feed; source requests stay disabled.
-        ReflectionHelpers.setField(h.feed, "closed", false);
-        ReflectionHelpers.setField(h.feed, "active", true);
-        ReflectionHelpers.setField(h.feed, "hostResumed", true);
-        try {
-            // GestureDetector schedules confirmation against uptime. The trace harness
-            // normally uses a future synthetic base; use real test-clock time here.
-            h.base = SystemClock.uptimeMillis();
-            h.event(0, 0, MotionEvent.ACTION_DOWN, 400, 700);
-            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(16));
-            h.event(0, 16, MotionEvent.ACTION_MOVE, 400, 700 - h.slop / 2f);
-            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(24));
-            h.event(0, 40, MotionEvent.ACTION_UP, 400, 700 - h.slop / 2f);
+        // Use the same fully attached, decoder-free playback fixture as the
+        // interaction UI tests. The closed trace harness intentionally has no
+        // live playback owner, and its first traversal can cancel pending taps.
+        try (ShitTokAudioOwnershipTest.Fixture f = new ShitTokAudioOwnershipTest.Fixture()) {
+            ReflectionHelpers.callInstanceMethod(f.feed, "playSelected");
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50));
+            ViewPager2 pager = ReflectionHelpers.getField(f.feed, "pager");
+            View player = ReflectionHelpers.getField(f.selected, "playerView");
+            View.OnClickListener originalClick = shadowOf(player).getOnClickListener();
+            int[] clicks = {0};
+            int[] drags = {0};
+            player.setOnClickListener(v -> {
+                clicks[0]++;
+                originalClick.onClick(v);
+            });
+            pager.registerOnPageChangeCallback(new ViewPager2.OnPageChangeCallback() {
+                @Override public void onPageScrollStateChanged(int state) {
+                    if (state == ViewPager2.SCROLL_STATE_DRAGGING) drags[0]++;
+                }
+            });
+            float x = 400, y = 500;
+            float movement = ViewConfiguration.get(f.host.get()).getScaledTouchSlop() / 2f;
+            long down = SystemClock.uptimeMillis();
+            int[] actions = {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP};
+            for (int action : actions) {
+                MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(),
+                        action, x, action == MotionEvent.ACTION_DOWN ? y : y - movement, 0);
+                try { f.feed.dispatchTouchEvent(event); } finally { event.recycle(); }
+                shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(20));
+            }
             shadowOf(android.os.Looper.getMainLooper()).idleFor(
-                    java.time.Duration.ofMillis(ViewConfiguration.getDoubleTapTimeout() + 1L));
-            assertEquals("Small motion must not start paging", -1, h.dragAt);
-            assertEquals("Confirmed tap must click exactly once", 1, h.clicks);
-        } finally {
-            h.finish();
+                    java.time.Duration.ofMillis(ViewConfiguration.getDoubleTapTimeout() + 100L));
+            assertEquals("Small motion must not start paging", 0, drags[0]);
+            assertEquals("Confirmed tap must click exactly once", 1, clicks[0]);
+            assertTrue(pager.isUserInputEnabled());
+            assertEquals(0, pager.getCurrentItem());
         }
     }
 
@@ -124,7 +140,7 @@ public class ShitTokSwipeStartTest {
         final ViewPager2 pager = ReflectionHelpers.getField(feed, "pager");
         final int slop = ViewConfiguration.get(activity).getScaledTouchSlop();
         final int pagingSlop = ViewConfiguration.get(activity).getScaledPagingTouchSlop();
-        long base = SystemClock.uptimeMillis() + 1000;
+        final long base = SystemClock.uptimeMillis() + 1000;
         long eventOffset;
         long dragAt = -1;
         long disabledAt = -1;
