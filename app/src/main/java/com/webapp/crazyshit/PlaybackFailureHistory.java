@@ -81,7 +81,9 @@ final class PlaybackFailureHistory {
                     + " media=" + GalleryDiagnostics.hostLabel(media) + " mode=" + mode
                     + " state=" + state + " bufferedMs=" + buffered
                     + " playing=" + playing + " playWhenReady=" + wantsPlay
-                    + " media3=" + code + " http=" + http + " cause=" + cause);
+                    + " media3=" + code + " http=" + http + " cause=" + cause
+                    + (code == PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK
+                            ? " runtimeSite=" + runtimeSite(error) : ""));
         } catch (RuntimeException ignored) {
             // A diagnostic must never interfere with playback or navigation.
         }
@@ -97,4 +99,28 @@ final class PlaybackFailureHistory {
     }
 
     static String report() { return HISTORY.report(); }
+
+    static String runtimeSite(Throwable error) {
+        if (error == null) return "none";
+        Throwable root = error;
+        for (int i = 0; i < 8 && root.getCause() != null && root.getCause() != root; i++)
+            root = root.getCause();
+        String name = root.getClass().getName();
+        StringBuilder result = new StringBuilder(safeSymbol(name) ? name : "other");
+        int count = 0;
+        for (StackTraceElement frame : root.getStackTrace()) {
+            String type = frame.getClassName();
+            if (!(type.startsWith("androidx.media3.") || type.startsWith("android.")
+                    || type.startsWith("com.webapp.crazyshit.") || type.startsWith("com.google.common.base."))) continue;
+            String method = frame.getMethodName();
+            if (!safeSymbol(type) || !safeSymbol(method)) continue;
+            result.append('@').append(type).append('.').append(method).append(':').append(frame.getLineNumber());
+            if (++count == 3) break;
+        }
+        return result.toString();
+    }
+
+    private static boolean safeSymbol(String value) {
+        return value != null && value.length() <= 180 && value.matches("[A-Za-z0-9_.$<>]+");
+    }
 }

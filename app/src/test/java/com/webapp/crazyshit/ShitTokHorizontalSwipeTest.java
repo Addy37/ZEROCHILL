@@ -22,12 +22,12 @@ import static org.robolectric.util.ReflectionHelpers.setField;
 @RunWith(RobolectricTestRunner.class)
 @Config(application = Application.class, sdk = 35, qualifiers = "w400dp-h800dp-xhdpi")
 public class ShitTokHorizontalSwipeTest {
-    @Test public void startZonesReserveEdgesAndRetireGalleryZone() {
+    @Test public void startZonesReserveEdgesAndIncludeFormerGalleryZone() {
         assertEquals(Zone.EDGE, ShitTokHorizontalSwipe.zone(23, 400, 24, 20));
         assertEquals(Zone.CATEGORY, ShitTokHorizontalSwipe.zone(24, 400, 24, 20));
         assertEquals(Zone.CATEGORY, ShitTokHorizontalSwipe.zone(299, 400, 24, 20));
-        assertEquals(Zone.EDGE, ShitTokHorizontalSwipe.zone(300, 400, 24, 20));
-        assertEquals(Zone.EDGE, ShitTokHorizontalSwipe.zone(379, 400, 24, 20));
+        assertEquals(Zone.CATEGORY, ShitTokHorizontalSwipe.zone(300, 400, 24, 20));
+        assertEquals(Zone.CATEGORY, ShitTokHorizontalSwipe.zone(379, 400, 24, 20));
         assertEquals(Zone.EDGE, ShitTokHorizontalSwipe.zone(380, 400, 24, 20));
     }
 
@@ -94,7 +94,7 @@ public class ShitTokHorizontalSwipeTest {
         }
     }
 
-    @Test public void verticalIntentAndRightSideStartsNeverCommitToCategory() {
+    @Test public void verticalIntentAndUnavailableDirectionNeverCommitToCategory() {
         try (ShitTokAudioOwnershipTest.Fixture fixture = new ShitTokAudioOwnershipTest.Fixture()) {
             View video = prepare(fixture);
             touch(video, MotionEvent.ACTION_DOWN, 100, 200, 320);
@@ -109,7 +109,7 @@ public class ShitTokHorizontalSwipeTest {
         }
     }
 
-    @Test public void slowRightSideSwipeCannotOpenGalleryOrChangeFeed() {
+    @Test public void slowRightSideSwipeAtLastCategoryNeverOpensGallery() {
         try (ShitTokAudioOwnershipTest.Fixture fixture = new ShitTokAudioOwnershipTest.Fixture()) {
             View video = prepare(fixture);
             setField(fixture.selected, "creatorIdentity", new NativeContentItem(
@@ -131,7 +131,26 @@ public class ShitTokHorizontalSwipeTest {
         }
     }
 
+    @Test public void formerGalleryZoneOwnsNormalCategoryDragAndCancelsCleanly() {
+        try (ShitTokAudioOwnershipTest.Fixture fixture = new ShitTokAudioOwnershipTest.Fixture()) {
+            View video = prepare(fixture);
+            ViewPager2 pager = getField(fixture.feed, "pager");
+            float start = video.getWidth() * .80f;
+            touch(video, MotionEvent.ACTION_DOWN, 100, start, 320);
+            touch(video, MotionEvent.ACTION_MOVE, 200, start + 100, 320);
+            assertEquals(100f, pager.getTranslationX(), .1f);
+            assertEquals(Tab.FOLLOWING, getField(fixture.feed, "categoryDragTarget"));
+            assertFalse((boolean) getField(fixture.selected, "creatorSwipeTracking"));
+            assertNull(getField(fixture.feed, "creatorSwipeSourceSnapshot"));
+            touch(video, MotionEvent.ACTION_CANCEL, 250, start + 100, 320);
+            assertEquals(0f, pager.getTranslationX(), .1f);
+            assertTrue(pager.isUserInputEnabled());
+            assertEquals(Tab.CHAOS, Tab.selected(fixture.host.get()));
+        }
+    }
+
     private View prepare(ShitTokAudioOwnershipTest.Fixture fixture) {
+
         ContentPreference.prefs(fixture.host.get()).edit().putBoolean("immersive_motion_enabled", false).apply();
         Tab.select(fixture.host.get(), Tab.CHAOS);
         fixture.feed.bindCategoryStrip(new ShitTokCategoryStrip(fixture.host.get()));

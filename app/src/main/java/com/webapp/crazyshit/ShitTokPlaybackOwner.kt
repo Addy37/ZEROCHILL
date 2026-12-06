@@ -27,7 +27,7 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
     private var pool: PlayerPool<ExoPlayer>? = null
     private var manager: DefaultPreloadManager? = null
     private var builder: DefaultPreloadManager.Builder? = null
-    private val control = PoolLoadControl()
+    private var control = PoolLoadControl()
     private val protection = ShitTokBufferProtection()
     @Volatile private var speculativeAllowed = true
     private var speculationNotification: Job? = null
@@ -130,12 +130,15 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
     private fun start() {
         if (pool != null) return
         if (testFactory == null) {
+            // The preloader releases asynchronously on its playback looper. Keep each
+            // generation bound to its own LoadControl and allocator until teardown finishes.
+            val generationControl = control
             builder = DefaultPreloadManager.Builder(app) { rank ->
-                if (!speculativeAllowed || control.networkPaused || control.currentNeedsBuffer
-                    || control.starving || kotlin.math.abs(rank) <= 1)
+                if (!speculativeAllowed || generationControl.networkPaused || generationControl.currentNeedsBuffer
+                    || generationControl.starving || kotlin.math.abs(rank) <= 1)
                     DefaultPreloadManager.PreloadStatus.PRELOAD_STATUS_NOT_PRELOADED
                 else DefaultPreloadManager.PreloadStatus.specifiedRangeLoaded(0, 1_000)
-            }.setLoadControl(control)
+            }.setLoadControl(generationControl)
                 .setRenderersFactory(DefaultRenderersFactory(app).setEnableDecoderFallback(true))
             manager = builder!!.build()
         }
@@ -661,7 +664,11 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
         manager?.release(); manager = null; builder = null; sources.clear(); waitingSources.clear()
         window = emptyList()
         immediateNext = null
-        control.continuityId = null
+        // Media3 DefaultLoadControl binds to its playback thread while any player or
+        // preload state survives. The previous manager can still be releasing on that
+        // thread, so never give its controller/allocator to a new builder.
+        control = PoolLoadControl().apply { networkPaused = true }
+        publishProtection()
         ShitTokPoolDiagnostics.record("release", "leases=0")
     }
     fun clearSession() { release(); positions.clear(); paused.clear(); selected = null; protection.select("") }

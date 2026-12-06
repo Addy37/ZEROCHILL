@@ -1,13 +1,13 @@
 package com.webapp.crazyshit;
 
-/** Touch geometry for feed switching; the former gallery zone is inactive. */
+/** Touch geometry for feed switching across the usable video surface. */
 final class ShitTokHorizontalSwipe {
     enum Zone { EDGE, CATEGORY, GALLERY }
     enum Intent { UNDECIDED, VERTICAL, HORIZONTAL }
 
     static Zone zone(float x, float width, float leftEdge, float rightEdge) {
         if (x < leftEdge || x >= width - rightEdge) return Zone.EDGE;
-        return x < width * .75f ? Zone.CATEGORY : Zone.EDGE;
+        return Zone.CATEGORY;
     }
 
     static Intent intent(float dx, float dy, float slop) {

@@ -1,5 +1,20 @@
 # ZEROCHILL build lineage
 
+## ZEROCHILL 8.0.0 Beta 13 foreground playback lifecycle (unapproved candidate)
+
+Continues signed Beta 12 `940f34e531a35e31f14a980580c09890c7f12d52`, run `47651101842`,
+artifact `15988059115`. Candidate `8.0.0-beta.13` / `7999014` verifies
+the production signer and upgrades from stable 7.7.2 and exact Beta 12.
+Owner approved category swipes across the usable video surface, preserving
+system edge exclusions and tap-only creator access. Beta 12 diagnostics
+showed eight successive runtime-check errors (Media3 1004) after resume
+across three providers. Each rebuilt pool now receives its own load
+controller and allocator; old asynchronous preloader teardown retains its
+own controller. Exact device exception site remains unconfirmed; bounded
+code-site diagnostics distinguish subsequent runtime-check failures without
+recording exception messages or media URLs. No backend, data, package or
+signing changes. Draft PR #525 stays unpublished; physical acceptance pending.
+
 ## ZEROCHILL 8.0.0 Beta 12 creator session correction (unapproved candidate)
 
 Continues signed Beta 11 `b9b67e7ec86724174305013ef0df754d71cbf332`, run `47649295910`,

@@ -4,6 +4,18 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class PlaybackFailureHistoryTest {
+    @Test public void runtimeFingerprintContainsOnlyCodeSiteNotPrivateMessage() {
+        IllegalStateException root = new IllegalStateException("https://private.invalid/?token=secret");
+        root.setStackTrace(new StackTraceElement[] {
+                new StackTraceElement("androidx.media3.exoplayer.DefaultLoadControl", "onPrepared", "DefaultLoadControl.java", 711)
+        });
+        String site = PlaybackFailureHistory.runtimeSite(new RuntimeException("wrapper secret", root));
+        assertTrue(site.contains("IllegalStateException"));
+        assertTrue(site.contains("DefaultLoadControl.onPrepared:711"));
+        assertFalse(site.contains("private.invalid"));
+        assertFalse(site.contains("secret"));
+    }
+
     @Test public void navigationCannotEvictFailuresAndBothRingsAreBounded() {
         PlaybackFailureHistory.History history = new PlaybackFailureHistory.History(2);
         history.add(PlaybackFailureHistory.Event.FEED_FINAL_FAILURE, "first-failure");

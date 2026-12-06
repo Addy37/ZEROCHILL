@@ -81,7 +81,7 @@ public class ShitTokSwipeStartTest {
         h.finish();
     }
 
-    @Test public void secondFingerAfterRetiredGallerySwipeLeavesPagerEnabled() {
+    @Test public void secondFingerAtUnavailableCategoryDirectionLeavesPagerEnabled() {
         Harness h = new Harness();
         h.enableCreatorDrag();
         h.directPlayer = true;
@@ -95,7 +95,7 @@ public class ShitTokSwipeStartTest {
         h.finish();
     }
 
-    @Test public void retiredGallerySwipeDoesNotTakePagerOwnership() {
+    @Test public void unavailableCategoryDirectionDoesNotTakePagerOwnership() {
         Harness h = new Harness();
         h.enableCreatorDrag();
         h.event(0, 0, MotionEvent.ACTION_DOWN, 650, 700);
@@ -193,6 +193,7 @@ public class ShitTokSwipeStartTest {
         }
 
         void enableCreatorDrag() {
+            ShitTokCategoryStrip.Tab.select(activity, ShitTokCategoryStrip.Tab.CHAOS);
             ReflectionHelpers.setField(feed, "closed", false);
             ReflectionHelpers.setField(feed, "active", true);
             ReflectionHelpers.setField(feed, "hostResumed", true);
