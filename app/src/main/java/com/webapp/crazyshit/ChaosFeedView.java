@@ -5843,8 +5843,8 @@ public final class ChaosFeedView extends FrameLayout {
                     resetCreatorSwipePreview();
                     return;
                 }
-                if (erome) openEromeGallery(clip, album, true, token);
                 if (clip != null) PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_SWIPE_HANDOFF, clip.url, null, player, null);
+                if (erome) openEromeGallery(clip, album, true, token);
                 else openCreatorGallery(true, token);
             });
         }
