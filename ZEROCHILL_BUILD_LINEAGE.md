@@ -1,5 +1,16 @@
 # ZEROCHILL build lineage
 
+## ZEROCHILL 8.0.0 Beta 11 playback diagnostics (unapproved candidate)
+
+Continues signed Beta 10 (`dc8b2188a485fa29337629a6dffde4283ab73dd3`,
+run `47578447160`, artifact `15986725200`). Beta 11 uses version code
+`7999012`; verify production signing and upgrades from stable 7.7.2 and
+Beta 10. The separate diagnostics candidate branch preserves draft PR #523.
+The added, process-local opt-in history records swipe handoffs, gallery entry,
+media resolution and recovery without raw media URLs or exception messages.
+No playback policy or backend changes. Physical reproduction and diagnosis
+remain pending.
+
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 
 ## ZEROCHILL 8.0.0 Beta 10 release readiness

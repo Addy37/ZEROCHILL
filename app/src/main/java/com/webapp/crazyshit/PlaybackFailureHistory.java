@@ -16,7 +16,9 @@ final class PlaybackFailureHistory {
         FEED_RETRY_FAILED(true), FEED_RETRY_STALE(true), FEED_FINAL_FAILURE(true),
         FEED_SWIPE_BEGIN(false), FEED_SWIPE_COMMIT(false), FEED_SWIPE_CANCEL(false),
         FEED_SWIPE_HANDOFF(false), FEED_SWIPE_HANDOFF_REJECTED(true),
-        FEED_GALLERY_RETURN(false), FEED_RETURN_WATCH_FINISHED(false),
+        FEED_GALLERY_RETURN(false), FEED_RETURN_WATCH_FINISHED(false), FEED_RETURN_WATCH_TIMEOUT(true),
+        FEED_SWIPE_SNAPSHOT_MISSING(true), FEED_SWIPE_SNAPSHOT_INSTALLED(false),
+        FEED_SWIPE_SNAPSHOT_CLEARED(false), FEED_GALLERY_HOST_PAUSE(false),
         CREATOR_GRID_TAP(false), ALBUM_GRID_TAP(false), GRID_OPEN_BLOCKED(true),
         GRID_VIEWER_LAUNCHED(false), CREATOR_VIEWER_OPEN(false), ALBUM_VIEWER_OPEN(false),
         GALLERY_SESSION_MISMATCH(true), GALLERY_SELECTION_MISSING(true),
@@ -56,6 +58,8 @@ final class PlaybackFailureHistory {
         try {
             int state = player == null ? -1 : player.getPlaybackState();
             long buffered = player == null ? -1 : player.getTotalBufferedDuration();
+            boolean playing = player != null && player.isPlaying();
+            boolean wantsPlay = player != null && player.getPlayWhenReady();
             int code = error instanceof PlaybackException ? ((PlaybackException) error).errorCode : -1;
             int http = -1;
             String cause = "none";
@@ -76,6 +80,7 @@ final class PlaybackFailureHistory {
                     + " item=" + token(page) + " source=" + GalleryDiagnostics.hostLabel(page)
                     + " media=" + GalleryDiagnostics.hostLabel(media) + " mode=" + mode
                     + " state=" + state + " bufferedMs=" + buffered
+                    + " playing=" + playing + " playWhenReady=" + wantsPlay
                     + " media3=" + code + " http=" + http + " cause=" + cause);
         } catch (RuntimeException ignored) {
             // A diagnostic must never interfere with playback or navigation.

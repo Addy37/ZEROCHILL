@@ -1062,6 +1062,9 @@ public final class ChaosFeedView extends FrameLayout {
     }
 
     public void onHostPause() {
+        if (creatorGalleryHandoff || creatorSwipeSourceSnapshot != null)
+            PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_GALLERY_HOST_PAUSE,
+                    selectedUrl, null, playbackOwner.player(selectedUrl), null);
         cancelHorizontalCategorySlide();
         cancelGalleryPreviewWork();
         ChaosStartupPreloader.stopPreparation();
@@ -2879,8 +2882,13 @@ public final class ChaosFeedView extends FrameLayout {
         FrameLayout hostView = creatorSwipeHost();
         View content = creatorSwipeSourceView();
         Bitmap snapshot = ShitTokTransitionSnapshotStore.snapshot(transitionToken);
-        if (hostView == null || content == null || snapshot == null || snapshot.isRecycled()) return;
-
+        if (hostView == null || content == null || snapshot == null || snapshot.isRecycled()) {
+            PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_SWIPE_SNAPSHOT_MISSING,
+                    selectedUrl, null, playbackOwner.player(selectedUrl), null);
+            return;
+        }
+        PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_SWIPE_SNAPSHOT_INSTALLED,
+                selectedUrl, null, playbackOwner.player(selectedUrl), null);
         clearCreatorSwipeSourceSnapshot(false);
         ImageView frozen = new ImageView(activity);
         frozen.setScaleType(ImageView.ScaleType.FIT_XY);
@@ -2904,6 +2912,8 @@ public final class ChaosFeedView extends FrameLayout {
     private void clearCreatorSwipeSourceSnapshot(boolean restoreContent, boolean detaching) {
         ImageView frozen = creatorSwipeSourceSnapshot;
         creatorSwipeSourceSnapshot = null;
+        if (frozen != null) PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_SWIPE_SNAPSHOT_CLEARED,
+                selectedUrl, null, playbackOwner.player(selectedUrl), null);
         if (frozen != null) {
             frozen.animate().withEndAction(null);
             frozen.animate().cancel();
@@ -3044,7 +3054,7 @@ public final class ChaosFeedView extends FrameLayout {
         private final long offsetFallbackAt = SystemClock.uptimeMillis() + GALLERY_RETURN_OFFSET_GRACE_MS;
         private final Runnable wake = ChaosFeedView.this::postInvalidateOnAnimation;
         // A paused, buffering or failed clip can fall back to the feed's own UI.
-        private final Runnable timeout = this::finish;
+        private final Runnable timeout = this::onTimeout;
         private Rect lastBounds;
         private View lastSurface;
         private ExoPlayer lastPlayer;
@@ -3075,9 +3085,16 @@ public final class ChaosFeedView extends FrameLayout {
         }
 
         private void finish() {
+            PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_RETURN_WATCH_FINISHED, url,
+                    null, playbackOwner.player(url), null);
             if (ownsSnapshot()) resetCreatorSwipePreview();
-            PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_RETURN_WATCH_FINISHED, url, null, null, null);
             else if (galleryReturnWatch == this) stopWatchingGalleryReturn();
+        }
+
+        private void onTimeout() {
+            PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_RETURN_WATCH_TIMEOUT, url,
+                    null, playbackOwner.player(url), null);
+            finish();
         }
 
         @Override public boolean onPreDraw() {
