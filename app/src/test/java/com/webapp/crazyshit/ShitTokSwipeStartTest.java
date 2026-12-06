@@ -51,14 +51,22 @@ public class ShitTokSwipeStartTest {
         ReflectionHelpers.setField(h.feed, "closed", false);
         ReflectionHelpers.setField(h.feed, "active", true);
         ReflectionHelpers.setField(h.feed, "hostResumed", true);
-        h.event(0, 0, MotionEvent.ACTION_DOWN, 400, 700);
-        h.event(0, 16, MotionEvent.ACTION_MOVE, 400, 700 - h.slop / 2f);
-        h.event(0, 40, MotionEvent.ACTION_UP, 400, 700 - h.slop / 2f);
-        shadowOf(android.os.Looper.getMainLooper()).idleFor(
-                java.time.Duration.ofMillis(android.view.ViewConfiguration.getDoubleTapTimeout() + 1L));
-        assertEquals(-1, h.dragAt);
-        assertEquals(1, h.clicks);
-        h.finish();
+        try {
+            // GestureDetector schedules confirmation against uptime. The trace harness
+            // normally uses a future synthetic base; use real test-clock time here.
+            h.base = SystemClock.uptimeMillis();
+            h.event(0, 0, MotionEvent.ACTION_DOWN, 400, 700);
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(16));
+            h.event(0, 16, MotionEvent.ACTION_MOVE, 400, 700 - h.slop / 2f);
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(24));
+            h.event(0, 40, MotionEvent.ACTION_UP, 400, 700 - h.slop / 2f);
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(
+                    java.time.Duration.ofMillis(ViewConfiguration.getDoubleTapTimeout() + 1L));
+            assertEquals("Small motion must not start paging", -1, h.dragAt);
+            assertEquals("Confirmed tap must click exactly once", 1, h.clicks);
+        } finally {
+            h.finish();
+        }
     }
 
     @Test public void twoFingerTouchDoesNotEnterClearDisplayOrDisablePager() {
@@ -116,7 +124,7 @@ public class ShitTokSwipeStartTest {
         final ViewPager2 pager = ReflectionHelpers.getField(feed, "pager");
         final int slop = ViewConfiguration.get(activity).getScaledTouchSlop();
         final int pagingSlop = ViewConfiguration.get(activity).getScaledPagingTouchSlop();
-        final long base = SystemClock.uptimeMillis() + 1000;
+        long base = SystemClock.uptimeMillis() + 1000;
         long eventOffset;
         long dragAt = -1;
         long disabledAt = -1;
