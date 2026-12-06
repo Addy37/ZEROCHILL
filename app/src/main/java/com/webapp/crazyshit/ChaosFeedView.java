@@ -647,7 +647,11 @@ public final class ChaosFeedView extends FrameLayout {
         if (firstAdmitted) modeMinRunway = Math.min(modeMinRunway, usable);
         if (usable < desiredRunway()) { if (modeBelowAt == 0) modeBelowAt = now; }
         else if (modeBelowAt != 0) { modeBelowMs += now - modeBelowAt; modeBelowAt = 0; }
-        if (!ShitTokPoolDiagnostics.isEnabled() || (!"report".equals(reason) && now - lastRunwayDiagnostic < 1_000L)) return;
+        // Retain the last active feed state before lifecycle teardown, even inside
+        // the normal sampling interval.
+        boolean finalSnapshot = "hostPause".equals(reason) || "leavingFeed".equals(reason)
+                || "report".equals(reason);
+        if (!ShitTokPoolDiagnostics.isEnabled() || (!finalSnapshot && now - lastRunwayDiagnostic < 1_000L)) return;
         lastRunwayDiagnostic = now;
         String detail = "reason=" + reason + " selected=" + selectedPosition
                 + " followingRaw=" + followingReady.size() + " followingFetching=" + followingFetching

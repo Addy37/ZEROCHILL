@@ -57,12 +57,19 @@ public class ShitTokDiagnosticsTest {
         }
     }
     @Test public void openingSettingsRetainsLastActiveFeedSnapshot() {
+        boolean wasEnabled = ShitTokPoolDiagnostics.isEnabled();
+        ShitTokPoolDiagnostics.setEnabled(true);
         try (ShitTokContinuityTest.Fixture f = new ShitTokContinuityTest.Fixture()) {
+            // A recent regular sample must not suppress the final active state.
+            ReflectionHelpers.setField(f.feed, "lastRunwayDiagnostic",
+                    android.os.SystemClock.elapsedRealtime());
             f.feed.onHostPause();
             String snapshot = ShitTokPoolDiagnostics.userReport();
             assertTrue(snapshot.contains("reason=hostPause"));
             assertTrue(snapshot.contains("selectedState=2"));
             assertTrue(snapshot.contains("recentFallback=0"));
+        } finally {
+            ShitTokPoolDiagnostics.setEnabled(wasEnabled);
         }
     }
 }
