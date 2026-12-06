@@ -1752,7 +1752,10 @@ final class OnlyFapHubView extends FrameLayout {
                 });
             }
             return true;
-        } catch (Exception failure) { trace.mark("qualification_failed"); return false; }
+        } catch (Exception failure) {
+            trace.mark("qualification_failed", OnlyFapHeroTrace.qualificationFailure(failure));
+            return false;
+        }
         finally { if (!handedOff) releaseQualification(target); }
     }
 

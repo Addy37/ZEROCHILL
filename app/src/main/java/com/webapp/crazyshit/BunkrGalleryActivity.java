@@ -183,9 +183,13 @@ public final class BunkrGalleryActivity extends Activity {
         creatorAliases = getIntent().getStringArrayListExtra(NativeFeedBrowserActivity.EXTRA_CREATOR_ALIASES);
         String favoriteKey = value(getIntent().getStringExtra(
                 NativeFeedBrowserActivity.EXTRA_CREATOR_GALLERY_CACHE_KEY));
+        String galleryCacheKey = favoriteKey.isEmpty() ? creatorQuery : favoriteKey;
         creatorSessionKey = CreatorGallerySpec.sessionKey(creatorQuery, fapelloProfileUrl,
-                favoriteKey.isEmpty() ? creatorQuery : favoriteKey,
-                creatorSeedNames, creatorSeedUrls, creatorAliases);
+                galleryCacheKey, creatorSeedNames, creatorSeedUrls, creatorAliases);
+        // The grid opens the conservatively resolved Smart Cache session, which can
+        // retain an older key when the same creator's display metadata has changed.
+        if (isCreatorGallery()) creatorSessionKey = GalleryIndexWorker.resolvedKey(this,
+                creatorSessionKey, fapelloProfileUrl, galleryCacheKey, creatorSeedUrls);
         ArrayList<String> omitted = getIntent().getStringArrayListExtra(EXTRA_OMITTED_BLACK_IMAGES);
         if (omitted != null) omittedBlackImages.addAll(omitted);
         mediaFilter = value(getIntent().getStringExtra(EXTRA_MEDIA_FILTER));

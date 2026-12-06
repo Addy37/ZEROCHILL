@@ -1,5 +1,18 @@
 # ZEROCHILL build lineage
 
+## ZEROCHILL 8.0.0 Beta 12 creator session correction (unapproved candidate)
+
+Continues signed Beta 11 `b9b67e7ec86724174305013ef0df754d71cbf332`, run `47649295910`,
+artifact `15987657436`. Candidate `8.0.0-beta.12` / `7999013` verifies
+the production signer and upgrades from stable 7.7.2 and exact Beta 11.
+Viewer uses the same conservative Smart Cache identity resolver as the grid,
+retaining the session ownership check. Vertical timing samples are retired
+on category/lifecycle changes and already-rendered selection settlement.
+Hero qualification logs classify dimension rejection, cancellation, HTTP,
+IO and other load/decode errors without relaxing portrait requirements.
+No backend, schema, package or signing changes. Tests and physical acceptance
+pending. Draft PR #525 continues the approved beta workstream; no publication.
+
 ## ZEROCHILL 8.0.0 Beta 11 playback diagnostics (unapproved candidate)
 
 Continues signed Beta 10 (`dc8b2188a485fa29337629a6dffde4283ab73dd3`,

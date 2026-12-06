@@ -63,8 +63,11 @@ public class ShitTokDiagnosticsTest {
             // A recent regular sample must not suppress the final active state.
             ReflectionHelpers.setField(f.feed, "lastRunwayDiagnostic",
                     android.os.SystemClock.elapsedRealtime());
+            ReflectionHelpers.setField(f.feed, "timedSelectionAt", 123L);
+            ReflectionHelpers.setField(f.feed, "timedSelectionUrl", "https://fixture.invalid/current");
             f.feed.onHostPause();
             String snapshot = ShitTokPoolDiagnostics.userReport();
+            assertEquals(0L, (long) ReflectionHelpers.<Long>getField(f.feed, "timedSelectionAt"));
             assertTrue(snapshot.contains("reason=hostPause"));
             assertTrue(snapshot.contains("selectedState=2"));
             assertTrue(snapshot.contains("recentFallback=0"));

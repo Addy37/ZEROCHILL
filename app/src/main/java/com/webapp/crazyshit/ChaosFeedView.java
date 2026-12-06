@@ -234,6 +234,10 @@ public final class ChaosFeedView extends FrameLayout {
     private long followingRetryAfter;
     private String timedSelectionUrl = "";
     private long timedSelectionAt;
+    private void clearVerticalFrameTiming() {
+        timedSelectionUrl = "";
+        timedSelectionAt = 0L;
+    }
     private long visibleFeedAt;
     private boolean visibleFeedWasWarm;
     private int followingRepeatCount, followingEmittedCount;
@@ -522,7 +526,9 @@ public final class ChaosFeedView extends FrameLayout {
                     if (position > previousPosition) runway.forward(android.os.SystemClock.elapsedRealtime());
                 }
                 if (changed) {
-                    if (!pendingCategoryActivation && categoryTapAtMs == 0L) {
+                    clearVerticalFrameTiming();
+                    if (active && hostResumed && !searchCoverActive
+                            && !pendingCategoryActivation && categoryTapAtMs == 0L) {
                         timedSelectionUrl = items.get(position).url;
                         timedSelectionAt = android.os.SystemClock.elapsedRealtime();
                     }
@@ -954,6 +960,8 @@ public final class ChaosFeedView extends FrameLayout {
         ChaosHolder holder = holderAt(selectedPosition);
         // A canceled swipe must retain the user's explicit pause.
         if (holder == null || !holder.userPaused) playSelected();
+        if (holder != null && selectedUrl.equals(timedSelectionUrl)
+                && playbackOwner.hasRenderedFrame(selectedUrl, holder.playerView)) clearVerticalFrameTiming();
         requestContinuity();
         if (!settledSelectionPending) return;
         settledSelectionPending = false;
@@ -967,6 +975,7 @@ public final class ChaosFeedView extends FrameLayout {
     }
 
     public void setActive(boolean value) {
+        if (!value) clearVerticalFrameTiming();
         if (value) applyContentPreference();
         if (!value && active) { recordRunway("leavingFeed"); pauseRunwayClock(); }
         if (!value) {
@@ -1064,6 +1073,7 @@ public final class ChaosFeedView extends FrameLayout {
     }
 
     public void onHostPause() {
+        clearVerticalFrameTiming();
         if (creatorGalleryHandoff || creatorSwipeSourceSnapshot != null)
             PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_GALLERY_HOST_PAUSE,
                     selectedUrl, null, playbackOwner.player(selectedUrl), null);
@@ -1095,6 +1105,7 @@ public final class ChaosFeedView extends FrameLayout {
 
     /** Search owns input and defers feed work; selected playback keeps its foreground lease. */
     public void onSearchOpened() {
+        clearVerticalFrameTiming();
         if (searchCoverActive) return;
         cancelHorizontalCategorySlide();
         ChaosStartupPreloader.stopPreparation();
@@ -1151,6 +1162,7 @@ public final class ChaosFeedView extends FrameLayout {
     }
 
     public void refresh() {
+        clearVerticalFrameTiming();
         if (closed) return;
         if (isPaging()) { deferUiApply(this::refresh); return; }
         applyContentPreference();
@@ -1221,6 +1233,7 @@ public final class ChaosFeedView extends FrameLayout {
     }
 
     public void close() {
+        clearVerticalFrameTiming();
         returnCategories.clear();
         feedSessions.clear();
         categoryFrames.clear();
@@ -1762,6 +1775,7 @@ public final class ChaosFeedView extends FrameLayout {
         }
         if (isPaging()) { deferUiApply(this::applyContentPreference); return; }
         resetDeferredReturnDiscovery();
+        clearVerticalFrameTiming();
         categoryTapAtMs = android.os.SystemClock.elapsedRealtime();
         beginQueueUpdate();
         try {
@@ -6724,12 +6738,14 @@ public final class ChaosFeedView extends FrameLayout {
                                             + " ms=" + (frameAt - visibleFeedAt));
                             visibleFeedAt = 0L;
                         }
-                        if (listenerUrl.equals(timedSelectionUrl) && timedSelectionAt != 0L) {
+                        if (active && hostResumed && !searchCoverActive && !pendingCategoryActivation
+                                && categoryTapAtMs == 0L && listenerUrl.equals(timedSelectionUrl)
+                                && timedSelectionAt != 0L) {
                             ShitTokPoolDiagnostics.timing("Vertical " + queuePreference.label + " first frame",
                                     frameAt - timedSelectionAt);
                             ShitTokPoolDiagnostics.record("verticalFirstFrame",
                                     "feed=" + queuePreference.value + " ms=" + (frameAt - timedSelectionAt));
-                            timedSelectionAt = 0L;
+                            clearVerticalFrameTiming();
                         }
                         if (categoryTapAtMs != 0L) {
                             ShitTokPoolDiagnostics.timing("Switch to " + queuePreference.label + " first frame",
