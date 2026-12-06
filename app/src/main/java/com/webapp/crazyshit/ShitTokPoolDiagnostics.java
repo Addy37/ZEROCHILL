@@ -52,6 +52,7 @@ final class ShitTokPoolDiagnostics {
         return modeGeneration;
     }
     static synchronized long modeToken() { return modeGeneration; }
+    static synchronized String failureMode() { return selection; }
     static synchronized void modeEvent(long token, String name, long count) {
         if (!enabled || token != modeGeneration || modeCounters.size() >= 24 && !modeCounters.containsKey(name)) return;
         modeCounters.put(name, modeCounters.getOrDefault(name, 0L) + count);
@@ -120,7 +121,8 @@ final class ShitTokPoolDiagnostics {
         // AppPerformance can record a diagnostic while holding its own monitor. Never
         // acquire that monitor while holding the playback diagnostics monitor.
         return session + "\n\nGallery diagnostics (recent failures and navigation)\n"
-                + GalleryDiagnostics.report() + "\n\n" + AppPerformance.summary();
+                + GalleryDiagnostics.report() + "\n\nPlayback failure history (current process)\n"
+                + PlaybackFailureHistory.report() + "\n\n" + AppPerformance.summary();
     }
     static String redact(String value) {
         return value.replaceAll("https?://\\S+", "[content]");

@@ -1024,6 +1024,7 @@ public final class ChaosFeedView extends FrameLayout {
         reloadBlockedCreatorKeys();
         if (creatorGalleryHandoff) {
             creatorGalleryHandoff = false;
+            PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_GALLERY_RETURN, selectedUrl, null, null, null);
             galleryOpeningToken = null;
             if (creatorSwipeSourceSnapshot != null && active && !searchCoverActive
                     && galleryReturnUrl != null
@@ -3075,6 +3076,7 @@ public final class ChaosFeedView extends FrameLayout {
 
         private void finish() {
             if (ownsSnapshot()) resetCreatorSwipePreview();
+            PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_RETURN_WATCH_FINISHED, url, null, null, null);
             else if (galleryReturnWatch == this) stopWatchingGalleryReturn();
         }
 
@@ -4341,6 +4343,7 @@ public final class ChaosFeedView extends FrameLayout {
         int position = holder.boundPosition;
 
         holder.showRetrying();
+        PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_RETRY_STARTED, pageUrl, holder.diagnosticStream() == null ? null : holder.diagnosticStream().mediaUrl, holder.player, originalError);
         holder.releasePlayer();
         playbackOwner.invalidateSource(pageUrl);
         final int retryGeneration = feedGeneration;
@@ -4362,13 +4365,20 @@ public final class ChaosFeedView extends FrameLayout {
             CrazyShitRepository.StreamInfo resolved = refreshed;
             Throwable failure = refreshError;
             activity.runOnUiThread(() -> {
-                if (closed || retryGeneration != feedGeneration) return;
+                if (closed || retryGeneration != feedGeneration) {
+                    PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_RETRY_STALE, pageUrl, null, null, failure);
+                    return;
+                }
                 resolving.remove(pageUrl);
                 boolean valid = resolved != null
                         && resolved.mediaUrl != null
                         && !resolved.mediaUrl.isEmpty();
                 boolean ownsRequest = playbackOwner.accepts(pageUrl, retryToken)
                         && !isPaging() && holder.isBoundTo(pageUrl, position);
+                PlaybackFailureHistory.record(valid ? PlaybackFailureHistory.Event.FEED_RETRY_RESOLVED
+                        : PlaybackFailureHistory.Event.FEED_RETRY_FAILED, pageUrl,
+                        valid ? resolved.mediaUrl : null, null, failure);
+                if (!ownsRequest) PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_RETRY_STALE, pageUrl, null, null, failure);
                 if (!valid && (BunkrMaintenance.isConfirmed(failure) || BunkrMaintenance.isKnown(pageUrl))) {
                     if (!ownsRequest || !showSelectedMaintenance(holder, position, retryItem, failure)) {
                         prepareVisible(position);
@@ -5780,6 +5790,7 @@ public final class ChaosFeedView extends FrameLayout {
                     || creatorSwipePreview != null && creatorSwipePreview.getVisibility() == View.VISIBLE)
                 resetCreatorSwipePreview();
             creatorSwipeTracking = true;
+            if (item != null) PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_SWIPE_BEGIN, item.url, null, player, null);
             creatorSwipeOpensErome = !album.isEmpty();
             creatorSwipeAlbumUrl = album;
             View sourceSurface = creatorSwipeSourceView();
@@ -5798,6 +5809,7 @@ public final class ChaosFeedView extends FrameLayout {
                 return;
             }
             creatorSwipeTracking = false;
+            if (item != null) PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_SWIPE_COMMIT, item.url, null, player, null);
             boolean erome = creatorSwipeOpensErome;
             String album = creatorSwipeAlbumUrl;
             String token = creatorSwipeTransitionToken;
@@ -5809,17 +5821,20 @@ public final class ChaosFeedView extends FrameLayout {
             galleryOpeningToken = token;
             commitCreatorSwipePreview(token, velocity, () -> {
                 if (!token.equals(galleryOpeningToken) || !ownsPlayback() || item != clip) {
+                    if (clip != null) PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_SWIPE_HANDOFF_REJECTED, clip.url, null, player, null);
                     creatorGalleryHandoff = false;
                     resetCreatorSwipePreview();
                     return;
                 }
                 if (erome) openEromeGallery(clip, album, true, token);
+                if (clip != null) PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_SWIPE_HANDOFF, clip.url, null, player, null);
                 else openCreatorGallery(true, token);
             });
         }
 
         private void cancelCreatorSwipeTouch() {
             if (!creatorSwipeTracking) return;
+            if (item != null) PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_SWIPE_CANCEL, item.url, null, player, null);
             creatorSwipeTracking = false;
             cancelCreatorSwipePreview();
             ShitTokTransitionSnapshotStore.remove(creatorSwipeTransitionToken);
@@ -6845,6 +6860,7 @@ public final class ChaosFeedView extends FrameLayout {
                         if(boundPosition==selectedPosition) AnalyticsTracker.failure(activity,"playback_failure",AnalyticsV2Policy.playbackCategory(error.errorCode));
                         lastPlaybackError = error;
                         lastFailureStage = "Player error";
+                        PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_PLAYER_ERROR, listenerUrl, diagnosticStream() == null ? null : diagnosticStream().mediaUrl, createdPlayer, error);
                         if (!retryAttempted) {
                             retryAttempted = true;
                             postOwnerUi(createdPlayer, listenerUrl, listenerToken, () -> {
@@ -7742,6 +7758,7 @@ public final class ChaosFeedView extends FrameLayout {
         }
 
         private void showFinalFailure() {
+            if (item != null) PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_FINAL_FAILURE, item.url, diagnosticStream() == null ? null : diagnosticStream().mediaUrl, player, lastPlaybackError);
             RatingFeedbackPrompt.recordPlaybackError(activity);
             syncLoading();
             failurePending = true;

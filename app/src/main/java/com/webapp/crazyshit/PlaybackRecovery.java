@@ -62,6 +62,7 @@ final class PlaybackRecovery {
     }
 
     boolean recover(Activity activity, PlaybackException error, Consumer<Recovered> ready, Runnable failure) {
+        PlaybackFailureHistory.record(PlaybackFailureHistory.Event.RECOVERY_REQUEST, page, currentMediaUrl(player), player, error);
         if (player == null || pending || page.isEmpty() || (!page.startsWith("https://") && !page.startsWith("http://"))) {
             if (!pending) showBunkrDiagnostics(activity, "player", error, null);
             return false;
@@ -72,11 +73,13 @@ final class PlaybackRecovery {
         }
         if (!permitsRefresh(page, currentMediaUrl(player), error,
                 System.currentTimeMillis() / 1000L, attempts)) {
+            PlaybackFailureHistory.record(PlaybackFailureHistory.Event.RECOVERY_DENIED, page, currentMediaUrl(player), player, error);
             showBunkrDiagnostics(activity, "player-denied", error, null);
             return false;
         }
         if (error == null) attempts = 0;
         if (attempts >= 2) {
+            PlaybackFailureHistory.record(PlaybackFailureHistory.Event.RECOVERY_EXHAUSTED, page, currentMediaUrl(player), player, error);
             showBunkrDiagnostics(activity, "player-retries-exhausted", error, null);
             return false;
         }
@@ -95,9 +98,13 @@ final class PlaybackRecovery {
             CrazyShitRepository.StreamInfo resolved = stream;
             Throwable resolvedRefreshError = refreshError;
             main.post(() -> {
-                if (token != generation || activity.isFinishing() || activity.isDestroyed()) return;
+                if (token != generation || activity.isFinishing() || activity.isDestroyed()) {
+                    PlaybackFailureHistory.record(PlaybackFailureHistory.Event.RECOVERY_STALE, requestedPage, null, null, resolvedRefreshError);
+                    return;
+                }
                 pending = false;
                 if (resolved == null || resolved.mediaUrl == null || resolved.mediaUrl.isEmpty()) {
+                    PlaybackFailureHistory.record(PlaybackFailureHistory.Event.RECOVERY_FAILED, requestedPage, null, player, resolvedRefreshError);
                     showBunkrDiagnostics(
                             activity,
                             resolvedRefreshError == null ? "refresh-empty" : "refresh",
@@ -105,7 +112,10 @@ final class PlaybackRecovery {
                             resolvedRefreshError
                     );
                     failure.run();
-                } else ready.accept(new Recovered(resolved, position, play));
+                } else {
+                    PlaybackFailureHistory.record(PlaybackFailureHistory.Event.RECOVERY_RESOLVED, requestedPage, resolved.mediaUrl, player, null);
+                    ready.accept(new Recovered(resolved, position, play));
+                }
             });
         }), attempts == 1 ? 400L : 1200L);
         return true;

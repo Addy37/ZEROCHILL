@@ -255,7 +255,10 @@ public final class BunkrGalleryActivity extends Activity {
     }
 
     private void initializeGallery(BunkrGallerySessionStore.Snapshot snapshot) {
+        PlaybackFailureHistory.record(isCreatorGallery() ? PlaybackFailureHistory.Event.CREATOR_VIEWER_OPEN
+                : PlaybackFailureHistory.Event.ALBUM_VIEWER_OPEN, initialUrl, null, null, null);
         if (isCreatorGallery() && snapshot != null && !creatorSessionKey.equals(snapshot.creatorQuery)) {
+            PlaybackFailureHistory.record(PlaybackFailureHistory.Event.GALLERY_SESSION_MISMATCH, initialUrl, null, null, null);
             snapshot = null;
         }
         if ((snapshot == null || snapshot.items.isEmpty()) && isCreatorGallery() && !initialUrl.isEmpty()) {
@@ -485,6 +488,7 @@ public final class BunkrGalleryActivity extends Activity {
     }
 
     private void unavailableCreatorSelection() {
+        PlaybackFailureHistory.record(PlaybackFailureHistory.Event.GALLERY_SELECTION_MISSING, initialUrl, null, null, null);
         ZeroChillToast.makeText(this, "This gallery item is unavailable. Try opening it again.",
                 ZeroChillToast.LENGTH_LONG).show();
         if (sharedElementPending) startPostponedEnterTransition();
@@ -1122,6 +1126,7 @@ public final class BunkrGalleryActivity extends Activity {
         }
         String cached = cachedVideoUrl(position, item);
         if (!cached.isEmpty()) {
+            PlaybackFailureHistory.record(PlaybackFailureHistory.Event.GALLERY_CACHED_STREAM, item.url, cached, null, null);
             startPlayer(position, item, cached, videoReferers.getOrDefault(item.url, item.url));
             return;
         }
@@ -1137,7 +1142,11 @@ public final class BunkrGalleryActivity extends Activity {
 
         pendingVideoPosition = position;
         adapter.setLoading(position, true);
-        if (!resolvingMedia.add(item.url)) return;
+        PlaybackFailureHistory.record(PlaybackFailureHistory.Event.GALLERY_FRESH_LOOKUP, item.url, null, null, null);
+        if (!resolvingMedia.add(item.url)) {
+            PlaybackFailureHistory.record(PlaybackFailureHistory.Event.GALLERY_LOOKUP_ALREADY_PENDING, item.url, null, null, null);
+            return;
+        }
         int requestGeneration = generation;
         mediaIo.execute(() -> {
             try {
@@ -1150,6 +1159,7 @@ public final class BunkrGalleryActivity extends Activity {
                     if (selected < 0 || pendingVideoPosition != selected) return;
                     pendingVideoPosition = -1;
                     adapter.setResolvedUrl(selected, resolved.mediaUrl);
+                    PlaybackFailureHistory.record(PlaybackFailureHistory.Event.GALLERY_FRESH_RESOLVED, item.url, resolved.mediaUrl, null, null);
                     videoReferers.put(item.url, value(resolved.requestReferer));
                     BunkrGallerySessionStore.setResolvedVideo(
                             sessionId,
@@ -1213,6 +1223,7 @@ public final class BunkrGalleryActivity extends Activity {
     }
 
     private void showBunkrResolutionFailure(int position, NativeContentItem item, Throwable error) {
+        if (item != null) PlaybackFailureHistory.record(PlaybackFailureHistory.Event.GALLERY_RESOLVE_FAILED, item.url, null, null, error);
         if (showVideoMaintenance(position, item, error)) return;
         adapter.setFailed(position, true);
         if (item == null || !BunkrRepository.isBunkrUrl(item.url)) {
@@ -1338,6 +1349,7 @@ public final class BunkrGalleryActivity extends Activity {
             @Override
             public void onPlayerError(PlaybackException error) {
                 if (player != startedPlayer || !canApplyMediaResult(generation)) return;
+                PlaybackFailureHistory.record(PlaybackFailureHistory.Event.GALLERY_PLAYER_ERROR, item.url, mediaUrl, startedPlayer, error);
                 int position = selectedVideoPosition(item.url);
                 if (position < 0) return;
                 if ((pawchive || BunkrRepository.isBunkrUrl(item.url))

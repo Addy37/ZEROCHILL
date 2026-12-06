@@ -2480,7 +2480,13 @@ public class NativeFeedBrowserActivity extends Activity {
             NativeContentItem item,
             View transitionAnchor
     ) {
-        if (item == null || (!isMixedMediaAlbum() && bunkrGalleryAdapter == null)) return;
+        if (item != null) PlaybackFailureHistory.record(isCreatorGallery()
+                ? PlaybackFailureHistory.Event.CREATOR_GRID_TAP : PlaybackFailureHistory.Event.ALBUM_GRID_TAP,
+                item.url, null, null, null);
+        if (item == null || (!isMixedMediaAlbum() && bunkrGalleryAdapter == null)) {
+            if (item != null) PlaybackFailureHistory.record(PlaybackFailureHistory.Event.GRID_OPEN_BLOCKED, item.url, null, null, null);
+            return;
+        }
         if (!isCreatorGallery()) BunkrGallerySessionStore.replace(
                 bunkrGallerySessionId,
                 isMixedMediaAlbum() ? bunkrAlbumItems : bunkrGalleryAdapter.snapshot(),
@@ -2518,6 +2524,7 @@ public class NativeFeedBrowserActivity extends Activity {
         intent.putExtra(BunkrGalleryActivity.EXTRA_INITIAL_URL, item.url);
         intent.putExtra(BunkrGalleryActivity.EXTRA_INITIAL_POSITION, position);
         GalleryMediaTransition.start(this, intent, transitionAnchor, item);
+        PlaybackFailureHistory.record(PlaybackFailureHistory.Event.GRID_VIEWER_LAUNCHED, item.url, null, null, null);
     }
 
     private void openAlbumPictures() {
