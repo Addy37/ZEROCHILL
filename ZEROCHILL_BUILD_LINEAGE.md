@@ -8,8 +8,9 @@ run `47578447160`, artifact `15986725200`). Beta 11 uses version code
 Beta 10. The separate diagnostics candidate branch preserves draft PR #523.
 The added, process-local opt-in history records swipe handoffs, gallery entry,
 media resolution and recovery without raw media URLs or exception messages.
-No playback policy or backend changes. Physical reproduction and diagnosis
-remain pending.
+Retire swipe-to-creator-gallery and its speculative preview work; retain tap
+entry, existing category swipe zone, vertical paging and normal gallery return.
+No playback policy or backend changes. Physical acceptance remains pending.
 
 `main` is the active source for development and test APKs. The signed 7.3.0 release and its device-approved changes are on `main`. Historical branches and release records below are rollback references.
 

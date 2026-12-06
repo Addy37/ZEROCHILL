@@ -81,27 +81,27 @@ public class ShitTokSwipeStartTest {
         h.finish();
     }
 
-    @Test public void secondFingerCancelsCreatorSwipeAndReleasesPager() {
+    @Test public void secondFingerAfterRetiredGallerySwipeLeavesPagerEnabled() {
         Harness h = new Harness();
         h.enableCreatorDrag();
         h.directPlayer = true;
         h.event(0, 0, MotionEvent.ACTION_DOWN, 650, 700);
         h.event(0, 16, MotionEvent.ACTION_MOVE, 550, 699);
-        assertTrue(ReflectionHelpers.<Boolean>getField(h.holder, "creatorSwipeTracking"));
-        assertFalse(h.pager.isUserInputEnabled());
+        assertFalse(ReflectionHelpers.<Boolean>getField(h.holder, "creatorSwipeTracking"));
+        assertTrue(h.pager.isUserInputEnabled());
         h.pointers(0, 24, MotionEvent.ACTION_POINTER_DOWN | (1 << 8), 699, 900);
         assertFalse(ReflectionHelpers.<Boolean>getField(h.holder, "creatorSwipeTracking"));
         assertTrue(h.pager.isUserInputEnabled());
         h.finish();
     }
 
-    @Test public void horizontalCreatorSwipeStillOwnsAndReleasesInput() {
+    @Test public void retiredGallerySwipeDoesNotTakePagerOwnership() {
         Harness h = new Harness();
         h.enableCreatorDrag();
         h.event(0, 0, MotionEvent.ACTION_DOWN, 650, 700);
         h.event(0, 16, MotionEvent.ACTION_MOVE, 550, 699);
-        assertTrue(ReflectionHelpers.<Boolean>getField(h.holder, "creatorSwipeTracking"));
-        assertFalse(h.pager.isUserInputEnabled());
+        assertFalse(ReflectionHelpers.<Boolean>getField(h.holder, "creatorSwipeTracking"));
+        assertTrue(h.pager.isUserInputEnabled());
         assertEquals(-1, h.dragAt);
         h.event(0, 32, MotionEvent.ACTION_CANCEL, 550, 699);
         assertTrue(h.pager.isUserInputEnabled());

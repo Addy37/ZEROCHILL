@@ -22,12 +22,12 @@ import static org.robolectric.util.ReflectionHelpers.setField;
 @RunWith(RobolectricTestRunner.class)
 @Config(application = Application.class, sdk = 35, qualifiers = "w400dp-h800dp-xhdpi")
 public class ShitTokHorizontalSwipeTest {
-    @Test public void startZonesReserveEdgesAndSeparateCategoryFromGallery() {
+    @Test public void startZonesReserveEdgesAndRetireGalleryZone() {
         assertEquals(Zone.EDGE, ShitTokHorizontalSwipe.zone(23, 400, 24, 20));
         assertEquals(Zone.CATEGORY, ShitTokHorizontalSwipe.zone(24, 400, 24, 20));
         assertEquals(Zone.CATEGORY, ShitTokHorizontalSwipe.zone(299, 400, 24, 20));
-        assertEquals(Zone.GALLERY, ShitTokHorizontalSwipe.zone(300, 400, 24, 20));
-        assertEquals(Zone.GALLERY, ShitTokHorizontalSwipe.zone(379, 400, 24, 20));
+        assertEquals(Zone.EDGE, ShitTokHorizontalSwipe.zone(300, 400, 24, 20));
+        assertEquals(Zone.EDGE, ShitTokHorizontalSwipe.zone(379, 400, 24, 20));
         assertEquals(Zone.EDGE, ShitTokHorizontalSwipe.zone(380, 400, 24, 20));
     }
 
@@ -109,23 +109,24 @@ public class ShitTokHorizontalSwipeTest {
         }
     }
 
-    @Test public void rightSideGalleryPreviewTracksAfterCrossingIntoCategoryZone() {
+    @Test public void slowRightSideSwipeCannotOpenGalleryOrChangeFeed() {
         try (ShitTokAudioOwnershipTest.Fixture fixture = new ShitTokAudioOwnershipTest.Fixture()) {
             View video = prepare(fixture);
             setField(fixture.selected, "creatorIdentity", new NativeContentItem(
                     NativeContentItem.KIND_CREATOR, "Fixture", "https://example.invalid/creator",
                     "", "", "", ""));
+            ViewPager2 pager = getField(fixture.feed, "pager");
             float start = video.getWidth() * .8f;
             touch(video, MotionEvent.ACTION_DOWN, 100, start, 320);
-            touch(video, MotionEvent.ACTION_MOVE, 200, start - 55, 320);
-            assertTrue(getField(fixture.selected, "creatorSwipeTracking"));
-            View preview = getField(fixture.feed, "creatorSwipePreview");
-            float initialTranslation = preview.getTranslationX();
-            touch(video, MotionEvent.ACTION_MOVE, 250, start - 110, 320);
-            assertEquals(55f, initialTranslation - preview.getTranslationX(), .1f);
-            assertNull(getField(fixture.feed, "categoryDragTarget"));
-            touch(video, MotionEvent.ACTION_CANCEL, 300, start - 110, 320);
-            assertEquals(View.GONE, preview.getVisibility());
+            for (int i = 1; i <= 20; i++) {
+                touch(video, MotionEvent.ACTION_MOVE, 100 + i * 50, start - i * 10, 320);
+                assertFalse(getField(fixture.selected, "creatorSwipeTracking"));
+                assertTrue(pager.isUserInputEnabled());
+                assertNull(getField(fixture.feed, "creatorSwipeSourceSnapshot"));
+                assertNull(getField(fixture.feed, "categoryDragTarget"));
+            }
+            touch(video, MotionEvent.ACTION_UP, 1200, start - 200, 320);
+            assertEquals(Tab.CHAOS, Tab.selected(fixture.host.get()));
             assertTrue(fixture.selectedPlayer.readyToPlay);
         }
     }

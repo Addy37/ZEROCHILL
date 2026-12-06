@@ -951,7 +951,6 @@ public final class ChaosFeedView extends FrameLayout {
         // A canceled swipe must retain the user's explicit pause.
         if (holder == null || !holder.userPaused) playSelected();
         requestContinuity();
-        prepareSelectedGalleryPreview();
         if (!settledSelectionPending) return;
         settledSelectionPending = false;
         markSeen(selectedPosition);
@@ -1037,7 +1036,6 @@ public final class ChaosFeedView extends FrameLayout {
             } else resetCreatorSwipePreview();
         }
         if (active && !searchCoverActive) {
-            prepareSelectedGalleryPreview();
             reconcilePlaybackWindow();
             resolveAhead(selectedPosition);
             post(this::activatePendingCategory);
@@ -3358,7 +3356,6 @@ public final class ChaosFeedView extends FrameLayout {
                 if (holder.item != null && url.equals(holder.item.url))
                     holder.bindCreatorChrome(holder.item);
             }
-            prepareSelectedGalleryPreview();
         });
     }
 
@@ -4942,7 +4939,7 @@ public final class ChaosFeedView extends FrameLayout {
             accessChevrons.setGravity(Gravity.CENTER_VERTICAL);
             accessChevrons.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             accessPill.addView(accessChevrons, new LinearLayout.LayoutParams(-2, -2));
-            for (int chevron = 0; chevron < 2; chevron++) {
+            for (int chevron = 0; chevron < 1; chevron++) {
                 ImageView mark = new ImageView(activity);
                 mark.setImageResource(R.drawable.ic_more_chevron);
                 mark.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
@@ -5698,11 +5695,8 @@ public final class ChaosFeedView extends FrameLayout {
                                     ShitTokCategoryStrip.Tab.selected(activity), dx);
                             categorySwipeTracking = beginCategoryDrag(target, dx);
                             if (categorySwipeTracking) categoryVelocity = VelocityTracker.obtain();
-                        } else if (dx < 0 && categoryDragTarget == null) {
-                            beginCreatorSwipeTouch();
-                            if (creatorSwipeTracking) categoryVelocity = VelocityTracker.obtain();
                         }
-                        if (categorySwipeTracking || creatorSwipeTracking) {
+                        if (categorySwipeTracking) {
                             videoTaps.cancel();
                             ViewParentCompat.disallow(playerView, true);
                             setFeedPagingEnabled(false);
@@ -5725,12 +5719,7 @@ public final class ChaosFeedView extends FrameLayout {
                     }
                     return true;
                 }
-                if (creatorSwipeTracking) {
-                    recordCategoryVelocity(event);
-                    updateCreatorSwipePreview(dx);
-                    return true;
-                }
-            }
+             }
 
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                 boolean released = action == MotionEvent.ACTION_UP;
@@ -5748,15 +5737,7 @@ public final class ChaosFeedView extends FrameLayout {
                     ViewParentCompat.disallow(playerView, false);
                     return true;
                 }
-                if (creatorSwipeTracking) {
-                    recordCategoryVelocity(event);
-                    categoryVelocity.computeCurrentVelocity(1_000);
-                    finishCreatorSwipeTouch(released && shouldOpenCreatorGallerySwipe(dx, dy,
-                            Math.max(dp(72), root.getWidth() * .18f)), -categoryVelocity.getXVelocity());
-                    resetHorizontalTouch();
-                    return true;
-                }
-                resetHorizontalTouch();
+                 resetHorizontalTouch();
             }
             return false;
         }
@@ -6072,10 +6053,7 @@ public final class ChaosFeedView extends FrameLayout {
             accessIcon.setImageTintList(ColorStateList.valueOf(accent));
             tintAccessChevrons(accent);
             accessPill.setContentDescription(access.contentDescription);
-            if (ZeroChillMotion.animationsEnabled(activity)
-                    && ShitTokAccessHint.noteAppearance(activity, next.url)) {
-                nudgeAccessChevrons();
-            }
+            // Gallery access is tap-only. Do not teach the retired swipe gesture.
         }
 
         private void tintAccessChevrons(int accent) {
@@ -6733,7 +6711,6 @@ public final class ChaosFeedView extends FrameLayout {
                         if (galleryReturnWatch != null && listenerUrl.equals(galleryReturnWatch.url))
                             postInvalidateOnAnimation();
                         updateLiveAmbientSampling();
-                        prepareSelectedGalleryPreview();
                         long frameAt = android.os.SystemClock.elapsedRealtime();
                         if (visibleFeedAt != 0L) {
                             ShitTokPoolDiagnostics.timing((visibleFeedWasWarm ? "Warm " : "Cold ")
