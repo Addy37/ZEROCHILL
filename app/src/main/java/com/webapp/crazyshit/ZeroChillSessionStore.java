@@ -2,6 +2,8 @@ package com.webapp.crazyshit;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
@@ -22,8 +24,20 @@ final class ZeroChillSessionStore {
     private static final String PREFS = "zerochill_account_secure_state";
     private static final String VALUE = "session_value";
     private static final String IV = "session_iv";
+    private static final Object SESSION_LOCK = new Object();
+    private static volatile long revision;
     private static final java.util.concurrent.atomic.AtomicLong VIDEO_VIEW_EPOCH =
             new java.util.concurrent.atomic.AtomicLong();
+
+    static final class Snapshot {
+        final long revision;
+        final String value;
+
+        private Snapshot(long revision, String value) {
+            this.revision = revision;
+            this.value = value;
+        }
+    }
 
     static long videoViewEpoch() { return VIDEO_VIEW_EPOCH.get(); }
 
@@ -38,28 +52,65 @@ final class ZeroChillSessionStore {
         return context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    static void save(Context context, String value) throws Exception {
-        String previousOwner = currentUserId(context);
+    static Snapshot save(Context context, String value) throws Exception {
+        synchronized (SESSION_LOCK) {
+            return saveLocked(context, readLocked(context), value);
+        }
+    }
+
+    static Snapshot replaceIfCurrent(Context context, Snapshot expected, String value) throws Exception {
+        synchronized (SESSION_LOCK) {
+            if (!isCurrent(expected)) return null;
+            String owner = subject(expected.value);
+            if (owner.isEmpty() || !owner.equals(subject(value))) {
+                throw new IllegalStateException("The refreshed session belongs to a different account.");
+            }
+            return saveLocked(context, expected.value, value);
+        }
+    }
+
+    private static Snapshot saveLocked(Context context, String previous, String value) throws Exception {
+        if (!isForCurrentBackend(value)) {
+            throw new IllegalStateException("The sign-in session was issued by a different server.");
+        }
+        String previousOwner = subject(previous);
         SecretKey key = getOrCreateKey();
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, key);
         byte[] encrypted = cipher.doFinal(value.getBytes(StandardCharsets.UTF_8));
-        boolean accountChanged = !previousOwner.equals(subject(value));
+        String owner = subject(value);
+        boolean accountChanged = !previousOwner.equals(owner);
+        Snapshot saved = new Snapshot(++revision, value);
         if (accountChanged) VIDEO_VIEW_EPOCH.incrementAndGet();
-        context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        postPushEffects(context, "", accountChanged, saved);
+        preferences(context).edit()
                 .putString(VALUE, Base64.encodeToString(encrypted, Base64.NO_WRAP))
                 .putString(IV, Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP))
                 .apply();
         if (accountChanged) videoViewAccountChanged();
-        String owner = currentUserId(context);
-        if (!previousOwner.equals(owner)) ZeroChillPushNotificationPresenter.clearFollowAlerts(context, owner);
-        ZeroChillPushRegistration.onSessionAvailable(context);
+        return saved;
     }
 
     static String read(Context context) {
+        synchronized (SESSION_LOCK) {
+            return readLocked(context);
+        }
+    }
+
+    static Snapshot snapshot(Context context) {
+        synchronized (SESSION_LOCK) {
+            String value = readLocked(context);
+            return new Snapshot(revision, value);
+        }
+    }
+
+    static boolean isCurrent(Snapshot expected) {
+        return expected.revision == revision;
+    }
+
+    private static String readLocked(Context context) {
         try {
-            SharedPreferences prefs = context.getApplicationContext()
-                    .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            SharedPreferences prefs = preferences(context);
             String value = prefs.getString(VALUE, "");
             String iv = prefs.getString(IV, "");
             if (value == null || value.isEmpty() || iv == null || iv.isEmpty()) return "";
@@ -76,11 +127,7 @@ final class ZeroChillSessionStore {
             if (!isForCurrentBackend(session)) {
                 // An in-place 6.x -> 7.x upgrade cannot reuse an old-project JWT.
                 // Clear account identity only; leave local media/history/preferences intact.
-                VIDEO_VIEW_EPOCH.incrementAndGet();
-                prefs.edit().remove(VALUE).remove(IV).apply();
-                videoViewAccountChanged();
-                AccountProfileCache.clear(context);
-                ZeroChillPushNotificationPresenter.clearFollowAlerts(context, "");
+                clearLocked(context, "", prefs.edit().remove(VALUE).remove(IV));
                 return "";
             }
             return session;
@@ -107,18 +154,51 @@ final class ZeroChillSessionStore {
         }
     }
 
-    static void clear(Context context) {
-        String session = read(context);
-        if (!session.isEmpty()) ZeroChillPushRegistration.onSessionClearing(context, session);
-        AccountProfileCache.clear(context);
+    static Snapshot clear(Context context) {
+        synchronized (SESSION_LOCK) {
+            String value = readLocked(context);
+            Snapshot exiting = new Snapshot(revision, value);
+            clearLocked(context, value, preferences(context).edit().clear());
+            return exiting;
+        }
+    }
+
+    static Snapshot clearIfCurrent(Context context, Snapshot expected) {
+        synchronized (SESSION_LOCK) {
+            if (!isCurrent(expected)) return null;
+            return clearLocked(context, expected.value, preferences(context).edit().clear());
+        }
+    }
+
+    static boolean clearForOwner(Context context, String owner) {
+        if (owner.isEmpty()) return false;
+        synchronized (SESSION_LOCK) {
+            String value = readLocked(context);
+            if (!owner.equals(subject(value))) return false;
+            clearLocked(context, value, preferences(context).edit().clear());
+            return true;
+        }
+    }
+
+    private static Snapshot clearLocked(Context context, String value, SharedPreferences.Editor editor) {
+        Snapshot cleared = new Snapshot(++revision, "");
         VIDEO_VIEW_EPOCH.incrementAndGet();
-        context.getApplicationContext()
-                .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit()
-                .clear()
-                .apply();
+        postPushEffects(context, value, true, null);
+        editor.apply();
+        AccountProfileCache.clear(context);
         videoViewAccountChanged();
-        ZeroChillPushNotificationPresenter.clearFollowAlerts(context, "");
+        return cleared;
+    }
+
+    private static void postPushEffects(Context context, String exiting, boolean clearAlerts, Snapshot saved) {
+        Context app = context.getApplicationContext();
+        // Post in mutation order, and read the committed owner before touching push state.
+        new Handler(Looper.getMainLooper()).post(() -> {
+            String owner = currentUserId(app);
+            if (!exiting.isEmpty()) ZeroChillPushRegistration.onSessionClearing(app, exiting);
+            if (clearAlerts) ZeroChillPushNotificationPresenter.clearFollowAlerts(app, owner);
+            if (saved != null && isCurrent(saved)) ZeroChillPushRegistration.onSessionAvailable(app);
+        });
     }
 
     static String currentUserId(Context context) {

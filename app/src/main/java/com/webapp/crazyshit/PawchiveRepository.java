@@ -392,6 +392,15 @@ final class PawchiveRepository {
     }
 
     GalleryPage galleryPage(Creator creator, int offset, boolean loadMissingDetails) throws IOException {
+        return galleryPage(creator, offset, loadMissingDetails, false);
+    }
+
+    GalleryPage followingVideos(Creator creator, int offset) throws IOException {
+        return galleryPage(creator, offset, true, true);
+    }
+
+    private GalleryPage galleryPage(Creator creator, int offset, boolean loadMissingDetails,
+            boolean videosOnly) throws IOException {
         PostPage page = galleryPosts(creator, offset);
         Map<String, NativeContentItem> items = new LinkedHashMap<>();
         int attempted = 0;
@@ -414,7 +423,7 @@ final class PawchiveRepository {
             // supply standalone videos for the creator gallery.
             boolean hasImages = assets.stream().anyMatch(media -> !media.video);
             for (Media media : assets) {
-                if (media.video && !hasImages) continue;
+                if (videosOnly ? !media.video : media.video && !hasImages) continue;
                 String title = post.title.isEmpty() ? media.name : post.title;
                 NativeContentItem item = new NativeContentItem(
                         media.video ? NativeContentItem.KIND_MEDIA : NativeContentItem.KIND_IMAGE,

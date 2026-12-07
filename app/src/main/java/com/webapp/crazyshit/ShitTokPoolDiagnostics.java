@@ -24,12 +24,35 @@ final class ShitTokPoolDiagnostics {
     private static final Map<String, Long> modeCounters = new LinkedHashMap<>();
     private static final Map<String, Map<String, Integer>> modeOutcomes = new LinkedHashMap<>();
     private static final java.util.Set<String> modeFinal = new java.util.HashSet<>();
+    private static final Map<String, long[]> latency = new LinkedHashMap<>();
+
+    static void timing(String phase, long milliseconds) {
+        if (!enabled || milliseconds < 0) return;
+        synchronized (ShitTokPoolDiagnostics.class) {
+            if (latency.size() >= 40 && !latency.containsKey(phase)) return;
+            long[] values = latency.computeIfAbsent(phase, ignored -> new long[3]);
+            values[0]++;
+            values[1] += milliseconds;
+            values[2] = Math.max(values[2], milliseconds);
+        }
+    }
+
+    private static String latencySummary() {
+        StringBuilder report = new StringBuilder();
+        latency.forEach((phase, values) -> report.append(phase)
+                .append(" count=").append(values[0])
+                .append(" avgMs=").append(values[1] / values[0])
+                .append(" maxMs=").append(values[2]).append('\n'));
+        return report.toString();
+    }
+
     static synchronized long beginMode(ShitTokSourceMode sources, ContentPreference gender) {
         selection = sources.key(gender); modeGeneration++; switchedAt = SystemClock.elapsedRealtime();
         modeCounters.clear(); modeOutcomes.clear(); modeFinal.clear();
         return modeGeneration;
     }
     static synchronized long modeToken() { return modeGeneration; }
+    static synchronized String failureMode() { return selection; }
     static synchronized void modeEvent(long token, String name, long count) {
         if (!enabled || token != modeGeneration || modeCounters.size() >= 24 && !modeCounters.containsKey(name)) return;
         modeCounters.put(name, modeCounters.getOrDefault(name, 0L) + count);
@@ -92,12 +115,14 @@ final class ShitTokPoolDiagnostics {
                 + "\nAndroid " + android.os.Build.VERSION.RELEASE + " / " + android.os.Build.MODEL
                 + "\nCaptured: " + java.time.Instant.now()
                 + "\n\nShitTok last session\n" + snapshot + "\n" + modeSummary()
-                + "\n" + admissionSummary() + "\n\nRecent events\n" + redact(report());
+                + "\n" + admissionSummary() + "\n\nShitTok session timings\n" + latencySummary()
+                + "\nRecent events\n" + redact(report());
         }
         // AppPerformance can record a diagnostic while holding its own monitor. Never
         // acquire that monitor while holding the playback diagnostics monitor.
         return session + "\n\nGallery diagnostics (recent failures and navigation)\n"
-                + GalleryDiagnostics.report() + "\n\n" + AppPerformance.summary();
+                + GalleryDiagnostics.report() + "\n\nPlayback failure history (current process)\n"
+                + PlaybackFailureHistory.report() + "\n\n" + AppPerformance.summary();
     }
     static String redact(String value) {
         return value.replaceAll("https?://\\S+", "[content]");

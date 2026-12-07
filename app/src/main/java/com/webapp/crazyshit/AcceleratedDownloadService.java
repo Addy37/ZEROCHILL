@@ -306,6 +306,15 @@ public final class AcceleratedDownloadService extends Service {
         }
     }
 
+    static boolean hasPartialDownload(Context context, long id) {
+        try {
+            return partialBytes(directory(context, id)) > 0L;
+        } catch (SecurityException unavailable) {
+            // Preserve the old row if its partial files cannot be inspected.
+            return true;
+        }
+    }
+
     private static long partialBytes(File directory) {
         long bytes = 0;
         File[] parts = directory.listFiles((dir, name) -> name.startsWith("part-"));

@@ -215,7 +215,40 @@ public class ShitTokPlayerPoolTest {
             assertEquals(1,h.engine(2).prepares);
         }
     }
+    @Test public void newPoolDoesNotReuseLoadControlStillOwnedByOldPlaybackThread() throws Exception {
+        try (Harness h = new Harness()) {
+            h.select(1); h.prepare(1); h.attach(1);
+            androidx.media3.exoplayer.DefaultLoadControl oldControl =
+                    org.robolectric.util.ReflectionHelpers.getField(h.owner, "control");
+            androidx.media3.exoplayer.analytics.PlayerId oldId =
+                    androidx.media3.exoplayer.analytics.PlayerId.PRELOAD;
+            oldControl.onPrepared(oldId);
+            try {
+                // Model a manager whose async release has not yet drained.
+                h.owner.release();
+                h.select(1); h.owner.permission(true, false); h.prepare(1); h.attach(1);
+                androidx.media3.exoplayer.DefaultLoadControl newControl =
+                        org.robolectric.util.ReflectionHelpers.getField(h.owner, "control");
+                assertNotSame(oldControl, newControl);
+                java.util.concurrent.atomic.AtomicReference<Throwable> failure =
+                        new java.util.concurrent.atomic.AtomicReference<>();
+                Thread newPlaybackThread = new Thread(() -> {
+                    try {
+                        newControl.onPrepared(androidx.media3.exoplayer.analytics.PlayerId.UNSET);
+                        newControl.onReleased(androidx.media3.exoplayer.analytics.PlayerId.UNSET);
+                    } catch (Throwable error) { failure.set(error); }
+                });
+                newPlaybackThread.start();
+                newPlaybackThread.join(5000);
+                assertFalse(newPlaybackThread.isAlive());
+                assertNull(failure.get());
+                assertEquals(1, h.audible());
+            } finally { oldControl.onReleased(oldId); }
+        }
+    }
+
     @Test public void refreshedSourceAndLifecycleReturnKeepPositionAndManualPause() {
+
         try(Harness h=new Harness()) {
             h.select(1);h.prepare(1);h.attach(1);h.engine(1).position=12345L;
             h.owner.setUserPaused(id(1),true);h.owner.invalidateSource(id(1));h.prepare(1);

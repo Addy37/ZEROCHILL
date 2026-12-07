@@ -42,6 +42,8 @@ public class BunkrGalleryResolutionLifecycleTest {
     private static final String PAGE = "https://bunkr.cr/f/blocked-video";
     private static final String SECOND_PAGE = "https://bunkr.cr/f/second-fixture";
     private static final String MAINTENANCE_PAGE = "https://bunkr.cr/f/maintenance-fixture";
+    private static final String PLAYABLE_PAGE = "https://bunkr.cr/f/playable-fixture";
+    private static final String PLAYABLE_VIDEO = "https://legacy.cdn.cr/movie.mp4";
 
     @Implements(value = Jsoup.class, isInAndroidSdk = false)
     public static class BlockedBunkrPage {
@@ -70,6 +72,9 @@ public class BunkrGalleryResolutionLifecycleTest {
                             } catch (InterruptedException error) {
                                 Thread.currentThread().interrupt();
                                 throw new IOException(error);
+                            }
+                            if (PLAYABLE_PAGE.equals(url)) {
+                                return Jsoup.parse("<h1>Movie</h1><video src='" + PLAYABLE_VIDEO + "'></video>", url);
                             }
                             throw new IOException("fixture resolution failed");
                         }
@@ -152,6 +157,43 @@ public class BunkrGalleryResolutionLifecycleTest {
             BlockedBunkrPage.release.countDown();
             controller.destroy();
             BlockedBunkrPage.secondRelease.countDown();
+            worker.shutdownNow();
+        }
+    }
+
+    @Test public void resolutionFinishingWhilePausedWaitsToCreatePlayer() throws Exception {
+        BlockedBunkrPage.entered = new CountDownLatch(1);
+        BlockedBunkrPage.release = new CountDownLatch(1);
+        NativeContentItem item = video(PLAYABLE_PAGE);
+        String session = BunkrGallerySessionStore.create("Gallery", "");
+        BunkrGallerySessionStore.replace(session, Collections.singletonList(item), 1, true);
+        Intent intent = new Intent(RuntimeEnvironment.getApplication(), BunkrGalleryActivity.class)
+                .putExtra(BunkrGalleryActivity.EXTRA_SESSION_ID, session);
+        ExecutorService worker = Executors.newSingleThreadExecutor();
+        try (ActivityController<BunkrGalleryActivity> controller =
+                     Robolectric.buildActivity(BunkrGalleryActivity.class, intent).create().start().resume()) {
+            BunkrGalleryActivity activity = controller.get();
+            ReflectionHelpers.setField(activity, "mediaIo", worker);
+            ReflectionHelpers.callInstanceMethod(activity, "playVideo",
+                    ReflectionHelpers.ClassParameter.from(int.class, 0),
+                    ReflectionHelpers.ClassParameter.from(NativeContentItem.class, item));
+            try {
+                assertTrue("resolver should start", BlockedBunkrPage.entered.await(2, TimeUnit.SECONDS));
+                controller.pause();
+            } finally {
+                BlockedBunkrPage.release.countDown();
+            }
+            worker.submit(() -> {}).get(3, TimeUnit.SECONDS);
+            shadowOf(Looper.getMainLooper()).idle();
+
+            assertEquals(PLAYABLE_VIDEO, BunkrGallerySessionStore.snapshot(session).resolvedUrls.get(item.url));
+            assertNull("paused gallery must not allocate a player", ReflectionHelpers.getField(activity, "player"));
+
+            controller.resume();
+            androidx.media3.exoplayer.ExoPlayer player = ReflectionHelpers.getField(activity, "player");
+            assertNotNull(player);
+            assertTrue(player.getPlayWhenReady());
+        } finally {
             worker.shutdownNow();
         }
     }

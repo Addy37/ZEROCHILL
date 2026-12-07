@@ -11,10 +11,7 @@ final class ShitTokFeedSources {
         String source = rawSource.toLowerCase(Locale.US);
         switch (tab) {
             case CHAOS:
-                return source.contains("crazyshit") || source.equals("kaotic")
-                        || source.endsWith("kaotic.com")
-                        || source.equals("efukt") || source.contains("efukt.")
-                        || source.equals("shit-show");
+                return ChaosMix.provider(source) != null;
             case LADIES:
                 return creatorSource(source) || source.equals("baddiehub")
                         || source.equals("shit-show") || eromeSource(source);

@@ -46,19 +46,43 @@ public class ShitTokSwipeStartTest {
     }
 
     @Test public void smallTapMovementDoesNotStartPaging() {
-        Harness h = new Harness();
-        // Confirmed taps require a current visible feed; source requests stay disabled.
-        ReflectionHelpers.setField(h.feed, "closed", false);
-        ReflectionHelpers.setField(h.feed, "active", true);
-        ReflectionHelpers.setField(h.feed, "hostResumed", true);
-        h.event(0, 0, MotionEvent.ACTION_DOWN, 400, 700);
-        h.event(0, 16, MotionEvent.ACTION_MOVE, 400, 700 - h.slop / 2f);
-        h.event(0, 40, MotionEvent.ACTION_UP, 400, 700 - h.slop / 2f);
-        shadowOf(android.os.Looper.getMainLooper()).idleFor(
-                java.time.Duration.ofMillis(android.view.ViewConfiguration.getDoubleTapTimeout() + 1L));
-        assertEquals(-1, h.dragAt);
-        assertEquals(1, h.clicks);
-        h.finish();
+        // Use the same fully attached, decoder-free playback fixture as the
+        // interaction UI tests. The closed trace harness intentionally has no
+        // live playback owner, and its first traversal can cancel pending taps.
+        try (ShitTokAudioOwnershipTest.Fixture f = new ShitTokAudioOwnershipTest.Fixture()) {
+            ReflectionHelpers.callInstanceMethod(f.feed, "playSelected");
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50));
+            ViewPager2 pager = ReflectionHelpers.getField(f.feed, "pager");
+            View player = ReflectionHelpers.getField(f.selected, "playerView");
+            View.OnClickListener originalClick = shadowOf(player).getOnClickListener();
+            int[] clicks = {0};
+            int[] drags = {0};
+            player.setOnClickListener(v -> {
+                clicks[0]++;
+                originalClick.onClick(v);
+            });
+            pager.registerOnPageChangeCallback(new ViewPager2.OnPageChangeCallback() {
+                @Override public void onPageScrollStateChanged(int state) {
+                    if (state == ViewPager2.SCROLL_STATE_DRAGGING) drags[0]++;
+                }
+            });
+            float x = 400, y = 500;
+            float movement = ViewConfiguration.get(f.host.get()).getScaledTouchSlop() / 2f;
+            long down = SystemClock.uptimeMillis();
+            int[] actions = {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP};
+            for (int action : actions) {
+                MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(),
+                        action, x, action == MotionEvent.ACTION_DOWN ? y : y - movement, 0);
+                try { f.feed.dispatchTouchEvent(event); } finally { event.recycle(); }
+                shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(20));
+            }
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(
+                    java.time.Duration.ofMillis(ViewConfiguration.getDoubleTapTimeout() + 100L));
+            assertEquals("Small motion must not start paging", 0, drags[0]);
+            assertEquals("Confirmed tap must click exactly once", 1, clicks[0]);
+            assertTrue(pager.isUserInputEnabled());
+            assertEquals(0, pager.getCurrentItem());
+        }
     }
 
     @Test public void twoFingerTouchDoesNotEnterClearDisplayOrDisablePager() {
@@ -81,39 +105,29 @@ public class ShitTokSwipeStartTest {
         h.finish();
     }
 
-    @Test public void secondFingerCancelsCreatorSwipeAndReleasesPager() {
+    @Test public void secondFingerAtUnavailableCategoryDirectionLeavesPagerEnabled() {
         Harness h = new Harness();
-        ReflectionHelpers.setField(h.holder, "item", new NativeContentItem(
-                NativeContentItem.KIND_MEDIA, "Fixture creator", "https://example.invalid/creator",
-                "", "", "", "", "OnlyHaven", "OnlyHaven"));
-        ReflectionHelpers.callInstanceMethod(h.holder, "bindCreatorChrome",
-                org.robolectric.util.ReflectionHelpers.ClassParameter.from(NativeContentItem.class,
-                        ReflectionHelpers.<NativeContentItem>getField(h.holder, "item")));
+        h.enableCreatorDrag();
         h.directPlayer = true;
-        h.event(0, 0, MotionEvent.ACTION_DOWN, 400, 700);
-        h.event(0, 16, MotionEvent.ACTION_MOVE, 300, 699);
-        assertTrue(ReflectionHelpers.<Boolean>getField(h.holder, "creatorSwipeTracking"));
-        assertFalse(h.pager.isUserInputEnabled());
+        h.event(0, 0, MotionEvent.ACTION_DOWN, 650, 700);
+        h.event(0, 16, MotionEvent.ACTION_MOVE, 550, 699);
+        assertFalse(ReflectionHelpers.<Boolean>getField(h.holder, "creatorSwipeTracking"));
+        assertTrue(h.pager.isUserInputEnabled());
         h.pointers(0, 24, MotionEvent.ACTION_POINTER_DOWN | (1 << 8), 699, 900);
         assertFalse(ReflectionHelpers.<Boolean>getField(h.holder, "creatorSwipeTracking"));
         assertTrue(h.pager.isUserInputEnabled());
         h.finish();
     }
 
-    @Test public void horizontalCreatorSwipeStillOwnsAndReleasesInput() {
+    @Test public void unavailableCategoryDirectionDoesNotTakePagerOwnership() {
         Harness h = new Harness();
-        ReflectionHelpers.setField(h.holder, "item", new NativeContentItem(
-                NativeContentItem.KIND_MEDIA, "Fixture creator", "https://example.invalid/creator",
-                "", "", "", "", "OnlyHaven", "OnlyHaven"));
-        ReflectionHelpers.callInstanceMethod(h.holder, "bindCreatorChrome",
-                org.robolectric.util.ReflectionHelpers.ClassParameter.from(NativeContentItem.class,
-                        ReflectionHelpers.<NativeContentItem>getField(h.holder, "item")));
-        h.event(0, 0, MotionEvent.ACTION_DOWN, 400, 700);
-        h.event(0, 16, MotionEvent.ACTION_MOVE, 300, 699);
-        assertTrue(ReflectionHelpers.<Boolean>getField(h.holder, "creatorSwipeTracking"));
-        assertFalse(h.pager.isUserInputEnabled());
+        h.enableCreatorDrag();
+        h.event(0, 0, MotionEvent.ACTION_DOWN, 650, 700);
+        h.event(0, 16, MotionEvent.ACTION_MOVE, 550, 699);
+        assertFalse(ReflectionHelpers.<Boolean>getField(h.holder, "creatorSwipeTracking"));
+        assertTrue(h.pager.isUserInputEnabled());
         assertEquals(-1, h.dragAt);
-        h.event(0, 32, MotionEvent.ACTION_CANCEL, 300, 699);
+        h.event(0, 32, MotionEvent.ACTION_CANCEL, 550, 699);
         assertTrue(h.pager.isUserInputEnabled());
         assertFalse(ReflectionHelpers.<Boolean>getField(h.holder, "creatorSwipeTracking"));
         assertEquals(0, h.clicks);
@@ -200,6 +214,16 @@ public class ShitTokSwipeStartTest {
             event(down, down + pagingSlop * 16 + 8, MotionEvent.ACTION_UP,
                     400, 700 - pagingSlop * 4);
             assertTrue("Gesture must restore input", pager.isUserInputEnabled());
+        }
+
+        void enableCreatorDrag() {
+            ShitTokCategoryStrip.Tab.select(activity, ShitTokCategoryStrip.Tab.CHAOS);
+            ReflectionHelpers.setField(feed, "closed", false);
+            ReflectionHelpers.setField(feed, "active", true);
+            ReflectionHelpers.setField(feed, "hostResumed", true);
+            ReflectionHelpers.setField(holder, "creatorIdentity", new NativeContentItem(
+                    NativeContentItem.KIND_CREATOR, "Fixture creator", "https://example.invalid/creator",
+                    "", "", "", ""));
         }
 
         void event(long down, long at, int action, float x, float y) {

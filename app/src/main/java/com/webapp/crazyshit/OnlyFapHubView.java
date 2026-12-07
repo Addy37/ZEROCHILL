@@ -229,15 +229,16 @@ final class OnlyFapHubView extends FrameLayout {
 
     interface CategoryHeroSource {
         OnlyHavenRepository.CategoryPage category(ContentPreference mode, int limit, int offset) throws IOException;
-        List<NativeContentItem> media(OnlyHavenRepository.Creator creator, int page, int limit) throws IOException;
+        OnlyHavenRepository.MediaPage media(OnlyHavenRepository.Creator creator, int page, int limit) throws IOException;
     }
     private CategoryHeroSource categoryHeroSource = new CategoryHeroSource() {
         private final OnlyHavenRepository repository = new OnlyHavenRepository();
         public OnlyHavenRepository.CategoryPage category(ContentPreference mode, int limit, int offset) throws IOException {
             return repository.fetchCategoryPage(getContext().getApplicationContext(), mode, limit, offset);
         }
-        public List<NativeContentItem> media(OnlyHavenRepository.Creator creator, int page, int limit) throws IOException {
-            return repository.fetchCreatorMedia(getContext().getApplicationContext(), creator, page, limit);
+        public OnlyHavenRepository.MediaPage media(OnlyHavenRepository.Creator creator, int page, int limit)
+                throws IOException {
+            return repository.fetchCreatorMediaPage(getContext().getApplicationContext(), creator, page, limit);
         }
     };
     private int heroCategoryOffset = HERO_CATEGORY_FIRST_OFFSET;
@@ -1631,20 +1632,20 @@ final class OnlyFapHubView extends FrameLayout {
                     if (best != null) {
                         for (int page = 1; page <= 2 && portraitArtwork.isEmpty()
                                 && active && !closed && generation == heroGeneration; page++) {
-                            List<NativeContentItem> media = mode == ContentPreference.ALL
-                                    ? repository.fetchCreatorMedia(getContext().getApplicationContext(),
+                            OnlyHavenRepository.MediaPage media = mode == ContentPreference.ALL
+                                    ? repository.fetchCreatorMediaPage(getContext().getApplicationContext(),
                                             best, page, HERO_ONLYHAVEN_MEDIA_SAMPLE)
                                     : categoryHeroSource.media(best, page, HERO_ONLYHAVEN_MEDIA_SAMPLE);
-                            OnlyFapHeroPolicy.addVideoPosters(videoPosters, media, best.url);
+                            OnlyFapHeroPolicy.addVideoPosters(videoPosters, media.items, best.url);
                             ArrayList<OnlyFapHeroPolicy.Artwork> candidates = new ArrayList<>();
                             OnlyFapHeroPolicy.addDirectImages(candidates,
                                     OnlyFapHeroPolicy.originalResolutionCandidates(
-                                            media, HERO_ORIGINAL_CHECKS_PER_PAGE), best.url);
+                                            media.items, HERO_ORIGINAL_CHECKS_PER_PAGE), best.url);
                             for (OnlyFapHeroPolicy.Artwork choice : candidates) {
                                 if (!active || closed || generation != heroGeneration || !portraitArtwork.isEmpty()) break;
                                 qualifyPortraitArtwork(generation, creator, portraitArtwork, choice, trace);
                             }
-                            if (media.isEmpty()) break;
+                            if (!media.hasNext) break;
                         }
                     }
                 } catch (IOException ignored) { }
@@ -1751,7 +1752,10 @@ final class OnlyFapHubView extends FrameLayout {
                 });
             }
             return true;
-        } catch (Exception failure) { trace.mark("qualification_failed"); return false; }
+        } catch (Exception failure) {
+            trace.mark("qualification_failed", OnlyFapHeroTrace.qualificationFailure(failure));
+            return false;
+        }
         finally { if (!handedOff) releaseQualification(target); }
     }
 

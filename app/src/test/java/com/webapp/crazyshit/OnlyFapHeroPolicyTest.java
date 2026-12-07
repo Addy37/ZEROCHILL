@@ -13,6 +13,16 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class OnlyFapHeroPolicyTest {
+    @Test public void qualificationDiagnosticsDistinguishExpectedRejectionFromLoadFailure() {
+        assertEquals("dimensions", OnlyFapHeroTrace.qualificationFailure(
+                new java.util.concurrent.ExecutionException(new OnlyFapHeroCrop.RejectedDimensions())));
+        assertEquals("dimensions", OnlyFapHeroTrace.qualificationFailure(
+                new com.bumptech.glide.load.engine.GlideException("fixture",
+                        new OnlyFapHeroCrop.RejectedDimensions())));
+        assertEquals("io", OnlyFapHeroTrace.qualificationFailure(new java.io.IOException("private fixture")));
+        assertEquals("cancelled", OnlyFapHeroTrace.qualificationFailure(new InterruptedException()));
+    }
+
     @Test public void newCreatorsLeadAndVisibleOrFavoriteCreatorsNeverEnterHero() {
         NativeContentItem newOne = creator("New One");
         NativeContentItem newTwo = creator("New Two");

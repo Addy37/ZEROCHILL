@@ -23,6 +23,8 @@ final class CreatorUpdateIdentity {
     }
 
     static String key(String source, NativeContentItem item) {
+        if ("onlyhaven".equals(source)) return "onlyhaven:" + OnlyHavenMedia.identity(
+                item.url, OnlyHavenMedia.currentConfig());
         String post = fapelloPost(item.url);
         if (post.isEmpty() && "fapello".equals(source)) post = fapelloPost(item.imageUrl);
         if (!post.isEmpty()) return "fapello:post:" + post;

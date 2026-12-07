@@ -25,6 +25,7 @@ public final class GalleryIndexWorker extends Worker {
     private static final Object LOCK = new Object();
     // Claim before starting work; a persisted Cancelling record without a live claim is safe to finalize.
     private static final LinkedHashMap<String, Integer> LIVE_TOKENS = new LinkedHashMap<>();
+    private static final java.util.Set<String> FOLLOWING_PAGES = new java.util.HashSet<>();
     private static final java.util.Set<String> PAUSING_TOKENS = new java.util.HashSet<>();
     private static volatile int runningWorkers;
     private static volatile long pauseGeneration;
@@ -151,7 +152,10 @@ public final class GalleryIndexWorker extends Worker {
     }
 
     private static JSONObject read(Context context, String key) {
-        try { return new JSONObject(prefs(context).getString(key, "")); }
+        try {
+            String value = prefs(context).getString(key, "");
+            return value == null || value.isEmpty() ? null : new JSONObject(value);
+        }
         catch (Exception ignored) { return null; }
     }
 
@@ -406,6 +410,10 @@ public final class GalleryIndexWorker extends Worker {
         if (!storage.isEmpty() && SmartCacheStorage.stillBlocked(context, storage, task.optLong("limitAtBlock"),
                 task.optLong("usedAtBlock"), task.optLong("freeAtBlock"))) return storage;
         if (task.optLong("yieldUntil") > now) return task.optString("detail");
+        synchronized (LOCK) {
+            if (needsSourcePages(task) && FOLLOWING_PAGES.contains(task.optString("key")))
+                return "Gallery browsing in progress";
+        }
         return "";
     }
 
@@ -415,6 +423,58 @@ public final class GalleryIndexWorker extends Worker {
 
     static void restoredProgress(Context context, String key, String session, int committedItems) {
         setSharedProgress(context, key, session, committedItems, true);
+    }
+
+    // Called by the snapshot IO worker after repairing a restored inventory.
+    static void repairRestoredInventory(Context context, String key, String session) {
+        for (int attempt = 0; attempt < 3; attempt++) {
+            BunkrGallerySessionStore.Snapshot snapshot;
+            String revision;
+            synchronized (LOCK) {
+                JSONObject task = read(context, key);
+                if (task == null || !session.equals(task.optString("session"))) return;
+                snapshot = BunkrGallerySessionStore.committedSnapshot(session);
+                if (snapshot == null) return;
+                revision = task.toString();
+            }
+            // A removed row might never have had a preview. Count surviving files,
+            // not the number of removed records, without holding the queue lock.
+            int total = 0, ready = 0;
+            for (NativeContentItem item : snapshot.items) {
+                if (!PreparedGalleryThumbnails.eligible(item)) continue;
+                total++;
+                if (PreparedGalleryThumbnails.cached(context, item) != null) ready++;
+            }
+            synchronized (LOCK) {
+                JSONObject task = read(context, key);
+                if (task == null || !session.equals(task.optString("session"))) return;
+                if (!revision.equals(task.toString())) continue;
+                synchronized (BunkrGallerySessionStore.class) {
+                    BunkrGallerySessionStore.Snapshot latest = BunkrGallerySessionStore.committedSnapshot(session);
+                    if (latest == null) return;
+                    if (latest.currentPage != snapshot.currentPage || !latest.items.equals(snapshot.items)) continue;
+                    try {
+                        task.put("items", snapshot.items.size()).put("ready", ready).put("total", total)
+                                .put("thumbnailOffset", 0);
+                        if (task.optBoolean("thumbnailsComplete") && (total == 0 || ready != total))
+                            task.put("thumbnailsComplete", false);
+                        prefs(context).edit().putString(key, task.toString()).apply();
+                    } catch (org.json.JSONException ignored) { }
+                }
+                if (active(task)) notifyProgress(context, task);
+                return;
+            }
+        }
+        // Foreground changes can exhaust the recount attempts. The previous
+        // cursor still refers to the unrepaired order, so rescan previews from zero.
+        synchronized (LOCK) {
+            JSONObject task = read(context, key);
+            if (task == null || !session.equals(task.optString("session"))) return;
+            try {
+                task.put("thumbnailOffset", 0).put("thumbnailsComplete", false);
+                prefs(context).edit().putString(key, task.toString()).apply();
+            } catch (org.json.JSONException ignored) { }
+        }
     }
 
     private static void setSharedProgress(Context context, String key, String session,
@@ -505,6 +565,31 @@ public final class GalleryIndexWorker extends Worker {
 
     static boolean running(JSONObject task) {
         return SmartCacheNotificationState.running(task.optString("status")) && claimed(task);
+    }
+
+    private static boolean needsSourcePages(JSONObject task) {
+        return task.optBoolean("refreshPending")
+                || !task.optBoolean("paginationFinished", PREPARING.equals(task.optString("status")));
+    }
+
+    static boolean acquiringPages(JSONObject task) {
+        return active(task) && needsSourcePages(task) && claimed(task);
+    }
+
+    static boolean tryFollowingPage(Context context, String key) {
+        synchronized (LOCK) {
+            return !acquiringPages(read(context, key)) && FOLLOWING_PAGES.add(key);
+        }
+    }
+
+    static void releaseFollowingPage(Context context, String key) {
+        boolean waiting;
+        synchronized (LOCK) {
+            FOLLOWING_PAGES.remove(key);
+            JSONObject task = read(context, key);
+            waiting = active(task) && needsSourcePages(task) && !claimed(task);
+        }
+        if (waiting) GalleryIndexScheduler.kick(context);
     }
 
     static void reconcileNotifications(Context context) {
@@ -703,6 +788,19 @@ public final class GalleryIndexWorker extends Worker {
                     snapshot = BunkrGallerySessionStore.createMissingCreator(session, task.optString("title"),
                             BunkrRepository.searchUrl(task.optString("query")), key);
                 }
+            }
+            Future<?> repair = BunkrGallerySessionStore.restoredInventoryRepair(session);
+            if (repair != null) {
+                // Repaired rows invalidate the saved offset. Join the IO recount
+                // before the preview worker can copy that checkpoint into its batch.
+                try {
+                    repair.get(5, TimeUnit.SECONDS);
+                } catch (java.util.concurrent.TimeoutException pending) {
+                    return waitForPolicy(app, key, token, snapshot.items.size(), "Gallery inventory repair in progress");
+                }
+                task = read(app, key);
+                if (!active(task) || !token.equals(task.optString("token"))) return Result.success();
+                snapshot = BunkrGallerySessionStore.committedSnapshot(session);
             }
             if (!key.equals(snapshot.creatorQuery)) {
                 update(app, key, token, FAILED, 0, "Gallery identity changed; reopen to retry");

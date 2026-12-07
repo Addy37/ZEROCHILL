@@ -8,6 +8,9 @@ import java.security.MessageDigest;
 
 /** Validate the decoded source aspect before the existing pooled center-crop transform. */
 final class OnlyFapHeroCrop extends BitmapTransformation {
+    static final class RejectedDimensions extends IllegalArgumentException {
+        RejectedDimensions() { super("Hero original does not meet portrait/resolution requirements"); }
+    }
     private static final byte[] ID = "ZeroChill.QualifiedHeroCenterCrop.3".getBytes(CHARSET);
     // Glide's normal decoder may upscale a thumbnail before transform(). Keep the
     // decoded source at/below native resolution so quality validation sees real pixels.
@@ -24,7 +27,7 @@ final class OnlyFapHeroCrop extends BitmapTransformation {
         if (!OnlyFapHeroPolicy.isGoodPortraitDimensions(source.getWidth(), source.getHeight())
                 || source.getWidth() < Math.min(width, 720)
                 || source.getHeight() < Math.min(height, 1080))
-            throw new IllegalArgumentException("Hero original does not meet portrait/resolution requirements");
+            throw new RejectedDimensions();
         return TransformationUtils.centerCrop(pool, source, width, height);
     }
     @Override public boolean equals(Object other) { return other instanceof OnlyFapHeroCrop; }

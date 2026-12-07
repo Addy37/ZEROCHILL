@@ -1,0 +1,184 @@
+name: ZEROCHILL 8.0.0 beta candidate
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: zerochill-8-beta-candidate-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  signed-beta:
+    if: >-
+      github.repository == 'Addy37/ZEROCHILL' &&
+      ((github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.head_ref == 'fix/8-playback-failure-diagnostics') ||
+       (github.event_name == 'workflow_dispatch' &&
+        github.ref == 'refs/heads/fix/8-playback-failure-diagnostics'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      APP_VERSION_NAME: '8.0.0-beta.14'
+      APP_VERSION_CODE: '7999015'
+      PREVIOUS_VERSION: '7.7.2'
+      PREVIOUS_CODE: '7007902'
+      ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref || github.ref_name }}
+      ZEROCHILL_V7_TRAFFIC: 'true'
+      SHITTOK_POOL_DIAGNOSTICS: 'true'
+      SUPABASE_URL: https://aavjpykssueavbseqdlf.supabase.co
+      SUPABASE_PUBLISHABLE_KEY: sb_publishable_oSQALszxzeeHxDwEeclucA_5dGEpOLs
+      FEEDBACK_ANON_KEY: sb_publishable_oSQALszxzeeHxDwEeclucA_5dGEpOLs
+      FEEDBACK_ENDPOINT: https://aavjpykssueavbseqdlf.supabase.co/functions/v1/dynamic-api
+      SOURCE_CONFIG_ENDPOINT: https://aavjpykssueavbseqdlf.supabase.co/functions/v1/app-config
+      ANALYTICS_ENDPOINT: ''
+      ANALYTICS_V2_ENDPOINT: ''
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.ZEROCHILL_SOURCE_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify source includes current main
+        run: bash tools/verify-android-build-lineage.sh "$RUNNER_TEMP/BUILD_LINEAGE.txt"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            21
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Install Android build tools
+        run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.11.1'
+          cache-provider: basic
+      - name: Validate proposed stable release metadata
+        run: python3 tools/verify_release_7_5_notes.py 8.0.0 8000000
+      - name: Run Beta 14 focused regressions
+        run: >-
+          gradle --no-daemon --console=plain --max-workers=3 :app:testDebugUnitTest
+          --tests 'com.webapp.crazyshit.BunkrGalleryResolutionLifecycleTest'
+          --tests 'com.webapp.crazyshit.GalleryViewerLifecycleTest'
+          --tests 'com.webapp.crazyshit.CreatorGalleryPreloadPriorityTest'
+          --tests 'com.webapp.crazyshit.CreatorGalleryResolvedSessionTest'
+          --tests 'com.webapp.crazyshit.CreatorMergedGalleryHotPathTest'
+          --tests 'com.webapp.crazyshit.GallerySnapshotTest'
+          --tests 'com.webapp.crazyshit.OnlyHavenContentIntegrityTest'
+          --tests 'com.webapp.crazyshit.WhatsNewTest'
+          --tests 'com.webapp.crazyshit.ReleaseVersionOrderTest'
+      - name: Restore existing production signing identity
+        env:
+          SIGNING_BUNDLE: ${{ secrets.ANDROID_SIGNING_BUNDLE }}
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, pathlib
+          raw = os.environ.get('SIGNING_BUNDLE', '')
+          if not raw:
+              raise SystemExit('Missing existing ANDROID_SIGNING_BUNDLE')
+          data = json.loads(raw.replace('\r', '').replace('\n', ''))
+          for key in ('keystore_base64', 'store_password', 'key_alias', 'key_password'):
+              if not data.get(key):
+                  raise SystemExit('Missing signing item: ' + key)
+          for key in ('store_password', 'key_alias', 'key_password'):
+              print('::add-mask::' + data[key])
+          path = pathlib.Path(os.environ['RUNNER_TEMP']) / 'zerochill-8-beta.jks'
+          path.write_bytes(base64.b64decode(data['keystore_base64']))
+          path.chmod(0o600)
+          with open(os.environ['GITHUB_ENV'], 'a') as output:
+              for key, value in {
+                  'ANDROID_KEYSTORE_PATH': str(path),
+                  'ANDROID_KEYSTORE_PASSWORD': data['store_password'],
+                  'ANDROID_KEY_ALIAS': data['key_alias'],
+                  'ANDROID_KEY_PASSWORD': data['key_password'],
+              }.items():
+                  output.write(key + '=' + value + '\n')
+          PY
+      - name: Assemble the signed beta
+        run: gradle --no-daemon --console=plain --max-workers=3 :app:assembleRelease
+      - name: Verify the APK against the published package and signer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash tools/verify-android-build-lineage.sh "$RUNNER_TEMP/BUILD_LINEAGE.txt"
+          gh release download "v$PREVIOUS_VERSION" --pattern ZeroChill.apk --dir "$RUNNER_TEMP/previous"
+          mkdir -p candidate
+          safe_ref="${ZEROCHILL_SOURCE_BRANCH//\//-}"
+          apk="candidate/ZeroChill-${APP_VERSION_NAME}-${safe_ref}-${ZEROCHILL_SOURCE_SHA:0:8}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          python3 tools/verify_release_candidate.py \
+            --apk "$apk" --previous "$RUNNER_TEMP/previous/ZeroChill.apk" \
+            --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
+            --source-sha "$ZEROCHILL_SOURCE_SHA" --source-branch "$ZEROCHILL_SOURCE_BRANCH" \
+            --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" \
+            --previous-version "$PREVIOUS_VERSION" --previous-code "$PREVIOUS_CODE" --output candidate/VALIDATION.json
+          cp "$RUNNER_TEMP/BUILD_LINEAGE.txt" candidate/
+          (cd candidate && sha256sum *.apk > SHA256SUMS.txt)
+          printf 'CANDIDATE_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$apk" >> "$GITHUB_ENV"
+      - name: Remove runner-only signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/zerochill-8-beta.jks"
+      - name: Enable Android emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Provision and check the emulator system image
+        run: |
+          set -euo pipefail
+          image="system-images;android-35;google_apis;x86_64"
+          path="$ANDROID_HOME/system-images/android-35/google_apis/x86_64"
+          for attempt in 1 2 3; do
+            if sdkmanager --install "$image" && test -s "$path/system.img" && test -s "$path/package.xml"; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 5))"; fi
+          done
+          exit 1
+      - name: Fetch and verify the exact signed Beta 13 upgrade baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/beta13.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15990960724/zip" > "$archive"
+          printf '%s  %s\n' b716e3aca461fd68e76d505af54610be2d7667d188b7d7e5e9d418014e3366c2 "$archive" | sha256sum -c -
+          unzip -q "$archive" -d previous-beta
+          grep -Fx 'BUILD_SHA=301fb5387e3bdef51aa67835bcd87be5da6cd94f' previous-beta/BUILD_LINEAGE.txt
+          mapfile -t apks < <(find previous-beta -maxdepth 1 -type f -name '*.apk')
+          test "${#apks[@]}" -eq 1
+          (cd previous-beta && sha256sum -c SHA256SUMS.txt)
+          printf 'BETA_13_APK=%s/%s\n' "$GITHUB_WORKSPACE" "${apks[0]}" >> "$GITHUB_ENV"
+      - name: Check installation over published stable and signed Beta 13
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swangle -noaudio -no-boot-anim -no-snapshot
+          script: |
+            python3 tools/verify_release_upgrade.py --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$PREVIOUS_CODE" --disable-emulator-launcher --smart-cache-fixture --output candidate/upgrade/stable
+            adb uninstall com.addy37.crazyshitunofficial
+            python3 tools/verify_release_upgrade.py --previous "$BETA_13_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code 7999014 --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/beta13
+      - name: Upload verified signed APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZeroChill-${{ env.APP_VERSION_NAME }}-signed-${{ env.ZEROCHILL_SOURCE_SHA }}
+          path: candidate/
+          if-no-files-found: error
+          retention-days: 14

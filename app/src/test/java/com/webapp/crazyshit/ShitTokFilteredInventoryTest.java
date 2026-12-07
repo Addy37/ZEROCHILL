@@ -179,6 +179,32 @@ public class ShitTokFilteredInventoryTest {
         assertTrue(inv.summary().contains("offset=12"));
     }
 
+    @Test public void filteredOnlyHavenPageContinuesAndPopulatedTerminalPageStops() {
+        AtomicLong clock = new AtomicLong();
+        List<Integer> requestedPages = new ArrayList<>();
+        Fake backend = new Fake() {
+            @Override public OnlyHavenRepository.CategoryPage creators(ContentPreference mode, int offset) {
+                return new OnlyHavenRepository.CategoryPage(Collections.singletonList(creator("verified")), false);
+            }
+            @Override public boolean available(int source) { return source == ShitTokFilteredInventory.HAVEN; }
+            @Override public OnlyHavenRepository.MediaPage onlyHavenMedia(ShitTokFilteredInventory.Cursor cursor) {
+                requestedPages.add(cursor.page);
+                if (cursor.page == 1) return new OnlyHavenRepository.MediaPage(Collections.emptyList(), true);
+                return new OnlyHavenRepository.MediaPage(Arrays.asList(
+                        clip(cursor.creator.name, ShitTokFilteredInventory.HAVEN, 2),
+                        clip(cursor.creator.name, ShitTokFilteredInventory.HAVEN, 3)), false);
+            }
+        };
+        ShitTokFilteredInventory inventory = new ShitTokFilteredInventory(new Direct(), clock::get, backend);
+        inventory.request(ContentPreference.MEN, true, () -> {});
+        assertTrue(inventory.take(ContentPreference.MEN).isEmpty());
+        clock.set(15_000L);
+        inventory.request(ContentPreference.MEN, true, () -> {});
+        assertEquals(2, inventory.take(ContentPreference.MEN).size());
+        inventory.request(ContentPreference.MEN, true, () -> {});
+        assertEquals(Arrays.asList(1, 2), requestedPages);
+    }
+
     @Test public void uninterruptibleOldCategoryCannotPublishIntoNewCategory() throws Exception {
         ExecutorService io = Executors.newFixedThreadPool(3);
         CountDownLatch started = new CountDownLatch(1), release = new CountDownLatch(1), finished = new CountDownLatch(1);

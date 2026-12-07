@@ -16,6 +16,11 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import org.robolectric.util.ReflectionHelpers;
 
 import static org.junit.Assert.*;
 
@@ -129,5 +134,33 @@ public class CreatorMergedGalleryHotPathTest {
                 mergedSession,
                 CreatorGalleryPreloader.sessionId(context, spec.sessionKey)
         );
+    }
+
+    @Test
+    public void warmingEvictedGalleryRestoresItWithoutKeepingACompletedPreloadEntry() throws Exception {
+        CreatorGallerySpec spec = CreatorGallerySpec.from(creator("Anna", "https://fapello.com/anna/"));
+        String id = BunkrGallerySessionStore.createCreator("Anna", "", spec.sessionKey);
+        NativeContentItem photo = new NativeContentItem(NativeContentItem.KIND_IMAGE, "Photo",
+                "https://fapello.com/anna/1/", "", "", "", "", "");
+        BunkrGallerySessionStore.recordCreatorBatch(context, id, java.util.Collections.singletonList(photo),
+                true, new JSONObject().put("query", spec.query));
+        ExecutorService snapshotIo = ReflectionHelpers.getStaticField(BunkrGallerySessionStore.class, "SNAPSHOT_IO");
+        ExecutorService diskIo = ReflectionHelpers.getStaticField(ScreenSnapshotStore.class, "IO");
+        snapshotIo.submit(() -> {}).get(5, TimeUnit.SECONDS);
+        diskIo.submit(() -> {}).get(5, TimeUnit.SECONDS);
+        for (int i = 0; i < 8; i++) BunkrGallerySessionStore.create("Other gallery", "");
+        assertNull(BunkrGallerySessionStore.snapshot(id));
+        assertEquals(id, BunkrGallerySessionStore.recentCreatorId(context, spec.sessionKey));
+
+        CreatorGalleryPreloader.warm(context, spec, CreatorGalleryPreloader.PRIORITY_NORMAL);
+        AtomicInteger reserved = ReflectionHelpers.getStaticField(CreatorGalleryPreloader.class, "RESERVED");
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (reserved.get() != 0 && System.nanoTime() < deadline) Thread.sleep(10);
+
+        assertEquals(0, reserved.get());
+        assertEquals(id, BunkrGallerySessionStore.recentCreator(spec.sessionKey));
+        assertEquals(photo.url, BunkrGallerySessionStore.snapshot(id).items.get(0).url);
+        Map<?, ?> preloadSessions = ReflectionHelpers.getStaticField(CreatorGalleryPreloader.class, "SESSIONS");
+        assertTrue(preloadSessions.isEmpty());
     }
 }

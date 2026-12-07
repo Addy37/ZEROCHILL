@@ -141,7 +141,7 @@ final class ShitTokGalleryAccess {
     private static Presentation present(Kind kind, String fallback, String action, String counts) {
         String label = counts == null || counts.isEmpty() ? fallback : counts;
         String spoken = label.equals(fallback) ? fallback : label + ". " + action;
-        return new Presentation(kind, label, spoken + ". Swipe right.");
+        return new Presentation(kind, label, spoken + ".");
     }
 
     private static boolean positive(String number) {

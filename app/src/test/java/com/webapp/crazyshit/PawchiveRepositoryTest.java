@@ -217,6 +217,42 @@ public class PawchiveRepositoryTest {
         assertFalse(PawchiveRepository.isDeliveryFor(identity, "https://n3.pawchive.pw/data/ab/cd/another.mp4"));
     }
 
+    @Test public void legacyPartialCanExistBeforeProgressWasRecorded() throws IOException {
+        android.content.Context app = org.robolectric.RuntimeEnvironment.getApplication();
+        long legacyId = -4312L;
+        java.io.File parts = new java.io.File(app.getFilesDir(), "download-parts/4312");
+        assertFalse(AcceleratedDownloadService.hasPartialDownload(app, legacyId));
+        assertTrue(parts.mkdirs());
+        java.nio.file.Files.write(new java.io.File(parts, "resource.json").toPath(), new byte[]{1});
+        assertFalse(AcceleratedDownloadService.hasPartialDownload(app, legacyId));
+        java.nio.file.Files.write(new java.io.File(parts, "part-0").toPath(), new byte[]{1});
+        assertTrue(AcceleratedDownloadService.hasPartialDownload(app, legacyId));
+    }
+
+    @Test public void downloadRetryUsesVerifiedDeliveryFromSavedItemOrLegacyRow() throws Exception {
+        String identity = "https://file.pawchive.pw/data/ab/cd/clip.mp4";
+        String delivery = "https://n3.pawchive.pw/data/ab/cd/clip.mp4";
+        String post = "https://pawchive.pw/fanbox/user/1/post/2";
+        NativeContentItem clip = new NativeContentItem(NativeContentItem.KIND_MEDIA, "Clip", identity,
+                "", "", "https://pawchive.pw/fanbox/user/1", "", "OnlyFap · Pawchive")
+                .withSourceMedia(delivery, post);
+        VideoDownloadStore.Entry modern = new VideoDownloadStore.Entry(1L, "Clip", identity, "",
+                "", "video/mp4", 0L, android.app.DownloadManager.STATUS_FAILED, 0L, -1L, "", 0, clip);
+        CrazyShitRepository.StreamInfo stream = VideoDownloadStore.resolveRetry(null, modern);
+        assertEquals(delivery, stream.mediaUrl);
+        assertEquals(post, stream.pageUrl);
+        assertEquals(PawchiveRepository.ORIGIN, stream.requestReferer);
+
+        VideoDownloadStore.Entry legacy = new VideoDownloadStore.Entry(2L, "Clip", identity, "",
+                delivery, "video/mp4", 0L, android.app.DownloadManager.STATUS_FAILED, 0L, -1L, "", 0);
+        assertEquals(delivery, VideoDownloadStore.resolveRetry(null, legacy).mediaUrl);
+
+        VideoDownloadStore.Entry wrong = new VideoDownloadStore.Entry(3L, "Clip", identity, "",
+                "https://n3.pawchive.pw/data/ab/cd/other.mp4", "video/mp4", 0L,
+                android.app.DownloadManager.STATUS_FAILED, 0L, -1L, "", 0);
+        assertNull(VideoDownloadStore.resolveRetry(null, wrong));
+    }
+
     @Test public void oldPhotoGetsAPreviewAndResolvesOnlyThroughItsExactCreator() throws Exception {
         String identity = "https://file.pawchive.pw/data/ab/cd/photo.jpg";
         NativeContentItem photo = new NativeContentItem(NativeContentItem.KIND_IMAGE, "Photo",

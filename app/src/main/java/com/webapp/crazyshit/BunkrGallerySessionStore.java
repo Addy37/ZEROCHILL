@@ -95,6 +95,7 @@ final class BunkrGallerySessionStore {
         boolean endReached;
         String cursor = "";
         boolean reconciliationDirty;
+        Future<?> restoredInventoryRepair;
         final Map<String, Integer> mediaPositions = new java.util.HashMap<>();
 
         Session(String title, String albumUrl, String creatorQuery) {
@@ -421,11 +422,52 @@ final class BunkrGallerySessionStore {
             restored.currentPage = value.optInt("page");
             restored.endReached = value.optBoolean("end");
             org.json.JSONObject cursor = value.optJSONObject("cursor");
+            boolean repaired = !restored.creatorQuery.isEmpty() && repairOnlyHaven(restored, cursor);
             restored.cursor = cursor == null ? "" : cursor.toString();
             SESSIONS.put(id, restored);
             trim(id);
+            if (repaired) {
+                android.content.Context app = context.getApplicationContext();
+                restored.restoredInventoryRepair = SNAPSHOT_IO.submit(() ->
+                        GalleryIndexWorker.repairRestoredInventory(app, restored.creatorQuery, id));
+                if (ScreenSnapshotStore.hasPrepared(context, id)) enqueueIndexCheckpoint(context, id);
+                else persist(context, id);
+            }
             return new Snapshot(restored, false);
         }
+    }
+
+    static synchronized Future<?> restoredInventoryRepair(String id) {
+        Session session = SESSIONS.get(id);
+        return session == null ? null : session.restoredInventoryRepair;
+    }
+
+    private static boolean repairOnlyHaven(Session session, org.json.JSONObject cursor) {
+        SourceConfig.OnlyHaven config = null;
+        java.util.Set<String> identities = new java.util.HashSet<>();
+        java.util.Set<String> removed = new java.util.HashSet<>();
+        for (java.util.Iterator<NativeContentItem> iterator = session.items.iterator(); iterator.hasNext();) {
+            NativeContentItem item = iterator.next();
+            if (!OnlyHavenMedia.isGalleryItem(item)) continue;
+            if (config == null) config = OnlyHavenMedia.currentConfig();
+            if (OnlyHavenMedia.isSiteAsset(item.url, config, null)
+                    || !identities.add(OnlyHavenMedia.identity(item.url, config))) {
+                removed.add(item.url);
+                iterator.remove();
+            }
+        }
+        if (removed.isEmpty()) return false;
+        session.committedCount = session.items.size();
+        org.json.JSONArray previous = cursor == null ? null : cursor.optJSONArray("media");
+        if (previous != null) {
+            org.json.JSONArray kept = new org.json.JSONArray();
+            for (int i = 0; i < previous.length(); i++) {
+                String url = previous.optString(i);
+                if (!removed.contains(url)) kept.put(url);
+            }
+            try { cursor.put("media", kept); } catch (org.json.JSONException ignored) { }
+        }
+        return true;
     }
 
     private static String creatorKey(String query) {

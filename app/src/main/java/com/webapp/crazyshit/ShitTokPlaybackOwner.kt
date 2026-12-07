@@ -27,7 +27,7 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
     private var pool: PlayerPool<ExoPlayer>? = null
     private var manager: DefaultPreloadManager? = null
     private var builder: DefaultPreloadManager.Builder? = null
-    private val control = PoolLoadControl()
+    private var control = PoolLoadControl()
     private val protection = ShitTokBufferProtection()
     @Volatile private var speculativeAllowed = true
     private var speculationNotification: Job? = null
@@ -61,6 +61,8 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
     private var parkTimeouts = 0
     private val parkLifetimeMs = 20_000L
     private var immediateNext: String? = null
+    private var standbyMedia: MediaItem? = null
+    private var standbyExpiry: Job? = null
     private var continuityReady = false
     private var permitted = false
     private var muted = false
@@ -95,6 +97,7 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
         endSpeedBoost()
         if (value) {
             clearParkedReference()
+            clearCategoryStandby()
             cancelSilentReturnPrebuffer()
             acquisition?.cancel()
             window = listOfNotNull(selected)
@@ -112,6 +115,7 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
     private val initializedAt = SystemClock.elapsedRealtime()
     private var firstPrepare = false
     private var firstFrame = false
+    private var selectedRebuffers = 0
     private var firstFrameListener: Runnable? = null
     fun setFirstFrameListener(listener: Runnable) { firstFrameListener = listener }
     private var planCount = 0
@@ -126,11 +130,15 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
     private fun start() {
         if (pool != null) return
         if (testFactory == null) {
+            // The preloader releases asynchronously on its playback looper. Keep each
+            // generation bound to its own LoadControl and allocator until teardown finishes.
+            val generationControl = control
             builder = DefaultPreloadManager.Builder(app) { rank ->
-                if (control.networkPaused || control.currentNeedsBuffer || control.starving || kotlin.math.abs(rank) <= 1)
+                if (!speculativeAllowed || generationControl.networkPaused || generationControl.currentNeedsBuffer
+                    || generationControl.starving || kotlin.math.abs(rank) <= 1)
                     DefaultPreloadManager.PreloadStatus.PRELOAD_STATUS_NOT_PRELOADED
                 else DefaultPreloadManager.PreloadStatus.specifiedRangeLoaded(0, 1_000)
-            }.setLoadControl(control)
+            }.setLoadControl(generationControl)
                 .setRenderersFactory(DefaultRenderersFactory(app).setEnableDecoderFallback(true))
             manager = builder!!.build()
         }
@@ -302,6 +310,8 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
                             updateBufferPriority()
                             if (url == selected) AppPerformance.startupItem("player_state_$state", url, "bufferedMs=${player.totalBufferedDuration}")
                             if (state == Player.STATE_READY) ShitTokPoolDiagnostics.record("ready", url)
+                            if (url == selected && state == Player.STATE_BUFFERING
+                                && leases[url]?.renderedFrame == true && player.playWhenReady) selectedRebuffers++
                             if (url == selected && state == Player.STATE_READY) {
                                 AppPerformance.startup("ready")
                                 flushWaitingSources()
@@ -506,6 +516,43 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
         if (!permitted) control.networkPaused = true
     }
 
+    /** One bounded sample range on the existing shared Media3 manager. It acquires no player. */
+    fun prepareCategoryStandby(url: String, stream: CrazyShitRepository.StreamInfo) {
+        val preloader = manager ?: return
+        if (searchCovered || !permitted || !allowsSpeculativeWork() || selectedBufferedMs() < 4_000L
+            || url in window || stream.mediaUrl.isNullOrEmpty()) return
+        val item = ShitTokMediaSources.mediaItem(url, stream)
+        if (standbyMedia == item) return
+        clearCategoryStandby()
+        val source = ShitTokMediaSources.create(app, url, stream)
+        preloader.add(source, 2)
+        standbyMedia = source.mediaItem
+        preloader.invalidate()
+        standbyExpiry = scope.launch {
+            delay(60_000L)
+            if (standbyMedia == source.mediaItem) clearCategoryStandby()
+        }
+        ShitTokPoolDiagnostics.record("categorySamplesScheduled", "decoder=false")
+    }
+
+    fun clearCategoryStandby() {
+        standbyExpiry?.cancel()
+        standbyExpiry = null
+        standbyMedia?.let { manager?.remove(it) }
+        standbyMedia = null
+    }
+
+    private fun takeCategoryStandby(url: String, stream: CrazyShitRepository.StreamInfo): MediaSource? {
+        val item = standbyMedia ?: return null
+        if (item != ShitTokMediaSources.mediaItem(url, stream)) return null
+        val source = manager?.getMediaSource(item) ?: return null
+        standbyExpiry?.cancel()
+        standbyExpiry = null
+        standbyMedia = null
+        ShitTokPoolDiagnostics.record("categorySamplesPromoted", "decoder=false")
+        return source
+    }
+
     fun source(url: String, stream: CrazyShitRepository.StreamInfo, token: Int): Boolean =
         setSource(url, stream, token, false)
 
@@ -528,7 +575,7 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
         if (url != selected) silence(lease.player) else revokeAudio()
         if (lease.stream != null) runCatching { remember(url, if (lease.player.playbackState == Player.STATE_ENDED) 0L else lease.player.currentPosition) }
         removeSource(url)
-        val mediaSource = ShitTokMediaSources.create(app, url, stream)
+        val mediaSource = takeCategoryStandby(url, stream) ?: ShitTokMediaSources.create(app, url, stream)
         sources[url] = mediaSource
         lease.stream = stream
         lease.renderedFrame = false
@@ -606,6 +653,7 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
     private fun removeSource(url: String) { sources.remove(url)?.let { manager?.remove(it.mediaItem) } }
     fun release() {
         clearParkedReference()
+        clearCategoryStandby()
         cancelSilentReturnPrebuffer()
         permission(false, muted)
         healthCheck?.cancel(); healthCheck = null
@@ -616,7 +664,11 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
         manager?.release(); manager = null; builder = null; sources.clear(); waitingSources.clear()
         window = emptyList()
         immediateNext = null
-        control.continuityId = null
+        // Media3 DefaultLoadControl binds to its playback thread while any player or
+        // preload state survives. The previous manager can still be releasing on that
+        // thread, so never give its controller/allocator to a new builder.
+        control = PoolLoadControl().apply { networkPaused = true }
+        publishProtection()
         ShitTokPoolDiagnostics.record("release", "leases=0")
     }
     fun clearSession() { release(); positions.clear(); paused.clear(); selected = null; protection.select("") }
@@ -627,7 +679,7 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
         "\n" + protection.summary(SystemClock.elapsedRealtime()) +
         " speculativeWarming=$speculativeAllowed warmingSuppressedByStarvation=${protection.isProtected()}" +
         " bandwidthEstimate=$bandwidthEstimate parked=${parkedReturnUrl != null}" +
-        " parkHits=$parkHits parkEvictions=$parkEvictions parkTimeouts=$parkTimeouts" +
+        " parkHits=$parkHits parkEvictions=$parkEvictions parkTimeouts=$parkTimeouts rebufferEvents=$selectedRebuffers" +
         selected?.let { url ->
             leases[url]?.stream?.let { " pageHost=${Uri.parse(it.pageUrl).host} mediaHost=${Uri.parse(it.mediaUrl).host}" +
                 " format=${if(it.mediaUrl.contains(".m3u8", true) || it.mediaUrl.contains(".mpd", true)) "adaptive" else "direct"}" }

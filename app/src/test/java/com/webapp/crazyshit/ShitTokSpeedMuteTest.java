@@ -69,14 +69,16 @@ public class ShitTokSpeedMuteTest {
                         ReflectionHelpers.setField(f.selected, "creatorIdentity",
                                 ShitTokCreatorMetadata.creatorIdentity(null, creator));
                     }
-                    long down = down(f);
+                    float startX = horizontal ? video(f).getWidth() * .8f : 300;
+                    long down = SystemClock.uptimeMillis();
+                    ShitTokInteractionUiTest.event(video(f), down, MotionEvent.ACTION_DOWN, startX, 400);
                     if (active) { waitForHold(); boosted(f); }
                     ShitTokInteractionUiTest.event(video(f), down, MotionEvent.ACTION_MOVE,
-                            horizontal ? 160 : 300, horizontal ? 400 : 250);
+                            horizontal ? startX - 140 : startX, horizontal ? 400 : 250);
                     waitForHold();
                     assertEquals(1f, f.selectedPlayer.speed.speed, 0f);
                     if (horizontal) assertTrue(ReflectionHelpers.getField(f.selected, "creatorSwipeTracking"));
-                    ShitTokInteractionUiTest.event(video(f), down, MotionEvent.ACTION_CANCEL, 160, 250);
+                    ShitTokInteractionUiTest.event(video(f), down, MotionEvent.ACTION_CANCEL, startX - 140, 250);
                 }
             }
         }

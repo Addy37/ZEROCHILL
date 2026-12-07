@@ -37,6 +37,11 @@ final class ScreenSnapshotStore {
         return new File(new File(context.getNoBackupFilesDir(), "prepared_gallery_indexes"), id + ".json");
     }
 
+    static boolean hasPrepared(Context context, String id) {
+        File file = preparedFile(context, id);
+        return file != null && file.isFile();
+    }
+
     private static boolean writePrepared(Context app, String id, byte[] bytes) {
         synchronized (LOCK) {
             File target = preparedFile(app, id);

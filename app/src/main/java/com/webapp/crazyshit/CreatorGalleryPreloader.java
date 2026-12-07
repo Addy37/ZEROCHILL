@@ -50,6 +50,8 @@ final class CreatorGalleryPreloader {
             new PriorityBlockingQueue<>()
     );
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    // Only partial sessions produced by active warm tasks need a separate lookup.
+    // Completed sessions already have an in-memory and a persisted lookup.
     private static final Map<String, String> SESSIONS = new ConcurrentHashMap<>();
     private static final Map<String, WarmTask> PENDING = new ConcurrentHashMap<>();
     private static final Set<String> WARMING = ConcurrentHashMap.newKeySet();
@@ -94,11 +96,6 @@ final class CreatorGalleryPreloader {
             if (snapshot != null) warmImages(context, snapshot.items);
             return;
         }
-        String active = SESSIONS.get(taskKey);
-        if (active != null && BunkrGallerySessionStore.snapshot(active) == null) {
-            SESSIONS.remove(taskKey, active);
-        }
-        if (SESSIONS.containsKey(taskKey)) return;
         WarmTask queued = PENDING.get(taskKey);
         if (queued != null) {
             queued.promote(priority);
@@ -129,7 +126,6 @@ final class CreatorGalleryPreloader {
             try {
                 String nowRecent = BunkrGallerySessionStore.recentCreator(finalCacheKey);
                 if (nowRecent != null) {
-                    SESSIONS.put(taskKey, nowRecent);
                     BunkrGallerySessionStore.Snapshot snapshot =
                             BunkrGallerySessionStore.snapshot(nowRecent);
                     if (snapshot != null) warmImages(safeContext, snapshot.items);
@@ -143,7 +139,6 @@ final class CreatorGalleryPreloader {
                             BunkrGallerySessionStore.restoreRecentCreator(
                                     safeContext, finalCacheKey);
                     if (persisted != null) {
-                        SESSIONS.put(taskKey, persistedId);
                         warmImages(safeContext, persisted.items);
                         return;
                     }
@@ -200,11 +195,11 @@ final class CreatorGalleryPreloader {
                 if (snapshot != null) warmImages(safeContext, snapshot.items);
             } catch (Exception ignored) {
             } finally {
-                WARMING.remove(taskKey);
-                RESERVED.decrementAndGet();
                 if (!sessionId.isEmpty()) {
                     SESSIONS.remove(taskKey, sessionId);
                 }
+                WARMING.remove(taskKey);
+                RESERVED.decrementAndGet();
             }
         });
         PENDING.put(taskKey, task);

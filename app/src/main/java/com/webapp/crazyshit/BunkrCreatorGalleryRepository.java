@@ -728,7 +728,7 @@ final class BunkrCreatorGalleryRepository {
     private void requestOnlyHaven(Context context, State state, BatchWork batch) {
         OnlyHavenCursor cursor = state.onlyHavenPending.removeFirst();
         batch.submit(MediaSource.ONLYHAVEN, () -> MediaPage.onlyHaven(new OnlyHavenPage(cursor,
-                new OnlyHavenRepository().fetchCreatorMedia(
+                new OnlyHavenRepository().fetchCreatorMediaPage(
                         context, cursor.creator, cursor.nextPage, ONLYHAVEN_PAGE_SIZE), null)),
                 error -> { markRateLimit(state, error); retryOnlyHaven(state, cursor); });
     }
@@ -1094,26 +1094,34 @@ final class BunkrCreatorGalleryRepository {
             retryOnlyHaven(state, page.cursor);
             return;
         }
-        if (page.items == null || page.items.isEmpty()) return;
+        SourceConfig.OnlyHaven config = OnlyHavenMedia.currentConfig();
+        if (state.onlyHavenMediaIds == null) {
+            state.onlyHavenMediaIds = new HashSet<>();
+            for (String url : state.loadedMediaUrls) {
+                String identity = OnlyHavenMedia.identity(url, config);
+                if (!identity.startsWith("url:")) state.onlyHavenMediaIds.add(identity);
+            }
+        }
         int added = 0;
         for (NativeContentItem item : page.items) {
-            if (item == null || item.url == null || item.url.isEmpty() ||
+            if (item == null || item.url.isEmpty() ||
+                    !state.onlyHavenMediaIds.add(OnlyHavenMedia.identity(item.url, config)) ||
                     !state.loadedMediaUrls.add(item.url)) continue;
             destination.add(item);
             added++;
             if (state.loadedMediaUrls.size() >= MAX_MEDIA_ITEMS) break;
         }
-        page.cursor.duplicatePages = duplicatePages(page.cursor.duplicatePages, added);
+        if (!page.items.isEmpty()) page.cursor.duplicatePages = duplicatePages(page.cursor.duplicatePages, added);
         if (!knownFrontier(state, page.items)
                 && (state.reconcileSweep || page.cursor.duplicatePages <= MAX_DUPLICATE_PAGES)
-                && page.items.size() >= ONLYHAVEN_PAGE_SIZE &&
+                && page.hasNext &&
                 state.loadedMediaUrls.size() < MAX_MEDIA_ITEMS
-                && (!state.reconcileSweep || page.cursor.nextPage < MAX_SWEEP_PAGES_PER_PROFILE)) {
+                && page.cursor.nextPage < MAX_SWEEP_PAGES_PER_PROFILE) {
             page.cursor.failures = 0;
             page.cursor.nextPage++;
             state.onlyHavenPending.addLast(page.cursor);
-        } else if (state.reconcileSweep && !knownFrontier(state, page.items)
-                && page.items.size() >= ONLYHAVEN_PAGE_SIZE
+        } else if (!knownFrontier(state, page.items)
+                && page.hasNext
                 && page.cursor.nextPage >= MAX_SWEEP_PAGES_PER_PROFILE) {
             state.indexIncomplete = true;
             state.coverageLimited = true;
@@ -1621,6 +1629,7 @@ final class BunkrCreatorGalleryRepository {
         final Set<String> wikiFeetProfileUrls = new HashSet<>();
         final Set<String> onlyHavenProfileUrls = new HashSet<>();
         final Set<String> loadedMediaUrls = new HashSet<>();
+        Set<String> onlyHavenMediaIds;
         Set<String> knownMedia = java.util.Collections.emptySet();
         String pawProfile = "";
         int pawOffset;
@@ -1728,11 +1737,13 @@ final class BunkrCreatorGalleryRepository {
     private static final class OnlyHavenPage {
         final OnlyHavenCursor cursor;
         final List<NativeContentItem> items;
+        final boolean hasNext;
         final Exception error;
 
-        OnlyHavenPage(OnlyHavenCursor cursor, List<NativeContentItem> items, Exception error) {
+        OnlyHavenPage(OnlyHavenCursor cursor, OnlyHavenRepository.MediaPage page, Exception error) {
             this.cursor = cursor;
-            this.items = items;
+            this.items = page == null ? java.util.Collections.emptyList() : page.items;
+            this.hasNext = page != null && page.hasNext;
             this.error = error;
         }
     }

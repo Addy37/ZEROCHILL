@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Independent, in-memory feed positions for the five ShitTok preference tabs.
+ * Independent, in-memory feed positions for the ShitTok preference tabs.
  * Videos and resolved URLs are retained, not decoder/player instances.
  */
 final class ShitTokFeedSessionStore {
@@ -81,6 +81,8 @@ final class ShitTokFeedSessionStore {
     Session get(ShitTokSourceMode source, ContentPreference preference) {
         return source == null || preference == null ? null : feeds.get(source.key(preference));
     }
+
+    void remove(ShitTokSourceMode source, ContentPreference preference) { feeds.remove(source.key(preference)); }
 
     void clear() { feeds.clear(); }
 }

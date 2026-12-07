@@ -29,6 +29,7 @@ final class CreatorProfileHeader extends LinearLayout {
     static final int HERO_HEIGHT_DP = 336;
     static final int OVERLAY_HEIGHT_DP = 56;
     private final ImageView banner;
+    private boolean swipeBannerSeeded;
     private SmartCacheIndicator cacheRing, compactCacheRing;
     private TextView cacheChip;
     private LinearLayout creatorMeta;
@@ -63,6 +64,11 @@ final class CreatorProfileHeader extends LinearLayout {
 
     CreatorProfileHeader(Context context, String title, String query, String url,
                          String galleryCacheKey, java.util.List<String> aliases) {
+        this(context, title, query, url, galleryCacheKey, aliases, false);
+    }
+
+    CreatorProfileHeader(Context context, String title, String query, String url,
+                         String galleryCacheKey, java.util.List<String> aliases, boolean swipePreview) {
         super(context);
         setOrientation(VERTICAL);
         setBackgroundColor(Color.BLACK);
@@ -220,10 +226,18 @@ final class CreatorProfileHeader extends LinearLayout {
         addView(hero, new LayoutParams(-1, -1));
         setMinimumHeight(dp(OVERLAY_HEIGHT_DP));
 
-        loadAvatar(avatar);
-        showHero(creator.imageUrl, creator.url);
-
-        if (pawchive == null) loadOnlyHavenHero(query, url, aliases);
+        if (swipePreview) {
+            if (!creator.imageUrl.isEmpty()) {
+                Glide.with(avatar).load(withReferer(creator.imageUrl, creator.url))
+                        .onlyRetrieveFromCache(true).disallowHardwareConfig().circleCrop().dontAnimate().into(avatar);
+                Glide.with(banner).load(withReferer(creator.imageUrl, creator.url))
+                        .onlyRetrieveFromCache(true).disallowHardwareConfig().centerCrop().dontAnimate().into(banner);
+            }
+        } else {
+            loadAvatar(avatar);
+            showHero(creator.imageUrl, creator.url);
+            if (pawchive == null) loadOnlyHavenHero(query, url, aliases);
+        }
         refresh();
     }
 
@@ -298,6 +312,14 @@ final class CreatorProfileHeader extends LinearLayout {
             } catch (IOException ignored) {
             }
         });
+    }
+
+    void seedSwipeBanner(ShitTokCreatorGalleryPreloader.Preview prepared) {
+        if (swipeBannerSeeded || prepared == null || prepared.banner == null) return;
+        swipeBannerSeeded = true;
+        // The preview's cache-only banner request must not replace the chosen banner.
+        Glide.with(banner).clear(banner);
+        rotation.seed(prepared.artwork.get(prepared.banner.url), prepared.banner);
     }
 
     void setGalleryItems(List<NativeContentItem> items, boolean append) { rotation.items(items, append); }

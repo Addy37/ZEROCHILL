@@ -20,11 +20,14 @@ final class AccountProfileCache {
                 .putString("name", SocialUi.name(state.displayName, state.username)).apply();
     }
 
-    static synchronized void hydrate(Context context,
+    static void hydrate(Context context,
             ZeroChillAccountRepository.Callback<ZeroChillAccountRepository.AccountState> callback) {
         String owner = ZeroChillSessionStore.currentUserId(context);
-        if (owner.isEmpty() || owner.equals(loadingOwner) || !ZeroChillAccountRepository.isConfigured()) return;
-        loadingOwner = owner;
+        if (owner.isEmpty() || !ZeroChillAccountRepository.isConfigured()) return;
+        synchronized (AccountProfileCache.class) {
+            if (owner.equals(loadingOwner)) return;
+            loadingOwner = owner;
+        }
         ZeroChillAccountRepository.current(context, (state, error) -> {
             synchronized (AccountProfileCache.class) {
                 if (owner.equals(loadingOwner)) loadingOwner = "";
