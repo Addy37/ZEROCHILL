@@ -4,8 +4,6 @@ import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
 import android.content.Intent;
-import android.os.Looper;
-import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.TextView;
@@ -187,7 +185,7 @@ public class BaddieHubCreatorLinkTest {
             loader.select(null); loader.select(clip); assertTrue(live.tasks.isEmpty());
         } finally { loader.close(); }
     }
-    @Test public void titleAvatarAndCompletedHorizontalSwipeUseSameIdentityWithoutPlayerRestart() {
+    @Test public void titleAndAvatarUseSameIdentityWithoutPlayerRestart() {
         NativeContentItem clip = media("prettyassjas");
         NativeContentItem model = creator("Canonical Name");
         NativeContentItem canonical = new NativeContentItem(model.kind, model.title, model.url,
@@ -196,7 +194,7 @@ public class BaddieHubCreatorLinkTest {
         BaddieHubCreatorMatcher matcher = new BaddieHubCreatorMatcher(app, title -> {
             throw new AssertionError("Known creator must resolve without a live search");
         });
-        for (String action : new String[]{"title", "avatar", "swipe"}) {
+        for (String action : new String[]{"title", "avatar"}) {
             try (org.robolectric.android.controller.ActivityController<Activity> host =
                     Robolectric.buildActivity(Activity.class).setup()) {
                 ChaosFeedView feed = new ChaosFeedView(host.get(), item -> {}, false);
@@ -227,17 +225,7 @@ public class BaddieHubCreatorLinkTest {
                     assertEquals("BaddieHub", meta.getText().toString()); assertEquals(View.VISIBLE, meta.getVisibility());
                     assertSame(clip, ReflectionHelpers.getField(holder, "item"));
                     if (action.equals("title")) title.performClick();
-                    else if (action.equals("avatar")) ReflectionHelpers.<View>getField(holder, "creatorAvatarControl").performClick();
-                    else {
-                        View view = ReflectionHelpers.getField(holder, "playerView");
-                        View.OnTouchListener touch = shadowOf(view).getOnTouchListener();
-                        for (int event : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP}) {
-                            MotionEvent motion = MotionEvent.obtain(0, event * 16, event,
-                                    event == MotionEvent.ACTION_DOWN ? 700 : 0, 500, 0);
-                            touch.onTouch(view, motion); motion.recycle();
-                        }
-                        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500));
-                    }
+                    else ReflectionHelpers.<View>getField(holder, "creatorAvatarControl").performClick();
                     Intent intent = shadowOf(host.get()).getNextStartedActivity(); assertNotNull(action, intent);
                     assertEquals(canonical.searchQuery, intent.getStringExtra(NativeFeedBrowserActivity.EXTRA_BUNKR_CREATOR_QUERY));
                     assertEquals(canonical.url, intent.getStringExtra(NativeFeedBrowserActivity.EXTRA_FAPELLO_PROFILE_URL));

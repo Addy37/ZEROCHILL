@@ -107,17 +107,16 @@ final class ShitTokPoolDiagnostics {
         return text.toString();
     }
     static synchronized void snapshot(String value) { snapshot = redact(value); }
-    static String userReport() {
-        String session;
-        synchronized (ShitTokPoolDiagnostics.class) {
-            session = "ZEROCHILL " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")"
+    static synchronized String sessionReport() {
+        return "ZEROCHILL " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")"
                 + "\nSource: " + BuildConfig.SOURCE_REVISION
                 + "\nAndroid " + android.os.Build.VERSION.RELEASE + " / " + android.os.Build.MODEL
                 + "\nCaptured: " + java.time.Instant.now()
                 + "\n\nShitTok last session\n" + snapshot + "\n" + modeSummary()
-                + "\n" + admissionSummary() + "\n\nShitTok session timings\n" + latencySummary()
-                + "\nRecent events\n" + redact(report());
-        }
+                + "\n" + admissionSummary() + "\n\nShitTok session timings\n" + latencySummary();
+    }
+    static String userReport() {
+        String session = sessionReport() + "\nRecent events\n" + redact(report());
         // AppPerformance can record a diagnostic while holding its own monitor. Never
         // acquire that monitor while holding the playback diagnostics monitor.
         return session + "\n\nGallery diagnostics (recent failures and navigation)\n"

@@ -128,6 +128,7 @@ public class ShitTokHorizontalSwipeTest {
             touch(video, MotionEvent.ACTION_UP, 1200, start - 200, 320);
             assertEquals(Tab.CHAOS, Tab.selected(fixture.host.get()));
             assertTrue(fixture.selectedPlayer.readyToPlay);
+            assertNull(org.robolectric.Shadows.shadowOf(fixture.host.get()).getNextStartedActivity());
         }
     }
 
