@@ -1,5 +1,17 @@
 # ZEROCHILL build lineage
 
+## ZEROCHILL 8.0.0 Beta 14 release-readiness candidate
+
+Continues the staged fixes at `327fe299e83aae49fc61bb5ffa2eb963193ace51` and signed
+Beta 13 `301fb5387e3bdef51aa67835bcd87be5da6cd94f`, run `47655738996`, artifact
+`15990960724`. Beta 14 uses version `8.0.0-beta.14` and code `7999015`.
+It defers gallery player creation until resume and limits the creator preload lookup
+to active sessions. The stable release notes and bundled What's New describe swiping
+between feeds and tapping to open creator galleries. The candidate workflow checks
+the production package and signer and verifies upgrades from published 7.7.2 and
+the exact signed Beta 13. Draft PR #525 targets main. Stable publication and merge
+require owner approval after phone testing.
+
 ## ZEROCHILL 8.0.0 Beta 13 foreground playback lifecycle (unapproved candidate)
 
 Continues signed Beta 12 `940f34e531a35e31f14a980580c09890c7f12d52`, run `47651101842`,
