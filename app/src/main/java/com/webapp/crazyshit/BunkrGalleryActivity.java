@@ -1257,6 +1257,12 @@ public final class BunkrGalleryActivity extends Activity {
     private void startPlayer(int position, NativeContentItem item, String mediaUrl,
             String requestReferer, PlaybackStart start) {
         if (mediaUrl == null || mediaUrl.isEmpty()) return;
+        // Resolution and initial selection can finish after onPause releases the decoder.
+        // Keep the requested position and play state for the existing onResume handoff.
+        if (!recoveryResumed) {
+            interruptedPlayback = start;
+            return;
+        }
         boolean pawchive = PawchiveRepository.isDirectMedia(item.url);
         if ((pawchive || BunkrRepository.isBunkrUrl(item.url))
                 && LegacyVideoFormatSupport.requiresVlc(mediaUrl)) {
@@ -1352,7 +1358,8 @@ public final class BunkrGalleryActivity extends Activity {
 
             @Override
             public void onPlayerError(PlaybackException error) {
-                if (player != startedPlayer || !canApplyMediaResult(generation)) return;
+                if (player != startedPlayer || !recoveryResumed || returningToGallery
+                        || !canApplyMediaResult(generation)) return;
                 PlaybackFailureHistory.record(PlaybackFailureHistory.Event.GALLERY_PLAYER_ERROR, item.url, mediaUrl, startedPlayer, error);
                 int position = selectedVideoPosition(item.url);
                 if (position < 0) return;
