@@ -57,28 +57,32 @@ public class ShitTokSpeedMuteTest {
             }
         }
     }
-    @Test public void verticalAndCreatorSwipeCancelPendingAndActiveHold() {
+    @Test public void verticalAndCategorySwipeCancelPendingAndActiveHold() {
         for (boolean active : new boolean[] {false, true}) {
             for (boolean horizontal : new boolean[] {false, true}) {
                 try (var f = ShitTokInteractionUiTest.fixture()) {
                     if (horizontal) {
-                        NativeContentItem original = ReflectionHelpers.getField(f.selected, "item");
-                        NativeContentItem creator = new NativeContentItem(NativeContentItem.KIND_MEDIA,
-                                "Fixture creator", original.url, "", "", "", "", "OnlyHaven", "OnlyHaven");
-                        ReflectionHelpers.setField(f.selected, "item", creator);
-                        ReflectionHelpers.setField(f.selected, "creatorIdentity",
-                                ShitTokCreatorMetadata.creatorIdentity(null, creator));
+                        ShitTokCategoryStrip.Tab.select(f.host.get(), ShitTokCategoryStrip.Tab.CHAOS);
+                        f.feed.bindCategoryStrip(new ShitTokCategoryStrip(f.host.get()));
+                        ReflectionHelpers.setField(f.feed, "queuePreference", ContentPreference.ALL);
                     }
                     float startX = horizontal ? video(f).getWidth() * .8f : 300;
                     long down = SystemClock.uptimeMillis();
                     ShitTokInteractionUiTest.event(video(f), down, MotionEvent.ACTION_DOWN, startX, 400);
                     if (active) { waitForHold(); boosted(f); }
                     ShitTokInteractionUiTest.event(video(f), down, MotionEvent.ACTION_MOVE,
-                            horizontal ? startX - 140 : startX, horizontal ? 400 : 250);
+                            horizontal ? startX + 140 : startX, horizontal ? 400 : 250);
+                    if (horizontal) {
+                        // A pending hold yields to a feed drag. An active boost owns the
+                        // gesture until movement cancels it, without changing categories.
+                        assertEquals(active ? null : ShitTokCategoryStrip.Tab.FOLLOWING,
+                                ReflectionHelpers.getField(f.feed, "categoryDragTarget"));
+                        assertFalse(ReflectionHelpers.getField(f.selected, "creatorSwipeTracking"));
+                    }
                     waitForHold();
                     assertEquals(1f, f.selectedPlayer.speed.speed, 0f);
-                    if (horizontal) assertTrue(ReflectionHelpers.getField(f.selected, "creatorSwipeTracking"));
-                    ShitTokInteractionUiTest.event(video(f), down, MotionEvent.ACTION_CANCEL, startX - 140, 250);
+                    ShitTokInteractionUiTest.event(video(f), down, MotionEvent.ACTION_CANCEL,
+                            horizontal ? startX + 140 : startX, horizontal ? 400 : 250);
                 }
             }
         }

@@ -110,10 +110,15 @@ public class CrashReportingTest {
             for (int i = 0; i < 160; i++)
                 ShitTokPoolDiagnostics.record(
                         "crash-fixture", "counter=" + i + " stats ".repeat(100));
+            assertTrue(CrashReporter.snapshot().contains("counter=159"));
+            ShitTokPoolDiagnostics.record("long-event", "latest-marker https://private.example " + "stats ".repeat(200));
             String snapshot = CrashReporter.snapshot();
             assertTrue(snapshot.length() < 2700);
             assertEquals(1, snapshot.split("This app session", -1).length - 1);
-            assertTrue(snapshot.contains("counter=159"));
+            assertTrue(snapshot.contains("latest-marker"));
+            assertFalse(snapshot.contains("counter=0 "));
+            assertTrue(snapshot.contains("Gallery diagnostics"));
+            assertTrue(snapshot.contains("Playback failure history"));
             assertFalse(snapshot.contains("https://"));
         } finally {
             ShitTokPoolDiagnostics.setEnabled(enabled);

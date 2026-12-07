@@ -136,21 +136,18 @@ final class CrashReporter {
     }
 
     static String snapshot() {
-        // userReport already contains AppPerformance. Reserve space for its tail and recent events.
-        String report = ShitTokPoolDiagnostics.userReport();
-        int recent = report.indexOf("Recent events"),
-                performance = report.indexOf("This app session");
-        int headEnd = recent >= 0 ? recent : performance >= 0 ? performance : report.length();
-        String head = CrashSanitizer.bound(report.substring(0, headEnd), 900);
-        String events =
-                recent < 0
-                        ? ""
-                        : report.substring(
-                                recent, performance < recent ? report.length() : performance);
-        if (events.length() > 900) events = events.substring(events.length() - 900);
-        String timings =
-                performance < 0 ? "" : CrashSanitizer.bound(report.substring(performance), 800);
-        return CrashSanitizer.clean(head + "\nRecent events (tail)\n" + events + "\n" + timings);
+        String head = CrashSanitizer.bound(ShitTokPoolDiagnostics.sessionReport(), 650);
+        String events = ShitTokPoolDiagnostics.redact(ShitTokPoolDiagnostics.report());
+        if (events.length() > 850) {
+            int firstCompleteLine = events.indexOf('\n', events.length() - 851);
+            events = firstCompleteLine >= 0
+                    ? events.substring(firstCompleteLine + 1)
+                    : CrashSanitizer.bound(events.substring(events.lastIndexOf('\n') + 1), 850);
+        }
+        return CrashSanitizer.clean(head + "\nRecent events (tail)\n" + events
+                + "\nGallery diagnostics\n" + CrashSanitizer.bound(GalleryDiagnostics.report(), 150)
+                + "\nPlayback failure history\n" + CrashSanitizer.bound(PlaybackFailureHistory.report(), 150)
+                + "\n" + CrashSanitizer.bound(AppPerformance.summary(), 800));
     }
 
     private CrashReporter() {}
