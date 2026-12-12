@@ -51,6 +51,34 @@ public class GalleryRevealImageViewTest {
         assertFalse(pressure.constrained(1630L));
     }
 
+    @Test public void viewportPlanReprioritizesWhenDirectionReverses() {
+        int first = 48, last = 57;
+        assertEquals(0, GalleryWorkload.viewportPriority(first, first, last, 1, 30, 8));
+        assertEquals(101, GalleryWorkload.viewportPriority(58, first, last, 1, 30, 8));
+        assertEquals(201, GalleryWorkload.viewportPriority(47, first, last, 1, 30, 8));
+        assertEquals(201, GalleryWorkload.viewportPriority(58, first, last, -1, 30, 8));
+        assertEquals(101, GalleryWorkload.viewportPriority(47, first, last, -1, 30, 8));
+        assertEquals(1_000, GalleryWorkload.viewportPriority(90, first, last, 1, 30, 8));
+    }
+
+    @Test public void predictionAndIndependentPaginationRespectRunwayAndPressure() {
+        assertEquals(20, GalleryWorkload.lookAhead(3, 10, 0f, 100L, false));
+        assertEquals(30, GalleryWorkload.lookAhead(3, 10, 3f, 100L, false));
+        assertEquals(10, GalleryWorkload.lookAhead(3, 10, 3f, 1000L, false));
+        assertEquals(12, GalleryWorkload.lookAhead(6, 32, 3f, 100L, true));
+        assertTrue(GalleryWorkload.shouldPrefetchCreatorPage(80, 6, 74, 4, 12));
+        assertFalse(GalleryWorkload.shouldPrefetchCreatorPage(80, 36, 74, 4, 12));
+        assertFalse(GalleryWorkload.shouldPrefetchCreatorPage(80, 2, 30, 4, 12));
+    }
+
+    @Test public void missedHighRefreshIntervalsConstrainRevealsWithoutAnAnimator() {
+        GalleryWorkload.FramePressure pressure = new GalleryWorkload.FramePressure();
+        long threshold = 12_500_000L;
+        for (int i = 0; i < 4; ++i) pressure.sample((1L + i * 16L) * 1_000_000L, i * 16L, threshold);
+        assertTrue(pressure.constrained(49L));
+        assertFalse(pressure.constrained(1550L));
+    }
+
     @Test public void uniformRevealTiming() {
         assertEquals(400L, GalleryRevealImageView.DURATION_MS);
         assertEquals(50L, GalleryRevealImageView.STAGGER_MS);

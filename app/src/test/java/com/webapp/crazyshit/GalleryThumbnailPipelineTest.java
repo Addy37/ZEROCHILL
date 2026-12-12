@@ -54,6 +54,37 @@ public class GalleryThumbnailPipelineTest {
         }finally{list.setAdapter(null);pipeline.close();file.delete();}
     }
 
+    @Test public void reversalDropsObsoleteQueuedPreloadAndPrioritizesVisibleDemand() {
+        android.content.Context context = org.robolectric.RuntimeEnvironment.getApplication();
+        GalleryThumbnailPipeline pipeline = new GalleryThumbnailPipeline(context);
+        NativeContentItem old = testItem("old"), ahead = testItem("ahead"), visible = testItem("visible");
+        java.util.List<String> started = new java.util.ArrayList<>();
+        try {
+            pipeline.setViewport(this, java.util.Map.of(old.url, 101, ahead.url, 202, visible.url, 203), null);
+            for (NativeContentItem item : java.util.List.of(old, ahead, visible)) {
+                pipeline.enqueueArtwork(item, item.url, () -> {
+                    started.add(item.title);
+                    return com.bumptech.glide.Glide.with(context).load((String) null);
+                });
+            }
+            pipeline.setViewport(this, java.util.Map.of(ahead.url, 101, visible.url, 0), null);
+            assertEquals(2, pipeline.outstanding());
+            pipeline.drain();
+            assertEquals(java.util.List.of("visible", "ahead"), started);
+            assertEquals(2, pipeline.outstanding());
+            // Do not tear down work that has already started when the viewport changes again.
+            pipeline.clearViewport(this);
+            assertEquals(2, pipeline.outstanding());
+        } finally {
+            pipeline.close();
+        }
+    }
+
+    private static NativeContentItem testItem(String title) {
+        return new NativeContentItem(NativeContentItem.KIND_IMAGE, title,
+                "https://fixture.invalid/" + title, "", "", "", "Fixture", "");
+    }
+
     @Test public void supportsOnlyAffectedProviderStaticPhotosAndVideos() {
         NativeContentItem photo = new NativeContentItem(NativeContentItem.KIND_IMAGE, "photo",
                 "https://media.cum.st/test.jpg", "", "", "https://cum.st/creators/test/example", "");

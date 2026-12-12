@@ -1495,6 +1495,8 @@ public class NativeFeedBrowserActivity extends Activity {
         galleryAdapter.setPawchiveVideoPreviews(isCreatorGallery() && !creatorAvatarPickerMode
                 && PawchiveRepository.isProfile(fapelloProfileUrl));
         galleryAdapter.setBatchEnabled(isCreatorGallery() && !creatorAvatarPickerMode);
+        galleryAdapter.setViewportAcceleration(isCreatorGallery() && !creatorAvatarPickerMode
+                && !getIntent().hasExtra(EXTRA_SHITTOK_RETURN_TRANSITION));
         galleryAdapter.setBatchActive(!isCreatorGallery());
         if (isCreatorGallery()) galleryAdapter.setFavoriteUrls(mediaFavoriteUrls);
         if (isCreatorGallery() && !notificationFreshUrls.isEmpty()) {
@@ -1590,8 +1592,24 @@ public class NativeFeedBrowserActivity extends Activity {
             BunkrGalleryAdapter galleryAdapter
     ) {
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            private boolean viewportPosted;
+            private boolean movingForward;
             @Override
             public void onScrolled(@NonNull RecyclerView view, int dx, int dy) {
+                if (galleryAdapter.usesViewportAcceleration()) {
+                    if (dy != 0) movingForward = dy > 0;
+                    if (!viewportPosted) {
+                        viewportPosted = true;
+                        view.postOnAnimation(() -> {
+                            viewportPosted = false;
+                            if (galleryAdapter != activeCreatorAdapter()) return;
+                            int[] range = visibleRange(view.getLayoutManager());
+                            galleryAdapter.preloadVisible(range[0], range[1]);
+                            if (movingForward) maybePrefetchCreatorGalleryPage();
+                        });
+                    }
+                    return;
+                }
                 int[] range = visibleRange(view.getLayoutManager());
                 galleryAdapter.preloadVisible(range[0], range[1]);
                 if (dy > 0 && !loading && !endReached && !galleryAdapter.hasPendingThumbnails()
@@ -3843,6 +3861,18 @@ public class NativeFeedBrowserActivity extends Activity {
         super.onWindowFocusChanged(focused);
         if (focused && isCreatorGallery() && !creatorAvatarPickerMode) {
             PawchivePreviewNotice.maybeShow(this, fapelloProfileUrl);
+        }
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level == android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) return;
+        if (level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+                || level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+                || level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            for (BunkrGalleryAdapter gallery : creatorTabAdapters)
+                if (gallery != null) gallery.onGalleryMemoryPressure();
         }
     }
 

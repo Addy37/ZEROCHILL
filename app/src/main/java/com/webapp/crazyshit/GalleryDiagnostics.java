@@ -100,6 +100,17 @@ final class GalleryDiagnostics {
         EVENTS.addLast(android.os.SystemClock.elapsedRealtime()+" smart_cache result="+status+" items="+items+" previews="+ready+"/"+total+" paginationIncomplete="+paginationIncomplete+" storageLimited="+storageLimited);
     }
 
+    static synchronized void viewport(int visible, int ready, int outstanding, long preparationMs,
+            int reveals, boolean constrained, int cached, int remote, long readyToRevealMaxMs) {
+        if (!ShitTokPoolDiagnostics.isEnabled()) return;
+        if (EVENTS.size() >= LIMIT) EVENTS.removeFirst();
+        EVENTS.addLast(android.os.SystemClock.elapsedRealtime() + " grid_viewport visible=" + visible
+                + " ready=" + ready + " outstanding=" + outstanding + " preparationMs=" + preparationMs
+                + " reveals=" + reveals + " constrained=" + constrained
+                + " cachedDeliveries=" + cached + " remoteDeliveries=" + remote
+                + " readyToRevealMaxMs=" + readyToRevealMaxMs);
+    }
+
     static synchronized String report() {
         return EVENTS.isEmpty() ? "No gallery failures or navigation events captured yet."
                 : String.join("\n", EVENTS);
