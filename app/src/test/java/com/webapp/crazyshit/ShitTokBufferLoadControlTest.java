@@ -61,6 +61,55 @@ public class ShitTokBufferLoadControlTest {
             control.onReleased(PlayerId.UNSET);
         }
     }
+    @Test public void healthySwipeRetainsOnlyThePredictedExistingLoadAndExpires() {
+        try (ShitTokPlayerPoolTest.Harness h = new ShitTokPlayerPoolTest.Harness()) {
+            h.select(1);
+            h.prepare(1);
+            h.prepare(2);
+            h.prepare(0);
+            h.attach(1);
+            h.engine(1).bufferedMs = 5_000;
+            for (androidx.media3.common.Player.Listener listener : h.engine(1).listeners)
+                listener.onRenderedFirstFrame();
+            String previous = ShitTokPlayerPoolTest.id(0), current = ShitTokPlayerPoolTest.id(1);
+            String next = ShitTokPlayerPoolTest.id(2);
+            LoadControl control = ReflectionHelpers.getField(h.owner, "control");
+            control.onPrepared(PlayerId.UNSET);
+
+            h.owner.beginSwipePreparation(true);
+            h.owner.permission(false, true);
+            assertFalse(control.shouldContinueLoading(sample(next, 0, false)));
+            h.owner.preferSwipeSource(next);
+            assertTrue(control.shouldContinueLoading(sample(next, 0, false)));
+            assertFalse(control.shouldContinueLoading(sample(next, 1_500_000, false)));
+            assertFalse(control.shouldContinueLoading(sample(previous, 0, false)));
+            h.owner.preferSwipeSource(previous);
+            assertFalse(control.shouldContinueLoading(sample(next, 0, false)));
+            assertTrue(control.shouldContinueLoading(sample(previous, 0, false)));
+            assertFalse(control.shouldContinueLoading(sample(current, 0, false)));
+            assertEquals(0, h.audible());
+            assertEquals(3, h.engines.size());
+            assertEquals(3, h.engines.stream().mapToInt(e -> e.prepares).sum());
+            ShadowSystemClock.advanceBy(Duration.ofMillis(751));
+            assertFalse(control.shouldContinueLoading(sample(previous, 0, false)));
+            h.owner.endSwipePreparation();
+            h.owner.permission(true, false);
+            assertEquals(1, h.audible());
+
+            ReflectionHelpers.callInstanceMethod(h.owner, "updateResourcePressure",
+                    ReflectionHelpers.ClassParameter.from(boolean.class, true));
+            assertTrue(control.shouldContinueLoading(sample(current, 0, false)));
+            assertFalse(control.shouldContinueLoading(sample(previous, 0, false)));
+            ReflectionHelpers.callInstanceMethod(h.owner, "updateResourcePressure",
+                    ReflectionHelpers.ClassParameter.from(boolean.class, false));
+            assertFalse(control.shouldContinueLoading(sample(previous, 0, false)));
+            ReflectionHelpers.callInstanceMethod(h.owner, "updateResourcePressure",
+                    ReflectionHelpers.ClassParameter.from(boolean.class, false));
+            assertTrue(control.shouldContinueLoading(sample(previous, 0, false)));
+            control.onReleased(PlayerId.UNSET);
+        }
+    }
+
     @Test public void realMedia3ResumeHookKeepsStartupFastAndBoundsRecoveryWait() {
         try (ShitTokPlayerPoolTest.Harness h = new ShitTokPlayerPoolTest.Harness()) {
             LoadControl control = ReflectionHelpers.getField(h.owner, "control");

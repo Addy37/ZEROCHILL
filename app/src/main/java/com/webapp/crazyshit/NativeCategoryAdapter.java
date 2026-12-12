@@ -425,7 +425,9 @@ public final class NativeCategoryAdapter extends RecyclerView.Adapter<NativeCate
     }
 
     private void loadImage(Holder holder, NativeContentItem item) {
-        byte[] embedded = EmbeddedBrowseArtwork.get(holder.image.getContext(), item.url);
+        if (EmbeddedBrowseArtwork.deferUntilLoaded(holder.image, new ColorDrawable(Color.rgb(31, 31, 35)),
+                () -> loadImage(holder, item))) return;
+        byte[] embedded = EmbeddedBrowseArtwork.get(item.url);
         if (embedded != null && embedded.length >= 512) {
             Glide.with(holder.image)
                     .load(embedded)
@@ -864,6 +866,7 @@ public final class NativeCategoryAdapter extends RecyclerView.Adapter<NativeCate
 
     @Override
     public void onViewRecycled(@NonNull Holder holder) {
+        EmbeddedBrowseArtwork.cancel(holder.image);
         Glide.with(holder.image).clear(holder.image);
         Glide.with(holder.backdrop).clear(holder.backdrop);
         holder.boundArtworkKey = "";

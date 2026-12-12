@@ -9,7 +9,6 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.Gravity;
-import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
@@ -139,8 +138,6 @@ public class FavoritesActivity extends Activity {
                     });
             collectionScale.setQuickScaleEnabled(false);
         }
-        getWindow().setStatusBarColor(Color.rgb(13, 13, 15));
-        getWindow().setNavigationBarColor(Color.BLACK);
         thumbnailResolvers = new RenderedThumbnailResolver[] {
                 new RenderedThumbnailResolver(this, this::onThumbnailResolved, false),
                 new RenderedThumbnailResolver(this, this::onThumbnailResolved, false)
@@ -190,37 +187,28 @@ public class FavoritesActivity extends Activity {
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(12), dp(8), dp(12), dp(8));
-
-        TextView back = BrowseUi.action(this, "‹", "Back", v -> finish());
+        TextView back = SecondaryScreenChrome.iconAction(this,
+                R.drawable.ic_player_back, "Back", false, v -> finish());
         header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
         TextView title = BrowseUi.text(this, sectionTitle(), 20, Color.WHITE);
         sectionHeading = title;
-        title.setPadding(dp(12), 0, 0, 0);
         title.setContentDescription(sectionTitle() + " section");
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        clearAction = BrowseUi.action(this, "⋮", "Section options", this::showSectionMenu);
-        clearAction.setTextSize(24);
+        clearAction = SecondaryScreenChrome.iconAction(this,
+                R.drawable.ic_more_overflow, "Section options", false, this::showSectionMenu);
         header.addView(clearAction, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        LibraryDestinationChrome.attachHeader(root, header, title);
+        SecondaryScreenChrome.attachHeader(root, header, title);
 
         input = new ZeroChillEditText(this);
         input.setHint("Search " + sectionTitle());
-        input.setHintTextColor(BrowseUi.MUTED);
-        input.setTextColor(Color.WHITE);
-        input.setTextSize(16);
-        input.setSingleLine(true);
-        input.setPadding(dp(14), 0, dp(14), 0);
-        LibraryDestinationChrome.styleSearch(this, input);
-        input.setContentDescription("Search " + sectionTitle());
         inlineSearch = LibraryDestinationChrome.attachInlineSearch(this, header, title, input);
 
         count = BrowseUi.text(this, "", 12, BrowseUi.MUTED);
         count.setPadding(dp(16), dp(4), dp(16), dp(8));
         LibraryDestinationChrome.attachSummary(root, count, () -> {
+            ZeroChillUi.tap(count);
             oldestFirst = !oldestFirst; renderAllPages();
             ZeroChillToast.makeText(this, oldestFirst ? "Oldest first" : "Recent first", ZeroChillToast.LENGTH_SHORT).show();
         }, () -> { collectionColumns = LibraryGridGesture.next(collectionColumns); renderAllPages(); });
@@ -472,7 +460,7 @@ public class FavoritesActivity extends Activity {
             track.addView(fill, new FrameLayout.LayoutParams(width, -1));
         }
 
-        TextView more = overflowButton("Options for " + item.title);
+        TextView more = LibraryOverlayActionCard.overflow(this, "Options for " + item.title);
         more.setOnClickListener(v -> showHistoryMenu(v, item, continueOnly));
 
         wrapper.addView(card, new LinearLayout.LayoutParams(-1, -2));
@@ -542,7 +530,7 @@ public class FavoritesActivity extends Activity {
         detailParams.setMargins(dp(2), dp(2), dp(2), 0);
         wrapper.addView(detail, detailParams);
 
-        TextView more = overflowButton("Options for " + item.title);
+        TextView more = LibraryOverlayActionCard.overflow(this, "Options for " + item.title);
         more.setOnClickListener(v -> showHistoryMenu(v, item, false));
         return LibraryOverlayActionCard.wrap(this, wrapper, more);
     }
@@ -559,7 +547,7 @@ public class FavoritesActivity extends Activity {
         ShitTokShareSheet.open(this, content, null, SharedContentReference.fromHistory(item),
                 VideoActionSheet.section("LIBRARY", VideoActionSheet.action(android.R.drawable.ic_menu_delete,
                         continueOnly ? "Remove from Continue Watching" : "Delete from history", "", () -> {
-                            haptic(anchor);
+                            ZeroChillUi.tap(anchor);
                             PlaybackHistoryStore.remove(this, item.pageUrl);
                             renderAllPages();
                         })));
@@ -670,7 +658,7 @@ public class FavoritesActivity extends Activity {
         savedParams.setMargins(dp(2), dp(2), dp(2), 0);
         wrapper.addView(saved, savedParams);
 
-        TextView more = overflowButton("Options for " + item.title);
+        TextView more = LibraryOverlayActionCard.overflow(this, "Options for " + item.title);
         more.setOnClickListener(v -> showWatchLaterMenu(v, item));
         return LibraryOverlayActionCard.wrap(this, wrapper, more);
     }
@@ -691,7 +679,7 @@ public class FavoritesActivity extends Activity {
         actions.add(VideoActionSheet.action(android.R.drawable.ic_menu_delete,
                 !collectionId.isEmpty() ? "Remove from collection"
                         : mediaFavorites ? "Remove from favorites" : "Remove from Watch Later", "", () -> {
-                    haptic(anchor);
+                    ZeroChillUi.tap(anchor);
                     if (!collectionId.isEmpty()) {
                         try { MediaCollectionStore.remove(this, collectionId, item.url); }
                         catch (Exception error) { MediaCollectionPicker.failure(this); }
@@ -728,22 +716,15 @@ public class FavoritesActivity extends Activity {
         labels.addAll(sources);
         for (String label : labels) {
             boolean selected = label.equals(sourceFilter);
-            int accent = AppearanceTheme.accent(this);
-            int selectedText = androidx.core.graphics.ColorUtils.calculateLuminance(accent) > .45
-                    ? Color.BLACK : Color.WHITE;
-            TextView chip = text(label, 12, selected ? selectedText : AppearanceTheme.secondaryText(this));
+            TextView chip = new TextView(this);
+            chip.setText(label);
             chip.setTag("library-source-chip");
             chip.setContentDescription(label + " source");
-            chip.setGravity(Gravity.CENTER);
-            chip.setSingleLine(true);
-            chip.setPadding(dp(10), dp(4), dp(10), dp(4));
-            chip.setMinHeight(dp(32));
-            chip.setSelected(selected);
-            chip.setBackground(rounded(selected ? accent : Color.rgb(36, 36, 40), dp(16)));
-            ZeroChillMotion.installPressFeedback(chip);
+            ZeroChillUi.styleFilterChip(chip, selected);
             String chosen = label;
             chip.setOnClickListener(v -> {
                 if (chosen.equals(sourceFilter)) return;
+                ZeroChillUi.tap(v);
                 sourceFilter = chosen;
                 renderAllPages();
             });
@@ -805,16 +786,6 @@ public class FavoritesActivity extends Activity {
         activeMixedGrid.setColumns(collectionColumns);
         activeMixedGrid.setItems(cards, keys, portraitThumbnails);
         target.addView(activeMixedGrid, new LinearLayout.LayoutParams(-1, -2));
-    }
-
-    private TextView overflowButton(String description) {
-        TextView view = text("⋮", 22, Color.WHITE);
-        view.setGravity(Gravity.CENTER);
-        view.setContentDescription(description);
-        view.setClickable(true);
-        view.setFocusable(true);
-        view.setBackground(rounded(Color.argb(110, 0, 0, 0), dp(15)));
-        return view;
     }
 
     private TextView overlayPill(String value) {
@@ -977,15 +948,21 @@ public class FavoritesActivity extends Activity {
         LinearLayout empty = new LinearLayout(this);
         empty.setOrientation(LinearLayout.VERTICAL);
         empty.setGravity(Gravity.CENTER);
-        empty.setPadding(dp(24), dp(72), dp(24), dp(24));
-        TextView title = text(titleValue, 20, Color.WHITE);
+        int padding = ZeroChillUi.dimension(this, R.dimen.zc_space_xl);
+        empty.setPadding(padding, padding * 2, padding, padding);
+        TextView title = new TextView(this);
+        title.setText(titleValue);
+        ZeroChillTypography.apply(title, ZeroChillTypography.Role.SECTION);
         title.setGravity(Gravity.CENTER);
-        title.setTypeface(null, android.graphics.Typeface.BOLD);
-        TextView body = text(bodyValue, 14, UiPalette.TEXT_SECONDARY);
+        TextView body = new TextView(this);
+        body.setText(bodyValue);
+        ZeroChillTypography.apply(body, ZeroChillTypography.Role.SUPPORT);
         body.setGravity(Gravity.CENTER);
         body.setPadding(0, dp(8), 0, 0);
         ImageView symbol = new ImageView(this);
-        symbol.setImageResource(R.drawable.ic_more_library);
+        symbol.setImageResource(tab == TAB_HISTORY || tab == TAB_CONTINUE
+                ? R.drawable.ic_library_history
+                : mediaFavorites && collectionId.isEmpty() ? R.drawable.ic_action_heart_outline : R.drawable.ic_more_library);
         symbol.setColorFilter(AppearanceTheme.mutedText(this));
         empty.addView(symbol, new LinearLayout.LayoutParams(dp(36), dp(36)));
         title.setPadding(0, dp(12), 0, 0);
@@ -999,7 +976,7 @@ public class FavoritesActivity extends Activity {
     }
 
     private void select(String url, String title) {
-        haptic(pager == null ? clearAction : pager);
+        ZeroChillUi.tap(pager == null ? clearAction : pager);
         Intent data = new Intent();
         data.putExtra(EXTRA_SELECTED_URL, url);
         data.putExtra(EXTRA_SELECTED_TITLE, title);
@@ -1047,7 +1024,7 @@ public class FavoritesActivity extends Activity {
                 : "Clear watch history";
         menu.getMenu().add(label);
         menu.setOnMenuItemClickListener(item -> {
-            haptic(anchor);
+            ZeroChillUi.tap(anchor);
             confirmClear();
             return true;
         });
@@ -1105,13 +1082,6 @@ public class FavoritesActivity extends Activity {
         long seconds = total % 60L;
         if (hours > 0L) return String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds);
         return String.format(Locale.US, "%d:%02d", minutes, seconds);
-    }
-
-    private void haptic(View view) {
-        if (view == null) return;
-        if (!getSharedPreferences("app_prefs", MODE_PRIVATE)
-                .getBoolean("haptics_enabled", true)) return;
-        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
     }
 
     private int dp(int value) {

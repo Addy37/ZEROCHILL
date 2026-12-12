@@ -26,6 +26,10 @@ public final class SearchShitTokProbeActivity extends Activity {
     private PlayerView surface;
     private ExoPlayer player;
     private boolean manualPause;
+    private boolean swipeProbe, trackingDrag;
+    private long down = -1;
+    private String priorMode;
+    private ShitTokFrameDiagnostics windowMetrics;
     private boolean pruneProbe, pruned;
     private ExoPlayer retainedPrunePlayer;
     private long beforePrunePosition;
@@ -41,7 +45,12 @@ public final class SearchShitTokProbeActivity extends Activity {
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
         getSharedPreferences("app_prefs", 0).edit().putBoolean("immersive_motion_enabled", true).apply();
         getSharedPreferences("chaos_feed", 0).edit().putBoolean("muted", false).apply();
-        pruneProbe = getIntent().getBooleanExtra("prune_regression", false);
+        swipeProbe = getIntent().getBooleanExtra("overdrive", false);
+        if (swipeProbe) {
+            priorMode = ChaosPreloadPolicy.getMode(this);
+            ChaosPreloadPolicy.setMode(this, getIntent().getStringExtra("preload"));
+        }
+        pruneProbe = !swipeProbe && getIntent().getBooleanExtra("prune_regression", false);
         if (pruneProbe) {
             ContentPreference.set(this, ContentPreference.ALL);
             ShitTokSourceMode.set(this, ShitTokSourceMode.ALL);
@@ -64,7 +73,8 @@ public final class SearchShitTokProbeActivity extends Activity {
             if (pruneProbe) for (int i = 0; i < 10; i++)
                 items.add(new NativeContentItem(NativeContentItem.KIND_MEDIA, "History " + i,
                         "https://example.invalid/prune-history-" + i, "", "", "Kaotic", ""));
-            items.add(new NativeContentItem(NativeContentItem.KIND_MEDIA, "Local video", url, "", "", "", ""));
+            items.add(new NativeContentItem(NativeContentItem.KIND_MEDIA, "Local video", url, "", "",
+                    swipeProbe ? "Kaotic" : "", ""));
             Map<String, CrazyShitRepository.StreamInfo> cache = field(feed, "streamCache");
             String mediaUrl = "https://example.invalid/local-search-probe.mp4";
             seedVideoCache(mediaUrl);
@@ -72,6 +82,22 @@ public final class SearchShitTokProbeActivity extends Activity {
             if (pruneProbe) for (NativeContentItem history : items)
                 cache.put(history.url, new CrazyShitRepository.StreamInfo(mediaUrl, history.url, history.title));
             ViewPager2 pager = field(feed, "pager"); pager.getAdapter().notifyItemRangeInserted(0, items.size());
+            if (swipeProbe) {
+                for (int i = 1; i <= 16; i++) {
+                    String page = url + "/" + i;
+                    String media = "https://example.invalid/overdrive-" + i + ".mp4";
+                    seedVideoCache(media);
+                    // Same synthetic provider marker as ShitTokContinuityTest. Unknown hosts fail Chaos admission.
+                    NativeContentItem clip = new NativeContentItem(NativeContentItem.KIND_MEDIA,
+                            "Local " + i, page, "", "", "Kaotic", "");
+                    check(ChaosMix.allows(this, clip), "fixture excluded by Your Mix");
+                    items.add(clip);
+                    cache.put(page, new CrazyShitRepository.StreamInfo(media, page, "Local " + i));
+                }
+                pager.getAdapter().notifyItemRangeInserted(1, 16);
+                windowMetrics = field(feed, "frameDiagnostics");
+                observeDrag(pager);
+            }
             feed.setActive(true);
             deadline = SystemClock.uptimeMillis() + 15000;
             if (pruneProbe) pager.post(() -> pager.setCurrentItem(10, false));
@@ -87,6 +113,13 @@ public final class SearchShitTokProbeActivity extends Activity {
             if (player == null || player.getCurrentPosition() < 150 || !hasVideo()) {
                 check(SystemClock.uptimeMillis() < deadline, "video never rendered");
                 handler.postDelayed(this::awaitVideo, 100); return;
+            }
+            if (swipeProbe) {
+                handler.postDelayed(() -> {
+                    windowMetrics.resetWindow();
+                    android.util.Log.i("ZeroChillSwipe", "READY mode=" + ChaosPreloadPolicy.getMode(this));
+                }, 1000);
+                return;
             }
             if (pruneProbe) {
                 ShitTokPlaybackOwner owner = field(feed, "playbackOwner");
@@ -155,6 +188,27 @@ public final class SearchShitTokProbeActivity extends Activity {
             }, 500);
         } catch (Exception e) { fail(e); }
     }
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        if (swipeProbe && event.getActionMasked() == MotionEvent.ACTION_DOWN) down = event.getDownTime();
+        return super.dispatchTouchEvent(event);
+    }
+
+    // First submitted frame following pager motion, not a claim about panel presentation.
+    private void observeDrag(ViewPager2 pager) {
+        pager.registerOnPageChangeCallback(new ViewPager2.OnPageChangeCallback() {
+            @Override public void onPageScrollStateChanged(int state) {
+                trackingDrag = state == ViewPager2.SCROLL_STATE_DRAGGING;
+            }
+            @Override public void onPageScrolled(int position, float offset, int pixels) {
+                if (!trackingDrag || pixels == 0 || down < 0 || Build.VERSION.SDK_INT < 29) return;
+                long at = down;
+                down = -1;
+                pager.getViewTreeObserver().registerFrameCommitCallback(() ->
+                        android.util.Log.i("ZeroChillSwipe", "motionCommitMs=" + (SystemClock.uptimeMillis() - at)));
+            }
+        });
+    }
+
     private void seedVideoCache(String mediaUrl) throws Exception {
         byte[] bytes;
         try (java.io.InputStream input = getAssets().open("search-probe.mp4");
@@ -179,7 +233,7 @@ public final class SearchShitTokProbeActivity extends Activity {
         if (surface == null || !(surface.getVideoSurfaceView() instanceof TextureView)) return false;
         // Android 17's emulator can assert in texture/screenshot readback. Decoder output
         // counters prove the pruning probe still renders to its live TextureView without readback.
-        if (pruneProbe) {
+        if (pruneProbe || swipeProbe) {
             androidx.media3.exoplayer.DecoderCounters counters = player == null ? null : player.getVideoDecoderCounters();
             if (counters != null) counters.ensureUpdated();
             return ((TextureView) surface.getVideoSurfaceView()).isAvailable()
@@ -221,7 +275,19 @@ public final class SearchShitTokProbeActivity extends Activity {
     @Override protected void onPause() {
         super.onPause();
         if (feed != null) {
+            if (swipeProbe && windowMetrics != null) {
+                try {
+                    ShitTokPlaybackOwner owner = field(feed, "playbackOwner");
+                    ViewPager2 pager = field(feed, "pager");
+                    android.util.Log.i("ZeroChillSwipe", "window " + windowMetrics.summary()
+                            + " page=" + pager.getCurrentItem() + " bufferedMs=" + owner.selectedBufferedMs()
+                            + " state=" + owner.selectedPlaybackState()
+                            + " created=" + (int) field(owner, "created")
+                            + " rebufferEvents=" + (int) field(owner, "selectedRebuffers"));
+                } catch (Exception e) { fail(e); }
+            }
             feed.onHostPause();
+            if (swipeProbe) ChaosPreloadPolicy.setMode(this, priorMode);
             try {
                 check(surface == null || surface.getPlayer() == null, "background retained surface");
                 check(((ShitTokPlaybackOwner) field(feed, "playbackOwner")).player(url) == null, "background retained player");

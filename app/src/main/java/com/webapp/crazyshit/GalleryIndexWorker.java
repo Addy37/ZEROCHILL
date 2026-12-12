@@ -56,6 +56,7 @@ public final class GalleryIndexWorker extends Worker {
     }
 
     private static boolean playback(Context context) {
+        if (ShitTokForegroundPlayback.isActive()) return true;
         android.media.AudioManager audio = context.getSystemService(android.media.AudioManager.class);
         return audio != null && audio.isMusicActive();
     }
@@ -88,6 +89,7 @@ public final class GalleryIndexWorker extends Worker {
     private static String blocked(Context context,String token){
         String reason = deviceBlocker(context);
         if(!reason.isEmpty())return reason;
+        if (ShitTokForegroundPlayback.shouldYield(SystemClock.elapsedRealtime())) return "Foreground video is preparing";
         return hasCapacity(context,token)?"":"Waiting for preparation slot";
     }
 

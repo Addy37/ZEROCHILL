@@ -121,6 +121,7 @@ final class ShowsHubView extends FrameLayout {
     private List<NativeContentItem> kaoticCategoryItems = Collections.emptyList();
     private List<NativeContentItem> baddieHubCategoryItems = Collections.emptyList();
     private List<NativeContentItem> xMegaDriveCategoryItems = Collections.emptyList();
+    private boolean waitingForBundledHero;
     private List<NativeContentItem> heroItems = Collections.emptyList();
     private NativeContentItem heroItem;
     private int heroIndex = -1;
@@ -469,6 +470,7 @@ final class ShowsHubView extends FrameLayout {
         heroTitle.setText("Featured Shows");
         heroHint.setText("CrazyShit, EFukt and Kaotic together in one media hub.");
         heroAction.setVisibility(View.GONE);
+        EmbeddedBrowseArtwork.cancel(heroBackdrop);
         Glide.with(heroBackdrop).clear(heroBackdrop);
         Glide.with(heroImage).clear(heroImage);
         heroImage.setTag(R.id.shows_watch_source_page, null);
@@ -654,13 +656,19 @@ final class ShowsHubView extends FrameLayout {
                 heroProviderPools(), rejectedHeroImages, heroShuffleSeed, HERO_MAX_ITEMS);
 
         if (next.isEmpty()) {
+            if (waitingForBundledHero) return;
+            waitingForBundledHero = EmbeddedBrowseArtwork.deferUntilLoaded(getContext(), () -> {
+                waitingForBundledHero = false;
+                rebuildHeroCandidates();
+            });
+            if (waitingForBundledHero) return;
             // When every CDN rejects its images, keep a real locally bundled
             // collection cover instead of repeatedly rotating through blank slides.
             ArrayList<NativeContentItem> bundled = new ArrayList<>();
             for (List<NativeContentItem> provider : heroProviderPools()) {
                 for (NativeContentItem item : provider) {
                     if (item == null || item.title.trim().isEmpty()
-                            || !EmbeddedBrowseArtwork.has(getContext(), item.url)) continue;
+                            || !EmbeddedBrowseArtwork.has(item.url)) continue;
                     bundled.add(item);
                     break;
                 }
@@ -684,6 +692,7 @@ final class ShowsHubView extends FrameLayout {
             heroAction.setVisibility(View.GONE);
             heroImage.setTag(R.id.shows_watch_source_page, null);
             Glide.with(heroImage).clear(heroImage);
+            EmbeddedBrowseArtwork.cancel(heroBackdrop);
             Glide.with(heroBackdrop).clear(heroBackdrop);
             heroImage.setImageDrawable(artworkPlaceholder());
             heroBackdrop.setImageDrawable(artworkPlaceholder());
@@ -742,11 +751,9 @@ final class ShowsHubView extends FrameLayout {
         boolean hasPrevious = reveal && snapshotHeroArtwork();
         heroImage.setVisibility(hasPrevious ? View.INVISIBLE : View.VISIBLE);
 
-        byte[] embedded = EmbeddedBrowseArtwork.get(getContext(), item.url);
-        if (embedded == null || embedded.length < 512) embedded = null;
         boolean remote = ShowsHeroPicks.hasRemoteArtwork(item)
                 && !rejectedHeroImages.contains(ShowsHeroPicks.imageKey(item));
-        Object model = embedded;
+        Object model = remote ? null : EmbeddedBrowseArtwork.get(item.url);
         if (remote) {
             String imageUrl = item.imageUrl.trim();
             LazyHeaders.Builder headers = new LazyHeaders.Builder()
@@ -1198,7 +1205,9 @@ final class ShowsHubView extends FrameLayout {
 
     private void loadArtwork(ImageView view, NativeContentItem item, boolean hero, boolean trimLetterbox) {
         boolean fullHeroArtwork = hero && view == heroImage;
-        byte[] embedded = EmbeddedBrowseArtwork.get(getContext(), item.url);
+        if (EmbeddedBrowseArtwork.deferUntilLoaded(view, artworkPlaceholder(),
+                () -> loadArtwork(view, item, hero, trimLetterbox))) return;
+        byte[] embedded = EmbeddedBrowseArtwork.get(item.url);
         if (embedded != null && embedded.length >= 512) {
             com.bumptech.glide.RequestBuilder<android.graphics.drawable.Drawable> request =
                     Glide.with(view)
@@ -1670,6 +1679,7 @@ final class ShowsHubView extends FrameLayout {
 
         @Override
         public void onViewRecycled(@NonNull RailHolder holder) {
+            EmbeddedBrowseArtwork.cancel(holder.image);
             Glide.with(holder.image).clear(holder.image);
             holder.image.setTag(R.id.shows_watch_source_page, null);
             holder.card.setOnClickListener(null);

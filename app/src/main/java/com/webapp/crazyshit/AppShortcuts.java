@@ -28,6 +28,17 @@ final class AppShortcuts {
     private AppShortcuts() {
     }
 
+    static void publishAsync(Context context) {
+        if (Build.VERSION.SDK_INT < 25) return;
+        Context app = context.getApplicationContext();
+        Thread worker = new Thread(() -> {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+            publish(app);
+        }, "LauncherShortcuts");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
     static void publish(Context context) {
         if (context == null || Build.VERSION.SDK_INT < 25) return;
         if (context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

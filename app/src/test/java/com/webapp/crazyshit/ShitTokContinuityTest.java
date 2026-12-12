@@ -416,6 +416,97 @@ public class ShitTokContinuityTest {
             assertEquals(1, (int) ReflectionHelpers.getField(f.feed, "selectedPosition"));
         }
     }
+    @Test public void delayedPlaybackRetryCannotClearNewCategoryRequestForSameUrl() throws Exception {
+        try (Fixture f = new Fixture()) {
+            call(f.feed, "applyContentPreference");
+            f.host.get().setContentView(f.feed);
+            layoutFeed(f.feed);
+            NativeContentItem clip = f.items.get(0);
+            Object holder = ReflectionHelpers.callInstanceMethod(f.feed, "holderAt", from(int.class, 0));
+            assertNotNull(holder);
+            ReflectionHelpers.setField(f.feed, "sourceRequestsEnabled", true);
+            f.io.tasks.clear();
+            try {
+                // Complete the lookup off main and hold delivery across two category changes.
+                deliverRetry(f, holder, clip, () -> stream(clip));
+                ReflectionHelpers.setField(f.feed, "sourceRequestsEnabled", false);
+                int before = ReflectionHelpers.getField(f.feed, "categorySelectionVersion");
+                ShitTokContentPreference.set(f.host.get(), ContentPreference.WOMEN);
+                call(f.feed, "applyContentPreference");
+                ShitTokContentPreference.set(f.host.get(), ContentPreference.ALL);
+                call(f.feed, "applyContentPreference");
+                assertEquals(before + 2, (int) ReflectionHelpers.getField(f.feed, "categorySelectionVersion"));
+                Set<String> resolving = ReflectionHelpers.getField(f.feed, "resolving");
+                resolving.clear();
+                resolving.add(clip.url);
+                CrazyShitRepository.StreamInfo replacement = new CrazyShitRepository.StreamInfo(
+                        "https://fixture.invalid/replacement.mp4", clip.url, clip.title);
+                f.cache.put(clip.url, replacement);
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+                assertTrue(resolving.contains(clip.url));
+                assertSame(replacement, f.cache.get(clip.url));
+            } finally {
+                resetRetryFixture();
+            }
+        }
+    }
+
+    @Test public void currentRetryRefreshesTheLeaseButBackgroundRejectsLateFailure() throws Exception {
+        try (Fixture f = new Fixture()) {
+            f.host.get().setContentView(f.feed);
+            layoutFeed(f.feed);
+            NativeContentItem clip = f.items.get(0);
+            Object holder = ReflectionHelpers.callInstanceMethod(f.feed, "holderAt", from(int.class, 0));
+            assertNotNull(holder);
+            ReflectionHelpers.setField(f.feed, "sourceRequestsEnabled", true);
+            f.io.tasks.clear();
+            CrazyShitRepository.StreamInfo fresh = new CrazyShitRepository.StreamInfo(
+                    "https://fixture.invalid/fresh.mp4", clip.url, clip.title);
+            try {
+                deliverRetry(f, holder, clip, () -> fresh);
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+                assertSame(fresh, f.owner.stream(clip.url));
+                deliverRetry(f, holder, clip, () -> { throw new java.io.IOException("fixture outage"); });
+                ReflectionHelpers.setField(f.feed, "sourceRequestsEnabled", false);
+                f.feed.onHostPause();
+                f.cache.put(clip.url, fresh);
+                f.feed.onHostResume();
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+                assertSame(fresh, f.cache.get(clip.url));
+                Set<String> unplayable = ReflectionHelpers.getField(f.feed, "unplayable");
+                assertFalse(unplayable.contains(clip.url));
+            } finally {
+                resetRetryFixture();
+            }
+        }
+    }
+
+    private static void deliverRetry(Fixture f, Object holder, NativeContentItem clip,
+            java.util.concurrent.Callable<CrazyShitRepository.StreamInfo> response) throws Exception {
+        java.util.concurrent.FutureTask<CrazyShitRepository.StreamInfo> lookup =
+                new java.util.concurrent.FutureTask<>(response);
+        lookup.run();
+        ReflectionHelpers.setStaticField(ChaosStartupPreloader.class, "resolvingUrl", clip.url);
+        ReflectionHelpers.setStaticField(ChaosStartupPreloader.class, "resolution", lookup);
+        ReflectionHelpers.setStaticField(ChaosStartupPreloader.class, "resolutionHandedOff", false);
+        int before = f.io.tasks.size();
+        for (int n = 0; n < 2; n++) {
+            ReflectionHelpers.callInstanceMethod(f.feed, "retryPlayback",
+                    from(holder.getClass(), holder), from(androidx.media3.common.PlaybackException.class, null));
+        }
+        assertEquals(before + 1, f.io.tasks.size());
+        Thread worker = new Thread(f.io.tasks.removeLast());
+        worker.start();
+        worker.join(5_000);
+        assertFalse(worker.isAlive());
+    }
+
+    private static void resetRetryFixture() {
+        ReflectionHelpers.setStaticField(ChaosStartupPreloader.class, "resolvingUrl", null);
+        ReflectionHelpers.setStaticField(ChaosStartupPreloader.class, "resolution", null);
+        ReflectionHelpers.setStaticField(ChaosStartupPreloader.class, "resolutionHandedOff", false);
+    }
+
     private static void layoutFeed(ChaosFeedView feed) {
         feed.forceLayout();
         feed.measure(android.view.View.MeasureSpec.makeMeasureSpec(800, android.view.View.MeasureSpec.EXACTLY),
