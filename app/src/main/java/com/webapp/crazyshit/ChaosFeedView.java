@@ -612,14 +612,8 @@ public final class ChaosFeedView extends FrameLayout {
     public boolean dispatchTouchEvent(MotionEvent event) {
         if (searchCoverActive) return true;
         if (galleryOpeningToken != null || creatorGalleryHandoff) return true;
-        if (categoryDragSettle != null && event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-            stopCategorySettle();
-            if (categorySettleCommits) updateCategoryDrag(1f);
-            finishCategoryDrag(categorySettleCommits);
-        }
-        if (event.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN
-                && categoryDragTarget != null && !categoryDragCommitted) clearCategoryDrag();
-        if (categoryPreviewFading && event.getActionMasked() == MotionEvent.ACTION_DOWN)
+        if (dispatchPageTouch(event)) return true;
+        if (event.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN && categoryDragTarget != null)
             clearCategoryDrag();
         if (fullscreenInputLocked()) return super.dispatchTouchEvent(event);
         if (event.getActionMasked() == MotionEvent.ACTION_MOVE && horizontalTouchHolder != null) {
@@ -837,6 +831,10 @@ public final class ChaosFeedView extends FrameLayout {
         if (queueUpdateDepth > 0 || syncingQueuePager) return;
         if (searchCoverActive) return;
         if (state == ViewPager2.SCROLL_STATE_DRAGGING) {
+            if (categoryCover != null) {
+                clearCategoryCover();
+                categoryTapAtMs = 0L;
+            }
             playbackVisit++;
             replaySelectedOnSettle = true;
             userDragInProgress = true;
@@ -1046,7 +1044,7 @@ public final class ChaosFeedView extends FrameLayout {
 
     public void setActive(boolean value) {
         if (!value) clearVerticalFrameTiming();
-        if (value) applyContentPreference();
+        if (value) { applyContentPreference(); scheduleCategoryPages(); }
         if (!value && active) { recordRunway("leavingFeed"); pauseRunwayClock(); }
         if (!value) {
             cancelHorizontalCategorySlide();
@@ -1099,6 +1097,7 @@ public final class ChaosFeedView extends FrameLayout {
     public void onHostResume() {
         if (!hostResumed) consecutiveDryLoads = 0;
         hostResumed = true;
+        scheduleCategoryPages();
         playbackOwner.setForegroundActive(active);
         setFeedPagingEnabled(!searchCoverActive && !pendingCategoryActivation);
         if (active) { applyContentPreference(); /* Category changes are shown by the ShitTok strip, not the OnlyFap notice. */ }
@@ -1218,6 +1217,7 @@ public final class ChaosFeedView extends FrameLayout {
 
     public void onConfigurationChanged() {
         cancelHorizontalCategorySlide();
+        scheduleCategoryPages();
         if (!isLandscape()) landscapeFullscreenDismissed = false;
         if (fullscreenInputLocked()) {
             cancelPendingAutoAdvance();
@@ -1401,6 +1401,7 @@ public final class ChaosFeedView extends FrameLayout {
     private void onChaosMixChanged() {
         if (closed) return;
         categoryFrames.remove(ContentPreference.ALL);
+        scheduleCategoryPages();
         ChaosStartupPreloader.stopPreparation();
         warmCategories.remove(ShitTokSourceMode.ALL, ContentPreference.ALL);
         playbackOwner.clearCategoryStandby();
@@ -1467,22 +1468,118 @@ public final class ChaosFeedView extends FrameLayout {
     private ImageView departingCategoryFrame;
     private int horizontalCategoryDirection = 1;
     private ShitTokCategoryStrip categoryStrip;
+    // Settling and empty/preparing pages have no stable PlayerView to own a new gesture.
+    // Keep the pointer in window coordinates even if the adapter attaches mid-drag.
+    private VelocityTracker pageVelocity;
+    private float pageDownX, pageDownY, pageOffset;
+    private boolean pageMoved, pageVertical, pageRegrab, pageWasCommitting;
+
+    private boolean dispatchPageTouch(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            endPageTouch();
+            if (categoryStrip == null || !active || !hostResumed || closed || fullscreenInputLocked()
+                    || interactionOverlayOpen() || (categoryDragSettle == null && !pendingCategoryActivation)
+                    || categoryZone(this, event.getX()) == ShitTokHorizontalSwipe.Zone.EDGE) return false;
+            pageRegrab = categoryDragSettle != null;
+            pageWasCommitting = categorySettleCommits;
+            pageOffset = pageRegrab ? pager.getTranslationX() : 0;
+            if (pageRegrab) stopCategorySettle();
+            pageDownX = event.getRawX();
+            pageDownY = event.getRawY();
+            pageVertical = pageMoved = false;
+            pageVelocity = VelocityTracker.obtain();
+            ViewParentCompat.disallow(this, true);
+        }
+        if (pageVelocity == null) return false;
+        if (event.getPointerCount() != 1 || action == MotionEvent.ACTION_CANCEL) {
+            endPageTouch();
+            if (categoryDragTarget != null) settleCategoryDrag(false, 0);
+            return true;
+        }
+        recordCategoryVelocity(pageVelocity, event);
+        float dx = event.getRawX() - pageDownX;
+        float dy = event.getRawY() - pageDownY;
+        if (action == MotionEvent.ACTION_MOVE) {
+            if (!pageVertical && categoryDragTarget == null) {
+                ShitTokHorizontalSwipe.Intent intent = ShitTokHorizontalSwipe.intent(dx, dy,
+                        Math.max(dp(14), ViewConfiguration.get(activity).getScaledTouchSlop()));
+                pageVertical = intent == ShitTokHorizontalSwipe.Intent.VERTICAL;
+                if (intent == ShitTokHorizontalSwipe.Intent.HORIZONTAL && beginCategoryDrag(dx))
+                    setFeedPagingEnabled(false);
+            }
+            if (categoryDragTarget != null) {
+                pageMoved |= dx != 0;
+                trackCategoryDrag(pageOffset + dx);
+            }
+        } else if (action == MotionEvent.ACTION_UP) {
+            if (categoryDragTarget != null) {
+                if (pageRegrab && !pageMoved) settleCategoryDrag(pageWasCommitting, 0);
+                else releaseCategoryDrag(pageOffset + dx, pageVelocity);
+            } else if (!pageVertical && Math.max(Math.abs(dx), Math.abs(dy)) < dp(14)
+                    && empty.getVisibility() == VISIBLE && empty.isClickable()) empty.performClick();
+            endPageTouch();
+        }
+        return true;
+    }
+
+    private void endPageTouch() {
+        if (pageVelocity == null) return;
+        pageVelocity.recycle();
+        pageVelocity = null;
+        ViewParentCompat.disallow(this, false);
+    }
+
+    private ShitTokHorizontalSwipe.Zone categoryZone(View view, float x) {
+        androidx.core.view.WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(view);
+        androidx.core.graphics.Insets edges = insets == null ? androidx.core.graphics.Insets.NONE
+                : insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemGestures());
+        return ShitTokHorizontalSwipe.zone(x, view.getWidth(),
+                Math.max(dp(16), edges.left), Math.max(dp(16), edges.right));
+    }
+
+    private static void recordCategoryVelocity(VelocityTracker tracker, MotionEvent event) {
+        float x = event.getRawX() - event.getX();
+        float y = event.getRawY() - event.getY();
+        event.offsetLocation(x, y);
+        tracker.addMovement(event);
+        event.offsetLocation(-x, -y);
+    }
+
+    private void releaseCategoryDrag(float dx, VelocityTracker velocity) {
+        trackCategoryDrag(dx);
+        velocity.computeCurrentVelocity(1_000);
+        float speed = velocity.getXVelocity();
+        settleCategoryDrag(ShitTokHorizontalSwipe.completes(categoryDragProgress,
+                speed * categoryDragDirection, dp(650)), speed);
+    }
+
     private static final class CategoryFrame {
         final String url;
         final Bitmap bitmap;
+        final int width, height, inset;
 
-        CategoryFrame(String url, Bitmap bitmap) {
+        CategoryFrame(String url, Bitmap bitmap, int width, int height, int inset) {
             this.url = url;
             this.bitmap = bitmap;
+            this.width = width;
+            this.height = height;
+            this.inset = inset;
+        }
+
+        boolean fits(String identity, int w, int h, int bottom) {
+            return url.equals(identity) && width == w && height == h && inset == bottom;
         }
     }
 
     private final EnumMap<ContentPreference, CategoryFrame> categoryFrames = new EnumMap<>(ContentPreference.class);
-    private ImageView categoryPreview;
+    private final ShitTokCategoryPage[] categoryPages = new ShitTokCategoryPage[3];
+    // The committed cover belongs to the current queue. The incoming page belongs to the drag.
+    private ShitTokCategoryPage categoryPreview, categoryCover;
     private ShitTokCategoryStrip.Tab categoryDragFrom, categoryDragTarget;
+    private ShitTokCategoryStrip.Tab[] categoryOrder;
     private int categoryDragDirection, categoryDragWidth;
     private float categoryDragProgress;
-    private boolean categoryDragCommitted;
     private ValueAnimator categoryDragSettle;
     private boolean categorySettleCommits;
     private boolean categoryPreviewFading;
@@ -1492,12 +1589,46 @@ public final class ChaosFeedView extends FrameLayout {
     void bindCategoryStrip(ShitTokCategoryStrip strip) {
         categoryStrip = strip;
         strip.driveTransitions(this::applyContentPreference);
-        if (categoryPreview != null) return;
-        categoryPreview = new ImageView(activity);
-        categoryPreview.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        categoryPreview.setBackgroundColor(Color.rgb(20, 20, 22));
-        categoryPreview.setVisibility(View.INVISIBLE);
-        addView(categoryPreview, indexOfChild(initialProgress), new FrameLayout.LayoutParams(-1, -1));
+        if (categoryPages[0] != null) return;
+        for (int i = 0; i < categoryPages.length; i++) {
+            categoryPages[i] = new ShitTokCategoryPage(activity);
+            addView(categoryPages[i], indexOfChild(initialProgress), new FrameLayout.LayoutParams(-1, -1));
+        }
+        scheduleCategoryPages();
+    }
+
+    private final Runnable stagePages = this::stageCategoryPages;
+
+    private void stageCategoryPages() {
+        if (closed || categoryStrip == null || categoryDragTarget != null || !isAttachedToWindow()) return;
+        ShitTokCategoryStrip.Tab current = ShitTokCategoryStrip.Tab.selected(activity);
+        for (ShitTokCategoryStrip.Tab tab : ShitTokCategoryStrip.primaryOrder(activity)) {
+            if (tab != current) bindCategoryPage(tab, categoryPreviewItem(tab.preference), true);
+        }
+    }
+
+    private void scheduleCategoryPages() {
+        if (categoryStrip == null || closed) return;
+        removeCallbacks(stagePages);
+        post(stagePages);
+    }
+
+    private ShitTokCategoryPage bindCategoryPage(ShitTokCategoryStrip.Tab tab, NativeContentItem item,
+                                                 boolean stage) {
+        ShitTokCategoryPage page = categoryPages[tabOrder(tab.preference)];
+        int bottom = portraitViewportBottomInset();
+        String url = item == null ? "" : item.url;
+        CategoryFrame retained = categoryFrames.get(tab.preference);
+        Bitmap frame = retained != null && retained.fits(url, pager.getWidth(), pager.getHeight(), bottom)
+                ? retained.bitmap : null;
+        // Revalidate identity at entry even if a mix, block or cache expiry raced staging.
+        // Never initiate a Glide request or change the pager hierarchy from MOVE.
+        if (stage || !page.matches(url) || frame != page.frame()) {
+            GlideUrl poster = !stage || frame != null || item == null || item.imageUrl.isEmpty()
+                    ? null : imageWithHeaders(item.imageUrl, url);
+            page.bind(tab, url, frame, poster, item != null && item.aspectRatioHint > 1.1f, bottom);
+        }
+        return page;
     }
 
     @Override protected void dispatchDraw(Canvas canvas) {
@@ -1511,56 +1642,49 @@ public final class ChaosFeedView extends FrameLayout {
         canvas.restoreToCount(save);
     }
 
-    private boolean beginCategoryDrag(ShitTokCategoryStrip.Tab target, float dx) {
-        if (target == null || categoryStrip == null || categoryDragTarget != null
+    private boolean beginCategoryDrag(float dx) {
+        if (categoryStrip == null || categoryDragTarget != null
                 || departingCategoryFrame != null || !active || !hostResumed || closed
-                || isPaging() || pendingCategoryActivation || interactionOverlayOpen()
-                || pager.getWidth() <= 0) return false;
-
+                || isPaging() || interactionOverlayOpen() || pager.getWidth() <= 0) return false;
+        ShitTokCategoryStrip.Tab from = ShitTokCategoryStrip.Tab.selected(activity);
+        categoryOrder = ShitTokCategoryStrip.primaryOrder(activity);
+        ShitTokCategoryStrip.Tab target = ShitTokHorizontalSwipe.destination(categoryOrder, from, dx);
+        if (target == null) return false;
         if (galleryReturnWatch != null) resetCreatorSwipePreview();
-        categoryDragFrom = ShitTokCategoryStrip.Tab.selected(activity);
-        categoryDragTarget = target;
-        categoryDragDirection = dx > 0 ? 1 : -1;
+        categoryDragFrom = from;
         categoryDragWidth = pager.getWidth();
-        categoryPreview.setVisibility(View.VISIBLE);
-        showCategoryPreview(target);
-        updateCategoryDrag(ShitTokHorizontalSwipe.progress(dx, categoryDragDirection, categoryDragWidth));
+        showCategoryPreview(target, dx);
+        if (ShitTokPoolDiagnostics.isEnabled()) {
+            ShitTokPoolDiagnostics.record("horizontalStart", "retained=" + (categoryPreview.frame() != null)
+                    + " artwork=" + (categoryPreview.getDrawable() != null));
+        }
         return true;
     }
 
-    private void showCategoryPreview(ShitTokCategoryStrip.Tab target) {
-        Glide.with(categoryPreview).clear(categoryPreview);
-        categoryPreview.setImageDrawable(null);
-        categoryPreview.setAlpha(1f);
-        NativeContentItem previewItem = categoryPreviewItem(target.preference);
-        CategoryFrame retained = categoryFrames.get(target.preference);
-        if (retained != null && previewItem != null && retained.url.equals(previewItem.url)) {
-            categoryPreview.setPadding(0, 0, 0, 0);
-            categoryPreview.setScaleType(ImageView.ScaleType.FIT_XY);
-            categoryPreview.setBackgroundColor(Color.BLACK);
-            categoryPreview.setImageBitmap(retained.bitmap);
-        } else if (previewItem != null && !previewItem.imageUrl.isEmpty()) {
-            // Use existing Glide artwork only. A gesture never triggers a new download.
-            boolean horizontal = previewItem.aspectRatioHint > 1.1f;
-            categoryPreview.setPadding(0, 0, 0, portraitViewportBottomInset());
-            configurePosterPresentation(categoryPreview, horizontal);
-            if (horizontal) categoryPreview.setBackgroundColor(Color.BLACK);
-            Glide.with(categoryPreview).load(imageWithHeaders(previewItem.imageUrl, previewItem.url))
-                    .onlyRetrieveFromCache(true).dontAnimate().into(categoryPreview);
-        } else {
-            categoryPreview.setPadding(0, 0, 0, 0);
-            categoryPreview.setBackgroundColor(Color.rgb(20, 20, 22));
+    private void showCategoryPreview(ShitTokCategoryStrip.Tab target, float dx) {
+        if (categoryDragTarget != null) categoryPreview.setVisibility(View.INVISIBLE);
+        categoryDragTarget = target;
+        categoryDragDirection = dx > 0 ? 1 : -1;
+        categoryPreview = bindCategoryPage(target, categoryPreviewItem(target.preference), false);
+        categoryPreview.setVisibility(View.VISIBLE);
+    }
+
+    private void trackCategoryDrag(float dx) {
+        if (dx * categoryDragDirection < 0) {
+            ShitTokCategoryStrip.Tab other = ShitTokHorizontalSwipe.destination(categoryOrder, categoryDragFrom, dx);
+            if (other != null) showCategoryPreview(other, dx);
         }
+        updateCategoryDrag(ShitTokHorizontalSwipe.progress(dx, categoryDragDirection, categoryDragWidth));
     }
 
     private NativeContentItem categoryPreviewItem(ContentPreference mode) {
-        ShitTokFeedSessionStore.Session session = feedSessions.get(queueSources, mode);
+        ShitTokFeedSessionStore.Session session = feedSessions.get(ShitTokSourceMode.ALL, mode);
         if (session != null) {
             NativeContentItem selected = session.queue.get(session.selectedIndex);
-            if (eligibleCategoryPreview(selected, mode)) return selected;
+            return eligibleCategoryPreview(selected, mode) ? selected : null;
         }
         long now = SystemClock.elapsedRealtime();
-        for (ShitTokWarmCategoryCache.Entry entry : warmCategories.peek(queueSources, mode)) {
+        for (ShitTokWarmCategoryCache.Entry entry : warmCategories.peek(ShitTokSourceMode.ALL, mode)) {
             if (now - entry.at <= ShitTokWarmCategoryCache.MAX_AGE_MS
                     && eligibleCategoryPreview(entry.item, mode)) return entry.item;
         }
@@ -1582,15 +1706,16 @@ public final class ChaosFeedView extends FrameLayout {
                 pager, holder.mediaLayer, holder.playerView.getVideoSurfaceView(),
                 holder.liveAmbientBackdrop.getVisibility() == View.VISIBLE
                         || holder.ambientBackdrop.getVisibility() == View.VISIBLE);
-        if (frame != null) categoryFrames.put(mode, new CategoryFrame(url, frame));
+        if (frame != null) categoryFrames.put(mode, new CategoryFrame(url, frame, pager.getWidth(), pager.getHeight(), portraitViewportBottomInset()));
         return frame;
     }
 
     private void updateCategoryDrag(float progress) {
         categoryDragProgress = progress;
         float width = categoryDragDirection * categoryDragWidth;
-        pager.setTranslationX(width * progress);
-        categoryPreview.setTranslationX(width * (progress - 1f));
+        float offset = width * progress;
+        translateCurrentPage(offset);
+        categoryPreview.setTranslationX(offset - width);
         categoryStrip.setCategoryDrag(categoryDragFrom, categoryDragTarget, progress,
                 categoryDragSettle != null && categorySettleCommits);
     }
@@ -1630,12 +1755,14 @@ public final class ChaosFeedView extends FrameLayout {
             tryPendingAutoAdvance();
             return;
         }
-        // The incoming preview covers the pager while Beta 2 restores the real queue and surface.
-        categoryDragCommitted = true;
-        categoryPreview.setClickable(true);
-        pager.setTranslationX(0f);
-        categoryStrip.selectTab(categoryDragTarget);
+        ShitTokCategoryStrip.Tab destination = categoryDragTarget;
+        clearCategoryCover();
+        categoryCover = categoryPreview;
+        categoryDragTarget = categoryDragFrom = null;
+        translateCurrentPage(0f);
+        categoryStrip.selectTab(destination);
         categoryStrip.setCategoryDrag(null, null, 0f);
+        scheduleCategoryPages();
     }
 
     private void stopCategorySettle() {
@@ -1645,22 +1772,33 @@ public final class ChaosFeedView extends FrameLayout {
         interrupted.cancel();
     }
 
+    private void clearCategoryCover() {
+        if (categoryCover == null) return;
+        categoryPreviewFading = false;
+        categoryCover.animate().withEndAction(null).cancel();
+        categoryCover.setVisibility(INVISIBLE);
+        categoryCover.setAlpha(1f);
+        categoryCover.setTranslationX(0f);
+        categoryCover = null;
+    }
+
     private void clearCategoryDrag() {
         if (categoryDragTarget == null) return;
         categoryDragTarget = categoryDragFrom = null;
-        categoryDragCommitted = false;
         stopCategorySettle();
-        categoryPreviewFading = false;
-        categoryPreview.animate().withEndAction(null).cancel();
-        categoryPreview.setAlpha(1f);
         categoryStrip.setCategoryDrag(null, null, 0f);
-        pager.setTranslationX(0f);
-        categoryPreview.setClickable(false);
+        translateCurrentPage(0f);
         categoryPreview.setVisibility(View.INVISIBLE);
-        Glide.with(categoryPreview).clear(categoryPreview);
-        categoryPreview.setImageDrawable(null);
         setFeedPagingEnabled(active && hostResumed && !closed && !searchCoverActive
                 && !pendingCategoryActivation && pinchingHolder == null && !interactionOverlayOpen());
+        scheduleCategoryPages();
+    }
+
+    private void translateCurrentPage(float offset) {
+        pager.setTranslationX(offset);
+        if (categoryCover != null) categoryCover.setTranslationX(offset);
+        initialProgress.setTranslationX(offset);
+        empty.setTranslationX(offset);
     }
 
     /** Tabs animate only the feed content; the header and dock never move. */
@@ -1723,9 +1861,10 @@ public final class ChaosFeedView extends FrameLayout {
     }
 
     private void revealCategoryAfterFrame(int selection) {
-        if (departingCategoryFrame == null && !categoryDragCommitted) return;
+        if (departingCategoryFrame == null && categoryCover == null) return;
         ChaosHolder holder = holderAt(selectedPosition);
-        if (holder != null && playbackOwner.hasRenderedFrame(selectedUrl, holder.playerView)) {
+        if (holder != null && (playbackOwner.hasRenderedFrame(selectedUrl, holder.playerView)
+                || categoryCover != null && categoryCover.getDrawable() == null)) {
             finishHorizontalCategorySlide();
         } else {
             // Preserve the existing animation duration. Keep the outgoing card while the
@@ -1733,37 +1872,33 @@ public final class ChaosFeedView extends FrameLayout {
             postDelayed(() -> {
                 if (selection != categorySelectionVersion || pendingCategoryActivation) return;
                 ChaosHolder current = holderAt(selectedPosition);
-                if (!categoryDragCommitted || current != null && (current.failurePending
+                if (categoryCover == null || current != null && (current.failurePending
                         || current.userPaused && current.poster.getDrawable() != null
                         || playbackOwner.hasRenderedFrame(selectedUrl, current.playerView))) {
                     finishHorizontalCategorySlide();
-                } else if (categoryPreview != null) {
-                    // Keep the still while buffering, and allow a new gesture or control tap.
-                    categoryPreview.setClickable(false);
                 }
-            }, categoryDragCommitted ? 1_000L : 200L);
+            }, categoryCover != null ? 1_000L : 200L);
         }
     }
 
     private void finishHorizontalCategorySlide() {
-        if (categoryDragCommitted) {
+        if (categoryCover != null) {
             if (pendingCategoryActivation || categoryPreviewFading) return;
             ChaosHolder holder = holderAt(selectedPosition);
-            if (holder == null) return;
+            if (holder == null || !holder.isBoundTo(selectedUrl, selectedPosition)) return;
             View surface = holder.playerView.getVideoSurfaceView();
             if (holder.root.isLayoutRequested() || (surface != null && surface.isLayoutRequested())) {
                 int selection = categorySelectionVersion;
                 pager.postOnAnimation(() -> {
-                    if (categoryDragCommitted && selection == categorySelectionVersion) finishHorizontalCategorySlide();
+                    if (categoryCover != null && selection == categorySelectionVersion) finishHorizontalCategorySlide();
                 });
                 return;
             }
             categoryPreviewFading = true;
-            categoryPreview.setClickable(false);
-            if (categoryPreview.getDrawable() != null && ZeroChillMotion.animationsEnabled(activity)) {
-                categoryPreview.animate().alpha(0f).setDuration(80L)
-                        .withEndAction(this::clearCategoryDrag).start();
-            } else clearCategoryDrag();
+            if (categoryCover.getDrawable() != null && ZeroChillMotion.animationsEnabled(activity)) {
+                categoryCover.animate().alpha(0f).setDuration(80L)
+                        .withEndAction(this::clearCategoryCover).start();
+            } else clearCategoryCover();
             return;
         }
         final ImageView old = departingCategoryFrame;
@@ -1802,7 +1937,9 @@ public final class ChaosFeedView extends FrameLayout {
     }
 
     private void cancelHorizontalCategorySlide() {
+        endPageTouch();
         clearCategoryDrag();
+        clearCategoryCover();
         stopCategoryTapSlide();
         categoryTapFrom = categoryTapTo = null;
         if (categoryStrip != null) categoryStrip.setCategoryDrag(null, null, 0f);
@@ -1833,13 +1970,14 @@ public final class ChaosFeedView extends FrameLayout {
         }
         if (queuePreference == current && queueSources == currentSources) return;
         if (galleryReturnWatch != null || creatorGalleryHandoff) resetCreatorSwipePreview();
-        boolean swipeHandoff = categoryDragCommitted && categoryDragTarget.preference == current;
-        Bitmap visibleStill = null;
-        if (!swipeHandoff && categoryDragCommitted && categoryPreview.getScaleType() == ImageView.ScaleType.FIT_XY
-                && categoryPreview.getDrawable() instanceof android.graphics.drawable.BitmapDrawable) {
-            visibleStill = ((android.graphics.drawable.BitmapDrawable) categoryPreview.getDrawable()).getBitmap();
+        boolean swipeHandoff = categoryCover != null && categoryCover == categoryPages[tabOrder(current)]
+                && currentSources == ShitTokSourceMode.ALL;
+        Bitmap visibleStill = categoryCover == null ? null : categoryCover.frame();
+        if (!swipeHandoff) {
+            endPageTouch();
+            clearCategoryDrag();
+            clearCategoryCover();
         }
-        if (!swipeHandoff) clearCategoryDrag();
         String selection = currentSources.key(current);
         if (!selection.equals(invalidatedSelection)) {
             invalidatedSelection = selection;
@@ -2004,6 +2142,7 @@ public final class ChaosFeedView extends FrameLayout {
             ShitTokOrientationAdmission.Result result) {
         if (closed || result.items.isEmpty()) return;
         warmCategories.save(sources, mode, result.items, result.streams, android.os.SystemClock.elapsedRealtime());
+        scheduleCategoryPages();
         if ((mode == ContentPreference.FOLLOWING && queuePreference == ContentPreference.ALL
                 || mode == ContentPreference.ALL && queuePreference == ContentPreference.FOLLOWING)
                 && active && hostResumed && !searchCoverActive && !isPaging()
@@ -2146,7 +2285,9 @@ public final class ChaosFeedView extends FrameLayout {
         removeCallbacks(showCategoryWait);
         categoryWaitingVisible = false;
         syncLoadingIndicators();
-        setFeedPagingEnabled(!searchCoverActive);
+        if (categoryCover != null && !categoryCover.matches(items.get(next).url))
+            bindCategoryPage(ShitTokCategoryStrip.Tab.forPreference(queuePreference), items.get(next), true);
+        setFeedPagingEnabled(!searchCoverActive && categoryDragTarget == null);
         if (next == selectedPosition) {
             // Returning to the same URL requires explicit permission restoration:
             // ViewPager2 emits no selection callback for an unchanged index.
@@ -2300,6 +2441,7 @@ public final class ChaosFeedView extends FrameLayout {
 
     private void resetFollowing(boolean refresh) {
         categoryFrames.remove(ContentPreference.FOLLOWING);
+        scheduleCategoryPages();
         followingFavoriteNames = CreatorFavoriteStore.names(activity);
         sourceMixer.preferencePreparation.forgetAttempt(ShitTokSourceMode.ALL.key(ContentPreference.FOLLOWING));
         followingInventory = new FollowingInventory(activity, refresh);
@@ -4923,7 +5065,6 @@ public final class ChaosFeedView extends FrameLayout {
         ShitTokHorizontalSwipe.Zone horizontalZone = ShitTokHorizontalSwipe.Zone.EDGE;
         ShitTokHorizontalSwipe.Intent horizontalIntent = ShitTokHorizontalSwipe.Intent.UNDECIDED;
         final int horizontalSlop = Math.max(dp(14), ViewConfiguration.get(activity).getScaledTouchSlop());
-        final float categoryFlingVelocity = dp(650);
         VelocityTracker categoryVelocity;
         boolean categorySwipeTracking;
         boolean creatorSwipeTracking;
@@ -5546,7 +5687,7 @@ public final class ChaosFeedView extends FrameLayout {
                     pinching -> {
                         if (pinching) {
                             resetHorizontalTouch();
-                            if (categoryDragTarget != null && !categoryDragCommitted) clearCategoryDrag();
+                            if (categoryDragTarget != null) clearCategoryDrag();
                             cancelInteractionUi();
                             pinchingHolder = this;
                             if (creatorSwipeTracking) {
@@ -5793,11 +5934,7 @@ public final class ChaosFeedView extends FrameLayout {
                 resetHorizontalTouch();
                 horizontalDownX = event.getRawX();
                 horizontalDownY = event.getRawY();
-                androidx.core.view.WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(playerView);
-                androidx.core.graphics.Insets edges = insets == null ? androidx.core.graphics.Insets.NONE
-                        : insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemGestures());
-                horizontalZone = ShitTokHorizontalSwipe.zone(event.getX(), playerView.getWidth(),
-                        Math.max(dp(16), edges.left), Math.max(dp(16), edges.right));
+                horizontalZone = categoryZone(playerView, event.getX());
                 if (horizontalZone != ShitTokHorizontalSwipe.Zone.EDGE) horizontalTouchHolder = this;
                 return false;
             }
@@ -5822,10 +5959,7 @@ public final class ChaosFeedView extends FrameLayout {
                     horizontalIntent = ShitTokHorizontalSwipe.intent(dx, dy, horizontalSlop);
                     if (horizontalIntent == ShitTokHorizontalSwipe.Intent.HORIZONTAL) {
                         if (horizontalZone == ShitTokHorizontalSwipe.Zone.CATEGORY) {
-                            ShitTokCategoryStrip.Tab target = ShitTokHorizontalSwipe.destination(
-                                    ShitTokCategoryStrip.primaryOrder(activity),
-                                    ShitTokCategoryStrip.Tab.selected(activity), dx);
-                            categorySwipeTracking = beginCategoryDrag(target, dx);
+                            categorySwipeTracking = beginCategoryDrag(dx);
                             if (categorySwipeTracking) categoryVelocity = VelocityTracker.obtain();
                         }
                         if (categorySwipeTracking) {
@@ -5836,19 +5970,8 @@ public final class ChaosFeedView extends FrameLayout {
                     }
                 }
                 if (categorySwipeTracking) {
-                    recordCategoryVelocity(event);
-                    if (categoryDragTarget != null) {
-                        if (dx * categoryDragDirection < -horizontalSlop) {
-                            ShitTokCategoryStrip.Tab other = ShitTokHorizontalSwipe.destination(
-                                    ShitTokCategoryStrip.primaryOrder(activity), categoryDragFrom, dx);
-                            if (other != null) {
-                                categoryDragTarget = other;
-                                categoryDragDirection = -categoryDragDirection;
-                                showCategoryPreview(other);
-                            }
-                        }
-                        updateCategoryDrag(ShitTokHorizontalSwipe.progress(dx, categoryDragDirection, categoryDragWidth));
-                    }
+                    recordCategoryVelocity(categoryVelocity, event);
+                    if (categoryDragTarget != null) trackCategoryDrag(dx);
                     return true;
                 }
              }
@@ -5857,13 +5980,10 @@ public final class ChaosFeedView extends FrameLayout {
                 boolean released = action == MotionEvent.ACTION_UP;
                 if (categorySwipeTracking) {
                     if (categoryDragTarget != null) {
-                        recordCategoryVelocity(event);
-                        categoryVelocity.computeCurrentVelocity(1_000);
-                        float progress = ShitTokHorizontalSwipe.progress(dx, categoryDragDirection, categoryDragWidth);
-                        boolean commit = released && ShitTokHorizontalSwipe.completes(progress,
-                                categoryVelocity.getXVelocity() * categoryDragDirection, categoryFlingVelocity);
-                        if (released) updateCategoryDrag(progress);
-                        settleCategoryDrag(commit, released ? categoryVelocity.getXVelocity() : 0f);
+                        if (released) {
+                            recordCategoryVelocity(categoryVelocity, event);
+                            releaseCategoryDrag(dx, categoryVelocity);
+                        } else settleCategoryDrag(false, 0);
                     }
                     resetHorizontalTouch();
                     ViewParentCompat.disallow(playerView, false);
@@ -5890,14 +6010,6 @@ public final class ChaosFeedView extends FrameLayout {
                             == ShitTokHorizontalSwipe.Intent.HORIZONTAL) {
                 ViewParentCompat.disallow(playerView, true);
             }
-        }
-
-        private void recordCategoryVelocity(MotionEvent event) {
-            float x = event.getRawX() - event.getX();
-            float y = event.getRawY() - event.getY();
-            event.offsetLocation(x, y);
-            categoryVelocity.addMovement(event);
-            event.offsetLocation(-x, -y);
         }
 
         private void resetHorizontalTouch() {

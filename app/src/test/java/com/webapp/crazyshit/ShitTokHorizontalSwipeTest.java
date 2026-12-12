@@ -150,6 +150,51 @@ public class ShitTokHorizontalSwipeTest {
         }
     }
 
+    @Test public void reversalTracksFirstPixelAcrossOriginWithoutSecondSlop() {
+        try (ShitTokAudioOwnershipTest.Fixture fixture = new ShitTokAudioOwnershipTest.Fixture()) {
+            View video = prepare(fixture);
+            Tab.select(fixture.host.get(), Tab.FOLLOWING);
+            setField(fixture.feed, "queuePreference", ContentPreference.FOLLOWING);
+            ViewPager2 pager = getField(fixture.feed, "pager");
+            touch(video, MotionEvent.ACTION_DOWN, 100, 400, 320);
+            touch(video, MotionEvent.ACTION_MOVE, 150, 250, 320);
+            ImageView leftward = getField(fixture.feed, "categoryPreview");
+            assertEquals(-150f, pager.getTranslationX(), .1f);
+            touch(video, MotionEvent.ACTION_MOVE, 200, 401, 320);
+            assertEquals(1f, pager.getTranslationX(), .1f);
+            assertEquals(Tab.LADIES, getField(fixture.feed, "categoryDragTarget"));
+            assertEquals(View.INVISIBLE, leftward.getVisibility());
+            touch(video, MotionEvent.ACTION_MOVE, 230, 395, 320);
+            assertSame(leftward, getField(fixture.feed, "categoryPreview"));
+            assertEquals(-5f, pager.getTranslationX(), .1f);
+            touch(video, MotionEvent.ACTION_CANCEL, 260, 395, 320);
+            assertEquals(Tab.FOLLOWING, Tab.selected(fixture.host.get()));
+            assertTrue(pager.isUserInputEnabled());
+        }
+    }
+
+    @Test public void canSwipeBackFromUnresolvedDestinationWithoutWaitingForPlayer() {
+        try (ShitTokAudioOwnershipTest.Fixture fixture = new ShitTokAudioOwnershipTest.Fixture()) {
+            View video = prepare(fixture);
+            touch(video, MotionEvent.ACTION_DOWN, 100, 200, 320);
+            touch(video, MotionEvent.ACTION_MOVE, 200, 500, 320);
+            touch(video, MotionEvent.ACTION_UP, 400, 500, 320);
+            assertTrue((boolean) getField(fixture.feed, "pendingCategoryActivation"));
+            fixture.feed.measure(View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(1600, View.MeasureSpec.EXACTLY));
+            fixture.feed.layout(0, 0, 800, 1600);
+            touch(fixture.feed, MotionEvent.ACTION_DOWN, 500, 600, 320);
+            touch(fixture.feed, MotionEvent.ACTION_MOVE, 540, 300, 320);
+            ViewPager2 pager = getField(fixture.feed, "pager");
+            assertEquals(-300f, pager.getTranslationX(), .1f);
+            touch(fixture.feed, MotionEvent.ACTION_UP, 620, 300, 320);
+            assertEquals(Tab.CHAOS, Tab.selected(fixture.host.get()));
+            ShitTokFeedSessionStore sessions = getField(fixture.feed, "feedSessions");
+            assertEquals(12_000L, sessions.get(ShitTokSourceMode.ALL, ContentPreference.ALL).positionMs);
+            assertEquals(0f, fixture.selectedPlayer.volume, 0);
+        }
+    }
+
     private View prepare(ShitTokAudioOwnershipTest.Fixture fixture) {
 
         ContentPreference.prefs(fixture.host.get()).edit().putBoolean("immersive_motion_enabled", false).apply();
