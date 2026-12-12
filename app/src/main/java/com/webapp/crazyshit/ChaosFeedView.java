@@ -210,6 +210,25 @@ public final class ChaosFeedView extends FrameLayout {
     private final ShitTokCreatorMetadataLoader creatorMetadata;
     private final Map<String, Boolean> creatorFavoriteCache = new HashMap<>();
     private final Set<String> resolving = new HashSet<>();
+    private final Map<String, PlaybackRetry> playbackRetries = new HashMap<>();
+
+    private static final class PlaybackRetry {
+        volatile boolean cancelled;
+    }
+
+    private void cancelPlaybackRetry(String url) {
+        PlaybackRetry retry = playbackRetries.remove(url);
+        if (retry != null) {
+            retry.cancelled = true;
+            resolving.remove(url);
+        }
+    }
+
+    private void clearResolutions() {
+        for (PlaybackRetry retry : playbackRetries.values()) retry.cancelled = true;
+        playbackRetries.clear();
+        resolving.clear();
+    }
     private final Set<String> unplayable = new HashSet<>();
     private final Set<String> resolveRetried = new HashSet<>();
     private final Set<ChaosHolder> playerHolders =
@@ -374,6 +393,7 @@ public final class ChaosFeedView extends FrameLayout {
                 if (position >= 0) prepareVisible(position);
             }
             @Override public void onLeaseRetired(String url) {
+                cancelPlaybackRetry(url);
                 for (ChaosHolder holder : new ArrayList<>(playerHolders)) {
                     if (holder.item != null && url.equals(holder.item.url)) holder.detachLease();
                 }
@@ -1225,7 +1245,7 @@ public final class ChaosFeedView extends FrameLayout {
     streamCache.clear();
     creatorMetadata.clear();
     creatorFavoriteCache.clear();
-    resolving.clear();
+    clearResolutions();
     unplayable.clear();
     resolveRetried.clear();
     // General discovery avoids immediately dealing the same clips. Following can
@@ -1349,7 +1369,7 @@ public final class ChaosFeedView extends FrameLayout {
         cancelInventoryBatch();
         for (NativeContentItem item : orientationPending) sourceMixer.abandon(item);
         orientationPending.clear();
-        resolving.clear();
+        clearResolutions();
         cancelPendingAutoAdvance();
         consecutiveDryLoads = 0;
         playbackOwner.cancelSilentReturnPrebuffer();
@@ -1827,7 +1847,7 @@ public final class ChaosFeedView extends FrameLayout {
             pendingCategoryActivation = true;
             pendingCategoryReturnUrl = saved == null ? "" : saved.selectedUrl;
             categorySelectionVersion++;
-            resolving.clear();
+            clearResolutions();
             removeCallbacks(showCategoryWait);
             categoryWaitingVisible = false;
             empty.setVisibility(View.GONE);
@@ -4156,6 +4176,7 @@ public final class ChaosFeedView extends FrameLayout {
         if (index == selectedPosition) sessionResume.clear();
         streamCache.remove(item.url);
         unplayable.remove(item.url);
+        cancelPlaybackRetry(item.url);
         resolving.remove(item.url);
         resolveRetried.remove(item.url);
         items.remove(index);
@@ -4386,25 +4407,31 @@ public final class ChaosFeedView extends FrameLayout {
     }
 
     private void retryPlayback(ChaosHolder holder, PlaybackException originalError) {
-        if (closed || !sourceRequestsEnabled) return;
+        if (closed || !sourceRequestsEnabled || !active || !hostResumed || isPaging()) return;
         if (holder == null || holder.item == null || holder.item.url.isEmpty()) return;
         NativeContentItem retryItem = holder.item;
         String pageUrl = retryItem.url;
         int position = holder.boundPosition;
+        final int retryToken = playbackOwner.token(pageUrl);
+        if (retryToken < 0 || holderAt(position) != holder || resolving.contains(pageUrl)) return;
 
         holder.showRetrying();
         PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_RETRY_STARTED, pageUrl, holder.diagnosticStream() == null ? null : holder.diagnosticStream().mediaUrl, holder.player, originalError);
         holder.releasePlayer();
         playbackOwner.invalidateSource(pageUrl);
         final int retryGeneration = feedGeneration;
-        final int retryToken = playbackOwner.token(pageUrl);
+        final int retryCategory = categorySelectionVersion;
         streamCache.remove(pageUrl);
         unplayable.remove(pageUrl);
         if (showSelectedMaintenance(holder, position, retryItem, originalError)) return;
         resolveRetried.add(pageUrl);
         resolving.add(pageUrl);
+        PlaybackRetry retry = new PlaybackRetry();
+        playbackRetries.put(pageUrl, retry);
 
         io.execute(() -> {
+            if (retry.cancelled || closed || retryGeneration != feedGeneration
+                    || retryCategory != categorySelectionVersion) return;
             CrazyShitRepository.StreamInfo refreshed = null;
             Throwable refreshError = null;
             try {
@@ -4415,23 +4442,31 @@ public final class ChaosFeedView extends FrameLayout {
             CrazyShitRepository.StreamInfo resolved = refreshed;
             Throwable failure = refreshError;
             activity.runOnUiThread(() -> {
-                if (closed || retryGeneration != feedGeneration) {
+                if (closed || retryGeneration != feedGeneration || retryCategory != categorySelectionVersion
+                        || playbackRetries.get(pageUrl) != retry) {
+                    ShitTokPoolDiagnostics.record("retryStale", "discarded=true");
                     PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_RETRY_STALE, pageUrl, null, null, failure);
                     return;
                 }
-                resolving.remove(pageUrl);
+                cancelPlaybackRetry(pageUrl);
+                if (!active || !hostResumed || !playbackOwner.accepts(pageUrl, retryToken)) {
+                    ShitTokPoolDiagnostics.record("retryStale", "discarded=true");
+                    return;
+                }
                 boolean valid = resolved != null
                         && resolved.mediaUrl != null
                         && !resolved.mediaUrl.isEmpty();
-                boolean ownsRequest = playbackOwner.accepts(pageUrl, retryToken)
-                        && !isPaging() && holder.isBoundTo(pageUrl, position);
+                int currentPosition = indexOfUrl(pageUrl);
+                if (currentPosition < 0) return;
+                ChaosHolder currentHolder = holderAt(currentPosition);
+                boolean ownsRequest = !isPaging() && !searchCoverActive && currentHolder == holder;
                 PlaybackFailureHistory.record(valid ? PlaybackFailureHistory.Event.FEED_RETRY_RESOLVED
                         : PlaybackFailureHistory.Event.FEED_RETRY_FAILED, pageUrl,
                         valid ? resolved.mediaUrl : null, null, failure);
                 if (!ownsRequest) PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_RETRY_STALE, pageUrl, null, null, failure);
                 if (!valid && (BunkrMaintenance.isConfirmed(failure) || BunkrMaintenance.isKnown(pageUrl))) {
-                    if (!ownsRequest || !showSelectedMaintenance(holder, position, retryItem, failure)) {
-                        prepareVisible(position);
+                    if (!ownsRequest || !showSelectedMaintenance(holder, currentPosition, retryItem, failure)) {
+                        prepareVisible(currentPosition);
                         requestContinuity();
                     }
                     return;
@@ -4444,7 +4479,7 @@ public final class ChaosFeedView extends FrameLayout {
                 }
 
                 if (!ownsRequest) {
-                    prepareVisible(position);
+                    prepareVisible(currentPosition);
                     return;
                 }
                 if (!valid) {
@@ -4452,7 +4487,7 @@ public final class ChaosFeedView extends FrameLayout {
                     return;
                 }
                 playbackOwner.source(pageUrl, resolved, retryToken);
-                holder.prepare(resolved, active && hostResumed && position == selectedPosition);
+                holder.prepare(resolved, currentPosition == selectedPosition);
             });
         });
     }
