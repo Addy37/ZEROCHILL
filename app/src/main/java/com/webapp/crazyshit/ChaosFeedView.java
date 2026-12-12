@@ -1821,7 +1821,7 @@ public final class ChaosFeedView extends FrameLayout {
                 if (item.url.equals(entry.item.url)) { stream = entry.stream; break; }
             }
         }
-        if (stream != null) playbackOwner.prepareCategoryStandby(item.url, stream);
+        if (stream != null) playbackOwner.prepareCategoryStandby(item.url, stream, saved == null ? 0L : saved.positionMs);
     }
 
     private void finishCategoryDrag(boolean commit) {
@@ -2092,6 +2092,8 @@ public final class ChaosFeedView extends FrameLayout {
                 long position = currentTime > 0L
                         ? currentTime : Math.max(sessionResume.positionFor(outgoingUrl), remembered);
                 if (outgoingPlayer != null) playbackOwner.remember(outgoingUrl, position);
+                CrazyShitRepository.StreamInfo assigned = playbackOwner.stream(outgoingUrl);
+                if (assigned != null) streamCache.putIfAbsent(outgoingUrl, assigned);
                 feedSessions.save(queueSources, previous, items, selectedPosition, position,
                         playbackOwner.isUserPaused(outgoingUrl), streamCache);
             }
@@ -2100,8 +2102,7 @@ public final class ChaosFeedView extends FrameLayout {
             if (!swipeHandoff) beginHorizontalCategorySlide(previous, current, retained == null ? visibleStill : retained);
             // Preserve a READY outgoing player's media buffer after the transition snapshot.
             // This player stays muted and borrows the third slot until a swipe or short timeout.
-            if (outgoingSelectedForParking != null)
-                playbackOwner.parkSelectedForCategoryReturn(outgoingSelectedForParking);
+            playbackOwner.parkSelectedForCategoryReturn(outgoingSelectedForParking);
             if (current == ContentPreference.FOLLOWING) checkFollowingFavorites();
             ShitTokFeedSessionStore.Session saved = feedSessions.get(currentSources, current);
             queuePreference = current;
@@ -2115,6 +2116,13 @@ public final class ChaosFeedView extends FrameLayout {
             categoryWaitingVisible = false;
             empty.setVisibility(View.GONE);
             empty.setClickable(false);
+            if (saved != null && currentSources == ShitTokSourceMode.ALL
+                    && eligibleCategoryPreview(saved.queue.get(saved.selectedIndex), current)) {
+                playbackOwner.holdCategoryStandbyForReturn(
+                        saved.selectedUrl, saved.streams.get(saved.selectedUrl), saved.positionMs);
+            } else {
+                playbackOwner.holdCategoryStandbyForReturn("", null, 0L);
+            }
             playbackOwner.cancelSilentReturnPrebuffer();
             playbackOwner.permission(false, chaosMuted);
             for (ChaosHolder holder : new ArrayList<>(playerHolders)) silencePlayer(holder.player);
@@ -2199,15 +2207,16 @@ public final class ChaosFeedView extends FrameLayout {
                     "cached=" + cachedReturn + " queuedAhead=" + queuedAhead
                             + " priority=" + (deferredReturnDiscoveryUntilMs != 0L));
             publishQueueChange(() -> adapter.notifyDataSetChanged());
-            sourceMixer.requestPreference(activity, () -> post(this::loadMorePool), false);
-            // Allow the remembered video to open the already-cached stream before
-            // the horizontal transition completes. It has no audio permission.
-            post(this::prebufferReturningCategory);
-            post(this::loadMorePool);
-            post(this::activatePendingCategory);
         } finally {
             endQueueUpdate();
         }
+        // Promote an existing READY lease before the replacement pager layout.
+        // Defer new source construction so it cannot hold up the slide's final frame.
+        if (hasMatchingPreparedReturn(pendingCategoryReturnUrl)) prebufferReturningCategory();
+        else post(this::prebufferReturningCategory);
+        sourceMixer.requestPreference(activity, () -> post(this::loadMorePool), false);
+        post(this::loadMorePool);
+        post(this::activatePendingCategory);
     }
 
     /** Adopt already verified inventory at the same queue boundary as a saved session. */
@@ -2239,7 +2248,7 @@ public final class ChaosFeedView extends FrameLayout {
             CrazyShitRepository.StreamInfo stream = result.streams.get(starter.url);
             if (stream != null && (mode != ContentPreference.ALL || ChaosMix.allows(activity, starter))
                     && !hiddenUrls.contains(starter.url) && !ShitTokBlockedCreatorStore.isBlocked(blockedCreatorKeys, starter))
-                playbackOwner.prepareCategoryStandby(starter.url, stream);
+                playbackOwner.prepareCategoryStandby(starter.url, stream, null);
         }
         if (!active || !hostResumed || !pendingCategoryActivation || queuePreference != mode
                 || searchCoverActive || isPaging() || !items.isEmpty()) return;
@@ -2252,23 +2261,35 @@ public final class ChaosFeedView extends FrameLayout {
         post(this::activatePendingCategory);
     }
 
+    private boolean hasMatchingPreparedReturn(String url) {
+        if (url.isEmpty() || !playbackOwner.hasPreparedReturnLease(url)) return false;
+        CrazyShitRepository.StreamInfo cached = streamCache.get(url);
+        CrazyShitRepository.StreamInfo assigned = playbackOwner.stream(url);
+        return cached != null && assigned != null && cached.mediaUrl != null
+                && cached.mediaUrl.equals(assigned.mediaUrl);
+    }
+
     /** Prepare one cached return clip without starting playback or a new player pool. */
     private void prebufferReturningCategory() {
         if (closed || !active || !hostResumed || searchCoverActive
                 || !pendingCategoryActivation || pendingCategoryReturnUrl.isEmpty()) return;
         String url = pendingCategoryReturnUrl;
-        if (indexOfUrl(url) < 0) return;
+        int index = indexOfUrl(url);
+        if (index < 0 || !eligiblePreference(items.get(index), queuePreference)
+                || unplayable.contains(url)) return;
         CrazyShitRepository.StreamInfo stream = streamCache.get(url);
         if (stream == null || stream.mediaUrl == null || stream.mediaUrl.isEmpty()) return;
         // Reusing a retained READY lease is cheaper than even silent re-preparation.
-        boolean reused = playbackOwner.hasPreparedReturnLease(url);
         // One selected lease, no preloaded neighbors. The regular vertical
         // playlist neighbors are acquired when the category becomes active.
         playbackOwner.select(url, null, null, false);
-        if (reused) ShitTokPoolDiagnostics.record("categoryRetainedReturnHit", "url=" + url
-                + " bufferedMs=" + playbackOwner.selectedBufferedMs());
-        if (playbackOwner.prebufferSelectedReturn(url, stream)) {
-            ShitTokPoolDiagnostics.record("categoryReturnPrebuffer", url);
+        boolean reused = hasMatchingPreparedReturn(url);
+        playbackOwner.timeCategoryResume(url, categoryTapAtMs, reused);
+        if (reused) {
+            ShitTokPoolDiagnostics.record("categoryRetainedReturnHit",
+                    "bufferedMs=" + playbackOwner.selectedBufferedMs());
+        } else if (playbackOwner.prebufferSelectedReturn(url, stream)) {
+            ShitTokPoolDiagnostics.record("categoryReturnPrebuffer", "");
         }
         // A pending lease will invoke onLeaseChanged and retry this once ready.
     }

@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.os.Trace
 import androidx.media3.common.*
 import androidx.media3.exoplayer.*
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.analytics.PlayerId
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.preload.DefaultPreloadManager
@@ -105,6 +106,19 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
     private var parkedReturnUrl: String? = null
     private var parkedUntilMs = 0L
     private var categoryArrivalPending = false
+    private class CategoryResume(val url: String, val committedAt: Long, val prepared: Boolean) {
+        var attachedAt = 0L
+        var decoderInitializations = 0
+        var prepareCalls = 0
+    }
+    private var categoryResume: CategoryResume? = null
+
+    fun timeCategoryResume(url: String, commitMs: Long, prepared: Boolean) {
+        if (!ShitTokPoolDiagnostics.isEnabled() || commitMs == 0L) return
+        val sample = categoryResume
+        if (sample?.url != url || sample.committedAt != commitMs)
+            categoryResume = CategoryResume(url, commitMs, prepared)
+    }
     private var parkExpiry: Job? = null
     private var requestedPrevious: String? = null
     private var requestedNeighbors = false
@@ -115,6 +129,8 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
     private var immediateNext: String? = null
     private var standbyMedia: MediaItem? = null
     private var standbyExpiry: Job? = null
+    private var standbyPositionMs = 0L
+    private var standbyHandoffGrace: Job? = null
     private var continuityReady = false
     private var permitted = false
     private var muted = false
@@ -150,6 +166,8 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
         endSpeedBoost()
         if (value) {
             clearParkedReference()
+            categoryArrivalPending = false
+            categoryResume = null
             clearCategoryStandby()
             cancelSilentReturnPrebuffer()
             acquisition?.cancel()
@@ -191,7 +209,8 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
                     || generationControl.starving || generationControl.preparationConstrained
                     || kotlin.math.abs(rank) <= 1)
                     DefaultPreloadManager.PreloadStatus.PRELOAD_STATUS_NOT_PRELOADED
-                else DefaultPreloadManager.PreloadStatus.specifiedRangeLoaded(0, 1_000)
+                else DefaultPreloadManager.PreloadStatus.specifiedRangeLoaded(
+                    generationControl.categoryStandbyPositionMs, 1_000)
             }.setLoadControl(generationControl)
                 .setRenderersFactory(DefaultRenderersFactory(app).setEnableDecoderFallback(true))
             manager = builder!!.build()
@@ -204,8 +223,18 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
                 player.repeatMode = Player.REPEAT_MODE_OFF
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                     .setMaxVideoSize(1920, 1080).setMaxVideoBitrate(8_000_000).build()
-                player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
-                    override fun onBandwidthEstimate(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                player.addAnalyticsListener(object : AnalyticsListener {
+                    override fun onVideoDecoderInitialized(
+                        eventTime: AnalyticsListener.EventTime,
+                        decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long
+                    ) {
+                        categoryResume?.takeIf { selected == it.url && leases[it.url]?.player === player
+                            && eventTime.windowIndex in 0 until eventTime.timeline.windowCount
+                            && eventTime.timeline.getWindow(eventTime.windowIndex, androidx.media3.common.Timeline.Window())
+                                .mediaItem.mediaId == it.url }?.let { it.decoderInitializations++ }
+                    }
+
+                    override fun onBandwidthEstimate(eventTime: AnalyticsListener.EventTime,
                         totalLoadTimeMs: Int, totalBytesLoaded: Long, bitrateEstimate: Long) {
                         if (leases.values.any { it.player === player && selected != null && leases[selected]?.player === player })
                             bandwidthEstimate = bitrateEstimate
@@ -221,17 +250,19 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
      * No new decoder or source: its existing prepared engine stays in the pool.
      * Called after the outgoing screenshot has been captured, before the queue is replaced.
      */
-    fun parkSelectedForCategoryReturn(url: String) {
+    fun parkSelectedForCategoryReturn(url: String?) {
+        // The next selection is a category arrival even when the outgoing tab never activated.
+        categoryResume = null
+        categoryArrivalPending = true
         val lease = leases[url]
-        if (searchCovered || preparedLimit < 3 || selected != url || lease?.stream == null ||
-            lease.player.playerError != null || lease.player.playbackState != Player.STATE_READY) {
-            clearParkedReference()
-            ShitTokPoolDiagnostics.record("categoryParkSkipped", "ready=false")
+        if (searchCovered || pressure || preparedLimit < 3 || url == null || selected != url
+            || lease?.stream == null || lease.player.playerError != null
+            || lease.player.playbackState != Player.STATE_READY) {
+            ShitTokPoolDiagnostics.record("categoryParkSkipped", "retainingPrevious=${parkedReturnUrl != null}")
             return
         }
         clearParkedReference()
         parkedReturnUrl = url
-        categoryArrivalPending = true
         parkedUntilMs = SystemClock.elapsedRealtime() + parkLifetimeMs
         control.parkedId = url
         silence(lease.player)
@@ -268,7 +299,6 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
         parkExpiry = null
         parkedReturnUrl = null
         parkedUntilMs = 0L
-        categoryArrivalPending = false
         control.parkedId = null
     }
 
@@ -296,9 +326,10 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
         }
         // First selection after a preference tap is a category arrival, not a vertical swipe.
         // A subsequent change of selected clip spends the third slot on swipe continuity.
+        if (selected != current && categoryResume?.url != current) categoryResume = null
         if (categoryArrivalPending) categoryArrivalPending = false
-        else if (parkedReturnUrl != null && selected != null && selected != current &&
-                parkedReturnUrl != current) evictParkedReturn("verticalSelection")
+        else if (parkedReturnUrl != null && selected != null && selected != current && parkedReturnUrl != current)
+            evictParkedReturn("verticalSelection")
         if (parkedReturnUrl == current) {
             // The retained engine is foreground now. It must never expire as a background lease.
             parkHits++
@@ -310,7 +341,9 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
         // Priority: selected, forward swipe, parked previous category, then backward swipe.
         // Backward swipe uses the third slot as soon as the user changes pages.
         val parkCandidate = parkedReturnUrl?.takeIf {
-            preparedLimit >= 3 && it != current && it in leases
+            val lease = leases[it]
+            preparedLimit >= 3 && !pressure && it != current && lease?.stream != null
+                    && lease.player.playerError == null
         }
         val wanted = listOfNotNull(current, next.takeIf { neighbors }, parkCandidate,
             previous.takeIf { neighbors }).distinct().take(preparedLimit)
@@ -376,7 +409,18 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
                             val lease = leases[url]
                             if (lease != null && lease.player === player && lease.token == generation) {
                                 lease.renderedFrame = lease.view != null
-                                if (url == selected) updateBufferPriority()
+                                if (url == selected) {
+                                    updateBufferPriority()
+                                    val resume = categoryResume
+                                    if (resume?.url == url && resume.attachedAt != 0L && lease.renderedFrame) {
+                                        val now = SystemClock.elapsedRealtime()
+                                        ShitTokPoolDiagnostics.record("categoryResumeFrame",
+                                            "prepared=${resume.prepared} commitMs=${now - resume.committedAt}" +
+                                                " afterAttachMs=${now - resume.attachedAt} prepares=${resume.prepareCalls}" +
+                                                " decoderInits=${resume.decoderInitializations} paused=${url in paused}")
+                                        categoryResume = null
+                                    }
+                                }
                                 ShitTokPoolDiagnostics.record("firstFrame", url)
                                 if (url == selected && !firstFrame) {
                                     firstFrame = true
@@ -445,7 +489,7 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
         control.silentReturnId = null
         control.networkPaused = !permitted
         syncAudio()
-        manager?.invalidate()
+        invalidatePreloading()
         if (!permitted) { protection.interrupt(SystemClock.elapsedRealtime(), false); publishProtection() }
         ensureHealthCheck()
         flushWaitingSources()
@@ -537,7 +581,7 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
         speculationNotification = scope.launch {
             yield()
             speculationListener?.accept(speculativeAllowed)
-            manager?.invalidate()
+            invalidatePreloading()
             flushWaitingSources()
         }
     }
@@ -575,6 +619,18 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
         if (constrained) {
             pressure = true
             healthyResourceSamples = 0
+            if (standbyHandoffGrace != null) {
+                standbyHandoffGrace?.cancel()
+                standbyHandoffGrace = null
+                invalidatePreloading()
+            }
+            if (parkedReturnUrl != null) {
+                evictParkedReturn("resourcePressure")
+                // Restore the ordinary vertical window after releasing the optional return.
+                selected?.takeIf { permitted }?.let {
+                    selectWindow(it, immediateNext, requestedPrevious, requestedNeighbors)
+                }
+            }
         } else if (pressure && ++healthyResourceSamples >= 2) {
             pressure = false
         }
@@ -584,6 +640,12 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
     fun attach(url: String, view: PlayerView): ExoPlayer? {
         val lease = leases[url] ?: return null
         if (lease.view !== view) {
+            if (url == selected) categoryResume?.takeIf { it.url == url }?.let {
+                it.attachedAt = SystemClock.elapsedRealtime()
+                ShitTokPoolDiagnostics.record("categoryResumeAttach",
+                    "prepared=${it.prepared} commitMs=${it.attachedAt - it.committedAt}" +
+                        " bufferedMs=${lease.player.totalBufferedDuration}")
+            }
             if (url == selected) revokeAudio() else silence(lease.player)
             Trace.beginSection("zc.shittok.surface_handoff")
             try { PlayerView.switchTargetView(lease.player, lease.view, view) } finally { Trace.endSection() }
@@ -624,14 +686,19 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
     }
 
     /** One bounded sample range on the existing shared Media3 manager. It acquires no player. */
-    fun prepareCategoryStandby(url: String, stream: CrazyShitRepository.StreamInfo) {
+    fun prepareCategoryStandby(url: String, stream: CrazyShitRepository.StreamInfo, positionMs: Long?) {
         val preloader = manager ?: return
         if (searchCovered || !permitted || !allowsSpeculativeWork() || selectedBufferedMs() < 4_000L
             || url in window || stream.mediaUrl.isNullOrEmpty()) return
         val item = ShitTokMediaSources.mediaItem(url, stream)
-        if (standbyMedia == item) return
+        val start = positionMs?.coerceAtLeast(0L) ?: 0L
+        if (standbyMedia == item && standbyPositionMs == start) return
+        // Routine unopened-feed warming must not replace a queued bookmarked return.
+        if (positionMs == null && standbyPositionMs > 0L) return
         clearCategoryStandby()
         val source = ShitTokMediaSources.create(app, url, stream)
+        standbyPositionMs = start
+        control.categoryStandbyPositionMs = start
         preloader.add(source, 2)
         standbyMedia = source.mediaItem
         preloader.invalidate()
@@ -639,24 +706,57 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
             delay(60_000L)
             if (standbyMedia == source.mediaItem) clearCategoryStandby()
         }
-        ShitTokPoolDiagnostics.record("categorySamplesScheduled", "decoder=false")
+        ShitTokPoolDiagnostics.record("categorySamplesScheduled", "decoder=false startMs=$start")
+    }
+
+    /** Give Media3 a short window to consume the exact staged samples after a committed return. */
+    fun holdCategoryStandbyForReturn(url: String, stream: CrazyShitRepository.StreamInfo?, positionMs: Long) {
+        val previousHold = standbyHandoffGrace
+        previousHold?.cancel()
+        standbyHandoffGrace = null
+        if (stream == null || stream.mediaUrl.isNullOrEmpty() || pressure || searchCovered
+            || standbyPositionMs != positionMs || standbyMedia != ShitTokMediaSources.mediaItem(url, stream)) {
+            if (previousHold != null) invalidatePreloading()
+            return
+        }
+        standbyHandoffGrace = scope.launch {
+            delay(250L)
+            standbyHandoffGrace = null
+            invalidatePreloading()
+        }
+    }
+
+    private fun invalidatePreloading() {
+        // NOT_PRELOADED calls PreloadMediaSource.clear(), including its sampled period.
+        // LoadControl still gates loads during this handoff.
+        if (standbyHandoffGrace == null || pressure) manager?.invalidate()
     }
 
     fun clearCategoryStandby() {
+        standbyHandoffGrace?.cancel()
+        standbyHandoffGrace = null
         standbyExpiry?.cancel()
         standbyExpiry = null
         standbyMedia?.let { manager?.remove(it) }
         standbyMedia = null
+        standbyPositionMs = 0L
+        control.categoryStandbyPositionMs = 0L
     }
 
     private fun takeCategoryStandby(url: String, stream: CrazyShitRepository.StreamInfo): MediaSource? {
         val item = standbyMedia ?: return null
         if (item != ShitTokMediaSources.mediaItem(url, stream)) return null
+        if (standbyPositionMs != (positions[url] ?: 0L)) {
+            clearCategoryStandby()
+            return null
+        }
         val source = manager?.getMediaSource(item) ?: return null
         standbyExpiry?.cancel()
         standbyExpiry = null
         standbyMedia = null
-        ShitTokPoolDiagnostics.record("categorySamplesPromoted", "decoder=false")
+        ShitTokPoolDiagnostics.record("categorySamplesPromoted", "decoder=false startMs=$standbyPositionMs")
+        standbyPositionMs = 0L
+        control.categoryStandbyPositionMs = 0L
         return source
     }
 
@@ -695,6 +795,7 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
             AppPerformance.record("ShitTok first player prepare", SystemClock.elapsedRealtime() - initializedAt)
         }
         if (url != selected) neighborPrepares++
+        categoryResume?.takeIf { it.url == url }?.let { it.prepareCalls++ }
         lease.player.prepare()
         callbacks.onLeaseChanged(url)
         syncAudio()
@@ -765,6 +866,8 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
     fun release() {
         endSwipePreparation()
         clearParkedReference()
+        categoryArrivalPending = false
+        categoryResume = null
         clearCategoryStandby()
         cancelSilentReturnPrebuffer()
         permission(false, muted)
@@ -824,6 +927,7 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
         @Volatile var preparationConstrained = false
         @Volatile var silentReturnId: String? = null
         @Volatile var parkedId: String? = null
+        @Volatile var categoryStandbyPositionMs = 0L
         @Volatile var currentNeedsBuffer = true
         @Volatile var starving = false
         @Volatile var recoveryTargetUs = 0L

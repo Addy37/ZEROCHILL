@@ -55,6 +55,38 @@ public class ShitTokRetainedPlayerReturnTest {
         }
     }
 
+    @Test public void returnViaBufferingThirdFeedKeepsThePausedReadyLeaseAndBuffer() {
+        try (ShitTokPlayerPoolTest.Harness h = new ShitTokPlayerPoolTest.Harness()) {
+            h.select(1); h.prepare(1); h.attach(1);
+            ShitTokPlayerPoolTest.Engine original = h.engine(1);
+            original.position = 37_000;
+            original.bufferedMs = 8_000;
+            h.owner.setUserPaused(ShitTokPlayerPoolTest.id(1), true);
+            int initialPrepares = original.prepares;
+            int initialAssignments = original.sourceAssignments;
+            h.owner.parkSelectedForCategoryReturn(ShitTokPlayerPoolTest.id(1));
+            h.select(10); h.prepare(10); h.attach(10);
+            h.engine(10).state = Player.STATE_BUFFERING;
+            h.owner.parkSelectedForCategoryReturn(ShitTokPlayerPoolTest.id(10));
+            h.select(20);
+            assertSame("A buffering departure must not evict a useful return",
+                    original.player, h.owner.player(ShitTokPlayerPoolTest.id(1)));
+            // A second rapid tab selection can occur while the new queue is still pending.
+            h.owner.parkSelectedForCategoryReturn(ShitTokPlayerPoolTest.id(20));
+            h.select(1); h.attach(1);
+            assertSame(original.player, h.owner.player(ShitTokPlayerPoolTest.id(1)));
+            assertEquals(initialPrepares, original.prepares);
+            assertEquals(initialAssignments, original.sourceAssignments);
+            assertEquals(37_000, original.position);
+            assertEquals(8_000, original.bufferedMs);
+            assertEquals(0, h.audible());
+            h.owner.setUserPaused(ShitTokPlayerPoolTest.id(1), false);
+            assertEquals(1, h.audible());
+            assertEquals(initialPrepares, original.prepares);
+            assertEquals(3, h.engines.size());
+        }
+    }
+
     @Test public void verticalSelectionDropsParkedLeaseAndRestoresBackwardNeighbor() {
         try (ShitTokPlayerPoolTest.Harness h = new ShitTokPlayerPoolTest.Harness()) {
             h.select(1); h.prepare(1); h.attach(1);
@@ -106,6 +138,24 @@ public class ShitTokRetainedPlayerReturnTest {
             assertFalse(h.engine(1).play);
             assertEquals(0f, h.engine(1).volume, 0f);
             assertEquals(0, h.audible());
+            assertEquals(3, h.engines.size());
+        }
+    }
+
+    @Test public void pressureReleasesParkedVideoWithoutReplacingForegroundOrForwardPlayer() {
+        try (ShitTokPlayerPoolTest.Harness h = new ShitTokPlayerPoolTest.Harness()) {
+            h.select(1); h.prepare(1);
+            h.owner.parkSelectedForCategoryReturn(ShitTokPlayerPoolTest.id(1));
+            h.select(10); h.prepare(10); h.attach(10);
+            ExoPlayer foreground = h.owner.player(ShitTokPlayerPoolTest.id(10));
+            ExoPlayer forward = h.owner.player(ShitTokPlayerPoolTest.id(11));
+            org.robolectric.util.ReflectionHelpers.callInstanceMethod(h.owner, "updateResourcePressure",
+                    org.robolectric.util.ReflectionHelpers.ClassParameter.from(boolean.class, true));
+            assertNull(h.owner.player(ShitTokPlayerPoolTest.id(1)));
+            assertSame(foreground, h.owner.player(ShitTokPlayerPoolTest.id(10)));
+            assertSame(forward, h.owner.player(ShitTokPlayerPoolTest.id(11)));
+            assertNotNull(h.owner.player(ShitTokPlayerPoolTest.id(9)));
+            assertEquals(1, h.audible());
             assertEquals(3, h.engines.size());
         }
     }
