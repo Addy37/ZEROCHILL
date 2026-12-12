@@ -550,6 +550,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
 
         miniPlayer = new NativeMiniPlayer(this, overlayRoot, this);
         setContentView(overlayRoot);
+        headerSearchControl.setContentDescription("Global Search");
     }
 
     private ShitTokSourceControl shitTokSourceSelector;
@@ -639,7 +640,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         headerSearchControl = search;
         search.setImageResource(R.drawable.ic_nav_search);
         search.setPadding(dp(10), dp(10), dp(10), dp(10));
-        search.setContentDescription("Global Search");
+        search.setContentDescription("Search");
         search.setColorFilter(AppearanceTheme.primaryText(this));
         search.setClickable(true);
         search.setFocusable(true);
