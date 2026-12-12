@@ -70,6 +70,26 @@ jobs:
         with:
           gradle-version: '8.11.1'
           cache-provider: basic
+      - name: Preload Robolectric's existing Android runtimes
+        run: |
+          set -euo pipefail
+          # Robolectric 4.16 downloads these on demand. Fetch them atomically with
+          # retries so a transient Maven failure does not interrupt a test worker.
+          for revision in 8.0.0_r4-robolectric-r1-i7 8.1.0-robolectric-4611349-i7 \
+              9-robolectric-4913185-2-i7 10-robolectric-5803371-i7 11-robolectric-6757853-i7 \
+              12-robolectric-7732740-i7 12.1-robolectric-8229987-i7 13-robolectric-9030017-i7 \
+              14-robolectric-10818077-i7 15-robolectric-13954326-i7 16-robolectric-13921718-i7; do
+            coordinate="org/robolectric/android-all-instrumented/$revision"
+            jar="android-all-instrumented-$revision.jar"
+            dir="$HOME/.m2/repository/$coordinate"
+            url="https://repo.maven.apache.org/maven2/$coordinate/$jar"
+            mkdir -p "$dir"
+            digest="$(curl -fsSL --retry 5 --retry-all-errors --max-time 30 "$url.sha512")"
+            if printf '%s  %s\n' "$digest" "$dir/$jar" | sha512sum --status -c -; then continue; fi
+            curl -fsSL --retry 5 --retry-all-errors --max-time 180 "$url" -o "$dir/$jar.part"
+            printf '%s  %s\n' "$digest" "$dir/$jar.part" | sha512sum -c -
+            mv "$dir/$jar.part" "$dir/$jar"
+          done
       - name: Restore existing production signing identity
         if: matrix.variant == 'Release'
         env:
