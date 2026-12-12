@@ -38,6 +38,35 @@ final class SharedArtworkReveal {
         return DrawableTransitionOptions.with((source, first) -> transition(scope, key, round));
     }
 
+    /** Home portraits show cached artwork directly and never wait for a fling or stagger. */
+    static DrawableTransitionOptions homeArtwork(String scope, String key, boolean round,
+            java.util.function.BooleanSupplier constrained) {
+        return DrawableTransitionOptions.with((source, first) -> homeTransition(scope, key, round, constrained, source));
+    }
+
+    static Transition<Drawable> homeTransition(String scope, String key, boolean round,
+            java.util.function.BooleanSupplier constrained, com.bumptech.glide.load.DataSource source) {
+        return (resource, adapter) -> {
+            if (!(adapter.getView() instanceof ImageView)) return false;
+            ImageView view = (ImageView) adapter.getView();
+            finishNow(view);
+            adapter.setDrawable(resource);
+            if (source == com.bumptech.glide.load.DataSource.REMOTE && !(resource instanceof Animatable)
+                    && key != null && !key.isEmpty() && ZeroChillMotion.animationsEnabled(view.getContext())
+                    && !constrained.getAsBoolean()) {
+                String identity = scope + ":" + key;
+                Session state = session(view);
+                if (!state.seen(identity) && state.homeReveals < 6) {
+                    Reveal reveal = new Reveal(view, resource, identity, round, constrained, state);
+                    ACTIVE.put(view, reveal);
+                    state.homeReveals++;
+                    reveal.begin();
+                }
+            }
+            return true;
+        };
+    }
+
     static Transition<Drawable> transition(String scope, String key, boolean round) {
         final String identity = scope + ":" + key;
         return (resource, adapter) -> {
@@ -68,6 +97,7 @@ final class SharedArtworkReveal {
     static final class Session {
         private final LinkedHashMap<String, Boolean> displayed = new LinkedHashMap<>(16, .75f, true);
         private long nextStart;
+        private int homeReveals;
         boolean seen(String key) { return displayed.get(key) != null; }
         void mark(String key) {
             displayed.put(key, Boolean.TRUE);
@@ -94,7 +124,7 @@ final class SharedArtworkReveal {
     static void start(ImageView view, Drawable resource, String identity, boolean round) {
         finishNow(view);
         if (view.isAttachedToWindow() && session(view).seen(identity)) return;
-        Reveal reveal = new Reveal(view, resource, identity, round);
+        Reveal reveal = new Reveal(view, resource, identity, round, null, null);
         ACTIVE.put(view, reveal);
         reveal.begin();
     }
@@ -128,6 +158,8 @@ final class SharedArtworkReveal {
         private final WeakReference<Drawable> resource;
         private final String identity;
         private final boolean round;
+        private final java.util.function.BooleanSupplier constrained;
+        private final Session homeSession;
         private final Rect visible = new Rect();
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Matrix matrix = new Matrix();
@@ -143,11 +175,14 @@ final class SharedArtworkReveal {
         private final Runnable tick = this::advance;
         private final Runnable timeout = this::finish;
 
-        Reveal(ImageView view, Drawable resource, String identity, boolean round) {
+        Reveal(ImageView view, Drawable resource, String identity, boolean round,
+                java.util.function.BooleanSupplier constrained, Session homeSession) {
             owner = new WeakReference<>(view);
             this.resource = new WeakReference<>(resource);
             this.identity = identity;
             this.round = round;
+            this.constrained = constrained;
+            this.homeSession = homeSession;
         }
 
         boolean current(ImageView view) {
@@ -168,7 +203,8 @@ final class SharedArtworkReveal {
             ImageView view = owner.get();
             if (!current(view)) { finish(); return; }
             long now = SystemClock.uptimeMillis();
-            if (now >= deadline || !ZeroChillMotion.animationsEnabled(view.getContext())) {
+            if (now >= deadline || !ZeroChillMotion.animationsEnabled(view.getContext())
+                    || constrained != null && constrained.getAsBoolean()) {
                 finish(); return;
             }
             boolean shown = view.isAttachedToWindow() && view.isShown()
@@ -187,9 +223,14 @@ final class SharedArtworkReveal {
                 installed = true;
                 view.invalidate();
             }
-            if (start < 0L && !settling(view))
-                start = session(view).reserve(now, columns(view));
-            if (start >= 0L && now < start && settling(view)) start = -1L;
+            if (homeSession != null) {
+                // Start with the soft edge already exposed, without masking a ready
+                // portrait during scrolling. Keep the existing curve and duration.
+                if (start < 0L) start = now;
+            } else {
+                if (start < 0L && !settling(view)) start = session(view).reserve(now, columns(view));
+                if (start >= 0L && now < start && settling(view)) start = -1L;
+            }
             progress = start < 0L ? 0f
                     : Math.min(1f, Math.max(0f, (now - start) / (float) GalleryRevealImageView.DURATION_MS));
             if (progress >= 1f) { finish(); return; }
@@ -205,8 +246,9 @@ final class SharedArtworkReveal {
             Rect bounds = getBounds();
             paint.setShader(null);
             paint.setColor(matte);
-            if (progress > 0f) {
+            if (progress > 0f || homeSession != null) {
                 float eased = 1f - (1f - progress) * (1f - progress);
+                if (homeSession != null) eased = .40f + .60f * eased;
                 float band = Math.max(1f, bounds.height() * .65f);
                 matrix.setScale(1f, band);
                 matrix.postTranslate(0f, bounds.top + GalleryRevealImageView.front(eased, bounds.height(), band));
@@ -234,6 +276,7 @@ final class SharedArtworkReveal {
                 view.invalidate();
             }
             installed = false;
+            if (homeSession != null) homeSession.homeReveals--;
         }
 
         @Override public void onViewAttachedToWindow(View v) { }
