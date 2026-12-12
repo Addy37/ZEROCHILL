@@ -33,6 +33,27 @@ final class SecondaryScreenChrome {
                 selecting ? "Clear message selection" : "Back", false);
     }
 
+    static void attachHeader(LinearLayout root, LinearLayout row, TextView title) {
+        header(row, title, false);
+        ZeroChillUi.styleTitle(title);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = dp(root.getContext(), 6);
+        params.bottomMargin = dp(root.getContext(), 4);
+        root.addView(row, params);
+    }
+
+    static TextView iconAction(Context context, int res, String description, boolean accent,
+            View.OnClickListener click) {
+        TextView view = new TextView(context);
+        icon(view, res, description, accent);
+        ZeroChillUi.styleIconTarget(view);
+        view.setOnClickListener(v -> {
+            ZeroChillUi.tap(v);
+            click.onClick(v);
+        });
+        return view;
+    }
+
     static void icon(TextView view, int res, String description, boolean accent) {
         Context context = view.getContext();
         view.setText("");
@@ -41,15 +62,21 @@ final class SecondaryScreenChrome {
         view.setPadding(dp(context, 12), 0, dp(context, 12), 0);
         view.setMinimumWidth(dp(context, 48));
         view.setMinimumHeight(dp(context, 48));
+        setGlyph(view, res, description,
+                accent ? AppearanceTheme.accent(context) : AppearanceTheme.primaryText(context));
+        view.setFocusable(true);
+    }
+
+    static void setGlyph(TextView view, int res, String description, int tint) {
+        Context context = view.getContext();
         Drawable glyph = ContextCompat.getDrawable(context, res);
         if (glyph != null) {
             glyph = glyph.mutate();
-            glyph.setTint(accent ? AppearanceTheme.accent(context) : AppearanceTheme.primaryText(context));
+            glyph.setTint(tint);
             glyph.setBounds(0, 0, dp(context, 24), dp(context, 24));
         }
-        view.setCompoundDrawables(glyph, null, null, null);
+        view.setCompoundDrawablesRelative(glyph, null, null, null);
         view.setContentDescription(description);
-        view.setFocusable(true);
     }
 
     static void quietAction(TextView view) {
