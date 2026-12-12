@@ -16,6 +16,35 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(application = Application.class, sdk = 35)
 public class ShitTokDiagnosticsTest {
+    @Test public void preparedFramesDoNotBecomeZeroLatencyRendersOrDisappearOnSettle() {
+        boolean wasEnabled = ShitTokPoolDiagnostics.isEnabled();
+        ShitTokPoolDiagnostics.setEnabled(true);
+        try {
+            ShitTokSwipeDiagnostics sample = new ShitTokSwipeDiagnostics();
+            sample.down(100);
+            sample.select(130, true, true);
+            sample.settle(300, true);
+            sample.frame(310);
+            sample.down(400);
+            sample.select(440, true, false);
+            sample.settle(520, false);
+            sample.frame(539);
+            sample.frame(550);
+            sample.select(600, false, false);
+            sample.settle(620, true);
+            sample.select(700, false, false);
+            sample.cancel();
+            sample.frame(810);
+            assertEquals("swipes=4 retained=1 rendered=1 interrupted=1 pending=0 available=1", sample.summary());
+            String events = ShitTokPoolDiagnostics.report();
+            assertTrue(events.contains("ready=true outcome=rendered downMs=139 selectionMs=99 afterSettleMs=19"));
+            assertTrue(events.contains("ready=true outcome=retained"));
+            assertTrue(events.contains("ready=false outcome=interrupted"));
+        } finally {
+            ShitTokPoolDiagnostics.setEnabled(wasEnabled);
+        }
+    }
+
     @Test public void settingsCopiesRetainedInventoryAndStartupEvidenceWithoutContentUrls() {
         try (org.robolectric.android.controller.ActivityController<SettingsActivity> host =
                 Robolectric.buildActivity(SettingsActivity.class).setup()) {

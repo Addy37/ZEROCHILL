@@ -215,6 +215,7 @@ public final class ChaosFeedView extends FrameLayout {
     private final Set<ChaosHolder> playerHolders =
             Collections.newSetFromMap(new IdentityHashMap<>());
     private ShitTokPlaybackOwner playbackOwner;
+    private final ShitTokSwipeDiagnostics swipeDiagnostics = new ShitTokSwipeDiagnostics();
     private final ShitTokFrameDiagnostics frameDiagnostics = new ShitTokFrameDiagnostics();
     private final Deque<Runnable> deferredUiApplies = new ArrayDeque<>();
     private volatile int feedGeneration;
@@ -235,6 +236,7 @@ public final class ChaosFeedView extends FrameLayout {
     private String timedSelectionUrl = "";
     private long timedSelectionAt;
     private void clearVerticalFrameTiming() {
+        swipeDiagnostics.cancel();
         timedSelectionUrl = "";
         timedSelectionAt = 0L;
     }
@@ -531,6 +533,13 @@ public final class ChaosFeedView extends FrameLayout {
                             && !pendingCategoryActivation && categoryTapAtMs == 0L) {
                         timedSelectionUrl = items.get(position).url;
                         timedSelectionAt = android.os.SystemClock.elapsedRealtime();
+                        if (userDragInProgress && ShitTokPoolDiagnostics.isEnabled()) {
+                            long now = SystemClock.uptimeMillis();
+                            ExoPlayer target = playbackOwner.player(timedSelectionUrl);
+                            ChaosHolder holder = holderAt(position);
+                            swipeDiagnostics.select(now, target != null && target.getPlaybackState() == Player.STATE_READY,
+                                    holder != null && playbackOwner.hasRenderedFrame(timedSelectionUrl, holder.playerView));
+                        }
                     }
                     playbackVisit++;
                     replaySelectedOnSettle = true;
@@ -586,6 +595,7 @@ public final class ChaosFeedView extends FrameLayout {
         // Observe the existing paging slop without consuming or changing pager gestures.
         // ViewPager2 can stay IDLE when dragged beyond its last item.
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            if (ShitTokPoolDiagnostics.isEnabled()) swipeDiagnostics.down(event.getDownTime());
             continuityTouchX = event.getX();
             continuityTouchY = event.getY();
             continuityTouchTracking = true;
@@ -695,7 +705,7 @@ public final class ChaosFeedView extends FrameLayout {
                 + " currentMinUsable=" + (modeMinRunway == Integer.MAX_VALUE ? -1 : modeMinRunway)
                 + " currentRefills=" + modeRefills + " currentDryRefills=" + modeDryRefills;
         ShitTokPoolDiagnostics.record("runway", detail);
-        ShitTokPoolDiagnostics.snapshot("Uptime ms: " + now + "\n" + detail + "\n" + frameDiagnostics.summary()
+        ShitTokPoolDiagnostics.snapshot("Uptime ms: " + now + "\n" + detail + "\n" + frameDiagnostics.summary() + "\n" + swipeDiagnostics.summary()
                 + "\n" + playbackOwner.summary()
                 + "\nHeap used MiB: " + ((Runtime.getRuntime().totalMemory()
                         - Runtime.getRuntime().freeMemory()) / (1024L * 1024L))
@@ -941,7 +951,7 @@ public final class ChaosFeedView extends FrameLayout {
 
     public String playbackDiagnostics() {
         recordRunway("report");
-        return playbackOwner.summary() + "\n" + frameDiagnostics.summary() + "\n" + AppPerformance.summary()
+        return playbackOwner.summary() + "\n" + frameDiagnostics.summary() + "\n" + swipeDiagnostics.summary() + "\n" + AppPerformance.summary()
                 + "\n" + ShitTokPoolDiagnostics.report();
     }
 
@@ -960,8 +970,11 @@ public final class ChaosFeedView extends FrameLayout {
         ChaosHolder holder = holderAt(selectedPosition);
         // A canceled swipe must retain the user's explicit pause.
         if (holder == null || !holder.userPaused) playSelected();
-        if (holder != null && selectedUrl.equals(timedSelectionUrl)
-                && playbackOwner.hasRenderedFrame(selectedUrl, holder.playerView)) clearVerticalFrameTiming();
+        if (selectedUrl.equals(timedSelectionUrl)) {
+            boolean rendered = holder != null && playbackOwner.hasRenderedFrame(selectedUrl, holder.playerView);
+            if (ShitTokPoolDiagnostics.isEnabled()) swipeDiagnostics.settle(SystemClock.uptimeMillis(), rendered);
+            if (rendered) clearVerticalFrameTiming();
+        }
         requestContinuity();
         if (!settledSelectionPending) return;
         settledSelectionPending = false;
@@ -6722,6 +6735,8 @@ public final class ChaosFeedView extends FrameLayout {
                 @Override
                 public void onRenderedFirstFrame() {
                     if (listenerGeneration != feedGeneration || !validUiCallback(createdPlayer, listenerUrl, listenerToken)) return;
+                    if (boundPosition == selectedPosition && listenerUrl.equals(timedSelectionUrl)
+                            && ShitTokPoolDiagnostics.isEnabled()) swipeDiagnostics.frame(SystemClock.uptimeMillis());
                     postOwnerUi(createdPlayer, listenerUrl, listenerToken, () -> {
                         syncPoster();
                         if (boundPosition != selectedPosition) return;
