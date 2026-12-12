@@ -16,6 +16,7 @@ jobs:
   android:
     name: Android ${{ matrix.variant }}
     strategy:
+      fail-fast: false
       matrix:
         variant: [Debug, Release]
     if: >-
