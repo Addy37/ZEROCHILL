@@ -1,4 +1,4 @@
-name: ZEROCHILL 8.3.0 Beta 1 candidate
+name: ZEROCHILL 8.3.0 Beta 2 candidate
 
 on:
   pull_request:
@@ -27,14 +27,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
-      APP_VERSION_NAME: '8.3.0-beta.1'
-      APP_VERSION_CODE: '8029001'
+      APP_VERSION_NAME: '8.3.0-beta.2'
+      APP_VERSION_CODE: '8029002'
       PREVIOUS_VERSION: '8.0.0'
       PREVIOUS_CODE: '8000000'
-      BETA_82_CODE: '8019001'
-      BETA_82_SHA: '4ebd78d2b9cf0845cc9d97e8e13aa16ff7688733'
-      BETA_82_ARTIFACT: '16601126629'
-      BETA_82_ARCHIVE_SHA256: 'b9fecfe235ae490b67f35baff275474ffe405d2ea2e0a78118f07053912d8bbd'
+      PHASE2_CODE: '8029001'
+      PHASE2_SHA: '625877e9767fdb7e586a20167a7ba1ab7677f737'
+      PHASE2_ARTIFACT: '16620169915'
+      PHASE2_ARCHIVE_SHA256: '0be56fddad9a342831731e7a8032c53564d9ecc4c627f3b46b789cb609d7bffe'
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
       ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref }}
       ZEROCHILL_V7_TRAFFIC: 'true'
@@ -53,9 +53,11 @@ jobs:
           persist-credentials: false
       - name: Verify source includes current main
         run: bash tools/verify-android-build-lineage.sh "$RUNNER_TEMP/BUILD_LINEAGE.txt"
-      - name: Verify the approved 8.2 baseline is included
+      - name: Verify the Phase 2 baseline is included
         run: |
-          git merge-base --is-ancestor "$BETA_82_SHA" "$ZEROCHILL_SOURCE_SHA"
+          git merge-base --is-ancestor "$PHASE2_SHA" "$ZEROCHILL_SOURCE_SHA"
+          git merge-base --is-ancestor 5537a33fcd55f16011cca2fc296a467de7525402 "$ZEROCHILL_SOURCE_SHA"
+          git merge-base --is-ancestor 4ebd78d2b9cf0845cc9d97e8e13aa16ff7688733 "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 4a751905daf16c5730aea541df5a2572921da00d "$ZEROCHILL_SOURCE_SHA"
       - uses: actions/setup-java@v5
         with:
@@ -143,29 +145,30 @@ jobs:
             --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
             --source-sha "$ZEROCHILL_SOURCE_SHA" --source-branch "$ZEROCHILL_SOURCE_BRANCH" \
             --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" \
-            --previous-version "$PREVIOUS_VERSION" --previous-code "$PREVIOUS_CODE" --approved-code "$BETA_82_CODE" --output candidate/VALIDATION.json
+            --previous-version "$PREVIOUS_VERSION" --previous-code "$PREVIOUS_CODE" --approved-code "$PHASE2_CODE" --output candidate/VALIDATION.json
           cp "$RUNNER_TEMP/BUILD_LINEAGE.txt" candidate/
           (cd candidate && sha256sum *.apk > SHA256SUMS.txt)
           printf 'CANDIDATE_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$apk" >> "$GITHUB_ENV"
       - name: Remove runner-only signing key
         if: always() && matrix.variant == 'Release'
         run: rm -f "$RUNNER_TEMP/zerochill-8-3-beta.jks"
-      - name: Verify the exact approved 8.2 APK
+      - name: Verify the exact distributed Phase 2 APK
         if: matrix.variant == 'Release'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          archive="$RUNNER_TEMP/beta82.zip"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BETA_82_ARTIFACT/zip" > "$archive"
-          printf '%s  %s\n' "$BETA_82_ARCHIVE_SHA256" "$archive" | sha256sum -c -
-          baseline="$RUNNER_TEMP/beta82"
+          archive="$RUNNER_TEMP/phase2.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$PHASE2_ARTIFACT/zip" > "$archive"
+          printf '%s  %s\n' "$PHASE2_ARCHIVE_SHA256" "$archive" | sha256sum -c -
+          baseline="$RUNNER_TEMP/phase2"
           unzip -q "$archive" -d "$baseline"
-          grep -Fx "BUILD_SHA=$BETA_82_SHA" "$baseline/BUILD_LINEAGE.txt"
+          grep -Fx "BUILD_SHA=$PHASE2_SHA" "$baseline/BUILD_LINEAGE.txt"
           (cd "$baseline" && sha256sum -c SHA256SUMS.txt)
           mapfile -t apks < <(find "$baseline" -maxdepth 1 -type f -name '*.apk')
           test "${#apks[@]}" -eq 1
-          printf 'BETA_82_APK=%s\n' "${apks[0]}" >> "$GITHUB_ENV"
+          echo "a4d491bc8ed9f82a1e3827b54e1b5d9618c285dde2a715ea33d947deb984214c  ${apks[0]}" | sha256sum -c -
+          printf 'PHASE2_APK=%s\n' "${apks[0]}" >> "$GITHUB_ENV"
       - name: Enable Android emulator acceleration
         if: matrix.variant == 'Release'
         run: |
@@ -186,7 +189,7 @@ jobs:
             if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 5))"; fi
           done
           exit 1
-      - name: Verify upgrades from stable and approved beta
+      - name: Verify upgrades from stable and Phase 2
         if: matrix.variant == 'Release'
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
@@ -199,7 +202,7 @@ jobs:
           script: |
             python3 tools/verify_release_upgrade.py --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$PREVIOUS_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/stable
             adb uninstall com.addy37.crazyshitunofficial
-            python3 tools/verify_release_upgrade.py --previous "$BETA_82_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$BETA_82_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/beta82
+            python3 tools/verify_release_upgrade.py --previous "$PHASE2_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$PHASE2_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/phase2
       - name: Upload verified signed APK
         if: matrix.variant == 'Release'
         uses: actions/upload-artifact@v4
