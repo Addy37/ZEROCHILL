@@ -24,7 +24,10 @@ import android.view.animation.PathInterpolator;
 import android.widget.ImageView;
 
 import java.lang.ref.WeakReference;
+import java.util.Collections;
+import java.util.Set;
 import java.util.UUID;
+import java.util.WeakHashMap;
 
 import com.google.android.material.card.MaterialCardView;
 
@@ -34,9 +37,31 @@ final class ShowsWatchLaunch {
     private static final String EXTRA_TOKEN = "shows_launch_token";
     private static final long ENTER_MS = 320L;
     private static final long EXIT_MS = 280L;
+    private static final Set<Activity> launching = Collections.newSetFromMap(new WeakHashMap<>());
     private static Handoff pending;
 
     private ShowsWatchLaunch() {}
+
+    static boolean isLaunching(Activity source) {
+        return launching.contains(source);
+    }
+
+    static void sourceResumed(Activity source) {
+        launching.remove(source);
+    }
+
+    static void start(Activity source, Intent intent, View sourceView) {
+        if (source.isFinishing() || !launching.add(source)) return;
+        try {
+            markDeferred(intent, sourceView);
+            source.startActivity(intent);
+            source.overridePendingTransition(0, 0);
+        } catch (RuntimeException error) {
+            launching.remove(source);
+            release(intent);
+            throw error;
+        }
+    }
 
     static void markDeferred(Intent intent, View sourceView) {
         if (intent == null) return;
@@ -391,6 +416,8 @@ final class ShowsWatchLaunch {
         final ImageView poster;
         final Bitmap artwork;
         final ColorDrawable scrim = new ColorDrawable(Color.BLACK);
+        final Rect clipBounds = new Rect();
+        final Matrix posterMatrix = new Matrix();
         final float cornerRadius;
         Transform target;
         RectF targetClip;
@@ -440,41 +467,45 @@ final class ShowsWatchLaunch {
             float t = progress;
             float returned = returning ? Math.max(0f, Math.min(1f,
                     (returnStartProgress - t) / Math.max(0.001f, returnStartProgress))) : 0f;
-            Transform frame = returning ? new Transform(
-                    lerp(reverseStart.scaleX, target.scaleX, returned),
-                    lerp(reverseStart.scaleY, target.scaleY, returned),
-                    lerp(reverseStart.translationX, target.translationX, returned),
-                    lerp(reverseStart.translationY, target.translationY, returned)) : target.at(t);
-            player.setScaleX(frame.scaleX);
-            player.setScaleY(frame.scaleY);
-            player.setTranslationX(frame.translationX);
-            player.setTranslationY(frame.translationY);
-            RectF full = new RectF(0, 0, player.getWidth(), player.getHeight());
-            RectF from = returning ? reverseStartClip : targetClip;
-            RectF to = returning ? targetClip : full;
-            float fraction = returning ? returned : t;
-            if (!returning && t >= 1f) player.setClipBounds(null);
-            else player.setClipBounds(new Rect(
-                    Math.round(lerp(from.left, to.left, fraction)),
-                    Math.round(lerp(from.top, to.top, fraction)),
-                    Math.round(lerp(from.right, to.right, fraction)),
-                    Math.round(lerp(from.bottom, to.bottom, fraction))));
+            float scaleX = returning ? lerp(reverseStart.scaleX, target.scaleX, returned)
+                    : lerp(target.scaleX, 1f, t);
+            float scaleY = returning ? lerp(reverseStart.scaleY, target.scaleY, returned)
+                    : lerp(target.scaleY, 1f, t);
+            player.setScaleX(scaleX);
+            player.setScaleY(scaleY);
+            player.setTranslationX(returning ? lerp(reverseStart.translationX, target.translationX, returned)
+                    : target.translationX * (1f - t));
+            player.setTranslationY(returning ? lerp(reverseStart.translationY, target.translationY, returned)
+                    : target.translationY * (1f - t));
+            if (!returning && t >= 1f) {
+                player.setClipBounds(null);
+            } else {
+                RectF from = returning ? reverseStartClip : targetClip;
+                float fraction = returning ? returned : t;
+                clipBounds.set(
+                        Math.round(lerp(from.left, returning ? targetClip.left : 0f, fraction)),
+                        Math.round(lerp(from.top, returning ? targetClip.top : 0f, fraction)),
+                        Math.round(lerp(from.right, returning ? targetClip.right : player.getWidth(), fraction)),
+                        Math.round(lerp(from.bottom, returning ? targetClip.bottom : player.getHeight(), fraction)));
+                player.setClipBounds(clipBounds);
+            }
             player.setAlpha(1f);
             if (poster != null && artwork != null && poster.getWidth() > 0 && poster.getHeight() > 0) {
                 // Cancel the parent's nonuniform card-to-player scale in image space.
                 // The artwork remains uniformly cropped in visible screen pixels.
-                float visibleWidth = poster.getWidth() * frame.scaleX;
-                float visibleHeight = poster.getHeight() * frame.scaleY;
+                float visibleWidth = poster.getWidth() * scaleX;
+                float visibleHeight = poster.getHeight() * scaleY;
                 float uniform = Math.max(visibleWidth / artwork.getWidth(),
                         visibleHeight / artwork.getHeight());
-                Matrix matrix = new Matrix();
-                matrix.setScale(uniform / frame.scaleX, uniform / frame.scaleY);
-                matrix.postTranslate((visibleWidth - artwork.getWidth() * uniform) /
-                                (2f * frame.scaleX),
+                posterMatrix.setScale(uniform / scaleX, uniform / scaleY);
+                posterMatrix.postTranslate((visibleWidth - artwork.getWidth() * uniform) /
+                                (2f * scaleX),
                         (visibleHeight - artwork.getHeight() * uniform) /
-                                (2f * frame.scaleY));
-                poster.setScaleType(ImageView.ScaleType.MATRIX);
-                poster.setImageMatrix(matrix);
+                                (2f * scaleY));
+                if (poster.getScaleType() != ImageView.ScaleType.MATRIX) {
+                    poster.setScaleType(ImageView.ScaleType.MATRIX);
+                }
+                poster.setImageMatrix(posterMatrix);
                 if (returning) {
                     poster.setAlpha(posterStartAlpha + (1f - posterStartAlpha) * returned);
                 }

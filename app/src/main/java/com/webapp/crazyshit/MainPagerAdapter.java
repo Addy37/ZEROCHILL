@@ -871,6 +871,7 @@ public final class MainPagerAdapter extends RecyclerView.Adapter<MainPagerAdapte
             android.view.View sourceView,
             boolean continueResume
     ) {
+        if (ShowsWatchLaunch.isLaunching(activity)) return;
         android.content.Intent intent =
                 new android.content.Intent(activity, VideoDetailActivity.class);
         intent.putExtra(PlayerActivity.EXTRA_PAGE_URL, item.url);
@@ -890,9 +891,7 @@ public final class MainPagerAdapter extends RecyclerView.Adapter<MainPagerAdapte
         }
         ShowsWatchSession.attach(intent, watchItems, false, "Shows");
         ShowsPlaybackOrientationPolicy.requireManualLandscapeFullscreen(intent);
-        ShowsWatchLaunch.markDeferred(intent, sourceView);
-        activity.startActivity(intent);
-        activity.overridePendingTransition(0, 0);
+        ShowsWatchLaunch.start(activity, intent, sourceView);
     }
 
     private void openShowsResume(PlaybackHistoryStore.Item history) {

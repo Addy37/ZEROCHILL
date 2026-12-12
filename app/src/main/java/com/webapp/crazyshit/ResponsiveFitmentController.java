@@ -39,15 +39,41 @@ final class ResponsiveFitmentController {
     }
 
     static void applySoon(Activity activity) {
-        if (activity == null || activity.isFinishing()) return;
+        if (activity == null || activity.isFinishing() || !supportsFitment(activity)) return;
         View decor = activity.getWindow().getDecorView();
-        decor.post(() -> apply(activity));
-        decor.postDelayed(() -> apply(activity), 120L);
-        decor.postDelayed(() -> apply(activity), 360L);
+        if (decor.getTag(R.id.responsive_fitment_bounds_listener) == null) {
+            View.OnLayoutChangeListener bounds = (view, left, top, right, bottom,
+                    oldLeft, oldTop, oldRight, oldBottom) -> {
+                if (view.getTag(R.id.responsive_fitment_passes) == null
+                        && (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop)) {
+                    view.post(() -> apply(activity));
+                }
+            };
+            decor.setTag(R.id.responsive_fitment_bounds_listener, bounds);
+            decor.addOnLayoutChangeListener(bounds);
+        }
+        UiFoundationCoordinator.postPasses(activity, R.id.responsive_fitment_passes,
+                () -> {
+                    android.os.Trace.beginSection("zc.resume.fitment");
+                    try {
+                        apply(activity);
+                    } finally {
+                        android.os.Trace.endSection();
+                    }
+                }, 120L, 360L);
+    }
+
+    private static boolean supportsFitment(Activity activity) {
+        return activity instanceof SearchActivity || activity instanceof SettingsActivity
+                || activity instanceof FavoritesActivity || activity instanceof ZeroChillMessageActivity
+                || activity instanceof ZeroChillAccountActivity || activity instanceof ZeroChillPublicProfileActivity
+                || activity instanceof ZeroChillInboxActivity || activity instanceof WebFallbackActivity
+                || activity instanceof MemeViewerActivity || activity instanceof NativeFeedBrowserActivity
+                || activity instanceof NativeMainActivity;
     }
 
     static void apply(Activity activity) {
-        if (activity == null || activity.isFinishing()) return;
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
         Configuration config = activity.getResources().getConfiguration();
         boolean landscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE;
         int widthDp = Math.max(1, config.screenWidthDp);
@@ -89,6 +115,12 @@ final class ResponsiveFitmentController {
 
     static void release(Activity activity) {
         if (activity == null) return;
+        View decor = activity.getWindow().peekDecorView();
+        Object bounds = decor == null ? null : decor.getTag(R.id.responsive_fitment_bounds_listener);
+        if (bounds instanceof View.OnLayoutChangeListener) {
+            decor.removeOnLayoutChangeListener((View.OnLayoutChangeListener) bounds);
+            decor.setTag(R.id.responsive_fitment_bounds_listener, null);
+        }
         INSET_TARGETS.remove(activity);
         MESSAGE_COMPOSER_WATCHERS.remove(activity);
         Set<Object> visited = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -124,19 +156,22 @@ final class ResponsiveFitmentController {
         if (nav == null || nav.getLayoutParams() == null) return;
 
         ViewGroup.LayoutParams raw = nav.getLayoutParams();
-        raw.height = dp(activity, landscape ? 56 : 60);
+        int height = dp(activity, landscape ? 56 : 60);
+        boolean changed = raw.height != height;
+        raw.height = height;
         if (raw instanceof ViewGroup.MarginLayoutParams) {
             ViewGroup.MarginLayoutParams margins = (ViewGroup.MarginLayoutParams) raw;
             int side = dp(activity, landscape ? 8 : 10);
-            margins.setMargins(
-                    side,
-                    dp(activity, 2),
-                    side,
-                    dp(activity, landscape ? 3 : 6)
-            );
+            int top = dp(activity, 2);
+            int bottom = dp(activity, landscape ? 3 : 6);
+            if (margins.leftMargin != side || margins.topMargin != top
+                    || margins.rightMargin != side || margins.bottomMargin != bottom) {
+                margins.setMargins(side, top, side, bottom);
+                changed = true;
+            }
         }
-        nav.setMinimumHeight(0);
-        nav.setLayoutParams(raw);
+        if (nav.getMinimumHeight() != 0) nav.setMinimumHeight(0);
+        if (changed) nav.setLayoutParams(raw);
     }
 
     private static void fitSearch(Activity activity, boolean landscape, int widthDp) {
@@ -189,11 +224,7 @@ final class ResponsiveFitmentController {
                 && !(activity instanceof NativeFeedBrowserActivity
                 && ((NativeFeedBrowserActivity) activity).ownsCreatorGalleryChrome())) {
             View top = findTopBar(shell, activity);
-            if (top != null && top.getLayoutParams() != null) {
-                ViewGroup.LayoutParams params = top.getLayoutParams();
-                params.height = dp(activity, landscapeTopDp);
-                top.setLayoutParams(params);
-            }
+            setHeight(activity, top, landscapeTopDp);
         }
     }
 

@@ -550,6 +550,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
 
         miniPlayer = new NativeMiniPlayer(this, overlayRoot, this);
         setContentView(overlayRoot);
+        headerSearchControl.setContentDescription("Global Search");
     }
 
     private ShitTokSourceControl shitTokSourceSelector;
@@ -694,7 +695,12 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         openContextualSearch((Bundle) null);
     }
 
+    boolean ownsHeaderSearch() {
+        return headerSearchControl != null;
+    }
+
     private void openContextualSearchFrom(View anchor) {
+        if (searchPanel != null) return;
         searchOrigin = anchor;
         openContextualSearch((Bundle) null);
     }

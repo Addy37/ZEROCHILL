@@ -48,7 +48,7 @@ public final class CrazyShitApplication extends Application implements androidx.
                 || appPrefs.contains("auto_update_enabled");
         if (needsMigration) migratePreferences(appPrefs);
 
-        AppShortcuts.publish(this);
+        AppShortcuts.publishAsync(this);
         boolean startupWizardPending = StartupWizardPolicy.shouldShow(this);
         if (!startupWizardPending) {
             NotificationCoordinator.initialize(this);
@@ -82,11 +82,12 @@ public final class CrazyShitApplication extends Application implements androidx.
                 PhoneOrientationPolicy.applyBrowsingOrientation(activity);
                 ZeroChillToast.onResumed(activity);
                 CrashReporter.resumed(activity);
-                if (!StartupWizardPolicy.shouldShow(activity)) {
+                boolean setupComplete = !StartupWizardPolicy.shouldShow(activity);
+                if (setupComplete) {
                     NotificationCoordinator.onAppForeground(activity);
                 }
                 UiFoundationCoordinator.onActivityResumed(activity);
-                if (!StartupWizardPolicy.shouldShow(activity)) SocialActivityCoordinator.onResumed(activity);
+                if (setupComplete) SocialActivityCoordinator.onResumed(activity);
             }
 
             @Override

@@ -99,6 +99,23 @@ public class AppearanceThemeTest {
         assertEquals(.5f, AppearanceTheme.menuTint(app), .001f);
     }
 
+    @Test public void selectedLibraryFilterHasReadableTextAcrossAllAccents() {
+        Context app = app();
+        android.widget.TextView chip = new android.widget.TextView(app);
+        for (AppearanceTheme.Accent accent : AppearanceTheme.Accent.values()) {
+            AppearanceTheme.setAccent(app, accent);
+            ZeroChillUi.styleFilterChip(chip, true);
+            assertTrue(chip.isSelected());
+            assertEquals(AppearanceTheme.onAccent(app), chip.getCurrentTextColor());
+            assertTrue(accent.name(), androidx.core.graphics.ColorUtils.calculateContrast(
+                    chip.getCurrentTextColor(), AppearanceTheme.accent(app)) >= 4.5);
+        }
+        assertTrue(chip.getMinHeight() >= BrowseUi.dp(app, 48));
+        ZeroChillUi.styleFilterChip(chip, false);
+        assertFalse(chip.isSelected());
+        assertEquals(AppearanceTheme.secondaryText(app), chip.getCurrentTextColor());
+    }
+
     @Test public void resetDoesNotTouchSavedMotionPreferences() {
         Context app = app();
         AppearanceTheme.prefs(app).edit().putBoolean("immersive_motion_enabled", false).commit();
