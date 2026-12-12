@@ -251,7 +251,7 @@ public class VideoDetailActivity extends Activity {
     private boolean showsCompleted;
     private boolean showsCountdownCancelled;
     private boolean showsSavedOnExit;
-    private boolean showsSkipExitFrame;
+    private boolean showsExitSavePending;
     private boolean showsFallbackRequested;
     private boolean showsResumeAfterStop;
     private final Set<String> showsVisited = new HashSet<>();
@@ -3524,11 +3524,8 @@ public class VideoDetailActivity extends Activity {
     private void handleBack() {
         if (showsOrigin) {
             if (showsSavedOnExit) return;
-            if (!showsSavedOnExit) {
-                showsSkipExitFrame = true;
-                savePlaybackState(showsCompleted);
-                showsSavedOnExit = true;
-            }
+            showsSavedOnExit = true;
+            showsExitSavePending = true;
             deferredShowsResolveGeneration++;
             relatedPlayGeneration++;
             playbackRecovery.cancel();
@@ -3539,16 +3536,21 @@ public class VideoDetailActivity extends Activity {
             }
             cancelShowsCountdown();
             Runnable finishWatch = () -> {
+                flushShowsExitSave();
                 finish();
                 overridePendingTransition(0, 0);
             };
             if (ShowsWatchLaunch.animateExit(this, getIntent(), root, playerContainer,
-                    detailsScroll, startupPoster, finishWatch)) return;
+                    detailsScroll, startupPoster, finishWatch)) {
+                saveAfterShowsExitFrame();
+                return;
+            }
             ShowsWatchLaunch.cancel(root);
             if (root != null && root.isAttachedToWindow() && ShowsWatchLaunch.isScoped(this)
                     && ZeroChillMotion.animationsEnabled(this)) {
                 root.animate().cancel();
                 root.animate().alpha(0f).setDuration(140L).withEndAction(finishWatch).start();
+                saveAfterShowsExitFrame();
             } else finishWatch.run();
             return;
         }
@@ -3692,8 +3694,24 @@ public class VideoDetailActivity extends Activity {
     }
 
     private void savePlaybackState(boolean ended) {
-        if (player == null) return;
         if (showsOrigin && showsSavedOnExit) return;
+        recordPlaybackState(ended, true);
+    }
+
+    private void saveAfterShowsExitFrame() {
+        // Posting from the animation callback lets that frame's traversal run first.
+        View frame = root;
+        frame.postOnAnimation(() -> frame.post(this::flushShowsExitSave));
+    }
+
+    private void flushShowsExitSave() {
+        if (!showsExitSavePending) return;
+        showsExitSavePending = false;
+        recordPlaybackState(showsCompleted, false);
+    }
+
+    private void recordPlaybackState(boolean ended, boolean updateContinueFrame) {
+        if (player == null) return;
         long position = Math.max(0L, player.getCurrentPosition());
         long duration = player.getDuration();
         if (duration < 0L) duration = 0L;
@@ -3712,7 +3730,7 @@ public class VideoDetailActivity extends Activity {
                 ended,
                 showsOrigin || manualLandscapeFullscreen
         );
-        if (!showsSkipExitFrame) updateShowsContinueFrame(ended, position, duration);
+        if (updateContinueFrame) updateShowsContinueFrame(ended, position, duration);
 
         if (!rememberPositionEnabled()) return;
         SharedPreferences prefs = getSharedPreferences("player_positions", MODE_PRIVATE);
@@ -3929,7 +3947,8 @@ public class VideoDetailActivity extends Activity {
             showsCountdownDeadline = 0L;
             showsCountdownItem = null;
         }
-        if (!showsOrigin || !showsSavedOnExit) savePlaybackState(false);
+        flushShowsExitSave();
+        savePlaybackState(false);
         if (player != null && !isChangingConfigurations()) player.pause();
         super.onStop();
     }
@@ -3958,7 +3977,8 @@ public class VideoDetailActivity extends Activity {
         }
         relatedPlayGeneration++;
         relatedLoadGeneration++;
-        if (!showsOrigin || !showsSavedOnExit) savePlaybackState(false);
+        flushShowsExitSave();
+        savePlaybackState(false);
         releasePlayer();
         clearRelatedImageTargets();
         if (thumbnailResolvers != null) {

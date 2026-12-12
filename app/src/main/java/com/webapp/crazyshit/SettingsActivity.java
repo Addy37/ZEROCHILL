@@ -652,7 +652,6 @@ public class SettingsActivity extends ComponentActivity {
             buildUi();
             renderedAppearanceSignature = currentAppearance;
         }
-        OledThemeController.applySoon(this);
         if (appUpdater != null) {
             appUpdater.onHostResume();
         }

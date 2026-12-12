@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.res.Configuration;
 import android.os.Bundle;
 import android.view.Menu;
+import android.view.View;
 
 import com.google.android.material.bottomnavigation.BottomNavigationView;
 
@@ -38,6 +39,7 @@ final class UiFoundationCoordinator {
     static void onActivityResumed(Activity activity) {
         if (activity == null || activity.isFinishing()) return;
 
+        ShowsWatchLaunch.sourceResumed(activity);
         OledThemeController.applySoon(activity);
 
         if (activity instanceof NativeMainActivity) {
@@ -66,11 +68,14 @@ final class UiFoundationCoordinator {
     }
 
     static void onActivityPaused(Activity activity) {
+        cancelPasses(activity, R.id.oled_theme_passes);
+        cancelPasses(activity, R.id.responsive_fitment_passes);
     }
 
     static void onActivityDestroyed(Activity activity) {
         if (activity == null) return;
 
+        onActivityPaused(activity);
         ResponsiveFitmentController.release(activity);
         PredictiveBackPolish.detach(activity);
         FeedMotionController.detach(activity);
@@ -165,7 +170,7 @@ final class UiFoundationCoordinator {
     private static void attachMain(NativeMainActivity main, boolean configurationChange) {
         if (main == null || main.isFinishing()) return;
 
-        GlobalSearchUiController.attachSoon(main);
+        if (!main.ownsHeaderSearch()) GlobalSearchUiController.attachSoon(main);
         FeedViewStyleController.attachMain(main);
         UiPolishController.attach(main);
         WatchStatePolish.attach(main);
@@ -194,5 +199,31 @@ final class UiFoundationCoordinator {
             LandscapeUiController.detach(main);
             StableBottomNavigationController.applyOrientation(main);
         }
+    }
+
+    static void postPasses(Activity activity, int key, Runnable apply, long firstRetry, long lastRetry) {
+        View decor = activity.getWindow().getDecorView();
+        if (decor.getTag(key) != null) return;
+        Runnable passes = new Runnable() {
+            private int remaining = 3;
+
+            @Override public void run() {
+                if (decor.getTag(key) != this) return;
+                if (--remaining == 0) decor.setTag(key, null);
+                if (!activity.isFinishing() && !activity.isDestroyed()) apply.run();
+            }
+        };
+        decor.setTag(key, passes);
+        decor.post(passes);
+        decor.postDelayed(passes, firstRetry);
+        decor.postDelayed(passes, lastRetry);
+    }
+
+    private static void cancelPasses(Activity activity, int key) {
+        View decor = activity.getWindow().peekDecorView();
+        if (decor == null) return;
+        Object tag = decor.getTag(key);
+        if (tag instanceof Runnable) decor.removeCallbacks((Runnable) tag);
+        decor.setTag(key, null);
     }
 }

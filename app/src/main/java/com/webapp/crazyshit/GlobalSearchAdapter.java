@@ -620,14 +620,15 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
     }
 
     private void loadImage(ImageView image, NativeContentItem item) {
+        EmbeddedBrowseArtwork.cancel(image);
+        ColorDrawable placeholder = new ColorDrawable(Color.rgb(31, 31, 36));
+        boolean bundled = item.isSeries() || item.isCategory();
+        if (bundled && EmbeddedBrowseArtwork.deferUntilLoaded(image, placeholder, () -> loadImage(image, item))) return;
         Glide.with(image).clear(image);
-        image.setImageDrawable(new ColorDrawable(Color.rgb(31, 31, 36)));
+        image.setImageDrawable(placeholder);
         if (WikiFeetRepository.isRetiredItem(item) && !item.imageUrl.startsWith("file://")) return;
 
-        byte[] embedded = null;
-        if (item.isSeries() || item.isCategory()) {
-            embedded = EmbeddedBrowseArtwork.get(image.getContext(), item.url);
-        }
+        byte[] embedded = bundled ? EmbeddedBrowseArtwork.get(item.url) : null;
         if (embedded != null && embedded.length > 512) {
             com.bumptech.glide.RequestBuilder<Drawable> embeddedRequest = Glide.with(image)
                     .load(embedded)
@@ -805,6 +806,7 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
             result.boundUrl = "";
             result.entranceKey = "";
             SearchResultFades.recycle(result.card);
+            EmbeddedBrowseArtwork.cancel(result.image);
             Glide.with(result.image).clear(result.image);
             result.card.setOnClickListener(null);
             result.card.setOnLongClickListener(null);
@@ -814,6 +816,7 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
             card.boundUrl = "";
             card.entranceKey = "";
             SearchResultFades.recycle(card.card);
+            EmbeddedBrowseArtwork.cancel(card.image);
             Glide.with(card.image).clear(card.image);
             card.card.setOnClickListener(null);
             card.card.setOnLongClickListener(null);

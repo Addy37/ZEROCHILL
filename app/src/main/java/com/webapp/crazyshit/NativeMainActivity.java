@@ -639,7 +639,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         headerSearchControl = search;
         search.setImageResource(R.drawable.ic_nav_search);
         search.setPadding(dp(10), dp(10), dp(10), dp(10));
-        search.setContentDescription("Search");
+        search.setContentDescription("Global Search");
         search.setColorFilter(AppearanceTheme.primaryText(this));
         search.setClickable(true);
         search.setFocusable(true);
@@ -694,7 +694,12 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         openContextualSearch((Bundle) null);
     }
 
+    boolean ownsHeaderSearch() {
+        return headerSearchControl != null;
+    }
+
     private void openContextualSearchFrom(View anchor) {
+        if (searchPanel != null) return;
         searchOrigin = anchor;
         openContextualSearch((Bundle) null);
     }

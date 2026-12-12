@@ -2290,6 +2290,7 @@ public class NativeFeedBrowserActivity extends Activity {
             long startPosition,
             View sourceView
     ) {
+        if (showDetailsMode && ShowsWatchLaunch.isLaunching(this)) return;
         final List<NativeContentItem> watchItems = showDetailsMode
                 ? new ArrayList<>(showEpisodes)
                 : java.util.Collections.emptyList();
@@ -2312,10 +2313,8 @@ public class NativeFeedBrowserActivity extends Activity {
             if (item.imageUrl != null && !item.imageUrl.trim().isEmpty()) {
                 intent.putExtra(VideoDetailActivity.EXTRA_POSTER_URL, item.imageUrl);
             }
-            ShowsWatchLaunch.markDeferred(intent, sourceView);
             progress.setVisibility(View.GONE);
-            startActivity(intent);
-            overridePendingTransition(0, 0);
+            ShowsWatchLaunch.start(this, intent, sourceView);
             return;
         }
         progress.setVisibility(View.VISIBLE);
