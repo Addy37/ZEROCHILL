@@ -120,12 +120,12 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: false
-          emulator-options: -no-window -gpu swangle -noaudio -no-boot-anim -no-snapshot
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -feature -Vulkan
           script: |
             adb shell svc wifi disable
             adb shell svc data disable
             adb install app/build/outputs/apk/debug/app-debug.apk
-            python3 tools/measure_shittok_swipes.py swipes
+            python3 tools/measure_shittok_swipes.py swipes --slow-emulator
       - uses: actions/upload-artifact@v4
         if: always()
         with:
