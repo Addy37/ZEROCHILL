@@ -73,7 +73,8 @@ public final class SearchShitTokProbeActivity extends Activity {
             if (pruneProbe) for (int i = 0; i < 10; i++)
                 items.add(new NativeContentItem(NativeContentItem.KIND_MEDIA, "History " + i,
                         "https://example.invalid/prune-history-" + i, "", "", "Kaotic", ""));
-            items.add(new NativeContentItem(NativeContentItem.KIND_MEDIA, "Local video", url, "", "", "", ""));
+            items.add(new NativeContentItem(NativeContentItem.KIND_MEDIA, "Local video", url, "", "",
+                    swipeProbe ? "Kaotic" : "", ""));
             Map<String, CrazyShitRepository.StreamInfo> cache = field(feed, "streamCache");
             String mediaUrl = "https://example.invalid/local-search-probe.mp4";
             seedVideoCache(mediaUrl);
@@ -86,7 +87,11 @@ public final class SearchShitTokProbeActivity extends Activity {
                     String page = url + "/" + i;
                     String media = "https://example.invalid/overdrive-" + i + ".mp4";
                     seedVideoCache(media);
-                    items.add(new NativeContentItem(NativeContentItem.KIND_MEDIA, "Local " + i, page, "", "", "", ""));
+                    // Same synthetic provider marker as ShitTokContinuityTest. Unknown hosts fail Chaos admission.
+                    NativeContentItem clip = new NativeContentItem(NativeContentItem.KIND_MEDIA,
+                            "Local " + i, page, "", "", "Kaotic", "");
+                    check(ChaosMix.allows(this, clip), "fixture excluded by Your Mix");
+                    items.add(clip);
                     cache.put(page, new CrazyShitRepository.StreamInfo(media, page, "Local " + i));
                 }
                 pager.getAdapter().notifyItemRangeInserted(1, 16);

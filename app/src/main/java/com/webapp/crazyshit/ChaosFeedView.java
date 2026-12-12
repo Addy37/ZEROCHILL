@@ -3863,6 +3863,11 @@ public final class ChaosFeedView extends FrameLayout {
     }
 
     private void releaseAllPlayers() {
+        Trace.beginSection("zc.shittok.release");
+        try { releaseFeedPlayers(); } finally { Trace.endSection(); }
+    }
+
+    private void releaseFeedPlayers() {
         for (ChaosHolder holder : new ArrayList<>(playerHolders)) {
             holder.releasePlayer();
         }
@@ -7019,6 +7024,11 @@ public final class ChaosFeedView extends FrameLayout {
         }
 
         void detachLease() {
+            Trace.beginSection("zc.shittok.detach");
+            try { detachHolderLease(); } finally { Trace.endSection(); }
+        }
+
+        private void detachHolderLease() {
             communityViews.unbind();
             stopLiveAmbient(false);
             endScrubPreview(false, false);

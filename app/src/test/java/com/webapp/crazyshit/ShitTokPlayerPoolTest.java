@@ -114,6 +114,47 @@ public class ShitTokPlayerPoolTest {
             assertEquals(0,h.engines.stream().mapToInt(e->e.releases).sum());
         }
     }
+    @Test public void fiveHundredSelectionsKeepIdentityAndOnePlaybackOwner() {
+        Harness h = new Harness();
+        PlayerView[] views = {view(), view(), view()};
+        try (h) {
+            int current = 1;
+            h.select(current);
+            h.prepare(current);
+            h.prepare(current + 1);
+            for (int step = 0; step < 500; step++) {
+                // Reverse periodically and return to a paused clip. No real decoding or touch input.
+                int next = current + (step % 10 == 8 ? -1 : 1);
+                ExoPlayer warm = h.owner.player(id(next));
+                boolean prepared = h.owner.stream(id(next)) != null;
+                int before = h.engine(next).prepares;
+                boolean muted = step % 3 == 0;
+                h.owner.permission(false, muted);
+                assertEquals(0, h.audible());
+                h.select(next);
+                h.owner.permission(true, muted);
+                h.prepare(next);
+                PlayerView target = views[next % views.length];
+                h.owner.attach(id(next), target);
+                h.owner.syncAudio();
+                assertSame(warm, target.getPlayer());
+                assertEquals(id(next), h.owner.stream(id(next)).pageUrl);
+                assertEquals(before + (prepared ? 0 : 1), h.engine(next).prepares);
+                assertEquals(3, h.engines.size());
+                assertEquals(muted || h.owner.isUserPaused(id(next)) ? 0 : 1, h.audible());
+                if (step % 10 == 7) h.owner.setUserPaused(id(next), true);
+                if (step % 10 == 9) {
+                    assertTrue(h.owner.isUserPaused(id(next)));
+                    assertFalse(h.engine(next).play);
+                    h.owner.setUserPaused(id(next), false);
+                }
+                h.prepare(next + 1);
+                current = next;
+            }
+        }
+        for (Engine engine : h.engines) assertEquals(1, engine.releases);
+    }
+
     @Test public void staleAResultCannotAssignToReusedEngine() {
         try(Harness h=new Harness()) {
             h.select(0);int stale=h.owner.token(id(0));h.select(3);

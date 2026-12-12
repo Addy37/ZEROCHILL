@@ -76,12 +76,12 @@ def run(mode, root, cycles):
             raise RuntimeError(f"{mode}: no decoded fixture frame or mode mismatch")
         width, height = map(int, adb("shell", "wm", "size").split()[-1].split("x"))
         # Each cycle returns to the start. Exercise slow, fast and direction reversal paths.
-        gestures = [(1, 460, 1.0)] * 3 + [(1, 100, .16)] * 3 + [(-1, 130, .16), (1, 130, .16)] * 4
-        gestures += [(-1, 180, .65)] * 6
+        gestures = [(1, 850, 1.8)] * 3 + [(1, 100, .16)] * 3 + [(-1, 130, .16), (1, 130, .16)] * 4
+        gestures += [(-1, 480, 1.0)] * 6
         samples = [memory()]
         for cycle in range(cycles):
             for direction, ms, dwell in gestures:
-                start, end = height*3//4, height//4
+                start, end = height*4//5, height//5
                 if direction < 0:
                     start, end = end, start
                 adb("shell", "input", "touchscreen", "swipe", width//2, start, width//2, end, ms)
@@ -102,7 +102,9 @@ def run(mode, root, cycles):
     print(json.dumps(result), flush=True)
     if (not result["window"] or not result["selections"] or not int(result["window"]["frames"])
             or not result["attemptSequenceComplete"] or "READY mode=" + mode not in log):
-        raise RuntimeError(f"{mode}: incomplete observation, inspect device and logs")
+        print(f"{mode}: incomplete observation, inspect device and logs", flush=True)
+        return False
+    return True
 
 
 if __name__ == "__main__":
@@ -111,5 +113,6 @@ if __name__ == "__main__":
     parser.add_argument("--cycles", type=int, default=1, choices=range(1, 26), metavar="1..25")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    for policy in ("full", "minimal"):
-        run(policy, args.output, args.cycles)
+    observations = [run(policy, args.output, args.cycles) for policy in ("full", "minimal")]
+    if not all(observations):
+        raise SystemExit("Incomplete observation")

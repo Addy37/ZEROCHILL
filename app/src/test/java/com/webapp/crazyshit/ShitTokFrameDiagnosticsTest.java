@@ -23,7 +23,9 @@ public class ShitTokFrameDiagnosticsTest {
         for (int i = 1; i <= 100; i++) stats.add(i * 100_000L + 1, 8_333_333, 0, 0);
         assertTrue(stats.summary().contains("p50Ms=5.1 p95Ms=9.6 p99Ms=10.0"));
         for (int i = 0; i < 2; i++) stats.add(500_000_000L, 8_333_333, 0, 0);
-        assertTrue(stats.summary().contains("p99Ms=>200"));
+        assertTrue(stats.summary().contains("p99Ms=500"));
         assertTrue(stats.summary().contains("worstMs=500.0"));
+        for (int i = 0; i < 2; i++) stats.add(2_001_000_000L, 8_333_333, 0, 0);
+        assertTrue(stats.summary().contains("p99Ms=>2000"));
     }
 }

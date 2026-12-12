@@ -49,9 +49,9 @@ final class ShitTokFrameDiagnostics {
         synchronized (stats) { return stats.summary() + " budgetMs=" + (budgetNs/1_000_000d); }
     }
 
-    /** Fixed storage even on a two-hour run. Quantiles are upper bounds in 0.1 ms bins. */
+    /** Fixed storage even on a two-hour run. Upper bounds use 0.1 ms bins to 100 ms, then 1 ms. */
     static final class Stats {
-        private static final int LIMIT = 2000;
+        private static final int LIMIT = 2900; // 1000 fine bins + 1900 whole ms bins
         private int[] bins;
         private int frames, late, fallback, dropped, invalid, streak, longest;
         private long worst;
@@ -67,7 +67,9 @@ final class ShitTokFrameDiagnostics {
             if (lost > 0) streak = 0;
             if (duration < 0) { invalid++; streak = 0; return; }
             if (bins == null) bins = new int[LIMIT + 2];
-            bins[(int) Math.min(LIMIT + 1, duration == 0 ? 0 : 1 + (duration - 1) / 100_000)]++;
+            long bucket = duration > 100_000_000L ? 901 + (duration - 1) / 1_000_000
+                    : duration == 0 ? 0 : 1 + (duration - 1) / 100_000;
+            bins[(int) Math.min(LIMIT + 1, bucket)]++;
             frames++;
             worst = Math.max(worst, duration);
             if (deadline <= 0) { fallback++; deadline = fallbackNs; }
@@ -81,9 +83,9 @@ final class ShitTokFrameDiagnostics {
             long rank = (p * (long) frames + 99) / 100;
             for (int i = 0; i <= LIMIT; i++) {
                 rank -= bins[i];
-                if (rank <= 0) return Double.toString(i / 10d);
+                if (rank <= 0) return i <= 1000 ? Double.toString(i / 10d) : Integer.toString(i - 900);
             }
-            return ">200";
+            return ">2000";
         }
         String summary() {
             return "frames=" + frames + " overBudget=" + late + " worstMs=" + (worst/1_000_000d)
