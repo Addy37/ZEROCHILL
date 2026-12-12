@@ -75,7 +75,7 @@ final class SecondaryScreenChrome {
             glyph.setTint(tint);
             glyph.setBounds(0, 0, dp(context, 24), dp(context, 24));
         }
-        view.setCompoundDrawablesRelative(glyph, null, null, null);
+        view.setCompoundDrawables(glyph, null, null, null);
         view.setContentDescription(description);
     }
 
