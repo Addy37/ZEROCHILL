@@ -24,7 +24,7 @@ public class ShitTokPlayerPoolTest {
         int state = Player.STATE_READY;
         boolean play;
         float volume;
-        long position;
+        long position, bufferedMs;
         PlaybackException error;
         TrackSelectionParameters parameters = TrackSelectionParameters.DEFAULT_WITHOUT_CONTEXT;
         MediaItem media;
@@ -43,6 +43,7 @@ public class ShitTokPlayerPoolTest {
                     case "getVideoSize": return VideoSize.UNKNOWN;
                     case "getPlaybackParameters": return PlaybackParameters.DEFAULT;
                     case "getCurrentPosition": return position;
+                    case "getTotalBufferedDuration": return bufferedMs;
                     case "getPlaybackState": return state;
                     case "getPlayerError": return error;
                     case "getPlayWhenReady": case "isPlaying": return play;

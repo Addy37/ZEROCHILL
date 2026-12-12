@@ -225,6 +225,10 @@ public final class ChaosFeedView extends FrameLayout {
     }
 
     private void clearResolutions() {
+        swipeOrigin = -1;
+        recentSwipeAt = 0L;
+        playbackOwner.endSwipePreparation();
+        cancelSwipePlayerMaintenance();
         for (PlaybackRetry retry : playbackRetries.values()) retry.cancelled = true;
         playbackRetries.clear();
         resolving.clear();
@@ -349,6 +353,11 @@ public final class ChaosFeedView extends FrameLayout {
     private boolean settledSelectionPending;
     private int maintenancePosition = -1;
     private boolean maintenanceResolveIssued;
+    private boolean maintenanceScheduled;
+    private int warmQueueDiscarded;
+    private int recentSwipeDirection = 1;
+    private long recentSwipeAt;
+    private int swipeOrigin = -1;
     private final Runnable saveRecentRunnable = this::saveRecentNow;
     private final Runnable playerPrepareMaintenanceRunnable = this::runDeferredPrepareMaintenance;
 
@@ -545,7 +554,11 @@ public final class ChaosFeedView extends FrameLayout {
                 if (changed) {
                     maintenancePosition = position;
                     consecutiveDryLoads = 0;
-                    if (position > previousPosition) runway.forward(android.os.SystemClock.elapsedRealtime());
+                    if (userDragInProgress) {
+                        recentSwipeDirection = position > previousPosition ? 1 : -1;
+                        recentSwipeAt = SystemClock.elapsedRealtime();
+                    }
+                    if (position > previousPosition) runway.forward(SystemClock.elapsedRealtime());
                 }
                 if (changed) {
                     clearVerticalFrameTiming();
@@ -635,7 +648,26 @@ public final class ChaosFeedView extends FrameLayout {
                 || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
             continuityTouchTracking = false;
         }
-        return super.dispatchTouchEvent(event);
+        boolean handled = super.dispatchTouchEvent(event);
+        if (event.getActionMasked() == MotionEvent.ACTION_MOVE && swipeOrigin >= 0
+                && pager.getScrollState() == ViewPager2.SCROLL_STATE_DRAGGING) {
+            float dx = event.getX() - continuityTouchX;
+            float dy = event.getY() - continuityTouchY;
+            int direction = event.getPointerCount() == 1
+                    ? swipePreparationDirection(dx, dy, ViewConfiguration.get(activity).getScaledPagingTouchSlop())
+                    : 0;
+            int target = swipeOrigin + direction;
+            playbackOwner.preferSwipeSource(direction != 0 && target >= 0 && target < items.size()
+                    ? items.get(target).url : null);
+        } else if (event.getActionMasked() == MotionEvent.ACTION_CANCEL || event.getPointerCount() > 1) {
+            playbackOwner.endSwipePreparation();
+        }
+        return handled;
+    }
+
+    static int swipePreparationDirection(float dx, float dy, float slop) {
+        if (Math.abs(dy) <= Math.max(slop, Math.abs(dx))) return 0;
+        return dy < 0 ? 1 : -1;
     }
 
     static boolean isForwardContinuityDrag(float dx, float dy, float slop) {
@@ -726,7 +758,7 @@ public final class ChaosFeedView extends FrameLayout {
                 + " currentRefills=" + modeRefills + " currentDryRefills=" + modeDryRefills;
         ShitTokPoolDiagnostics.record("runway", detail);
         ShitTokPoolDiagnostics.snapshot("Uptime ms: " + now + "\n" + detail + "\n" + frameDiagnostics.summary() + "\n" + swipeDiagnostics.summary()
-                + "\n" + playbackOwner.summary()
+                + "\n" + playbackOwner.summary() + " warmQueueDiscarded=" + warmQueueDiscarded
                 + "\nHeap used MiB: " + ((Runtime.getRuntime().totalMemory()
                         - Runtime.getRuntime().freeMemory()) / (1024L * 1024L))
                 + " nativeAllocatedMiB=" + android.os.Debug.getNativeHeapAllocatedSize() / (1024L * 1024L)
@@ -808,8 +840,13 @@ public final class ChaosFeedView extends FrameLayout {
             playbackVisit++;
             replaySelectedOnSettle = true;
             userDragInProgress = true;
+            swipeOrigin = selectedPosition;
+            playbackOwner.beginSwipePreparation(ChaosPreloadPolicy.allowsLookAhead(activity));
+        } else if (state == ViewPager2.SCROLL_STATE_IDLE) {
+            userDragInProgress = false;
+            swipeOrigin = -1;
+            playbackOwner.endSwipePreparation();
         }
-        else if (state == ViewPager2.SCROLL_STATE_IDLE) userDragInProgress = false;
         userPaging = state != ViewPager2.SCROLL_STATE_IDLE;
         if (userPaging) {
             if (galleryReturnWatch != null) resetCreatorSwipePreview();
@@ -1020,6 +1057,7 @@ public final class ChaosFeedView extends FrameLayout {
         }
         if (value && !active) consecutiveDryLoads = 0;
         active = value;
+        playbackOwner.setForegroundActive(active && hostResumed);
         syncLoadingIndicators();
         if (!value) {
             sourceMixer.stopPreference();
@@ -1061,6 +1099,7 @@ public final class ChaosFeedView extends FrameLayout {
     public void onHostResume() {
         if (!hostResumed) consecutiveDryLoads = 0;
         hostResumed = true;
+        playbackOwner.setForegroundActive(active);
         setFeedPagingEnabled(!searchCoverActive && !pendingCategoryActivation);
         if (active) { applyContentPreference(); /* Category changes are shown by the ShitTok strip, not the OnlyFap notice. */ }
         syncLoadingIndicators();
@@ -1117,6 +1156,7 @@ public final class ChaosFeedView extends FrameLayout {
         resetTemporaryPinch();
         dismissFocusControls();
         hostResumed = false;
+        playbackOwner.setForegroundActive(false);
         creatorMetadata.select(null);
         sourceMixer.stopPreference();
         cancelInventoryBatch();
@@ -1266,6 +1306,7 @@ public final class ChaosFeedView extends FrameLayout {
     }
 
     public void close() {
+        playbackOwner.setForegroundActive(false);
         clearVerticalFrameTiming();
         returnCategories.clear();
         feedSessions.clear();
@@ -3513,11 +3554,12 @@ public final class ChaosFeedView extends FrameLayout {
         int ahead = ChaosPreloadPolicy.allowsLookAhead(activity)
                 && playbackOwner.allowsSpeculativeWork() ? 2 : 0;
         if (!active) ahead = Math.min(ahead, 2);
-        for (int offset = 0; offset <= ahead; offset++) {
-            resolveAt(position + offset);
+        resolveAt(position);
+        int direction = preferredSwipeDirection();
+        for (int offset = 1; offset <= ahead; offset++) {
+            resolveAt(position + direction * offset);
+            resolveAt(position - direction * offset);
         }
-        if (ahead > 0 && position > 0) resolveAt(position - 1);
-        if (ahead > 0 && position > 1) resolveAt(position - 2);
         requestContinuity();
     }
 
@@ -3755,22 +3797,34 @@ public final class ChaosFeedView extends FrameLayout {
                 scheduledPosition >= 0 && scheduledPosition == selectedPosition;
     }
 
-    private void scheduleSwipePlayerMaintenance(int position) {
-        cancelSwipePlayerMaintenance();
-        maintenancePosition = position;
-        maintenanceResolveIssued = false;
-        pendingWarmPreparePositions.clear();
-        if (!shouldRunSwipeMaintenance(
-                active, hostResumed, userPaging, maintenancePosition, selectedPosition)) {
-            return;
-        }
-        postDelayed(playerPrepareMaintenanceRunnable, SWIPE_PREPARE_IDLE_DELAY_MS);
+    private int preferredSwipeDirection() {
+        return recentSwipeAt > 0 && SystemClock.elapsedRealtime() - recentSwipeAt <= ShitTokRunwayPolicy.DECAY_MS
+                ? recentSwipeDirection : 1;
+    }
 
+    private void scheduleSwipePlayerMaintenance(int position) {
+        if (maintenancePosition != position) {
+            cancelSwipePlayerMaintenance();
+            maintenancePosition = position;
+        }
+        if (shouldRunSwipeMaintenance(active, hostResumed, isPaging(), maintenancePosition, selectedPosition))
+            postSwipeMaintenance(SWIPE_PREPARE_IDLE_DELAY_MS);
+    }
+
+    private void postSwipeMaintenance(long delay) {
+        if (maintenanceScheduled) return;
+        maintenanceScheduled = true;
+        postDelayed(playerPrepareMaintenanceRunnable, delay);
     }
 
     private void cancelSwipePlayerMaintenance() {
+        if (!pendingWarmPreparePositions.isEmpty()) {
+            warmQueueDiscarded += pendingWarmPreparePositions.size();
+            if (ShitTokPoolDiagnostics.isEnabled())
+                ShitTokPoolDiagnostics.record("warmQueueDiscarded", "count=" + warmQueueDiscarded);
+        }
         removeCallbacks(playerPrepareMaintenanceRunnable);
-
+        maintenanceScheduled = false;
         pendingWarmPreparePositions.clear();
         maintenanceResolveIssued = false;
     }
@@ -3791,7 +3845,7 @@ public final class ChaosFeedView extends FrameLayout {
         if (!shouldQueueWarmPlayer(
                 active,
                 hostResumed,
-                userPaging,
+                isPaging(),
                 ChaosPreloadPolicy.allowsLookAhead(activity) && (playbackOwner.allowsSpeculativeWork()
                         || (position == selectedPosition + 1 && position < items.size()
                             && playbackOwner.allowsContinuityPreparation(items.get(position).url))),
@@ -3799,28 +3853,35 @@ public final class ChaosFeedView extends FrameLayout {
                 selectedPosition)) {
             return;
         }
+        NativeContentItem item = items.get(position);
+        CrazyShitRepository.StreamInfo cached = streamCache.get(item.url);
+        CrazyShitRepository.StreamInfo prepared = playbackOwner.stream(item.url);
+        ChaosHolder holder = holderAt(position);
+        if (cached != null && prepared != null && java.util.Objects.equals(cached.mediaUrl, prepared.mediaUrl)
+                && (holder == null || holder.uiPlayerListener != null && holder.stream == cached)) return;
         if (maintenancePosition != selectedPosition) {
+            cancelSwipePlayerMaintenance();
             maintenancePosition = selectedPosition;
-            maintenanceResolveIssued = false;
         }
         if (!pendingWarmPreparePositions.contains(position)) {
-            pendingWarmPreparePositions.addLast(position);
+            if (position == selectedPosition + preferredSwipeDirection()) pendingWarmPreparePositions.addFirst(position);
+            else pendingWarmPreparePositions.addLast(position);
         }
-        removeCallbacks(playerPrepareMaintenanceRunnable);
-        postDelayed(playerPrepareMaintenanceRunnable, SWIPE_PREPARE_STAGGER_MS);
+        postSwipeMaintenance(SWIPE_PREPARE_IDLE_DELAY_MS);
     }
 
     private void runDeferredPrepareMaintenance() {
         int position = maintenancePosition;
-        if (!shouldRunSwipeMaintenance(
-                active, hostResumed, userPaging, position, selectedPosition)) {
+        if (searchCoverActive || pendingCategoryActivation || !shouldRunSwipeMaintenance(
+                active, hostResumed, isPaging(), position, selectedPosition)) {
+            maintenanceScheduled = false;
             return;
         }
         if (!maintenanceResolveIssued) {
             maintenanceResolveIssued = true;
             if (playbackOwner.allowsSpeculativeWork()) resolveAhead(position);
         }
-
+        // Cache hits and owner callbacks can enqueue while this pass is running.
         Integer target = null;
         while (!pendingWarmPreparePositions.isEmpty()) {
             int candidate = pendingWarmPreparePositions.removeFirst();
@@ -3832,22 +3893,22 @@ public final class ChaosFeedView extends FrameLayout {
                 break;
             }
         }
-        if (target == null) return;
-
-        if (target < items.size()) {
+        if (target != null) {
             NativeContentItem item = items.get(target);
             CrazyShitRepository.StreamInfo stream = streamCache.get(item.url);
-            if (stream != null) {
-                playbackOwner.source(item.url, stream, playbackOwner.token(item.url));
+            if (stream != null && playbackOwner.source(item.url, stream, playbackOwner.token(item.url))) {
                 ChaosHolder holder = holderAt(target);
-                if (holder != null) holder.prepare(stream, false);
+                CrazyShitRepository.StreamInfo assigned = playbackOwner.stream(item.url);
+                if (holder != null && assigned != null && java.util.Objects.equals(assigned.mediaUrl, stream.mediaUrl))
+                    holder.prepare(stream, false);
             }
         }
+        maintenanceScheduled = false;
 
         if (!pendingWarmPreparePositions.isEmpty() &&
                 shouldRunSwipeMaintenance(
-                        active, hostResumed, userPaging, position, selectedPosition)) {
-            postDelayed(playerPrepareMaintenanceRunnable, SWIPE_PREPARE_STAGGER_MS);
+                        active, hostResumed, isPaging(), position, selectedPosition)) {
+            postSwipeMaintenance(SWIPE_PREPARE_STAGGER_MS);
         }
     }
 
