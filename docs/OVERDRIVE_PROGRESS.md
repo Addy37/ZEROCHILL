@@ -4,7 +4,7 @@
 
 **Recommendation.** Retain the three-slot owner, existing textures and Media3 preload manager. First measure where the immediate neighbor loses readiness during rapid reversals. A resolved page, a cached range, a READY decoder and a frame on the right attached view are four different milestones. A higher inventory count alone cannot guarantee a seamless swipe.
 
-**Lineage.** Remote main `01e999e3` → [8.1 #529](https://github.com/Addy37/ZEROCHILL/pull/529) `5537a33f` → owner-approved [8.2 #530](https://github.com/Addy37/ZEROCHILL/pull/530) `4ebd78d2b9cf0845cc9d97e8e13aa16ff7688733` (8.2.0-beta.1, 8019001, [verified candidate run](https://github.com/Addy37/ZEROCHILL/actions/runs/48933554648), artifact 16601126629). Both PRs were open drafts. Stable was v8.0.0. Branch `feature/zerochill-8.3-overdrive` starts at that exact 8.2 head. No installable release, version, signing, data schema, backend, provider or visual changes. The fixture is debug-only.
+**Lineage.** Remote main `01e999e3` → [8.1 #529](https://github.com/Addy37/ZEROCHILL/pull/529) `5537a33f` → owner-approved [8.2 #530](https://github.com/Addy37/ZEROCHILL/pull/530) `4ebd78d2b9cf0845cc9d97e8e13aa16ff7688733` (8.2.0-beta.1, 8019001, [verified candidate run](https://github.com/Addy37/ZEROCHILL/actions/runs/48933554648), artifact 16601126629). Both PRs were open drafts. Stable was v8.0.0. Branch `feature/zerochill-8.3-overdrive` starts at that exact 8.2 head. No installable release, version, signing, data schema, backend, provider or visual changes. Review [draft #531](https://github.com/Addy37/ZEROCHILL/pull/531) against #530 for only the Phase 1 diff. The fixture is debug-only.
 
 ## Critical path at the approved source
 
@@ -72,6 +72,28 @@ The priorities below describe experiments. None of these production policy chang
 
 **Emulator.** [First probe](https://github.com/Addy37/ZEROCHILL/actions/runs/48975855156) assembled Debug, decoded the local clip and failed the validity gate with 20 injected gestures and zero accepted page changes. The synthetic host had no eligible provider. The corrected fixture uses the existing continuity-test marker and checks Your Mix, with no change to admission. It also allows more time for deliberate gestures, reports longer-duration buckets and checks both modes before declaring an incomplete observation. Never compare the failed run as a performance baseline.
 
+[Second probe](https://github.com/Addy37/ZEROCHILL/actions/runs/48976595842) at `b82648f7` produced [partial data](https://github.com/Addy37/ZEROCHILL/actions/runs/48976595842/artifacts/16618068099). Both modes decoded. Full recorded 0/20 selections, Minimal 5/20 (3 fresh, 1 interrupted, 1 retained). The swangle emulator reported invalid color buffers and missed all 199 and 197 sampled deadlines respectively. The run failed its completeness check. Minimal's three unprepared selection-to-render samples had P50 1368 ms and P95 1572 ms. This is evidence of a poor test environment and insufficient handoffs, not a valid comparison of preload policies.
+
+### Controlled run · instrumentation smoke only
+
+[Run 48977729548](https://github.com/Addy37/ZEROCHILL/actions/runs/48977729548) passed at `9332ca85389923ea5c91b280be66dcd75ffd6d98` ([numeric logs and JSON](https://github.com/Addy37/ZEROCHILL/actions/runs/48977729548/artifacts/16618790589)). Android 35 Pixel 6 AVD, approximately 60 Hz, SwiftShader with Vulkan disabled, no audio output, animations enabled. Wi-Fi/data disabled, local 240×480 15 fps H.264, distinct page/cache keys with identical bytes. One block per policy, Full then Minimal. The corrected profile lengthens only deliberate test inputs. App timing and render quality settings stayed unchanged. This is the 8.2 playback policy with Phase 1 instrumentation, not an 8.2 versus 8.3 speed comparison.
+
+| Observation | Full | Minimal |
+| --- | ---: | ---: |
+| Injected gestures / manual selections / final page | 20 / 6 / 0 | 20 / 12 / 0 |
+| Retained at selection / fresh callback / interrupted | 4 / 2 / 0 | 3 / 6 / 3 |
+| Down → first motion commit n, P50 / P95 / P99 ms | 12, 276 / 996 / 996 | 18, 264 / 710 / 710 |
+| Unprepared selection → render n, P50 / P95 / P99 ms | 2, 1406 / 1612 / 1612 | 6, 1135 / 1353 / 1353 |
+| Down → fresh render P50 / P95 ms, includes drag | 3446 / 3665 | 3389 / 3619 |
+| After settle check → fresh render P50 / P95 ms | 986 / 1206 | 643 / 874 |
+| UI total duration P50 / P95 / P99 ms | 254 / 455 / 817 | 256 / 374 / 539 |
+| Over actual deadline / valid reports, longest late streak | 448 / 448, 448 | 438 / 443, 162 |
+| Created players / selected rebuffer events | 3 / 0 | 1 / 0 |
+| Java / native PSS KiB, start → end | 15704 → 13592 / 16580 → 20224 | 32336 → 21052 / 16200 → 20956 |
+| Total PSS KiB, start → end | 151766 → 132439 | 161098 → 157851 |
+
+**Interpretation.** The job passed its data-collection gate, not the performance goals. No lost FrameMetrics reports, invalid durations or fallback budgets were reported. The emulator logged 35 invalid color-buffer errors. Only 18 selections followed 40 injected gestures. A partial drag, reversal or missed input need not create a selection. Retained frames can include returning to a still-attached item, even in Minimal. All seven READY selections were retained, so the prepared fresh-render P95 is **unavailable**, never zero. The unprepared samples are local cache reads. Tail estimates here are effectively maxima. The two blocks have different selection counts and device load. Neither ranks the modes or predicts phone performance. No stalls were counted, but the short replay cannot establish a stable rebuffer rate. Graphics PSS reported zero and is unusable. Native PSS rose in both blocks while total PSS fell. Two points do not establish a memory trend. Preserve these failed and incomplete observations when testing on hardware.
+
 **Open measurements.** No physical phone was attached. No live provider, real audio, true touch-to-pixel, refresh switching, Perfetto main/RenderThread attribution, paired Smart Cache, actual decoder churn, network duplicate rate, byte hit ratio, category/gallery bitmap allocation, foreground resume latency, 500 on-device changes or two-hour memory trend was established. Existing startup tooling reports process-to-frame separately. Launcher times from the previous beta do not establish ShitTok latency. This phase has no matched before/after production change. Owner targets remain open.
 
 ## Handoff
@@ -80,4 +102,4 @@ The priorities below describe experiments. None of these production policy chang
 2. **Next implementation task · GPT-6.2 Sol High.** Reproduce delayed `retryPlayback` across category changes with a deterministic blocked resolver, including return to the same URL with a new valid request, late success/failure and genuine auth refresh. Check the in-flight entry, stream/error cache, current holder, audio and allowed retry count. If reproduced, fence only obsolete completions, retaining normal retry semantics. Rerun category, continuity, audio, pause, stale-token and provider tests. Do not bundle a scheduling rewrite.
 3. Use those ownership guarantees for the first readiness experiment. Instrument decision inputs without changing request order, then compare a bounded immediate-neighbor policy against this baseline. Require matched evidence before replacing an engine, surface or changing any signature motion. No stable action is authorized.
 
-Lean record: one bounded read-only source-path scout, no app-wide audit. No token, cache-cost or quota metrics exposed. Scope rollback is to revert the instrumentation and manual probe commits on this branch. No persisted migration or server operation is required.
+Lean used one bounded read-only source-path scout. Three disposable Debug assemblies supported the fixture correction and emulator recovery. No Release build or app-wide audit ran. No token, cache-cost or quota metrics exposed. Scope rollback is to revert the instrumentation and manual probe commits on this branch. No persisted migration or server operation is required.
