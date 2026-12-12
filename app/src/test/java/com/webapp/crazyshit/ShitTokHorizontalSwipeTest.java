@@ -195,6 +195,176 @@ public class ShitTokHorizontalSwipeTest {
         }
     }
 
+    @Test public void regrabKeepsLiveOffsetAndCanReverseACommittingSlide() {
+        try (ShitTokAudioOwnershipTest.Fixture f = new ShitTokAudioOwnershipTest.Fixture()) {
+            View video = prepare(f);
+            ViewPager2 pager = getField(f.feed, "pager");
+            ContentPreference.prefs(f.host.get()).edit().putBoolean("immersive_motion_enabled", true).apply();
+            touch(video, MotionEvent.ACTION_DOWN, 100, 200, 320);
+            touch(video, MotionEvent.ACTION_MOVE, 200, 550, 320);
+            touch(video, MotionEvent.ACTION_UP, 250, 550, 320);
+            assertNotNull(getField(f.feed, "categoryDragSettle"));
+            float offset = pager.getTranslationX();
+            assertTrue(offset > 0 && offset < 800);
+            touch(f.feed, MotionEvent.ACTION_DOWN, 270, 600, 320);
+            assertNull(getField(f.feed, "categoryDragSettle"));
+            assertEquals(offset, pager.getTranslationX(), .1f);
+            touch(f.feed, MotionEvent.ACTION_MOVE, 300, 580, 320);
+            assertEquals(offset - 20, pager.getTranslationX(), .1f);
+            touch(f.feed, MotionEvent.ACTION_MOVE, 350, 600 - offset, 320);
+            touch(f.feed, MotionEvent.ACTION_UP, 400, 600 - offset, 320);
+            assertEquals(Tab.CHAOS, Tab.selected(f.host.get()));
+            assertNull(getField(f.feed, "categoryDragTarget"));
+            assertEquals(0, pager.getTranslationX(), .1f);
+            assertTrue(pager.isUserInputEnabled());
+            assertTrue(f.selectedPlayer.readyToPlay);
+        }
+    }
+
+    @Test public void pendingFeedCanCrossAllThreeSlotsAndCancelAtSystemEdge() {
+        try (ShitTokAudioOwnershipTest.Fixture f = new ShitTokAudioOwnershipTest.Fixture()) {
+            View video = prepare(f);
+            ViewPager2 pager = getField(f.feed, "pager");
+            touch(video, MotionEvent.ACTION_DOWN, 100, 200, 320);
+            touch(video, MotionEvent.ACTION_MOVE, 150, 550, 320);
+            touch(video, MotionEvent.ACTION_UP, 180, 550, 320);
+            ShitTokCategoryPage cover = getField(f.feed, "categoryCover");
+            touch(f.feed, MotionEvent.ACTION_DOWN, 200, 1, 320);
+            touch(f.feed, MotionEvent.ACTION_MOVE, 230, 500, 320);
+            touch(f.feed, MotionEvent.ACTION_CANCEL, 250, 500, 320);
+            assertEquals(0, pager.getTranslationX(), 0);
+            assertSame(cover, getField(f.feed, "categoryCover"));
+            touch(f.feed, MotionEvent.ACTION_DOWN, 280, 200, 320);
+            touch(f.feed, MotionEvent.ACTION_MOVE, 300, 330, 320);
+            assertEquals(130, cover.getTranslationX(), .1f);
+            touch(f.feed, MotionEvent.ACTION_CANCEL, 320, 330, 320);
+            assertSame(cover, getField(f.feed, "categoryCover"));
+            assertEquals(0, cover.getTranslationX(), 0);
+            int children = f.feed.getChildCount();
+            for (int i = 0; i < 12; i++) {
+                boolean right = i % 4 == 0 || i % 4 == 3;
+                float start = right ? 200 : 600, end = 800 - start;
+                long now = 400 + i * 100L;
+                touch(f.feed, MotionEvent.ACTION_DOWN, now, start, 320);
+                touch(f.feed, MotionEvent.ACTION_MOVE, now + 25, end, 320);
+                touch(f.feed, MotionEvent.ACTION_UP, now + 50, end, 320);
+                Tab selected = i % 4 == 0 ? Tab.LADIES : i % 4 == 2 ? Tab.CHAOS : Tab.FOLLOWING;
+                assertEquals(selected, Tab.selected(f.host.get()));
+                ShitTokCategoryPage page = getField(f.feed, "categoryCover");
+                assertEquals(selected, page.tab());
+                assertEquals(0, page.getTranslationX(), 0);
+                assertEquals(children, f.feed.getChildCount());
+                assertFalse(pager.isUserInputEnabled());
+                assertEquals(0, f.selectedPlayer.volume, 0);
+            }
+        }
+    }
+
+    @Test public void fiveHundredReversalsRetainTwoPagesAndExplicitPause() {
+        try (ShitTokAudioOwnershipTest.Fixture f = new ShitTokAudioOwnershipTest.Fixture()) {
+            View video = prepare(f);
+            Tab.select(f.host.get(), Tab.FOLLOWING);
+            setField(f.feed, "queuePreference", ContentPreference.FOLLOWING);
+            ShitTokPlaybackOwner owner = getField(f.feed, "playbackOwner");
+            NativeContentItem item = getField(f.selected, "item");
+            owner.setUserPaused(item.url, true);
+            ViewPager2 pager = getField(f.feed, "pager");
+            int children = f.feed.getChildCount();
+            ShitTokCategoryPage[] pages = getField(f.feed, "categoryPages");
+            touch(video, MotionEvent.ACTION_DOWN, 100, 400, 320);
+            for (int i = 0; i < 500; i++) {
+                int dx = (i % 2 == 0 ? 1 : -1) * (60 + i % 280);
+                touch(video, MotionEvent.ACTION_MOVE, 120 + i * 10L, 400 + dx, 320);
+                ShitTokCategoryPage page = getField(f.feed, "categoryPreview");
+                assertSame(pages[dx > 0 ? 0 : 2], page);
+                assertEquals(dx, pager.getTranslationX(), .1f);
+                assertEquals(dx - Math.signum(dx) * 800, page.getTranslationX(), .1f);
+                assertEquals(children, f.feed.getChildCount());
+            }
+            f.feed.onConfigurationChanged();
+            assertEquals(0, pager.getTranslationX(), 0);
+            assertTrue(owner.isUserPaused(item.url));
+            assertTrue(pager.isUserInputEnabled());
+            assertEquals(Tab.FOLLOWING, Tab.selected(f.host.get()));
+        }
+    }
+
+    @Test public void backgroundDuringDragDoesNotCommitOrLeaveAVisiblePage() {
+        try (ShitTokAudioOwnershipTest.Fixture f = new ShitTokAudioOwnershipTest.Fixture()) {
+            View video = prepare(f);
+            touch(video, MotionEvent.ACTION_DOWN, 100, 200, 320);
+            touch(video, MotionEvent.ACTION_MOVE, 200, 600, 320);
+            f.feed.onHostPause();
+            touch(video, MotionEvent.ACTION_UP, 300, 600, 320);
+            assertEquals(Tab.CHAOS, Tab.selected(f.host.get()));
+            assertNull(getField(f.feed, "categoryDragTarget"));
+            ViewPager2 pager = getField(f.feed, "pager");
+            assertEquals(0, pager.getTranslationX(), 0);
+            ShitTokCategoryPage[] pages = getField(f.feed, "categoryPages");
+            for (View page : pages) assertEquals(View.INVISIBLE, page.getVisibility());
+            assertEquals(0, f.selectedPlayer.volume, 0);
+        }
+    }
+
+    @Test public void settlingPreservesReleaseSpeedWithoutOvershoot() {
+        for (float slope : new float[]{-2f, 0f, .5f, 1f, 2.7f, 7f}) {
+            float last = ShitTokHorizontalSwipe.settleFraction(0f, slope);
+            assertEquals(0f, last, 0);
+            for (int i = 1; i <= 120; i++) {
+                float position = ShitTokHorizontalSwipe.settleFraction(i / 120f, slope);
+                assertTrue(position >= last && position <= 1f);
+                last = position;
+            }
+            assertEquals(1f, last, 0);
+        }
+        assertEquals(1.5f, ShitTokHorizontalSwipe.settleFraction(.001f, 1.5f) / .001f, .005f);
+    }
+
+    @Test public void actualFeedDispatchKeepsRawTrackingAndReturnsVerticalInputOnCancel() {
+        try (ShitTokAudioOwnershipTest.Fixture f = new ShitTokAudioOwnershipTest.Fixture()) {
+            prepare(f);
+            ViewPager2 pager = getField(f.feed, "pager");
+            f.feed.measure(View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(1600, View.MeasureSpec.EXACTLY));
+            f.feed.layout(0, 0, 800, 1600);
+            touch(f.feed, MotionEvent.ACTION_DOWN, 100, 280, 550);
+            int slop = getField(f.selected, "horizontalSlop");
+            touch(f.feed, MotionEvent.ACTION_MOVE, 110, 280 + slop, 550);
+            assertEquals(0f, pager.getTranslationX(), 0f);
+            for (int i = 1; i <= 12; i++) {
+                int dx = slop + 1 + (i - 1) * 32;
+                touch(f.feed, MotionEvent.ACTION_MOVE, 100 + i * 20, 280 + dx, 550);
+                assertEquals(dx, pager.getTranslationX(), .1f);
+                assertFalse(pager.isUserInputEnabled());
+            }
+            touch(f.feed, MotionEvent.ACTION_CANCEL, 350, 664, 550);
+            assertEquals(0, pager.getTranslationX(), 0);
+            assertTrue(pager.isUserInputEnabled());
+            touch(f.feed, MotionEvent.ACTION_DOWN, 400, 320, 650);
+            touch(f.feed, MotionEvent.ACTION_MOVE, 430, 320, 550);
+            assertEquals(ViewPager2.SCROLL_STATE_DRAGGING, pager.getScrollState());
+            assertNull(getField(f.feed, "categoryDragTarget"));
+            touch(f.feed, MotionEvent.ACTION_CANCEL, 450, 320, 550);
+        }
+    }
+
+    @Test public void pageIdentityChangeClearsIneligibleFrameAndPreservesFit() {
+        try (ShitTokAudioOwnershipTest.Fixture f = new ShitTokAudioOwnershipTest.Fixture()) {
+            ShitTokCategoryPage page = new ShitTokCategoryPage(f.host.get());
+            android.graphics.Bitmap frame = android.graphics.Bitmap.createBitmap(
+                    100, 200, android.graphics.Bitmap.Config.ARGB_8888);
+            page.bind(Tab.LADIES, "first", frame, null, false, 84);
+            assertEquals(0, page.getPaddingBottom());
+            assertSame(frame, page.frame());
+            page.bind(Tab.GUYS, "second", null, null, true, 84);
+            assertNull(page.getDrawable());
+            assertNull(page.frame());
+            assertFalse(page.matches("first"));
+            assertEquals(84, page.getPaddingBottom());
+            assertEquals(ImageView.ScaleType.FIT_CENTER, page.getScaleType());
+        }
+    }
+
     private View prepare(ShitTokAudioOwnershipTest.Fixture fixture) {
 
         ContentPreference.prefs(fixture.host.get()).edit().putBoolean("immersive_motion_enabled", false).apply();

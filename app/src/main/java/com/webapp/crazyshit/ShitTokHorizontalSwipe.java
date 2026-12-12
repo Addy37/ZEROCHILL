@@ -44,5 +44,11 @@ final class ShitTokHorizontalSwipe {
         return Math.max(48L, Math.min(200L, Math.round(1_000f * remainingPx / speed)));
     }
 
+    // Hermite with zero final speed. A slope in [0, 3] is monotone even after a fast fling.
+    static float settleFraction(float t, float initialSlope) {
+        float slope = Math.max(0f, Math.min(3f, initialSlope));
+        return t * t * (3f - 2f * t) + slope * t * (1f - t) * (1f - t);
+    }
+
     private ShitTokHorizontalSwipe() {}
 }

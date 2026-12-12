@@ -14,6 +14,7 @@ import com.bumptech.glide.load.model.GlideUrl;
 /** A permanently laid-out, decoder-free page for one of the three visible header slots. */
 final class ShitTokCategoryPage extends ImageView {
     private final Paint label = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private ShitTokCategoryStrip.Tab tab;
     private String title = "";
     private String url = "";
     private Bitmap frame;
@@ -31,11 +32,17 @@ final class ShitTokCategoryPage extends ImageView {
         label.setFakeBoldText(true);
     }
 
+    boolean hasPosterRequest(String identity, int bottom) {
+        return matches(identity) && requested && inset == bottom;
+    }
+
     boolean matches(String identity) { return url.equals(identity); }
+    ShitTokCategoryStrip.Tab tab() { return tab; }
     Bitmap frame() { return frame; }
 
     void bind(ShitTokCategoryStrip.Tab tab, String identity, Bitmap retained,
               GlideUrl poster, boolean horizontal, int bottom) {
+        this.tab = tab;
         title = tab.isExplore() ? "OnlyFap · " + tab.label : tab.label;
         label.setColor(AppearanceTheme.accent(getContext()));
         if (matches(identity) && frame == retained && inset == bottom && requested == (poster != null)) {
