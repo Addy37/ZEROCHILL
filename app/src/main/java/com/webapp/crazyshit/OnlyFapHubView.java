@@ -653,7 +653,7 @@ final class OnlyFapHubView extends FrameLayout {
 
         trendingShelf = addCreatorShelf(
                 "Discover",
-                "Random picks from Fapello",
+                "Random picks across OnlyFap",
                 "Discover creators shelf"
         );
         newShelf = addCreatorShelf(
@@ -735,6 +735,8 @@ final class OnlyFapHubView extends FrameLayout {
         if (openUsableRecorded && openFinishedRecorded) onOpenCancelled();
     }
 
+    private boolean allocatedDiscovery;
+
     void beginRefresh() {
         // Keep committed Discover visible until all replacement shelves have completed.
         shelvesFinished = false;
@@ -743,6 +745,7 @@ final class OnlyFapHubView extends FrameLayout {
     void clear() {
         deferredHeroIndex = -1;
         finishHeroMorph();
+        allocatedDiscovery = false;
         publishedPreference = null;
         heroGeneration++;
         artworkRequestId++;
@@ -813,6 +816,36 @@ final class OnlyFapHubView extends FrameLayout {
         if (active) {
             requestStartupHero();
             scheduleHeroSetRefresh();
+        }
+    }
+
+    OnlyFapDiscovery.Rows currentDiscovery() {
+        return itemCount() == 0 ? null : new OnlyFapDiscovery.Rows(newItems, hotItems, popularItems, trendingItems);
+    }
+
+    void applyDiscovery(OnlyFapDiscovery.Rows rows) {
+        if (discoveryPreference != ContentPreference.ALL) return;
+        allocatedDiscovery = true;
+        if (!newItems.equals(rows.recent)) setNewCreators(rows.recent);
+        if (!hotItems.equals(rows.hot)) {
+            hotItems = rows.hot;
+            hotShelf.adapter.replace(hotItems);
+            scroll.setSectionVisibility(hotShelf.container, hotItems.isEmpty() ? GONE : VISIBLE);
+        }
+        if (!popularItems.equals(rows.popular)) {
+            popularItems = rows.popular;
+            popularShelf.adapter.replace(popularItems);
+            scroll.setSectionVisibility(popularShelf.container, popularItems.isEmpty() ? GONE : VISIBLE);
+        }
+        if (!trendingItems.equals(rows.discover)) {
+            trendingItems = discoverCandidates = rows.discover;
+            trendingShelf.adapter.replace(trendingItems);
+            scroll.setSectionVisibility(trendingShelf.container, trendingItems.isEmpty() ? GONE : VISIBLE);
+        }
+        if (itemCount() > 0 && publishedPreference != discoveryPreference) {
+            publishedPreference = discoveryPreference;
+            scroll.setSectionVisibility(loadingLabel, GONE);
+            if (active) post(this::presentPreference);
         }
     }
 
@@ -907,8 +940,8 @@ final class OnlyFapHubView extends FrameLayout {
         if (discoveryPreference != ContentPreference.ALL) return;
         publishedPreference = discoveryPreference;
         if (active) post(this::presentPreference);
-        // Select once against final shelves, never against progressively growing exclusions.
-        refreshDiscoverShelf();
+        if (!allocatedDiscovery) refreshDiscoverShelf();
+        refreshFavorites();
         refreshHeroCandidates();
         if (heroItems.size() < HERO_MAX_ITEMS) requestHeroCandidates();
         boolean empty = itemCount() == 0;

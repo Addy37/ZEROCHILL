@@ -172,6 +172,30 @@ public class OnlyFapHomeShelfTest {
                 ReflectionHelpers.ClassParameter.from(List.class, java.util.Collections.emptyList()));
     }
 
+    @Test public void allocatedDiscoveryPreservesTheVisibleHotShelfAndItsArtwork() {
+        try (Fixture f = new Fixture()) {
+            List<NativeContentItem> hot = creators(30, 30);
+            f.hub.applyDiscovery(new OnlyFapDiscovery.Rows(List.of(), hot, creators(60, 18), List.of()));
+            f.layout();
+            RecyclerView rail = f.rail("hotShelf");
+            View section = (View) rail.getParent();
+            View body = (View) section.getParent();
+            f.scroll.scrollTo(0, body.getTop() + section.getTop() + 12);
+            int offset = section.getTop() - f.scroll.getScrollY();
+            RecyclerView.ViewHolder holder = rail.findViewHolderForAdapterPosition(0);
+            assertNotNull(holder);
+            android.widget.ImageView image = ReflectionHelpers.getField(holder, "image");
+            ColorDrawable photo = new ColorDrawable(Color.GREEN);
+            image.setImageDrawable(photo);
+            f.hub.applyDiscovery(new OnlyFapDiscovery.Rows(List.of(), hot, creators(60, 30), creators(100, 16)));
+            f.hub.finishLoading();
+            f.layout();
+            assertEquals(16, f.rail("trendingShelf").getAdapter().getItemCount());
+            assertEquals(offset, section.getTop() - f.scroll.getScrollY());
+            assertSame(photo, image.getDrawable());
+        }
+    }
+
     @Test public void discoverArrivingAboveVisibleShelfPreservesPixelOffset() {
         try (Fixture f = new Fixture()) {
             f.hub.setNewCreators(creators(0, 18));
