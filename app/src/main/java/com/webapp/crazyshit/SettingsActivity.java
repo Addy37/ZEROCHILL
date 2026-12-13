@@ -26,6 +26,8 @@ public class SettingsActivity extends ComponentActivity {
     private AppBackupController backup;
     private SettingsComposeScreen.Item notificationStatusView;
     private SettingsComposeScreen.Item sourceConfigStatusView;
+    private static final int PICK_DOWNLOAD_FOLDER = 8310;
+    private SettingsComposeScreen.Item downloadLocationView;
     private String renderedAppearanceSignature;
     private String appliedAppearanceColors;
     private boolean notificationReceiverRegistered;
@@ -230,6 +232,13 @@ public class SettingsActivity extends ComponentActivity {
         library.group("Downloads");
         addAction(library, "Downloads", "Manage downloaded videos and active transfers.", "",
                 () -> startActivity(new Intent(this, DownloadedActivity.class)));
+        downloadLocationView = addAction(library, "Download location", DownloadDestination.label(this), "",
+                this::pickDownloadFolder);
+        addAction(library, "Restore default location", "Use Android's Downloads folder for new downloads.", "",
+                () -> {
+                    DownloadDestination.reset(this);
+                    refreshDownloadLocation();
+                });
         library.group("Backup");
         addAction(
                 library,
@@ -630,9 +639,37 @@ public class SettingsActivity extends ComponentActivity {
         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
     }
 
+    private void pickDownloadFolder() {
+        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                .addFlags(DownloadDestination.ACCESS | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                        | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
+                .putExtra(Intent.EXTRA_LOCAL_ONLY, true);
+        try {
+            startActivityForResult(picker, PICK_DOWNLOAD_FOLDER);
+        } catch (RuntimeException unavailable) {
+            ZeroChillToast.makeText(this, "No folder picker is available.", ZeroChillToast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void refreshDownloadLocation() {
+        if (downloadLocationView != null) downloadLocationView.setSubtitle(DownloadDestination.label(this));
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == PICK_DOWNLOAD_FOLDER) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                try {
+                    DownloadDestination.select(this, data.getData(), data.getFlags());
+                    refreshDownloadLocation();
+                } catch (RuntimeException unavailable) {
+                    ZeroChillToast.makeText(this, "Couldn't retain access to that folder. Choose another folder.",
+                            ZeroChillToast.LENGTH_LONG).show();
+                }
+            }
+            return;
+        }
         if (backup != null) {
             backup.onResult(requestCode, resultCode, data);
         }
@@ -641,6 +678,7 @@ public class SettingsActivity extends ComponentActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        refreshDownloadLocation();
         String currentColors = AppearanceTheme.colorSignature(this);
         if (appliedAppearanceColors != null && !appliedAppearanceColors.equals(currentColors)) {
             recreate();
