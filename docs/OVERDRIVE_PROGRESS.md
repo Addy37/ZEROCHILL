@@ -224,3 +224,5 @@ Owner-approved Beta 6 is `77131cf2`. Beta 7 uses `8.3.0-beta.7` / `8029007`. The
 On CPH2655, compare cold and warm All Content, fling while providers publish and check the visible card stays anchored. Open both sources' cards, verify profile and artwork, then return, refresh offline and check the dedicated categories. Repeat with a manual merge and separation.
 
 The local 19-class batch passed 174 tests. After adding Hot overflow handling and refresh retention, the final 23 tests across four classes passed. The late Discover fixture preserved the visible Hot shelf pixel offset and drawable. An initial local test compilation failed because a script expanded the test annotations into paths. The annotations were corrected before both passing batches.
+
+Both variants in the first CI run found one stale assertion requiring the Fapello-only Discover subtitle. Run 49053498512 uploaded zero artifacts. The corrected OnlyHavenTrendingTest passed locally. The replacement run uses the same production code and the first distributable Beta 7 version.

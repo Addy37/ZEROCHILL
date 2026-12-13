@@ -51,7 +51,7 @@ public class OnlyHavenTrendingTest {
         assertEquals("Discover", FapzoneCreatorRepository.titleFor(
                 FapzoneCreatorRepository.MODE_TOP_50
         ));
-        assertEquals("Random picks from Fapello · fresh each visit",
+        assertEquals("Random picks across OnlyFap · fresh each visit",
                 FapzoneCreatorRepository.hintFor(
                         FapzoneCreatorRepository.MODE_TOP_50
                 ));
