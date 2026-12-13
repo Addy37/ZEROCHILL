@@ -299,21 +299,44 @@ final class CreatorAvatarFallback {
 
     private static boolean tryHomeGallery(Context app, String profile, List<NativeContentItem> items,
             File cover, long deadline, Set<String> attempted, boolean online) throws InterruptedException {
+        // Scan prepared tiles first. Three earlier URLs missing from Glide must not
+        // exhaust the request budget before a later, already prepared image.
+        List<NativeContentItem> eligible = new ArrayList<>();
         for (boolean photos : new boolean[]{true, false}) {
             for (int i = 0; i < Math.min(32, items.size()); i++) {
-                if (SystemClock.elapsedRealtime() >= deadline || attempted.size() >= MAX_ART) return false;
+                if (SystemClock.elapsedRealtime() >= deadline) return false;
                 NativeContentItem item = items.get(i);
                 if (item.isImage() != photos || !ownedHomeGalleryMedia(profile, item)) continue;
                 File local = PreparedGalleryThumbnails.cached(app, item);
                 if (local == null) local = BunkrMediaPreview.cached(app, item);
                 if (local != null && saveCover(app, local, cover, deadline, false)) return true;
-                if (!eligibleThumbnail(item) || online && !homePreviewUrl(item)
-                        || !attempted.add(item.imageUrl)) continue;
-                if (saveFavoritePoster(app, BunkrGalleryAdapter.withHeaders(item.imageUrl,
-                        BunkrGalleryAdapter.imageReferer(item)), cover, deadline, !online)) return true;
+                eligible.add(item);
             }
         }
+        for (NativeContentItem item : eligible) {
+            if (SystemClock.elapsedRealtime() >= deadline || attempted.size() >= MAX_ART) break;
+            String url = homeGalleryThumbnail(item, online);
+            if (url.isEmpty() || !attempted.add(url)) continue;
+            if (saveFavoritePoster(app, BunkrGalleryAdapter.withHeaders(url,
+                    BunkrGalleryAdapter.imageReferer(item)), cover, deadline, !online)) return true;
+        }
         return false;
+    }
+
+    static String homeGalleryThumbnail(NativeContentItem item, boolean online) {
+        // OnlyHaven uses the same storage-key preview route for photos and videos.
+        // HTML listings may carry only the original. Never fetch it for a card.
+        if (OnlyHavenRepository.isOnlyHavenUrl(item.uploader)) {
+            SourceConfig.OnlyHaven config = OnlyHavenMedia.currentConfig();
+            if (online && config != null && !config.enabled) return "";
+            String preview = OnlyHavenMedia.videoArtwork(item.url, config);
+            if (!preview.isEmpty()) {
+                if (homePortraitUrl(item.imageUrl) && OnlyHavenMedia.sameResource(preview, item.imageUrl))
+                    return item.imageUrl;
+                return preview;
+            }
+        }
+        return eligibleThumbnail(item) && (!online || homePreviewUrl(item)) ? item.imageUrl : "";
     }
 
     static boolean ownedHomeGalleryMedia(String profile, NativeContentItem media) {

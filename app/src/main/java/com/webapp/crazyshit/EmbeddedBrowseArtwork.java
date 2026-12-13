@@ -162,6 +162,11 @@ final class EmbeddedBrowseArtwork {
         while (url.endsWith("/") && url.length() > "https://a.b/".length()) {
             url = url.substring(0, url.length() - 1);
         }
-        return url.toLowerCase(Locale.US);
+        url = url.toLowerCase(Locale.US);
+        // Match the directory's www alias only for this provider's bundled category keys.
+        if (url.startsWith("https://www.crazyshit.com/category/")) {
+            return "https://" + url.substring("https://www.".length());
+        }
+        return url;
     }
 }

@@ -46,12 +46,29 @@ final class SharedArtworkReveal {
 
     static Transition<Drawable> homeTransition(String scope, String key, boolean round,
             java.util.function.BooleanSupplier constrained, com.bumptech.glide.load.DataSource source) {
+        return readyTransition(scope, key, round, constrained, source == com.bumptech.glide.load.DataSource.REMOTE);
+    }
+
+    /** Let first-time bundled and remote covers reveal in motion, and show cache hits directly. */
+    static DrawableTransitionOptions showsShelfArtwork(String key, java.util.function.BooleanSupplier constrained) {
+        return DrawableTransitionOptions.with((source, first) -> showsShelfTransition(key, constrained, source));
+    }
+
+    static Transition<Drawable> showsShelfTransition(String key, java.util.function.BooleanSupplier constrained,
+            com.bumptech.glide.load.DataSource source) {
+        return readyTransition("shows-shelf", key, false,
+                constrained, source == com.bumptech.glide.load.DataSource.REMOTE
+                        || source == com.bumptech.glide.load.DataSource.LOCAL);
+    }
+
+    private static Transition<Drawable> readyTransition(String scope, String key, boolean round,
+            java.util.function.BooleanSupplier constrained, boolean revealReady) {
         return (resource, adapter) -> {
             if (!(adapter.getView() instanceof ImageView)) return false;
             ImageView view = (ImageView) adapter.getView();
             finishNow(view);
             adapter.setDrawable(resource);
-            if (source == com.bumptech.glide.load.DataSource.REMOTE && !(resource instanceof Animatable)
+            if (revealReady && !(resource instanceof Animatable)
                     && key != null && !key.isEmpty() && ZeroChillMotion.animationsEnabled(view.getContext())
                     && !constrained.getAsBoolean()) {
                 String identity = scope + ":" + key;

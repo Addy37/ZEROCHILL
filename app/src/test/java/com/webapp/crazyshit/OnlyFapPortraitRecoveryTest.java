@@ -7,7 +7,6 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import org.json.JSONObject;
 import org.junit.Test;
@@ -125,6 +124,53 @@ public class OnlyFapPortraitRecoveryTest {
         assertFalse(f.recovery.primaryCoolingDown("first"));
     }
 
+    @Test public void offlineCheckDoesNotSpendProviderCooldownAndRechecksAreBounded() {
+        Fixture f = new Fixture();
+        List<Long> wakeups = new ArrayList<>();
+        f.recovery.onRecheck(wakeups::add);
+        f.connected = false;
+        for (int i = 0; i < 4; i++) {
+            f.recovery.prioritize(List.of(demand(FIRST, true)));
+            f.drain();
+            if (i < 3) f.time += wakeups.get(i);
+        }
+        assertEquals(List.of(5_000L, 15_000L, 45_000L), wakeups);
+        f.connected = true;
+        f.time += 45_000L;
+        f.recovery.prioritize(List.of(demand(FIRST, true)));
+        f.drain();
+        assertEquals("fapello.com/fixture-first:true", f.requests.get(f.requests.size() - 1));
+    }
+
+    @Test public void transientPrimaryGetsOneRetryButRateLimitDoesNot() {
+        Fixture f = new Fixture();
+        List<Long> wakeups = new ArrayList<>();
+        f.recovery.onRecheck(wakeups::add);
+        f.recovery.primaryFailed("timeout", new com.bumptech.glide.load.engine.GlideException(
+                "fixture", new java.net.SocketTimeoutException()));
+        f.recovery.primaryFailed("limited", new com.bumptech.glide.load.engine.GlideException(
+                "fixture", new com.bumptech.glide.load.HttpException(429)));
+        assertFalse(f.recovery.takePrimaryRetry("timeout"));
+        assertEquals(List.of(15_000L), wakeups);
+        f.time += 15_000L;
+        assertTrue(f.recovery.takePrimaryRetry("timeout"));
+        assertFalse(f.recovery.takePrimaryRetry("timeout"));
+        assertFalse(f.recovery.takePrimaryRetry("limited"));
+        assertTrue(f.recovery.primaryCoolingDown("limited"));
+    }
+
+    @Test public void havenGalleryOriginalUsesOnlyItsOwnReducedPreview() {
+        String profile = "https://cum.st/creators/onlyfans/100";
+        String url = "https://cdn.cum.st/media/fixture-123/original.jpg";
+        NativeContentItem image = new NativeContentItem(NativeContentItem.KIND_IMAGE,
+                "Photo", url, url, "", profile, "");
+        assertEquals("https://img.cum.st/thumbnail/fixture-123/preview.webp",
+                CreatorAvatarFallback.homeGalleryThumbnail(image, true));
+        NativeContentItem unsupported = new NativeContentItem(NativeContentItem.KIND_IMAGE,
+                "Photo", "https://example.invalid/other.jpg", url, "", profile, "");
+        assertEquals("", CreatorAvatarFallback.homeGalleryThumbnail(unsupported, true));
+    }
+
     @Test public void onlyVerifiedReducedGalleryRenditionsCanBeDownloaded() {
         String profile = CreatorAvatarFallback.homeProfile(FIRST);
         NativeContentItem photo = media(FIRST.url, "https://fapello.com/content/photo_300px.jpg");
@@ -151,7 +197,14 @@ public class OnlyFapPortraitRecoveryTest {
         }
         String key = CreatorGallerySpec.from(FIRST).sessionKey;
         String session = BunkrGallerySessionStore.createCreator(FIRST.title, FIRST.url, key);
-        BunkrGallerySessionStore.recordCreatorBatch(app, session, Collections.singletonList(photo),
+        // Misses in Glide must not consume the three remote attempts before a prepared tile.
+        List<NativeContentItem> gallery = new ArrayList<>();
+        for (int i = 2; i <= 4; i++) {
+            gallery.add(new NativeContentItem(NativeContentItem.KIND_IMAGE, "Not cached",
+                    FIRST.url + i + "/", "https://fapello.com/content/" + i + "_300px.jpg", "", FIRST.url, ""));
+        }
+        gallery.add(photo);
+        BunkrGallerySessionStore.recordCreatorBatch(app, session, gallery,
                 true, new JSONObject().put("query", key));
 
         // FutureTarget keeps bitmap decode off this test's looper, just as in production.

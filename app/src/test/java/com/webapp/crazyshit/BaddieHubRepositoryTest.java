@@ -7,6 +7,39 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 public final class BaddieHubRepositoryTest {
+    private static java.util.List<NativeContentItem> directory(String html) {
+        java.util.Map<String, NativeContentItem> rows = new java.util.LinkedHashMap<>();
+        BaddieHubRepository.parseCategories(org.jsoup.Jsoup.parse(html, "https://baddiehub.com/categories/"),
+                SourceConfig.defaultBaddieHub(), rows);
+        return new java.util.ArrayList<>(rows.values());
+    }
+
+    @Test public void categoryUsesLazyImageAndCardSizedSrcsetWithoutChangingPage() {
+        var rows = directory("<a href='/category/latina/'><img src='data:image/gif;base64,AA' "
+                + "data-src='//cdn.example.org/latina.webp?size=card'>Latina</a>"
+                + "<a href='/category/muscle/'><img src='/blank.gif' "
+                + "srcset='/tiny.jpg 120w, /large.jpg 1200w, /muscle.jpg 500w'>Muscle</a>"
+                + "<a href='/category/outdoor/'><img data-srcset='data:image/gif;base64,AAA 1x, /outdoor.jpg 2x'></a>");
+        assertEquals(3, rows.size());
+        assertEquals("https://baddiehub.com/category/latina/", rows.get(0).url);
+        assertEquals("https://cdn.example.org/latina.webp?size=card", rows.get(0).imageUrl);
+        assertEquals("https://baddiehub.com/muscle.jpg", rows.get(1).imageUrl);
+        assertEquals("https://baddiehub.com/outdoor.jpg", rows.get(2).imageUrl);
+    }
+
+    @Test public void realCategoryImageReplacesPlaceholderWithoutBorrowingFromNeighbor() {
+        var rows = directory("<a href='/category/a/'><img src='/placeholder.jpg'>One</a>"
+                + "<a href='/category/b/'>Two</a>"
+                + "<a href='/category/a/?q=1'><img src='/one.jpg'>One</a>"
+                + "<a href='/category/c/'><img src='javascript:void(0)' data-src='file:///tmp/no'>Three</a>"
+                + "<div><img data-lazy-src='/four.jpg'><a href='/category/d/'>Four</a></div>");
+        assertEquals(4, rows.size());
+        assertEquals("https://baddiehub.com/one.jpg", rows.get(0).imageUrl);
+        assertEquals("", rows.get(1).imageUrl);
+        assertEquals("", rows.get(2).imageUrl);
+        assertEquals("https://baddiehub.com/four.jpg", rows.get(3).imageUrl);
+    }
+
     @Test public void acceptsOnlyBaddieHubPageHosts() {
         assertTrue(BaddieHubRepository.isBaddieHubUrl("https://baddiehub.com/lala-koi-54/"));
         assertTrue(BaddieHubRepository.isBaddieHubUrl("https://www.baddiehub.com/lala-koi-54/"));

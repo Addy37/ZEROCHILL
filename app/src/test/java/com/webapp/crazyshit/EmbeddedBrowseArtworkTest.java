@@ -67,6 +67,9 @@ public class EmbeddedBrowseArtworkTest {
         }
         assertEquals(1, binds.get());
         assertNotNull(EmbeddedBrowseArtwork.get("https://crazyshit.com/category/crazyshit-productions/?ref=test"));
+        assertSame(EmbeddedBrowseArtwork.get("https://crazyshit.com/category/crazyshit-productions"),
+                EmbeddedBrowseArtwork.get("https://www.crazyshit.com/category/crazyshit-productions/?ref=test#top"));
+        assertNull(EmbeddedBrowseArtwork.get("https://www.crazyshit.com.example.org/category/crazyshit-productions/"));
         assertNull(EmbeddedBrowseArtwork.get("https://example.invalid/unknown"));
         assertFalse(EmbeddedBrowseArtwork.deferUntilLoaded(image, new ColorDrawable(Color.BLACK), binds::incrementAndGet));
     }

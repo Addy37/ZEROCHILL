@@ -218,6 +218,7 @@ final class OnlyFapHubView extends FrameLayout {
             "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 " +
                     "(KHTML, like Gecko) Chrome/139.0 Mobile Safari/537.36";
     private static final long HERO_ROTATION_MS = 13_000L;
+    private static final int ROTATE_HERO = 1;
     private static final int HERO_MAX_ITEMS = 8;
     private static final int HERO_SEARCH_LIMIT = 180;
     private static final int HERO_DISCOVERY_FIRST_PAGE = 2;
@@ -296,7 +297,7 @@ final class OnlyFapHubView extends FrameLayout {
         return true;
     };
 
-    private final Handler heroHandler = new Handler(Looper.getMainLooper());
+    private final Handler heroHandler = new Handler(Looper.getMainLooper(), this::rotateHero);
     private final Handler heroRefreshHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService metadataIo = Executors.newSingleThreadExecutor();
     // Startup must not queue behind catalog/favorite grouping or persistence.
@@ -847,6 +848,9 @@ final class OnlyFapHubView extends FrameLayout {
             scroll.setSectionVisibility(loadingLabel, GONE);
             if (active) post(this::presentPreference);
         }
+        // All Content rows arrive independently. A newly excluded target must be
+        // retired even when the last provider has not finished loading.
+        refreshHeroCandidates();
     }
 
     void setTrending(List<NativeContentItem> items) {
@@ -943,7 +947,6 @@ final class OnlyFapHubView extends FrameLayout {
         if (!allocatedDiscovery) refreshDiscoverShelf();
         refreshFavorites();
         refreshHeroCandidates();
-        if (heroItems.size() < HERO_MAX_ITEMS) requestHeroCandidates();
         boolean empty = itemCount() == 0;
         scroll.setSectionVisibility(loadingLabel, empty ? View.VISIBLE : View.GONE);
         loadingLabel.setClickable(empty);
@@ -973,6 +976,11 @@ final class OnlyFapHubView extends FrameLayout {
     private Map<String, CreatorAvatarOverrideStore.Override> portraitOverrides = Collections.emptyMap();
     private final android.graphics.Rect portraitViewport = new android.graphics.Rect();
     private final Runnable planShelfArtwork = this::prepareShelfArtwork;
+    private long portraitCheckAt;
+    private final Runnable recheckPortraits = () -> {
+        portraitCheckAt = 0;
+        requestShelfArtwork();
+    };
     private boolean shelfPlanPosted, shelfFramePosted;
     private long shelfFrameAt, nextRefreshRateSample;
     private long shelfSlowFrameNs = 25_000_000L;
@@ -1011,7 +1019,18 @@ final class OnlyFapHubView extends FrameLayout {
         postOnAnimation(planShelfArtwork);
     }
 
+    private void schedulePortraitCheck(long delay) {
+        if (!active || closed || !isAttachedToWindow()) return;
+        long due = android.os.SystemClock.uptimeMillis() + delay;
+        if (portraitCheckAt != 0 && portraitCheckAt <= due) return;
+        removeCallbacks(recheckPortraits);
+        portraitCheckAt = due;
+        postDelayed(recheckPortraits, delay);
+    }
+
     private void stopShelfArtwork() {
+        removeCallbacks(recheckPortraits);
+        portraitCheckAt = 0;
         removeCallbacks(planShelfArtwork);
         shelfPlanPosted = false;
         if (shelfFramePosted) android.view.Choreographer.getInstance().removeFrameCallback(shelfFrame);
@@ -1055,15 +1074,25 @@ final class OnlyFapHubView extends FrameLayout {
             if (!binding.needsRecovery() || !binding.image.getGlobalVisibleRect(portraitViewport)
                     || !android.graphics.Rect.intersects(shelfViewport, portraitViewport)) return;
             File ready = portraitRecovery().ready(binding.creator);
-            if (ready != null) binding.useRecovered(ready);
-            else recovery.add(new OnlyFapPortraitRecovery.Demand(binding.creator, !shelfUnderPressure()));
+            if (ready != null) {
+                binding.useRecovered(ready);
+                return;
+            }
+            boolean pressure = shelfUnderPressure();
+            if (pressure) schedulePortraitCheck(1_500L);
+            else if (portraitRecovery.takePrimaryRetry(primaryKey(binding.creator))) {
+                binding.missing = false;
+                binding.loadPrimary(true);
+                return;
+            }
+            recovery.add(new OnlyFapPortraitRecovery.Demand(binding.creator, !pressure));
         });
         if (!nearest.isEmpty()) nearest.get(0).adapter.planRecovery(recovery);
         if (portraitRecovery != null || !recovery.isEmpty()) portraitRecovery().prioritize(recovery);
     }
 
     private OnlyFapPortraitRecovery portraitRecovery() {
-        if (portraitRecovery == null)
+        if (portraitRecovery == null) {
             portraitRecovery = new OnlyFapPortraitRecovery(getContext().getApplicationContext(), (profile, file) -> {
                 if (!active || closed || !isAttachedToWindow()) return;
                 forEachPortrait(binding -> {
@@ -1071,6 +1100,8 @@ final class OnlyFapHubView extends FrameLayout {
                         binding.useRecovered(file);
                 });
             });
+            portraitRecovery.onRecheck(this::schedulePortraitCheck);
+        }
         return portraitRecovery;
     }
 
@@ -1711,7 +1742,7 @@ final class OnlyFapHubView extends FrameLayout {
                 if (!active) return;
                 // Shelf completion may have been coalesced while this snapshot was busy.
                 // Retry current inputs rather than treating an old, partial pool as exhausted.
-                if (mode != ContentPreference.ALL && categoryRevision != heroCategoryRevision) {
+                if (categoryRevision != heroCategoryRevision) {
                     requestHeroCandidates();
                     return;
                 }
@@ -1782,6 +1813,7 @@ final class OnlyFapHubView extends FrameLayout {
                 }
 
                 OnlyFapHeroPolicy.appendUniqueCreators(heroDiscoveryItems, result);
+                heroCategoryRevision++;
                 if (result.isEmpty() || heroDiscoveryNextPage > HERO_DISCOVERY_LAST_PAGE) {
                     heroDiscoveryExhausted = result.isEmpty();
                 }
@@ -1857,6 +1889,9 @@ final class OnlyFapHubView extends FrameLayout {
 
     private void refreshHeroCandidates() {
         if (closed) return;
+        // The All Content worker snapshots shelf exclusions, completion and favorites.
+        // Coalesce changes during selection into one fresh pass, as for filtered rows.
+        if (discoveryPreference == ContentPreference.ALL) heroCategoryRevision++;
         Set<String> excluded = discoveryPreference == ContentPreference.ALL
                 ? OnlyFapHeroPolicy.excluded(CreatorFavoriteStore.names(getContext()),
                         trendingItems, hotItems, popularItems) : new HashSet<>();
@@ -1867,7 +1902,9 @@ final class OnlyFapHubView extends FrameLayout {
             if (startupHero != null && !startupAllowed(startupHero))
                 excluded.add(heroCreatorKey(startupHero.creator));
         }
-        if (startupHero != null && excluded.contains(heroCreatorKey(startupHero.creator))) {
+        boolean keepOutgoing = discoveryPreference == ContentPreference.ALL && heroArtworkReady
+                && !preferenceHeroPending && heroImage.getDrawable() != null;
+        if (startupHero != null && excluded.contains(heroCreatorKey(startupHero.creator)) && !keepOutgoing) {
             startupHero = null;
             if (heroItem == null) {
                 Glide.with(heroImage).clear(heroImage);
@@ -1876,7 +1913,8 @@ final class OnlyFapHubView extends FrameLayout {
                 heroAction.setVisibility(View.GONE);
             }
         }
-        if (pendingHero != null && excluded.contains(heroCreatorKey(pendingHero.creator))) {
+        boolean pendingRemoved = pendingHero != null && excluded.contains(heroCreatorKey(pendingHero.creator));
+        if (pendingRemoved) {
             pendingHero = null;
             artworkRequestId++;
             Glide.with(preferenceImage).clear(preferenceImage);
@@ -1885,21 +1923,25 @@ final class OnlyFapHubView extends FrameLayout {
                 excluded.contains(heroCreatorKey(heroItem.creator));
         heroItems.removeIf(item -> excluded.contains(heroCreatorKey(item.creator)));
         if (selectedRemoved) {
+            // The displayed creator and click target stay together until the replacement
+            // commits. The outgoing creator is no longer eligible for rotation.
+            if (keepOutgoing) startupHero = heroItem;
             heroItem = null;
             heroIndex = -1;
-            if (!heroItems.isEmpty()) showHero(0, false);
-            else if (!preferenceHeroPending) {
-                heroHandler.removeCallbacksAndMessages(null);
+            heroDots.setVisibility(View.GONE);
+            if (heroItems.isEmpty() && !preferenceHeroPending && !keepOutgoing) {
                 Glide.with(heroImage).clear(heroImage);
                 heroImage.setImageDrawable(new ColorDrawable(Color.rgb(13, 16, 19)));
                 heroTitle.setText("Discover creators");
                 heroAction.setVisibility(View.GONE);
-                heroDots.setVisibility(View.GONE);
             }
         } else if (heroItem != null) {
             heroIndex = heroItems.indexOf(heroItem);
             updateHeroDots();
         }
+        if ((pendingRemoved || selectedRemoved) && active && heroItem == null
+                && pendingHero == null && !heroItems.isEmpty()) showHero(0, false);
+        scheduleHeroRotation();
         requestHeroCandidates();
     }
 
@@ -2798,13 +2840,24 @@ final class OnlyFapHubView extends FrameLayout {
         );
     }
 
+    private boolean rotateHero(android.os.Message message) {
+        if (message.what != ROTATE_HERO) return false;
+        if (canRotateHero()) showHero(heroIndex + 1, true);
+        return true;
+    }
+
+    private boolean canRotateHero() {
+        return active && !closed && heroItem != null && pendingHero == null
+                && !preferenceHeroPending && heroMorph == null && heroItems.size() > 1;
+    }
+
     private void scheduleHeroRotation() {
-        heroHandler.removeCallbacksAndMessages(null);
-        if (!active || closed || pendingHero != null || preferenceHeroPending || heroMorph != null || heroItems.size() <= 1) return;
-        heroHandler.postDelayed(
-                () -> showHero(heroIndex + 1, true),
-                HERO_ROTATION_MS
-        );
+        // New candidates must not postpone a deadline already owned by the displayed hero.
+        if (!canRotateHero()) heroHandler.removeMessages(ROTATE_HERO);
+        else if (!heroHandler.hasMessages(ROTATE_HERO)) {
+            heroHandler.sendEmptyMessageDelayed(ROTATE_HERO, HERO_ROTATION_MS);
+            heroItem.trace.mark("rotation_scheduled", "pool_" + heroItems.size());
+        }
     }
 
     private void openHero() {
@@ -2832,7 +2885,7 @@ final class OnlyFapHubView extends FrameLayout {
         }
 
         void bind(NativeContentItem item, CreatorAvatarOverrideStore.Override custom) {
-            String key = OnlyFapCategoryLoader.identity(item) + "\n" + portraitArtworkKey(item);
+            String key = primaryKey(item);
             if (custom != null) key += "\n" + custom.imageUrl + "\n" + custom.referer + "\n"
                     + custom.focusX + ":" + custom.focusY + ":" + custom.zoom;
             creator = item;
@@ -2841,11 +2894,11 @@ final class OnlyFapHubView extends FrameLayout {
             signature = key;
             profile = CreatorAvatarFallback.homeProfile(item);
             int token = revision;
-            if (custom == null) loadPrimary();
+            if (custom == null) loadPrimary(false);
             else {
                 image.setAvatarCrop(custom.focusX, custom.focusY, custom.zoom);
                 show(Glide.with(image).load(portraitModel(custom.imageUrl, custom.referer)).dontTransform(),
-                        () -> { if (revision == token && !closed) loadPrimary(); });
+                        error -> { if (revision == token && !closed) loadPrimary(false); });
             }
         }
 
@@ -2863,20 +2916,20 @@ final class OnlyFapHubView extends FrameLayout {
             return missing && !profile.isEmpty();
         }
 
-        private void loadPrimary() {
+        private void loadPrimary(boolean retry) {
             image.clearAvatarCrop();
             String url = creator.imageUrl.trim();
             int token = revision;
-            String key = OnlyFapCategoryLoader.identity(creator) + "\n" + portraitArtworkKey(creator);
-            if (!CreatorAvatarFallback.homePortraitUrl(url)
-                    || portraitRecovery != null && portraitRecovery.primaryCoolingDown(key)) {
+            String key = primaryKey(creator);
+            if (!preparePrimary(creator)) {
                 recover();
                 return;
             }
             show(portraitRequest(Glide.with(image), portraitModel(url, portraitReferer(creator)), circle),
-                    () -> {
+                    error -> {
                         if (revision != token || closed) return;
-                        portraitRecovery().primaryFailed(key);
+                        AppPerformance.record(retry ? "OnlyFap portrait retry failed" : "OnlyFap portrait primary failed", 0);
+                        portraitRecovery().primaryFailed(key, retry ? null : error);
                         recover();
                     });
         }
@@ -2891,7 +2944,7 @@ final class OnlyFapHubView extends FrameLayout {
         void useRecovered(File art) {
             missing = false;
             int token = revision;
-            show(portraitRequest(Glide.with(image), art, circle), () -> {
+            show(portraitRequest(Glide.with(image), art, circle), error -> {
                 if (revision != token) return;
                 portraitRecovery().forget(creator, art);
                 missing = true;
@@ -2899,7 +2952,8 @@ final class OnlyFapHubView extends FrameLayout {
             });
         }
 
-        private void show(com.bumptech.glide.RequestBuilder<Drawable> request, Runnable failed) {
+        private void show(com.bumptech.glide.RequestBuilder<Drawable> request,
+                java.util.function.Consumer<GlideException> failed) {
             request.priority(com.bumptech.glide.Priority.HIGH)
                     .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
                     .transition(SharedArtworkReveal.homeArtwork(circle ? "onlyfap-avatar" : "onlyfap-shelf",
@@ -2907,7 +2961,7 @@ final class OnlyFapHubView extends FrameLayout {
                     .listener(new RequestListener<Drawable>() {
                         @Override public boolean onLoadFailed(GlideException error, Object model,
                                 Target<Drawable> target, boolean first) {
-                            post(failed);
+                            post(() -> failed.accept(error));
                             return false;
                         }
                         @Override public boolean onResourceReady(Drawable resource, Object model,
@@ -3069,6 +3123,17 @@ final class OnlyFapHubView extends FrameLayout {
 
     private static String portraitArtworkKey(NativeContentItem creator) {
         return creator.imageUrl.trim() + "\n" + portraitReferer(creator);
+    }
+
+    private static String primaryKey(NativeContentItem creator) {
+        return OnlyFapCategoryLoader.identity(creator) + "\n" + portraitArtworkKey(creator);
+    }
+
+    private boolean preparePrimary(NativeContentItem creator) {
+        String url = creator.imageUrl.trim();
+        return CreatorAvatarFallback.homePortraitUrl(url)
+                && !PreparedGalleryThumbnails.hostCoolingDown(java.net.URI.create(url).getHost())
+                && (portraitRecovery == null || !portraitRecovery.primaryCoolingDown(primaryKey(creator)));
     }
 
     private static String portraitReferer(NativeContentItem creator) {
@@ -3403,7 +3468,7 @@ final class OnlyFapHubView extends FrameLayout {
             int position = artworkDirection > 0 ? last + 1 : first - 1;
             for (int i = 0; i < ahead && position >= 0 && position < items.size(); i++, position += artworkDirection) {
                 NativeContentItem creator = items.get(position);
-                if (CreatorAvatarFallback.homePortraitUrl(creator.imageUrl.trim()) && portraitOverride(creator) == null) {
+                if (preparePrimary(creator) && portraitOverride(creator) == null) {
                     String key = portraitArtworkKey(creator) + "\n" + cardWidth;
                     plan.add(new OnlyFapArtworkQueue.Artwork(key, () -> portraitRequest(Glide.with(getContext()),
                             portraitModel(creator.imageUrl.trim(), portraitReferer(creator)), false)
@@ -3419,7 +3484,7 @@ final class OnlyFapHubView extends FrameLayout {
             int lookAhead = Math.min(12, Math.max(4, rail.getWidth() * 4 / Math.max(1, dp(128))));
             for (int i = 0; i < lookAhead && position >= 0 && position < items.size(); i++, position += artworkDirection) {
                 NativeContentItem item = items.get(position);
-                if (!CreatorAvatarFallback.homePortraitUrl(item.imageUrl.trim()) && portraitOverride(item) == null)
+                if (!preparePrimary(item) && portraitOverride(item) == null)
                     plan.add(new OnlyFapPortraitRecovery.Demand(item, false));
             }
         }
