@@ -224,6 +224,114 @@ final class CreatorAvatarFallback {
         return bounds.outWidth > 1 && bounds.outHeight > 1;
     }
 
+    static String homeProfile(NativeContentItem creator) {
+        return knownProfile(creator.url) ? OnlyFapCreatorResults.profileKey(creator.url) : "";
+    }
+
+    static boolean homePortraitUrl(String url) {
+        if (!remoteImage(url)) return false;
+        String path = URI.create(url).getPath().toLowerCase(Locale.ROOT);
+        return !path.contains("/data/avatars/default/") && !path.contains("placeholder")
+                && !path.endsWith(".svg");
+    }
+
+    static File resolveHomePortrait(Context app, NativeContentItem creator, boolean online)
+            throws InterruptedException {
+        String profile = homeProfile(creator);
+        if (profile.isEmpty()) return null;
+        File cover = favoriteCoverFile(app, Collections.singleton("onlyfap-portrait:" + profile));
+        if (usableFile(cover)) {
+            AppPerformance.record("OnlyFap portrait recovery disk hit", 0);
+            return cover;
+        }
+        long deadline = SystemClock.elapsedRealtime() + (online ? 8_000L : 1_500L);
+        OnlyFapHeroMemory.Entry hero = OnlyFapHeroMemory.read(app);
+        if (hero != null && profile.equals(homeProfile(hero.creator)) && homePortraitUrl(hero.imageUrl)
+                && saveFavoritePoster(app, model(hero.imageUrl, hero.referer), cover, deadline, true))
+            return cover;
+
+        // Records from other sources can share a display name. The provider profile must match.
+        if (online) {
+            for (NativeContentItem alternative : CreatorCatalog.all(app)) {
+                String url = alternative.imageUrl.trim();
+                if (url.equals(creator.imageUrl.trim()) || !homePortraitUrl(url)
+                        || !profile.equals(homeProfile(alternative))) continue;
+                String referer = alternative.uploader.isEmpty() ? alternative.url : alternative.uploader;
+                if (!profile.equals(OnlyFapCreatorResults.profileKey(referer))) continue;
+                boolean small = PawchiveRepository.isArtwork(url) || !FapelloRepository.originalUrlFromPreview(url).isEmpty();
+                if (saveFavoritePoster(app, model(url, referer), cover, deadline, !small)) return cover;
+                break;
+            }
+        }
+
+        String sessionKey = CreatorGallerySpec.from(creator).sessionKey;
+        org.json.JSONObject cached = GalleryIndexWorker.record(app, sessionKey);
+        String recent = BunkrGallerySessionStore.recentCreatorId(app, sessionKey);
+        Set<String> sessions = new LinkedHashSet<>(Arrays.asList(recent, cached == null ? "" : cached.optString("session")));
+        Set<String> attempted = new HashSet<>();
+        for (String id : sessions) {
+            if (id == null || id.isEmpty() || SystemClock.elapsedRealtime() >= deadline) continue;
+            BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.restore(app, id);
+            if (snapshot != null && sessionKey.equals(snapshot.creatorQuery)
+                    && tryHomeGallery(app, profile, snapshot.items, cover, deadline, attempted, false)) return cover;
+        }
+        if (!online || SystemClock.elapsedRealtime() >= deadline) return null;
+        String host = URI.create(creator.url).getHost();
+        if (host == null || PreparedGalleryThumbnails.hostCoolingDown(host)) return null;
+        AppPerformance.record("OnlyFap portrait recovery profile fetch", 0);
+        try {
+            if (WikiFeetRepository.isXProfileUrl(creator.url)) {
+                WikiFeetRepository.Creator exact = new WikiFeetRepository().fetchProfile(
+                        app, WikiFeetRepository.Site.WIKIFEET_X, creator.url);
+                if (profile.equals(OnlyFapCreatorResults.profileKey(exact.url))
+                        && homePortraitUrl(exact.imageUrl) && !exact.imageUrl.equals(creator.imageUrl.trim())
+                        && saveFavoritePoster(app, model(exact.imageUrl, exact.url), cover, deadline, false))
+                    return cover;
+                return null;
+            }
+            return tryHomeGallery(app, profile, firstPage(app, creator.title, creator.url),
+                    cover, deadline, new HashSet<>(), true) ? cover : null;
+        } catch (java.io.IOException error) {
+            if (PreparedGalleryThumbnails.isRateLimited(error)) PreparedGalleryThumbnails.deferHost(host);
+            return null;
+        }
+    }
+
+    private static boolean tryHomeGallery(Context app, String profile, List<NativeContentItem> items,
+            File cover, long deadline, Set<String> attempted, boolean online) throws InterruptedException {
+        for (boolean photos : new boolean[]{true, false}) {
+            for (int i = 0; i < Math.min(32, items.size()); i++) {
+                if (SystemClock.elapsedRealtime() >= deadline || attempted.size() >= MAX_ART) return false;
+                NativeContentItem item = items.get(i);
+                if (item.isImage() != photos || !ownedHomeGalleryMedia(profile, item)) continue;
+                File local = PreparedGalleryThumbnails.cached(app, item);
+                if (local == null) local = BunkrMediaPreview.cached(app, item);
+                if (local != null && saveCover(app, local, cover, deadline, false)) return true;
+                if (!eligibleThumbnail(item) || online && !homePreviewUrl(item)
+                        || !attempted.add(item.imageUrl)) continue;
+                if (saveFavoritePoster(app, BunkrGalleryAdapter.withHeaders(item.imageUrl,
+                        BunkrGalleryAdapter.imageReferer(item)), cover, deadline, !online)) return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean ownedHomeGalleryMedia(String profile, NativeContentItem media) {
+        return !profile.isEmpty() && (media.isImage() || media.isVideo()) && !media.isGif()
+                && profile.equals(OnlyFapCreatorResults.profileKey(media.uploader));
+    }
+
+    static boolean homePreviewUrl(NativeContentItem media) {
+        String url = media.imageUrl;
+        if (!homePortraitUrl(url) || url.equals(media.url) || url.equals(media.sourceMediaUrl)) return false;
+        URI parsed = URI.create(url);
+        String path = parsed.getPath();
+        return !FapelloRepository.originalUrlFromPreview(url.split("[?#]", 2)[0]).isEmpty()
+                || PawchiveRepository.isThumbnail(url)
+                || ("img.cum.st".equalsIgnoreCase(parsed.getHost()) && path.startsWith("/thumbnail/")
+                        && path.endsWith("/preview.webp"));
+    }
+
     /**
      * One visible missing cover, not a gallery recache. Prefer a photo, then a video still.
      * Cache probes are local; a small bounded set of existing gallery artwork URLs can be
@@ -365,15 +473,22 @@ final class CreatorAvatarFallback {
 
     private static boolean saveFavoritePoster(Context app, GlideUrl source, File file,
                                                long deadline, boolean cacheOnly) throws InterruptedException {
+        return saveCover(app, source, file, deadline, cacheOnly);
+    }
+
+    private static boolean saveCover(Context app, Object source, File file,
+                                     long deadline, boolean cacheOnly) throws InterruptedException {
         FutureTarget<Bitmap> request = null;
         File temporary = null;
-        String host = android.net.Uri.parse(source.toStringUrl()).getHost();
+        GlideUrl remote = source instanceof GlideUrl ? (GlideUrl) source : null;
+        String url = remote == null ? "" : remote.toStringUrl();
+        String host = remote == null ? null : android.net.Uri.parse(url).getHost();
         try {
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
-            if (!cacheOnly) {
+            if (!cacheOnly && remote != null) {
                 if (host == null || PreparedGalleryThumbnails.hostCoolingDown(host)) return false;
-                if (PawchiveRepository.isArtwork(source.toStringUrl())
-                        || PawchiveRepository.isDeliveryFor(source.getHeaders().get("Referer"), source.toStringUrl()))
+                if (PawchiveRepository.isArtwork(url)
+                        || PawchiveRepository.isDeliveryFor(remote.getHeaders().get("Referer"), url))
                     PawchiveMediaRequests.awaitStart();
             }
             long remaining = Math.min(cacheOnly ? 1500L : 6000L, deadline - SystemClock.elapsedRealtime());

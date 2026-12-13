@@ -39,6 +39,7 @@ import com.bumptech.glide.request.RequestListener;
 import com.bumptech.glide.request.target.Target;
 import com.google.android.material.card.MaterialCardView;
 
+import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -618,6 +619,7 @@ final class OnlyFapHubView extends FrameLayout {
         favoriteScroll.setClipToPadding(false);
         favoriteScroll.setFillViewport(false);
         favoriteScroll.setContentDescription("Favorite creators shelf");
+        favoriteScroll.setOnScrollChangeListener((view, x, y, oldX, oldY) -> requestShelfArtwork());
 
         favoritesRail = new LinearLayout(context);
         favoritesRail.setOrientation(LinearLayout.HORIZONTAL);
@@ -887,6 +889,7 @@ final class OnlyFapHubView extends FrameLayout {
                     favoriteInputs = inputs;
                     favorites.removeIf(group -> PawchiveRepository.isProfile(group.item.url) != pawchive);
                     updateFavoriteCards(favorites, avatars);
+                    updatePortraitOverrides(avatars);
                     scroll.setSectionVisibility(favoritesSection, favorites.isEmpty() ? View.GONE : View.VISIBLE);
                     trendingShelf.adapter.refreshFavorites();
                     newShelf.adapter.refreshFavorites();
@@ -933,6 +936,9 @@ final class OnlyFapHubView extends FrameLayout {
     }
 
     private OnlyFapArtworkQueue shelfArtwork;
+    private OnlyFapPortraitRecovery portraitRecovery;
+    private Map<String, CreatorAvatarOverrideStore.Override> portraitOverrides = Collections.emptyMap();
+    private final android.graphics.Rect portraitViewport = new android.graphics.Rect();
     private final Runnable planShelfArtwork = this::prepareShelfArtwork;
     private boolean shelfPlanPosted, shelfFramePosted;
     private long shelfFrameAt, nextRefreshRateSample;
@@ -979,6 +985,7 @@ final class OnlyFapHubView extends FrameLayout {
         shelfFramePosted = false;
         shelfPressure.idle();
         if (shelfArtwork != null) shelfArtwork.clear();
+        if (portraitRecovery != null) portraitRecovery.stop();
     }
 
     private Boolean lowShelfMemory;
@@ -1009,6 +1016,66 @@ final class OnlyFapHubView extends FrameLayout {
         for (int i = 0; i < Math.min(nearest.size(), constrained ? 1 : 2); i++)
             nearest.get(i).adapter.planArtwork(plan, constrained || i > 0);
         shelfArtwork.prioritize(plan, shelfUnderPressure() ? 0 : constrained ? 1 : 2);
+
+        ArrayList<OnlyFapPortraitRecovery.Demand> recovery = new ArrayList<>();
+        forEachPortrait(binding -> {
+            if (!binding.needsRecovery() || !binding.image.getGlobalVisibleRect(portraitViewport)
+                    || !android.graphics.Rect.intersects(shelfViewport, portraitViewport)) return;
+            File ready = portraitRecovery().ready(binding.creator);
+            if (ready != null) binding.useRecovered(ready);
+            else recovery.add(new OnlyFapPortraitRecovery.Demand(binding.creator, !shelfUnderPressure()));
+        });
+        if (!nearest.isEmpty()) nearest.get(0).adapter.planRecovery(recovery);
+        if (portraitRecovery != null || !recovery.isEmpty()) portraitRecovery().prioritize(recovery);
+    }
+
+    private OnlyFapPortraitRecovery portraitRecovery() {
+        if (portraitRecovery == null)
+            portraitRecovery = new OnlyFapPortraitRecovery(getContext().getApplicationContext(), (profile, file) -> {
+                if (!active || closed || !isAttachedToWindow()) return;
+                forEachPortrait(binding -> {
+                    if (binding.needsRecovery() && profile.equals(binding.profile))
+                        binding.useRecovered(file);
+                });
+            });
+        return portraitRecovery;
+    }
+
+    private void forEachPortrait(java.util.function.Consumer<PortraitBinding> visitor) {
+        if (favoritesSection.getVisibility() == VISIBLE) {
+            for (int i = 0; i < favoritesRail.getChildCount(); i++)
+                visitor.accept(((FavoriteCard) favoritesRail.getChildAt(i).getTag()).portrait);
+        }
+        for (CreatorShelf shelf : new CreatorShelf[]{trendingShelf, newShelf, hotShelf, popularShelf}) {
+            if (shelf.container.getVisibility() != VISIBLE) continue;
+            for (int i = 0; i < shelf.rail.getChildCount(); i++) {
+                CreatorPortraitAdapter.Holder holder = (CreatorPortraitAdapter.Holder)
+                        shelf.rail.getChildViewHolder(shelf.rail.getChildAt(i));
+                if (holder.portrait != null && holder.getBindingAdapterPosition() != RecyclerView.NO_POSITION)
+                    visitor.accept(holder.portrait);
+            }
+        }
+    }
+
+    private void updatePortraitOverrides(List<CreatorAvatarOverrideStore.Override> avatars) {
+        Map<String, CreatorAvatarOverrideStore.Override> exact = new LinkedHashMap<>();
+        for (CreatorAvatarOverrideStore.Override avatar : avatars) {
+            String profile = OnlyFapCreatorResults.profileKey(avatar.referer);
+            if (!profile.isEmpty()) exact.putIfAbsent(profile, avatar);
+        }
+        portraitOverrides = exact;
+        forEachPortrait(binding -> {
+            if (!binding.circle && binding.creator != null)
+                binding.bind(binding.creator, portraitOverride(binding.creator));
+        });
+    }
+
+    private CreatorAvatarOverrideStore.Override portraitOverride(NativeContentItem creator) {
+        if (portraitOverrides.isEmpty()) return null;
+        CreatorAvatarOverrideStore.Override avatar = portraitOverrides.get(CreatorAvatarFallback.homeProfile(creator));
+        if (avatar == null) return null;
+        return avatar.keys.contains(CreatorFavoriteStore.key(creator))
+                || !Collections.disjoint(avatar.keys, CreatorFavoriteStore.linkedKeys(creator)) ? avatar : null;
     }
 
     void setProfileActive(boolean active) {
@@ -1037,6 +1104,7 @@ final class OnlyFapHubView extends FrameLayout {
             heroRefreshHandler.removeCallbacksAndMessages(null);
             return;
         }
+        if (portraitRecovery != null) portraitRecovery.refreshLocal();
         requestShelfArtwork();
         if (publishedPreference == discoveryPreference) post(this::presentPreference);
         restoreFilteredHeroPool();
@@ -1185,6 +1253,13 @@ final class OnlyFapHubView extends FrameLayout {
         return super.dispatchKeyEvent(event);
     }
 
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (!focused || !active || closed || portraitRecovery == null) return;
+        portraitRecovery.refreshLocal();
+        requestShelfArtwork();
+    }
+
     @Override protected void onDetachedFromWindow() {
         stopShelfArtwork();
         finishHeroMorph();
@@ -1298,9 +1373,7 @@ final class OnlyFapHubView extends FrameLayout {
         for (String key : retained.keySet()) {
             if (desired.containsKey(key)) continue;
             View obsolete = retained.get(key);
-            ImageView image = ((FavoriteCard) obsolete.getTag()).image;
-            SharedArtworkReveal.finishNow(image);
-            Glide.with(image).clear(image);
+            ((FavoriteCard) obsolete.getTag()).portrait.reset();
             favoritesRail.removeView(obsolete);
         }
         int index = 0;
@@ -1334,7 +1407,7 @@ final class OnlyFapHubView extends FrameLayout {
         final CreatorAvatarImageView image;
         final TextView initials, name, mergeBadge;
         CreatorCatalog.FavoriteGroup group;
-        String avatarSignature;
+        final PortraitBinding portrait;
 
         FavoriteCard(String key, CreatorAvatarImageView image, TextView initials, TextView name, TextView mergeBadge) {
             this.key = key;
@@ -1342,6 +1415,7 @@ final class OnlyFapHubView extends FrameLayout {
             this.initials = initials;
             this.name = name;
             this.mergeBadge = mergeBadge;
+            this.portrait = new PortraitBinding(image, true);
         }
 
         void bind(View view, CreatorCatalog.FavoriteGroup next, List<CreatorAvatarOverrideStore.Override> avatars) {
@@ -1356,14 +1430,18 @@ final class OnlyFapHubView extends FrameLayout {
             if (badgeChanged) CreatorMergeUi.bind(mergeBadge, group, () -> CreatorMergeUi.showMembers(getContext(), group));
             CreatorAvatarOverrideStore.Override crop = group.customAvatar
                     ? CreatorAvatarOverrideStore.find(avatars, group.relationshipKeys) : null;
-            String signature = portraitArtworkKey(group.item) + (crop == null ? "" :
-                    "\n" + crop.focusX + ":" + crop.focusY + ":" + crop.zoom);
-            if (!signature.equals(avatarSignature)) {
-                avatarSignature = signature;
-                SharedArtworkReveal.finishNow(image);
-                Glide.with(image).clear(image);
-                loadCreatorImage(image, group, avatars);
+            NativeContentItem primary = group.item;
+            if (crop != null) {
+                String profile = CreatorAvatarFallback.homeProfile(primary);
+                for (NativeContentItem member : group.members.values()) {
+                    if (!profile.isEmpty() && profile.equals(CreatorAvatarFallback.homeProfile(member))
+                            && CreatorAvatarFallback.homePortraitUrl(member.imageUrl.trim())) {
+                        primary = member;
+                        break;
+                    }
+                }
             }
+            portrait.bind(primary, crop);
         }
     }
 
@@ -1394,7 +1472,7 @@ final class OnlyFapHubView extends FrameLayout {
         TextView initials = text(
                 initials(creator.title),
                 20f,
-                Color.argb(110, 255, 255, 255)
+                portraitInitialsColor(getContext())
         );
         initials.setTypeface(null, android.graphics.Typeface.BOLD);
         initials.setGravity(Gravity.CENTER);
@@ -2703,57 +2781,119 @@ final class OnlyFapHubView extends FrameLayout {
         if (selected != null && selected.creator != null) listener.onOpenCreator(selected.creator, heroImage);
     }
 
-    private void loadCreatorImage(
-            CreatorAvatarImageView image,
-            CreatorCatalog.FavoriteGroup group,
-            List<CreatorAvatarOverrideStore.Override> avatarOverrides
-    ) {
-        NativeContentItem creator = group == null ? null : group.item;
-        CreatorAvatarOverrideStore.Override avatarOverride =
-                group != null && group.customAvatar
-                        ? CreatorAvatarOverrideStore.find(
-                                avatarOverrides,
-                                group.relationshipKeys
-                        )
-                        : null;
-        if (avatarOverride != null) {
-            image.setAvatarCrop(
-                    avatarOverride.focusX,
-                    avatarOverride.focusY,
-                    avatarOverride.zoom
-            );
-        } else {
+    private static int portraitInitialsColor(Context context) {
+        return androidx.core.graphics.ColorUtils.setAlphaComponent(AppearanceTheme.accent(context), 112);
+    }
+
+    private final class PortraitBinding {
+        final CreatorAvatarImageView image;
+        final boolean circle;
+        NativeContentItem creator;
+        String signature, profile;
+        boolean missing;
+        int revision;
+
+        PortraitBinding(CreatorAvatarImageView image, boolean circle) {
+            this.image = image;
+            this.circle = circle;
+        }
+
+        void bind(NativeContentItem item, CreatorAvatarOverrideStore.Override custom) {
+            String key = OnlyFapCategoryLoader.identity(item) + "\n" + portraitArtworkKey(item);
+            if (custom != null) key += "\n" + custom.imageUrl + "\n" + custom.referer + "\n"
+                    + custom.focusX + ":" + custom.focusY + ":" + custom.zoom;
+            creator = item;
+            if (key.equals(signature)) return;
+            reset();
+            signature = key;
+            profile = CreatorAvatarFallback.homeProfile(item);
+            int token = revision;
+            if (custom == null) loadPrimary();
+            else {
+                image.setAvatarCrop(custom.focusX, custom.focusY, custom.zoom);
+                show(Glide.with(image).load(portraitModel(custom.imageUrl, custom.referer)).dontTransform(),
+                        () -> { if (revision == token && !closed) loadPrimary(); });
+            }
+        }
+
+        void reset() {
+            revision++;
+            signature = null;
+            missing = false;
+            SharedArtworkReveal.finishNow(image);
+            Glide.with(image).clear(image);
+            image.setImageDrawable(null);
             image.clearAvatarCrop();
         }
 
-        String url = creator == null ? "" : clean(creator.imageUrl);
-        if (url.isEmpty()) {
-            image.setImageDrawable(null);
-            return;
+        boolean needsRecovery() {
+            return missing && !profile.isEmpty();
         }
-        try {
-            com.bumptech.glide.RequestBuilder<Drawable> request =
-                    Glide.with(image)
-                            .load(remoteImage(
-                                    url,
-                                    creator.uploader.isEmpty()
-                                            ? creator.url
-                                            : creator.uploader
-                            ))
-                            .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
-                            .dontAnimate()
-                            .transition(SharedArtworkReveal.homeArtwork("onlyfap-avatar", creator.url, true,
-                                    this::shelfUnderPressure));
-            if (avatarOverride == null) {
-                request.circleCrop();
-                if (PawchiveRepository.isProfile(creator.url))
-                    request.listener(PawchiveAvatarArtwork.fallback(image, creator,
-                            () -> active && !closed && image.isAttachedToWindow(), dp(72)));
+
+        private void loadPrimary() {
+            image.clearAvatarCrop();
+            String url = creator.imageUrl.trim();
+            int token = revision;
+            String key = OnlyFapCategoryLoader.identity(creator) + "\n" + portraitArtworkKey(creator);
+            if (!CreatorAvatarFallback.homePortraitUrl(url)
+                    || portraitRecovery != null && portraitRecovery.primaryCoolingDown(key)) {
+                recover();
+                return;
             }
-            request.into(image);
-        } catch (Exception ignored) {
-            image.setImageDrawable(null);
+            show(portraitRequest(Glide.with(image), portraitModel(url, portraitReferer(creator)), circle),
+                    () -> {
+                        if (revision != token || closed) return;
+                        portraitRecovery().primaryFailed(key);
+                        recover();
+                    });
         }
+
+        private void recover() {
+            missing = true;
+            File ready = portraitRecovery == null ? null : portraitRecovery.ready(creator);
+            if (ready != null) useRecovered(ready);
+            else requestShelfArtwork();
+        }
+
+        void useRecovered(File art) {
+            missing = false;
+            int token = revision;
+            show(portraitRequest(Glide.with(image), art, circle), () -> {
+                if (revision != token) return;
+                portraitRecovery().forget(creator, art);
+                missing = true;
+                requestShelfArtwork();
+            });
+        }
+
+        private void show(com.bumptech.glide.RequestBuilder<Drawable> request, Runnable failed) {
+            request.priority(com.bumptech.glide.Priority.HIGH)
+                    .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
+                    .transition(SharedArtworkReveal.homeArtwork(circle ? "onlyfap-avatar" : "onlyfap-shelf",
+                            OnlyFapCategoryLoader.identity(creator), circle, OnlyFapHubView.this::shelfUnderPressure))
+                    .listener(new RequestListener<Drawable>() {
+                        @Override public boolean onLoadFailed(GlideException error, Object model,
+                                Target<Drawable> target, boolean first) {
+                            post(failed);
+                            return false;
+                        }
+                        @Override public boolean onResourceReady(Drawable resource, Object model,
+                                Target<Drawable> target, DataSource source, boolean first) { return false; }
+                    }).into(image);
+        }
+    }
+
+    private com.bumptech.glide.RequestBuilder<Drawable> portraitRequest(
+            com.bumptech.glide.RequestManager manager, Object model, boolean circle) {
+        if (circle) return manager.load(model).circleCrop();
+        int width = dp(128);
+        return manager.load(model).override(width, Math.round(width * 216f / 148f)).centerCrop();
+    }
+
+    private GlideUrl portraitModel(String url, String referer) {
+        if (PawchiveRepository.isArtwork(url) || PawchiveRepository.isDeliveryFor(referer, url))
+            return CreatorAvatarFallback.model(url, referer);
+        return remoteImage(url, referer);
     }
 
     private GlideUrl remoteImage(String imageUrl, String referer) {
@@ -3095,13 +3235,12 @@ final class OnlyFapHubView extends FrameLayout {
 
             TextView initials = new TextView(context);
             initials.setGravity(Gravity.CENTER);
-            initials.setTextColor(Color.argb(72, 255, 255, 255));
-            initials.setTextSize(34f);
+            initials.setTextColor(portraitInitialsColor(context));
+            initials.setTextSize(24f);
             initials.setTypeface(null, android.graphics.Typeface.BOLD);
             frame.addView(initials, new FrameLayout.LayoutParams(-1, -1));
 
-            ImageView image = new ImageView(context);
-            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            CreatorAvatarImageView image = new CreatorAvatarImageView(context);
             image.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             frame.addView(image, new FrameLayout.LayoutParams(-1, -1));
 
@@ -3196,20 +3335,19 @@ final class OnlyFapHubView extends FrameLayout {
                 return true;
             });
 
-            String artworkKey = portraitArtworkKey(creator);
-            if (!artworkKey.equals(holder.artworkKey)) {
-                holder.artworkKey = artworkKey;
-                SharedArtworkReveal.finishNow(holder.image);
-                Glide.with(holder.image).clear(holder.image);
-                loadStaticImage(holder.image, creator);
-            }
+            if (holder.portrait == null) holder.portrait = new PortraitBinding(holder.image, false);
+            holder.portrait.bind(creator, portraitOverride(creator));
+        }
+
+        @Override
+        public void onViewAttachedToWindow(@NonNull Holder holder) {
+            super.onViewAttachedToWindow(holder);
+            if (holder.portrait != null && holder.portrait.needsRecovery()) requestShelfArtwork();
         }
 
         @Override
         public void onViewRecycled(@NonNull Holder holder) {
-            SharedArtworkReveal.finishNow(holder.image);
-            Glide.with(holder.image).clear(holder.image);
-            holder.artworkKey = null;
+            if (holder.portrait != null) holder.portrait.reset();
             holder.card.setOnClickListener(null);
             holder.card.setOnLongClickListener(null);
             super.onViewRecycled(holder);
@@ -3232,35 +3370,25 @@ final class OnlyFapHubView extends FrameLayout {
             int position = artworkDirection > 0 ? last + 1 : first - 1;
             for (int i = 0; i < ahead && position >= 0 && position < items.size(); i++, position += artworkDirection) {
                 NativeContentItem creator = items.get(position);
-                if (!creator.imageUrl.trim().isEmpty()) {
+                if (CreatorAvatarFallback.homePortraitUrl(creator.imageUrl.trim()) && portraitOverride(creator) == null) {
                     String key = portraitArtworkKey(creator) + "\n" + cardWidth;
-                    plan.add(new OnlyFapArtworkQueue.Artwork(key, () -> portraitRequest(Glide.with(getContext()), creator)));
+                    plan.add(new OnlyFapArtworkQueue.Artwork(key, () -> portraitRequest(Glide.with(getContext()),
+                            portraitModel(creator.imageUrl.trim(), portraitReferer(creator)), false)
+                            .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)));
                 }
             }
         }
 
-        private com.bumptech.glide.RequestBuilder<Drawable> portraitRequest(
-                com.bumptech.glide.RequestManager manager, NativeContentItem creator) {
-            LazyHeaders.Builder headers = new LazyHeaders.Builder().addHeader("User-Agent", USER_AGENT);
-            String referer = portraitReferer(creator);
-            if (!referer.trim().isEmpty()) headers.addHeader("Referer", referer);
-            int width = dp(128);
-            return manager.load(new GlideUrl(creator.imageUrl.trim(), headers.build()))
-                    .override(width, Math.round(width * 216f / 148f)).centerCrop()
-                    .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC);
-        }
-
-        private void loadStaticImage(ImageView image, NativeContentItem creator) {
-            if (creator.imageUrl.trim().isEmpty()) {
-                image.setImageResource(R.drawable.ic_more_account);
-                return;
+        void planRecovery(List<OnlyFapPortraitRecovery.Demand> plan) {
+            LinearLayoutManager layout = (LinearLayoutManager) rail.getLayoutManager();
+            int position = artworkDirection > 0 ? layout.findLastVisibleItemPosition() + 1
+                    : layout.findFirstVisibleItemPosition() - 1;
+            int lookAhead = Math.min(12, Math.max(4, rail.getWidth() * 4 / Math.max(1, dp(128))));
+            for (int i = 0; i < lookAhead && position >= 0 && position < items.size(); i++, position += artworkDirection) {
+                NativeContentItem item = items.get(position);
+                if (!CreatorAvatarFallback.homePortraitUrl(item.imageUrl.trim()) && portraitOverride(item) == null)
+                    plan.add(new OnlyFapPortraitRecovery.Demand(item, false));
             }
-            portraitRequest(Glide.with(image), creator).priority(com.bumptech.glide.Priority.HIGH)
-                    .transition(SharedArtworkReveal.homeArtwork("onlyfap-shelf",
-                            OnlyFapCategoryLoader.identity(creator), false, OnlyFapHubView.this::shelfUnderPressure))
-                    .placeholder(new ColorDrawable(ZeroChillUi.color(image.getContext(), R.color.zc_surface_pressed)))
-                    .error(R.drawable.ic_more_account)
-                    .into(image);
         }
 
         private static String initialsStatic(String value) {
@@ -3277,15 +3405,15 @@ final class OnlyFapHubView extends FrameLayout {
 
         static final class Holder extends RecyclerView.ViewHolder {
             final MaterialCardView card;
-            final ImageView image;
+            final CreatorAvatarImageView image;
             final TextView initials;
             final TextView title;
             final TextView favorite;
-            String artworkKey;
+            PortraitBinding portrait;
 
             Holder(
                     MaterialCardView card,
-                    ImageView image,
+                    CreatorAvatarImageView image,
                     TextView initials,
                     TextView title,
                     TextView favorite
