@@ -5,11 +5,12 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 import android.content.Context;
-import androidx.test.core.app.ApplicationProvider;
+import android.app.Application;
+import org.robolectric.RuntimeEnvironment;
 import static org.junit.Assert.*;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 35)
+@Config(application = Application.class, sdk = 35)
 public class DownloadDestinationTest {
     private static final String TREE = "content://com.android.externalstorage.documents/tree/primary%3AMovies";
 
@@ -48,17 +49,35 @@ public class DownloadDestinationTest {
     }
 
     @Test public void resetDoesNotAlterSavedTransferDestination() throws Exception {
-        Context context = ApplicationProvider.getApplicationContext();
+        Context context = RuntimeEnvironment.getApplication();
         VideoDownloadStore.Entry entry = new VideoDownloadStore.Entry(-1, "video", "", "", "",
                 "video/mp4", 0, 1, 0, -1, "", 0, null, TREE);
+        context.getSharedPreferences("download_destination", Context.MODE_PRIVATE)
+                .edit().putString("tree", TREE).apply();
+        assertEquals(TREE, DownloadDestination.selected(context));
+        assertFalse(DownloadDestination.hasGrant(context, TREE));
         DownloadDestination.reset(context);
         assertEquals("", DownloadDestination.selected(context));
         assertEquals(TREE, entry.destinationTree);
         assertTrue(DownloadDestination.hasGrant(context, ""));
     }
 
+    @Test public void persistedTransferKeepsTreeAcrossSettingsReset() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        VideoDownloadStore.Entry row = new VideoDownloadStore.Entry(-7, "video", "", "", "",
+                "video/mp4", 0, 1, 0, -1, "", 0, null, TREE);
+        java.lang.reflect.Method save = VideoDownloadStore.class.getDeclaredMethod(
+                "saveMetadata", Context.class, VideoDownloadStore.Entry.class);
+        save.setAccessible(true);
+        save.invoke(null, context, row);
+        DownloadDestination.reset(context);
+        VideoDownloadStore.Entry loaded = VideoDownloadStore.entry(context, -7);
+        assertNotNull(loaded);
+        assertEquals(TREE, loaded.destinationTree);
+    }
+
     @Test public void ungrantedOrMalformedFoldersDoNotFallBackToDefault() {
-        Context context = ApplicationProvider.getApplicationContext();
+        Context context = RuntimeEnvironment.getApplication();
         assertFalse(DownloadDestination.hasGrant(context, TREE));
         assertFalse(DownloadDestination.hasGrant(context, "file:///sdcard/Movies"));
     }
