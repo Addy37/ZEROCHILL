@@ -235,6 +235,8 @@ public final class AcceleratedDownloadService extends Service {
             // SAF documents do not support MediaStore's pending visibility. Create them
             // only after all media bytes are staged and ready to copy.
             if (!custom) {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)
+                    throw new IllegalStateException("Default MediaStore destination requires Android 10");
                 destination = createDestination(fileName, mime);
                 if (destination == null) throw new IllegalStateException("No Downloads destination");
             }
