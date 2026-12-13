@@ -99,9 +99,18 @@ final class DownloadDestination {
         }
     }
 
-    static boolean delete(Context context, Uri uri) {
+    static boolean deleteIfPresent(Context context, String tree, Uri uri) {
         try {
-            return DocumentsContract.deleteDocument(context.getContentResolver(), uri);
+            if (DocumentsContract.deleteDocument(context.getContentResolver(), uri)) return true;
+        } catch (Exception unavailable) { }
+        // A concurrent cancellation may already have deleted the file. Only treat
+        // a missing document as removed if the original parent is still accessible.
+        try {
+            writableParent(context, tree);
+            try (Cursor cursor = context.getContentResolver().query(uri,
+                    new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID}, null, null, null)) {
+                return cursor != null && !cursor.moveToFirst();
+            }
         } catch (Exception unavailable) {
             return false;
         }
