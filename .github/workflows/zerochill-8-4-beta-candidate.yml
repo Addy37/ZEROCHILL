@@ -1,4 +1,4 @@
-name: ZEROCHILL 8.4.0 Beta 2 candidate
+name: ZEROCHILL 8.4.0 Beta 3 candidate
 
 on:
   pull_request:
@@ -23,12 +23,12 @@ jobs:
     if: >-
       github.repository == 'Addy37/ZEROCHILL' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.head_ref == 'fix/zerochill-8.4-gallery-failure'
+      github.head_ref == 'fix/zerochill-8.4-profile-availability'
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
-      APP_VERSION_NAME: '8.4.0-beta.2'
-      APP_VERSION_CODE: '8039002'
+      APP_VERSION_NAME: '8.4.0-beta.3'
+      APP_VERSION_CODE: '8039003'
       PREVIOUS_VERSION: '8.0.0'
       PREVIOUS_CODE: '8000000'
       BETA_1_CODE: '8039001'
