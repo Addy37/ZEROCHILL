@@ -167,7 +167,7 @@ jobs:
           (cd "$baseline" && sha256sum -c SHA256SUMS.txt)
           mapfile -t apks < <(find "$baseline" -maxdepth 1 -type f -name '*.apk')
           test "${#apks[@]}" -eq 1
-          printf '%s  %s\n' '659f0df945c273a679177c8ec5ee9a4847330f45ed82bc0770f14902f7d7fb4d' "${apks[0]}" | sha256sum -c -
+          printf '%s  %s\n' 'e112ecf462cdff86538f79687d2d6317e166e361b9657c7ee697902e87cea022' "${apks[0]}" | sha256sum -c -
           printf 'BETA_4_APK=%s\n' "${apks[0]}" >> "$GITHUB_ENV"
       - name: Enable Android emulator acceleration
         if: matrix.variant == 'Release'
