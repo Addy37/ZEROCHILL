@@ -550,12 +550,20 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
             }
         });
 
-        downloadProgressStrip = new DownloadProgressStrip(this, overlayRoot, bottomNavigation,
+        downloadProgressStrip = new DownloadProgressStrip(this, bottomNavigation,
                 () -> !shitTokStripPinched && searchPanel == null
                         && (miniPlayer == null || !miniPlayer.isVisible()));
         miniPlayer = new NativeMiniPlayer(this, overlayRoot, this);
         setContentView(overlayRoot);
         headerSearchControl.setContentDescription("Global Search");
+    }
+
+    boolean canPresentDownloadDock() {
+        return downloadProgressStrip != null && downloadProgressStrip.canPresent();
+    }
+
+    boolean isPresentingDownloadDock() {
+        return downloadProgressStrip != null && downloadProgressStrip.isPresenting();
     }
 
     private ShitTokSourceControl shitTokSourceSelector;
