@@ -57,6 +57,41 @@ public class SmartCacheDiagnosticsTest {
         assertNull(SmartCacheFeedback.diagnostic(token));
     }
 
+    @Test public void missingPageEvidenceSurvivesCheckpointAndRejectsAmbiguousFailures() throws Exception {
+        JSONObject cursor = new JSONObject().put("indexIncomplete", true)
+                .put("missingProfileAt", 123456L).put("models", new org.json.JSONArray().put("fixture"));
+        String saved = new JSONObject(cursor.toString()).toString();
+        FapelloSourceException missing = BunkrCreatorGalleryRepository.missingProfileFailure(saved);
+        assertNotNull(missing);
+        assertEquals(FapelloSourceException.Reason.NOT_FOUND, missing.reason);
+        assertEquals(404, missing.statusCode);
+        assertEquals(123456L, BunkrCreatorGalleryRepository.missingProfileTime(saved));
+        assertTrue(BunkrCreatorGalleryRepository.cursorIncomplete(saved));
+        assertTrue(BunkrCreatorGalleryRepository.onlyPermanentFailure(saved));
+        assertFalse(BunkrCreatorGalleryRepository.onlyPermanentFailure(
+                cursor.put("otherFailure", true).toString()));
+        assertFalse(BunkrCreatorGalleryRepository.onlyPermanentFailure(
+                cursor.put("otherFailure", false).put("sourceUnavailable", true).toString()));
+        assertFalse(BunkrCreatorGalleryRepository.onlyPermanentFailure(
+                cursor.put("sourceUnavailable", false).put("coverageLimited", true).toString()));
+        assertFalse(BunkrCreatorGalleryRepository.onlyPermanentFailure(
+                cursor.put("coverageLimited", false).put("models", new org.json.JSONArray().put("a").put("b")).toString()));
+        assertNull(BunkrCreatorGalleryRepository.missingProfileFailure("{\"indexIncomplete\":true}"));
+        assertNull(BunkrCreatorGalleryRepository.missingProfileFailure("invalid"));
+    }
+
+    @Test public void confirmedOlderHttpEvidenceSupersedesGenericFallback() throws Exception {
+        JSONObject job = new JSONObject().put("status", "Partial").put("detail", "Source pagination incomplete");
+        SmartCacheDiagnostics.checkpoint(job, null);
+        SmartCacheDiagnostics.checkpoint(job, new Failure(Provider.FAPELLO, Stage.PAGE,
+                Reason.NOT_FOUND, 404, 123456L));
+        Failure persisted = SmartCacheDiagnostics.persisted(job);
+        assertEquals(404, persisted.http());
+        assertEquals(Reason.NOT_FOUND, persisted.reason());
+        assertEquals(123456L, persisted.time());
+        assertTrue(SmartCacheDiagnostics.report(job).contains("HTTP: 404"));
+    }
+
     @Test public void unsupportedAndStorageFailuresHaveSpecificStages() throws Exception {
         JSONObject job = new JSONObject().put("status","Partial").put("unsupported",true);
         SmartCacheDiagnostics.checkpoint(job, null);
