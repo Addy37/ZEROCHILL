@@ -31,6 +31,7 @@ final class ZeroChillBottomNavigationView extends BottomNavigationView {
     private ValueAnimator downloadAnimator;
     private int downloadHeight;
     private int downloadTarget;
+    private int downloadFullHeight;
     private String downloadLabel;
     private int downloadPercent = -1;
     private boolean downloadComplete;
@@ -152,6 +153,7 @@ final class ZeroChillBottomNavigationView extends BottomNavigationView {
         }
         int target = label == null ? 0 : dp(Math.max(44f,
                 36f * getResources().getConfiguration().fontScale + 12f));
+        if (target > 0) downloadFullHeight = target;
         if (downloadTarget != target || (!animated && downloadHeight != target)) {
             downloadTarget = target;
             if (downloadAnimator != null) {
@@ -201,10 +203,10 @@ final class ZeroChillBottomNavigationView extends BottomNavigationView {
     private void updateDownloadBridge() {
         if (bridge != null) bridge.updateDownload(downloadLabel, downloadPercent,
                 downloadComplete, downloadCancellable, downloadCancelEnabled,
-                downloadCancelAction, downloadHeight, Math.max(downloadHeight, downloadTarget));
+                downloadCancelAction, downloadHeight, Math.max(downloadHeight, downloadFullHeight));
     }
 
-    int downloadHeightForTest() { return downloadHeight; }
+    int downloadExtensionHeight() { return downloadHeight; }
     String downloadLabelForTest() { return downloadLabel; }
 
     void reapplyCurrentGeometry() {
