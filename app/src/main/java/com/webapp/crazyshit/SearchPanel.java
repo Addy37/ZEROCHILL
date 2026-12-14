@@ -160,7 +160,20 @@ final class SearchPanel {
     private long searchFirstResultMs = -1L;
     private long searchCompletedMs = -1L;
 
+    private final CreatorProfileAvailability.Watch availabilityWatch =
+            new CreatorProfileAvailability.Watch(this::refreshAvailability);
+
+    private void refreshAvailability() {
+        if (destroyed || scope != Scope.ONLYFAP || creatorSnapshot == OnlyFapResultSnapshot.EMPTY) return;
+        OnlyFapResultSnapshot updated = creatorSnapshot.refresh(CreatorProfileAvailability.snapshot(activity));
+        if (updated != creatorSnapshot) {
+            publishCreators(updated);
+            showCreatorSearchStatus();
+        }
+    }
+
     void create(Bundle state) {
+        availabilityWatch.start(activity);
         scope = initialScope(state);
         onlyFapSource = SearchProviderControls.savedSource(activity);
         onlyFapCategory = SearchProviderControls.savedCategory(activity);
@@ -1007,7 +1020,7 @@ final class SearchPanel {
     }
 
     private void publishCreators(OnlyFapResultSnapshot snapshot) {
-        creatorSnapshot = snapshot;
+        creatorSnapshot = snapshot.refresh(CreatorProfileAvailability.snapshot(activity));
         List<NativeContentItem> visible = visibleCreators();
         if (!visible.isEmpty() && !firstResultsRecorded && searchStarted > 0L) {
             firstResultsRecorded = true;
@@ -1016,7 +1029,7 @@ final class SearchPanel {
         }
         if (scope == Scope.ONLYFAP && onlyFapAdapter != null) {
             boolean firstBatch = onlyFapAdapter.getItemCount() == 0 && !visible.isEmpty();
-            onlyFapAdapter.replace(visible, snapshot.availabilityLabels());
+            onlyFapAdapter.replace(visible, creatorSnapshot.availabilityLabels());
             refreshPublishedResults(firstBatch);
         }
         updateResultSize();
@@ -1971,6 +1984,7 @@ final class SearchPanel {
 
     void close() {
         destroyed = true;
+        availabilityWatch.stop();
         if (morphAnimator != null) { morphAnimator.removeAllListeners(); morphAnimator.cancel(); }
         if (resultsAnimator != null) { resultsAnimator.removeAllListeners(); resultsAnimator.cancel(); }
         generation++;

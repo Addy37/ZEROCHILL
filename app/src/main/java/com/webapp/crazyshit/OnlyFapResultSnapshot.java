@@ -12,15 +12,20 @@ final class OnlyFapResultSnapshot {
 
     private final java.util.Map<String, String> availabilityLabels;
     private final List<NativeContentItem> mergeOrder;
+    private final java.util.Set<String> currentProfiles;
+    private final java.util.Map<String, CreatorProfileAvailability.Status> observations;
 
     static final OnlyFapResultSnapshot EMPTY = new OnlyFapResultSnapshot(Collections.emptyList());
 
     private OnlyFapResultSnapshot(List<NativeContentItem> merged) {
-        this(merged, java.util.Collections.emptyMap(), merged);
+        this(merged, java.util.Collections.emptyMap(), merged, Collections.emptySet(), Collections.emptyMap());
     }
 
     private OnlyFapResultSnapshot(List<NativeContentItem> merged, java.util.Map<String, String> labels,
-                                  List<NativeContentItem> mergeOrder) {
+                                  List<NativeContentItem> mergeOrder, java.util.Set<String> current,
+                                  java.util.Map<String, CreatorProfileAvailability.Status> observed) {
+        currentProfiles = current;
+        observations = observed;
         this.mergeOrder = Collections.unmodifiableList(new ArrayList<>(mergeOrder));
         availabilityLabels = java.util.Collections.unmodifiableMap(new java.util.HashMap<>(labels));
         for (OnlyFapSearchSource source : OnlyFapSearchSource.values())
@@ -32,6 +37,10 @@ final class OnlyFapResultSnapshot {
     }
 
     java.util.Map<String, String> availabilityLabels() { return availabilityLabels; }
+
+    OnlyFapResultSnapshot refresh(java.util.Map<String, CreatorProfileAvailability.Status> latest) {
+        return observations.equals(latest) ? this : annotate(latest, currentProfiles);
+    }
 
     // Stable sorting retains the existing relevance order within each evidence tier.
     OnlyFapResultSnapshot annotate(java.util.Map<String, CreatorProfileAvailability.Status> observed,
@@ -64,8 +73,9 @@ final class OnlyFapResultSnapshot {
             ranks.put(id, rank);
             labels.put(id, label);
         }
+        items.removeIf(item -> CreatorProfileAvailability.hidden(observed, item));
         items.sort(java.util.Comparator.comparingInt(item -> ranks.get(OnlyFapCreatorResults.key(item))));
-        return new OnlyFapResultSnapshot(items, labels, mergeOrder);
+        return new OnlyFapResultSnapshot(items, labels, mergeOrder, current, observed);
     }
 
     OnlyFapResultSnapshot append(List<NativeContentItem> next) {

@@ -250,8 +250,19 @@ final class CreatorAvatarFallback {
                 && saveFavoritePoster(app, model(hero.imageUrl, hero.referer), cover, deadline, true))
             return cover;
 
+        String sessionKey = GalleryIndexWorker.resolvedKey(app, CreatorGallerySpec.from(creator));
+        org.json.JSONObject cached = GalleryIndexWorker.record(app, sessionKey);
+        String recent = BunkrGallerySessionStore.recentCreatorId(app, sessionKey);
+        Set<String> sessions = new LinkedHashSet<>(Arrays.asList(recent, cached == null ? "" : cached.optString("session")));
+        Set<String> attempted = new HashSet<>();
+        for (String id : sessions) {
+            if (id == null || id.isEmpty() || SystemClock.elapsedRealtime() >= deadline) continue;
+            BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.restore(app, id);
+            if (snapshot != null && sessionKey.equals(snapshot.creatorQuery)
+                    && tryHomeGallery(app, profile, snapshot.items, cover, deadline, attempted, false)) return cover;
+        }
         // Records from other sources can share a display name. The provider profile must match.
-        if (online) {
+        if (online && SystemClock.elapsedRealtime() < deadline) {
             for (NativeContentItem alternative : CreatorCatalog.all(app)) {
                 String url = alternative.imageUrl.trim();
                 if (url.equals(creator.imageUrl.trim()) || !homePortraitUrl(url)
@@ -264,17 +275,6 @@ final class CreatorAvatarFallback {
             }
         }
 
-        String sessionKey = CreatorGallerySpec.from(creator).sessionKey;
-        org.json.JSONObject cached = GalleryIndexWorker.record(app, sessionKey);
-        String recent = BunkrGallerySessionStore.recentCreatorId(app, sessionKey);
-        Set<String> sessions = new LinkedHashSet<>(Arrays.asList(recent, cached == null ? "" : cached.optString("session")));
-        Set<String> attempted = new HashSet<>();
-        for (String id : sessions) {
-            if (id == null || id.isEmpty() || SystemClock.elapsedRealtime() >= deadline) continue;
-            BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.restore(app, id);
-            if (snapshot != null && sessionKey.equals(snapshot.creatorQuery)
-                    && tryHomeGallery(app, profile, snapshot.items, cover, deadline, attempted, false)) return cover;
-        }
         if (!online || SystemClock.elapsedRealtime() >= deadline) return null;
         String host = URI.create(creator.url).getHost();
         if (host == null || PreparedGalleryThumbnails.hostCoolingDown(host)) return null;
@@ -311,6 +311,18 @@ final class CreatorAvatarFallback {
                 if (local == null) local = BunkrMediaPreview.cached(app, item);
                 if (local != null && saveCover(app, local, cover, deadline, false)) return true;
                 eligible.add(item);
+            }
+        }
+        // The OnlyHaven grid may have cached the original instead of the preview.
+        // Probe the same Glide model locally, never download an original for a portrait.
+        if (!online) {
+            int probes = 0;
+            for (NativeContentItem item : eligible) {
+                if (probes >= MAX_ART || SystemClock.elapsedRealtime() >= deadline) break;
+                if (!GalleryBlackImage.eligible(item)) continue;
+                probes++;
+                if (saveFavoritePoster(app, BunkrGalleryAdapter.withHeaders(item.url,
+                        BunkrGalleryAdapter.imageReferer(item)), cover, deadline, true)) return true;
             }
         }
         for (NativeContentItem item : eligible) {

@@ -1011,6 +1011,11 @@ public final class CreatorsActivity extends Activity {
                 holder.itemView.setContentDescription((selected?"Deselect ":"Select ")+card.group.item.title);
             }
         }
+        void bindName(Holder holder, NativeContentItem item) {
+            boolean missing = CreatorProfileAvailability.confirmedMissing(CreatorsActivity.this, item.url);
+            holder.name.setText(missing ? "404 · " + item.title : item.title);
+        }
+
         void refreshBadges() {
             Map<String, Integer> counts = UpdateInboxStore.unreadCreatorContentCounts(CreatorsActivity.this);
             for (int i = 0; i < cards.size(); i++) {
@@ -1312,7 +1317,7 @@ public final class CreatorsActivity extends Activity {
             NativeContentItem item = group.item;
             holder.bound = group;
             holder.cacheIndicator.bind(card.gallery.sessionKey);
-            holder.name.setText(item.title);
+            bindName(holder, item);
             CreatorMergeUi.bind(
                     holder.mergeBadge,
                     group,
@@ -1384,6 +1389,7 @@ public final class CreatorsActivity extends Activity {
 
         @Override
         public void onBindViewHolder(Holder holder, int position, List<Object> payloads) {
+            if (payloads.contains("availability")) bindName(holder, cards.get(position).group.item);
             if (!payloads.isEmpty()){bindBadges(holder,cards.get(position));bindSelection(holder,cards.get(position));}
             else onBindViewHolder(holder, position);
         }
@@ -1474,7 +1480,13 @@ public final class CreatorsActivity extends Activity {
         }
     }
 
+    private final CreatorProfileAvailability.Watch availabilityWatch =
+            new CreatorProfileAvailability.Watch(() -> {
+                if (adapter != null) adapter.notifyItemRangeChanged(0, adapter.getItemCount(), "availability");
+            });
+
     @Override protected void onResume() {
+        availabilityWatch.start(this);
         super.onResume();
         stopped = false;
         UpdateInboxStore.registerChangeListener(this, inboxListener);
@@ -1483,6 +1495,7 @@ public final class CreatorsActivity extends Activity {
     }
     @Override protected void onStop() {
         stopped = true;
+        availabilityWatch.stop();
         dismissMenu();
         cancelArtwork();
         endIndexDrag(false);

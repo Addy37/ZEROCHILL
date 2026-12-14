@@ -56,6 +56,62 @@ final class CreatorProfileAvailability {
         } catch (RuntimeException unavailable) { return Collections.emptyMap(); }
     }
 
+    static boolean hidden(Map<String, Status> observations, NativeContentItem item) {
+        if (observations.isEmpty() || !FapelloRepository.isModelUrl(item.url)
+                || status(observations, item.url) != Status.MISSING) return false;
+        for (String url : item.creatorProfileUrls) {
+            if ((BunkrRepository.isAlbumUrl(url) || !SmartCacheIdentity.providerKey(url).isEmpty())
+                    && status(observations, url) != Status.MISSING) return false;
+        }
+        return true;
+    }
+
+    // Watch only local observations. Batch preference callbacks and wake at the next expiry.
+    static final class Watch implements SharedPreferences.OnSharedPreferenceChangeListener {
+        private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+        private final Runnable changed;
+        private SharedPreferences prefs;
+        private final Runnable refresh = this::refresh;
+
+        Watch(Runnable changed) { this.changed = changed; }
+
+        void start(Context context) {
+            prefs = preferences(context);
+            prefs.registerOnSharedPreferenceChangeListener(this);
+            scheduleExpiry();
+        }
+
+        void stop() {
+            if (prefs != null) prefs.unregisterOnSharedPreferenceChangeListener(this);
+            prefs = null;
+            main.removeCallbacks(refresh);
+        }
+
+        @Override public void onSharedPreferenceChanged(SharedPreferences source, String key) {
+            if (source != prefs) return;
+            main.removeCallbacks(refresh);
+            main.post(refresh);
+        }
+
+        private void refresh() {
+            if (prefs == null) return;
+            scheduleExpiry();
+            changed.run();
+        }
+
+        private void scheduleExpiry() {
+            main.removeCallbacks(refresh);
+            long now = System.currentTimeMillis();
+            long delay = Long.MAX_VALUE;
+            for (Object value : prefs.getAll().values()) {
+                Status state = status(value, now);
+                if (state != Status.MISSING) continue;
+                delay = Math.min(delay, MISSING_TTL - (now - Math.abs((Long) value)));
+            }
+            if (delay != Long.MAX_VALUE) main.postDelayed(refresh, delay);
+        }
+    }
+
     static boolean confirmedMissing(Context context, String url) {
         if (context == null || !FapelloRepository.isModelUrl(url)) return false;
         String key = key(url);

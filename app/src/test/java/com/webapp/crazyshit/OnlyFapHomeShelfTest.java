@@ -59,6 +59,31 @@ public class OnlyFapHomeShelfTest {
         return result;
     }
 
+    @Test public void cachedAndPartialRowsFilterOnlyConfirmedProfilesAndKeepSavedData() throws Exception {
+        try (Fixture f = new Fixture(false)) {
+            Activity app = f.host.get();
+            List<NativeContentItem> rows = creators(10, 2);
+            NativeContentItem missing = rows.get(0);
+            CreatorCatalog.remember(app, rows);
+            assertTrue(CreatorFavoriteStore.toggle(app, missing));
+            String key = CreatorGallerySpec.from(missing).sessionKey;
+            String task = new org.json.JSONObject().put("key", key).put("profile", missing.url)
+                    .put("items", 12).toString();
+            GalleryIndexWorker.preferences(app).edit().putString(key, task).apply();
+            CreatorProfileAvailability.record(app, missing.url, CreatorProfileAvailability.Status.MISSING);
+            f.hub.applyDiscovery(new OnlyFapDiscovery.Rows(rows, rows, rows, rows));
+            f.hub.setPopular(new ArrayList<>(rows));
+            for (String shelf : List.of("newShelf", "hotShelf", "popularShelf", "trendingShelf"))
+                assertEquals(1, f.rail(shelf).getAdapter().getItemCount());
+            assertTrue(CreatorFavoriteStore.contains(app, missing));
+            assertEquals(task, GalleryIndexWorker.preferences(app).getString(key, ""));
+            assertTrue(CreatorCatalog.all(app).stream().anyMatch(item -> item.url.equals(missing.url)));
+            CreatorProfileAvailability.record(app, missing.url, CreatorProfileAvailability.Status.LOADED);
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertEquals(2, f.rail("popularShelf").getAdapter().getItemCount());
+        }
+    }
+
     @Test public void metadataAppendAndFavoritePayloadKeepBoundArtworkAndHorizontalAnchor() {
         try (Fixture f = new Fixture()) {
             List<NativeContentItem> base = creators(0, 30);

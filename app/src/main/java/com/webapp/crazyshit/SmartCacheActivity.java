@@ -245,7 +245,13 @@ public final class SmartCacheActivity extends Activity {
         return intro;
     }
 
-    @Override protected void onResume() { super.onResume(); updateBatteryStatus(); SmartCacheBatch.resumePending(this); SmartCacheAutomation.kick(this); GalleryIndexScheduler.kick(this); ui.removeCallbacks(tick); ui.post(tick); handleStopIntent(); }
+    private final CreatorProfileAvailability.Watch availabilityWatch =
+            new CreatorProfileAvailability.Watch(() -> {
+                last = "";
+                refresh();
+            });
+
+    @Override protected void onResume() { super.onResume(); availabilityWatch.start(this); last = ""; updateBatteryStatus(); SmartCacheBatch.resumePending(this); SmartCacheAutomation.kick(this); GalleryIndexScheduler.kick(this); ui.removeCallbacks(tick); ui.post(tick); handleStopIntent(); }
     @Override protected void onNewIntent(android.content.Intent intent) {
         super.onNewIntent(intent);setIntent(intent);handleStopIntent();
     }
@@ -278,7 +284,7 @@ public final class SmartCacheActivity extends Activity {
         });
         showSheet(sheet,panel);
     }
-    @Override protected void onPause() { ui.removeCallbacks(tick); super.onPause(); }
+    @Override protected void onPause() { availabilityWatch.stop(); ui.removeCallbacks(tick); super.onPause(); }
     @Override protected void onDestroy() { io.shutdownNow(); super.onDestroy(); }
 
     private void showSettings() {
@@ -776,6 +782,7 @@ public final class SmartCacheActivity extends Activity {
             for(int x=0;x<Math.min(showActive,active.size());x++){
                 JSONObject task=active.get(x);String key=task.optString("key");shown.add(key);
                 View view=activeViews.get(key);if(view==null){view=activeTile(task,true);activeViews.put(key,view);}
+                bindAvailability(view, task);
                 desired.add(view);
             }
             if(active.size()>showActive)desired.add(moreView("activeMore","Show more ("+(active.size()-showActive)+")",()->{showActive+=12;last="";refresh();}));
@@ -807,6 +814,7 @@ public final class SmartCacheActivity extends Activity {
                             LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,-2,1);params.setMargins(dp(3),dp(3),dp(3),dp(5));tile.setLayoutParams(params);
                             readyViews.put(key,tile);
                         }
+                        bindAvailability(tile, task);
                         TextView state=tile.findViewWithTag("readyState");
                         if(state!=null)setTextIfChanged(state,readyLabel(task));
                         tiles.add(tile);
@@ -844,12 +852,19 @@ public final class SmartCacheActivity extends Activity {
             for(JSONObject task:other){
                 String key=task.optString("key");shown.add(key);View view=issueViews.get(key);
                 if(view==null){view=activeTile(task,false);issueViews.put(key,view);}
+                bindAvailability(view, task);
                 TextView state=view.findViewWithTag("issueState");if(state!=null)setTextIfChanged(state,GalleryIndexWorker.displayStatus(this,task));
                 desired.add(view);
             }
         }
         reconcile(issueSection,desired);issueViews.keySet().retainAll(shown);
     }
+    private void bindAvailability(View tile, JSONObject task) {
+        TextView title = tile.findViewWithTag("galleryTitle");
+        boolean missing = CreatorProfileAvailability.confirmedMissing(this, task.optString("profile"));
+        setTextIfChanged(title, (missing ? "404 · " : "") + task.optString("title", "Gallery"));
+    }
+
     private View activeTile(JSONObject task,boolean preparing) {
         LinearLayout tile=vertical();
         tile.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));
@@ -857,7 +872,7 @@ public final class SmartCacheActivity extends Activity {
         LinearLayout row=horizontal();row.setGravity(Gravity.CENTER_VERTICAL);
         row.addView(avatar(task,true),new LinearLayout.LayoutParams(dp(48),dp(48)));
         LinearLayout copy=vertical();copy.setPadding(dp(12),0,dp(4),dp(7));
-        TextView name=text(task.optString("title","Gallery"),16,ink,true);name.setMaxLines(2);copy.addView(name);
+        TextView name=text(task.optString("title","Gallery"),16,ink,true);name.setTag("galleryTitle");name.setMaxLines(2);copy.addView(name);
         if(preparing){
             SmartCacheIndicator indicator=new SmartCacheIndicator(this);
             indicator.setDashboardStable();indicator.showFeedback();
@@ -880,6 +895,7 @@ public final class SmartCacheActivity extends Activity {
         LinearLayout tile=vertical();
         tile.addView(avatar(task,false),new LinearLayout.LayoutParams(-1,dp(92)));
         TextView name=text(task.optString("title","Gallery"),13,ink,true);
+        name.setTag("galleryTitle");
         name.setMinLines(2);name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         TextView state=text(readyLabel(task),11,accent,true);state.setTag("readyState");state.setMinLines(2);state.setMaxLines(2);
         tile.addView(name,new LinearLayout.LayoutParams(-1,-2));

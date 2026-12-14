@@ -155,8 +155,7 @@ final class OnlyFapHubView extends FrameLayout {
         else if (index == 1) { newItems = result; shelf = newShelf; }
         else if (index == 2) { hotItems = result; shelf = hotShelf; }
         else { popularItems = result; shelf = popularShelf; }
-        shelf.adapter.replace(result);
-        scroll.setSectionVisibility(shelf.container, result.isEmpty() ? View.GONE : View.VISIBLE);
+        presentShelf(shelf, result);
         // A same-mode background refresh may overlap the previous page boundaries.
         Set<String> visible = new HashSet<>();
         trendingItems = uniquePreferenceShelf(trendingItems, trendingShelf, visible);
@@ -188,8 +187,7 @@ final class OnlyFapHubView extends FrameLayout {
         for (NativeContentItem item : items)
             if (visible.add(OnlyFapCategoryLoader.identity(item))) unique.add(item);
         if (unique.size() != items.size()) {
-            shelf.adapter.replace(unique);
-            scroll.setSectionVisibility(shelf.container, unique.isEmpty() ? View.GONE : View.VISIBLE);
+            presentShelf(shelf, unique);
         }
         return unique;
     }
@@ -688,6 +686,7 @@ final class OnlyFapHubView extends FrameLayout {
             prefs.registerOnSharedPreferenceChangeListener(favoriteInvalidation);
         }
         refreshFavorites();
+        availabilityWatch.start(context);
         coldSnapshot = ColdTabSnapshot.install(this, scroll, heroImage, "onlyfap",
                 () -> shelvesFinished && (heroItem != null || startupHero != null),
                 this::isUsableContentReady);
@@ -769,6 +768,8 @@ final class OnlyFapHubView extends FrameLayout {
         shelvesFinished = false;
         scroll.clearShelfAnchors();
         stopShelfArtwork();
+        for (CreatorShelf shelf : new CreatorShelf[]{newShelf, hotShelf, popularShelf, trendingShelf})
+            shelf.presented = null;
         trendingShelf.adapter.replace(Collections.emptyList());
         newShelf.adapter.replace(Collections.emptyList());
         hotShelf.adapter.replace(Collections.emptyList());
@@ -824,24 +825,47 @@ final class OnlyFapHubView extends FrameLayout {
         return itemCount() == 0 ? null : new OnlyFapDiscovery.Rows(newItems, hotItems, popularItems, trendingItems);
     }
 
+    private final CreatorProfileAvailability.Watch availabilityWatch =
+            new CreatorProfileAvailability.Watch(this::refreshAvailability);
+
+    private void refreshAvailability() {
+        if (closed) return;
+        presentShelf(newShelf, newItems);
+        presentShelf(hotShelf, hotItems);
+        presentShelf(popularShelf, popularItems);
+        presentShelf(trendingShelf, trendingItems);
+        for (int i = 0; i < favoritesRail.getChildCount(); i++) {
+            View view = favoritesRail.getChildAt(i);
+            ((FavoriteCard) view.getTag()).updateStatus(view);
+        }
+    }
+
+    private void presentShelf(CreatorShelf shelf, List<NativeContentItem> source) {
+        Map<String, CreatorProfileAvailability.Status> observed = CreatorProfileAvailability.snapshot(getContext());
+        List<NativeContentItem> visible = new ArrayList<>(source);
+        if (observed.containsValue(CreatorProfileAvailability.Status.MISSING))
+            visible.removeIf(item -> CreatorProfileAvailability.hidden(observed, item));
+        if (visible.equals(shelf.presented)) return;
+        shelf.presented = visible;
+        shelf.adapter.replace(visible);
+        scroll.setSectionVisibility(shelf.container, visible.isEmpty() ? GONE : VISIBLE);
+    }
+
     void applyDiscovery(OnlyFapDiscovery.Rows rows) {
         if (discoveryPreference != ContentPreference.ALL) return;
         allocatedDiscovery = true;
         if (!newItems.equals(rows.recent)) setNewCreators(rows.recent);
         if (!hotItems.equals(rows.hot)) {
             hotItems = rows.hot;
-            hotShelf.adapter.replace(hotItems);
-            scroll.setSectionVisibility(hotShelf.container, hotItems.isEmpty() ? GONE : VISIBLE);
+            presentShelf(hotShelf, hotItems);
         }
         if (!popularItems.equals(rows.popular)) {
             popularItems = rows.popular;
-            popularShelf.adapter.replace(popularItems);
-            scroll.setSectionVisibility(popularShelf.container, popularItems.isEmpty() ? GONE : VISIBLE);
+            presentShelf(popularShelf, popularItems);
         }
         if (!trendingItems.equals(rows.discover)) {
             trendingItems = discoverCandidates = rows.discover;
-            trendingShelf.adapter.replace(trendingItems);
-            scroll.setSectionVisibility(trendingShelf.container, trendingItems.isEmpty() ? GONE : VISIBLE);
+            presentShelf(trendingShelf, trendingItems);
         }
         if (itemCount() > 0 && publishedPreference != discoveryPreference) {
             publishedPreference = discoveryPreference;
@@ -865,8 +889,7 @@ final class OnlyFapHubView extends FrameLayout {
     void setNewCreators(List<NativeContentItem> items) {
         if ((items == null || items.isEmpty()) && !newItems.isEmpty()) return;
         newItems = safe(items);
-        newShelf.adapter.replace(newItems);
-        scroll.setSectionVisibility(newShelf.container, newItems.isEmpty() ? View.GONE : View.VISIBLE);
+        presentShelf(newShelf, newItems);
         if (active && heroItem == null && pendingHero == null && startupHero == null) {
             for (NativeContentItem creator : newItems) {
                 loadStartupThumbnail(creator);
@@ -879,16 +902,14 @@ final class OnlyFapHubView extends FrameLayout {
     void setHot(List<NativeContentItem> items) {
         if ((items == null || items.isEmpty()) && !hotItems.isEmpty()) return;
         hotItems = safe(items);
-        hotShelf.adapter.replace(hotItems);
-        scroll.setSectionVisibility(hotShelf.container, hotItems.isEmpty() ? View.GONE : View.VISIBLE);
+        presentShelf(hotShelf, hotItems);
         refreshFavorites();
     }
 
     void setPopular(List<NativeContentItem> items) {
         if ((items == null || items.isEmpty()) && !popularItems.isEmpty()) return;
         popularItems = safe(items);
-        popularShelf.adapter.replace(popularItems);
-        scroll.setSectionVisibility(popularShelf.container, popularItems.isEmpty() ? View.GONE : View.VISIBLE);
+        presentShelf(popularShelf, popularItems);
         refreshFavorites();
     }
 
@@ -899,10 +920,7 @@ final class OnlyFapHubView extends FrameLayout {
                 hotItems,
                 popularItems
         );
-        trendingShelf.adapter.replace(trendingItems);
-        scroll.setSectionVisibility(trendingShelf.container,
-                trendingItems.isEmpty() ? View.GONE : View.VISIBLE
-        );
+        presentShelf(trendingShelf, trendingItems);
     }
 
     void refreshFavorites() {
@@ -924,6 +942,10 @@ final class OnlyFapHubView extends FrameLayout {
                 inputs.add(pawchive ? ContentPreference.PAWCHIVE.value : ContentPreference.ALL.value);
                 if (!inputs.equals(favoriteInputs)) {
                     favoriteInputs = inputs;
+                    if (portraitRecovery != null) {
+                        portraitRecovery.refreshLocal();
+                        requestShelfArtwork();
+                    }
                     favorites.removeIf(group -> PawchiveRepository.isProfile(group.item.url) != pawchive);
                     updateFavoriteCards(favorites, avatars);
                     updatePortraitOverrides(avatars);
@@ -1319,8 +1341,8 @@ final class OnlyFapHubView extends FrameLayout {
 
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
-        if (!focused || !active || closed || portraitRecovery == null) return;
-        portraitRecovery.refreshLocal();
+        if (!focused || !active || closed) return;
+        if (portraitRecovery != null) portraitRecovery.refreshLocal();
         requestShelfArtwork();
     }
 
@@ -1336,6 +1358,7 @@ final class OnlyFapHubView extends FrameLayout {
         onOpenCancelled();
         if (profileAvatar != null) profileAvatar.close();
         closed = true;
+        availabilityWatch.stop();
         stopShelfArtwork();
         artworkRequestId++;
         pendingHero = null;
@@ -1482,15 +1505,21 @@ final class OnlyFapHubView extends FrameLayout {
             this.portrait = new PortraitBinding(image, true);
         }
 
+        void updateStatus(View view) {
+            String title = group.item.title;
+            boolean missing = CreatorProfileAvailability.confirmedMissing(getContext(), group.item.url);
+            name.setText(missing ? "404 · " + title : title);
+            view.setContentDescription("Open " + title + " gallery" + (missing ? ", primary profile unavailable (404)" : ""));
+        }
+
         void bind(View view, CreatorCatalog.FavoriteGroup next, List<CreatorAvatarOverrideStore.Override> avatars) {
             if (group == null || !group.item.title.equals(next.item.title)) {
-                view.setContentDescription("Open " + next.item.title + " gallery");
                 initials.setText(initials(next.item.title));
-                name.setText(next.item.title);
             }
             boolean badgeChanged = group == null || group.manual != next.manual
                     || group.members.size() != next.members.size();
             group = next;
+            updateStatus(view);
             if (badgeChanged) CreatorMergeUi.bind(mergeBadge, group, () -> CreatorMergeUi.showMembers(getContext(), group));
             CreatorAvatarOverrideStore.Override crop = group.customAvatar
                     ? CreatorAvatarOverrideStore.find(avatars, group.relationshipKeys) : null;
@@ -2889,7 +2918,10 @@ final class OnlyFapHubView extends FrameLayout {
             if (custom != null) key += "\n" + custom.imageUrl + "\n" + custom.referer + "\n"
                     + custom.focusX + ":" + custom.focusY + ":" + custom.zoom;
             creator = item;
-            if (key.equals(signature)) return;
+            if (key.equals(signature)) {
+                if (needsRecovery()) requestShelfArtwork();
+                return;
+            }
             reset();
             signature = key;
             profile = CreatorAvatarFallback.homeProfile(item);
@@ -3143,6 +3175,7 @@ final class OnlyFapHubView extends FrameLayout {
     private static final class CreatorShelf {
         final LinearLayout container;
         final RecyclerView rail;
+        List<NativeContentItem> presented;
         final CreatorPortraitAdapter adapter;
 
         CreatorShelf(

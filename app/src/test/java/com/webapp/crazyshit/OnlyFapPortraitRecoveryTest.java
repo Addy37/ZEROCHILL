@@ -195,8 +195,13 @@ public class OnlyFapPortraitRecoveryTest {
         try (FileOutputStream bytes = new FileOutputStream(thumbnail)) {
             assertTrue(tile.compress(Bitmap.CompressFormat.JPEG, 90, bytes));
         }
-        String key = CreatorGallerySpec.from(FIRST).sessionKey;
+        String key = "previous-exact-profile-session";
+        JSONObject task = new JSONObject().put("key", key).put("profile", FIRST.url);
+        String sessionKey = CreatorGallerySpec.from(FIRST).sessionKey;
+        assertNotEquals(sessionKey, key);
         String session = BunkrGallerySessionStore.createCreator(FIRST.title, FIRST.url, key);
+        task.put("session", session);
+        GalleryIndexWorker.preferences(app).edit().putString(key, task.toString()).apply();
         // Misses in Glide must not consume the three remote attempts before a prepared tile.
         List<NativeContentItem> gallery = new ArrayList<>();
         for (int i = 2; i <= 4; i++) {
@@ -214,6 +219,9 @@ public class OnlyFapPortraitRecoveryTest {
         assertTrue(thumbnail.delete());
         assertEquals(cover, resolve(app, FIRST));
         assertNull(resolve(app, SECOND));
+        JSONObject retained = GalleryIndexWorker.record(app, key);
+        assertEquals(session, retained.getString("session"));
+        assertEquals(FIRST.url, retained.getString("profile"));
     }
 
     private static File resolve(Application app, NativeContentItem item) {

@@ -40,10 +40,15 @@ public class OnlyFapResultSnapshotTest {
                 .annotate(Collections.singletonMap(staleKey, CreatorProfileAvailability.Status.MISSING),
                         Collections.singleton(liveKey));
         List<NativeContentItem> results = snapshot.results(OnlyFapSearchSource.ALL);
-        assertEquals(3, results.size());
+        assertEquals(2, results.size());
         assertEquals(live.url, results.get(0).url);
         assertEquals(saved.url, results.get(1).url);
-        assertEquals(stale.url, results.get(2).url);
+        assertFalse(results.contains(stale));
+        assertTrue(snapshot.refresh(Collections.emptyMap()).results(OnlyFapSearchSource.ALL).contains(stale));
+        NativeContentItem linked = stale.withCreatorIdentity(Collections.emptyList(),
+                Arrays.asList(stale.url, "https://cum.st/creators/patreon/123"));
+        assertFalse(CreatorProfileAvailability.hidden(
+                Collections.singletonMap(staleKey, CreatorProfileAvailability.Status.MISSING), linked));
         assertTrue(snapshot.availabilityLabels().get(OnlyFapCreatorResults.key(stale)).contains("404"));
         assertEquals(results, snapshot.results(OnlyFapSearchSource.FAPELLO));
         assertEquals(3, snapshot.append(Collections.singletonList(live)).results(OnlyFapSearchSource.ALL).size());
