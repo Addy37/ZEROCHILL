@@ -24,7 +24,11 @@ final class LiveDock {
     private long transferToken;
     private final Runnable expire = this::dismiss;
     private final Runnable collapseCache = () -> { cacheOpen = false; render(); };
-    private final Runnable yieldTransfer = () -> { transferOpen = false; render(); };
+    private final Runnable yieldTransfer = () -> {
+        if (player != null && transfer != null) ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.DOCK, ZeroChillDiagnostics.Event.TRANSFER_YIELDED);
+        transferOpen = false;
+        render();
+    };
 
     LiveDock(Activity host, ZeroChillBottomNavigationView nav, DownloadProgressStrip transfers, Runnable idle) {
         this.host = host;
@@ -110,7 +114,10 @@ final class LiveDock {
 
     private boolean offer(Kind next, String title, String label, Runnable action) {
         if (next != Kind.UNDO && (player != null || transfer != null || cacheOpen
-                || kind == Kind.UNDO || (next == Kind.UPDATE && notice != null))) return false;
+                || kind == Kind.UNDO || (next == Kind.UPDATE && notice != null))) {
+            ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.DOCK, ZeroChillDiagnostics.Event.NOTICE_SUPPRESSED);
+            return false;
+        }
         kind = next;
         notice = new DockItem(title, -1, label, () -> {
             dismiss();

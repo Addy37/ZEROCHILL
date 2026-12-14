@@ -1358,6 +1358,7 @@ public final class BunkrGalleryActivity extends Activity {
 
             @Override
             public void onPlayerError(PlaybackException error) {
+                ZeroChillDiagnostics.playback(error);
                 if (player != startedPlayer || !recoveryResumed || returningToGallery
                         || !canApplyMediaResult(generation)) return;
                 PlaybackFailureHistory.record(PlaybackFailureHistory.Event.GALLERY_PLAYER_ERROR, item.url, mediaUrl, startedPlayer, error);

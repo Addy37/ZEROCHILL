@@ -115,6 +115,11 @@ public final class NativeMiniPlayer {
             if (start > 0L) current.seekTo(start);
             current.addListener(new Player.Listener() {
                 @Override
+                public void onPlayerError(androidx.media3.common.PlaybackException error) {
+                    if (player == current) ZeroChillDiagnostics.playback(error);
+                }
+
+                @Override
                 public void onPlaybackStateChanged(int playbackState) {
                     if (player != current) return;
                     if (playbackState == Player.STATE_READY) {

@@ -162,6 +162,8 @@ final class DownloadProgressStrip {
             visibleToken = 0;
             cancelToken = -1;
             int status = terminal.entry == null ? 0 : terminal.entry.status;
+            if (terminal.id >= 0 && status == DownloadManager.STATUS_FAILED)
+                ZeroChillDiagnostics.download(terminal.entry.reason);
             boolean completed = status == DownloadManager.STATUS_SUCCESSFUL;
             String label = completed ? "Downloaded" : status == DownloadManager.STATUS_FAILED
                     ? "Download failed · See Library" : status == DownloadManager.STATUS_PAUSED

@@ -61,6 +61,9 @@ public final class FeedbackNotificationWorker extends Worker {
         String title = item.type.replace('_', ' ');
         String copy = item.lastMessage == null || item.lastMessage.trim().isEmpty()
                 ? item.message : item.lastMessage;
+        if (!"developer".equals(item.lastSender)) {
+            copy = FeedbackDiagnostics.parseOriginal(item.type, item.section, item.message, copy).report;
+        }
         NotificationCompat.Builder builder = new NotificationCompat.Builder(
                 getApplicationContext(), AdminApplication.CHANNEL_ID)
                 .setSmallIcon(com.addy37.crazyshitadmin.R.drawable.ic_admin_notification)

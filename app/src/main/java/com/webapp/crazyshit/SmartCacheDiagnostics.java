@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
 /** Only closed vocabularies and numbers cross the persistence or clipboard boundary. */
 final class SmartCacheDiagnostics {
     static final String FIELD = "lastPreparationFailure";
-    enum Provider { BUNKR, FAPELLO, PAWCHIVE, ONLYHAVEN, WIKIFEET_X, LOCAL, UNKNOWN }
+    enum Provider { BUNKR, FAPELLO, PAWCHIVE, ONLYHAVEN, WIKIFEET_X, EROME, BADDIEHUB, XMEGADRIVE, CRAZYSHIT, KAOTIC, EFUKT, LOCAL, UNKNOWN }
     enum Stage { DISCOVERY, PAGE, THUMBNAIL, STORAGE, FOREGROUND, PREPARATION }
     enum Reason {
         RATE_LIMITED, HTTP_ERROR, SOURCE_BLOCKED, NOT_FOUND, PARSE_FAILED, INVALID_RESPONSE,
@@ -27,6 +27,12 @@ final class SmartCacheDiagnostics {
             String host = java.net.URI.create(url).getHost();
             if (host == null) return Provider.UNKNOWN;
             host = host.toLowerCase(Locale.ROOT);
+            if (host.contains("erome")) return Provider.EROME;
+            if (host.contains("baddiehub")) return Provider.BADDIEHUB;
+            if (host.contains("xmegadrive")) return Provider.XMEGADRIVE;
+            if (host.contains("crazyshit")) return Provider.CRAZYSHIT;
+            if (host.contains("kaotic")) return Provider.KAOTIC;
+            if (host.contains("efukt")) return Provider.EFUKT;
             if (host.contains("pawchive")) return Provider.PAWCHIVE;
             if (host.contains("bunkr")) return Provider.BUNKR;
             if (host.contains("fapello")) return Provider.FAPELLO;
@@ -157,6 +163,13 @@ final class SmartCacheDiagnostics {
     private static <E extends Enum<E>> E safe(JSONObject data, String key, E fallback) {
         try { return Enum.valueOf(fallback.getDeclaringClass(), data.optString(key)); }
         catch (IllegalArgumentException invalid) { return fallback; }
+    }
+
+    static Failure persisted(JSONObject task) {
+        JSONObject data = task.optJSONObject(FIELD);
+        if (data == null) return null;
+        return new Failure(safe(data, "provider", Provider.UNKNOWN), safe(data, "stage", Stage.PREPARATION),
+                safe(data, "reason", Reason.UNAVAILABLE), data.optInt("http"), data.optLong("time"));
     }
 
     static String summary(JSONObject task) {

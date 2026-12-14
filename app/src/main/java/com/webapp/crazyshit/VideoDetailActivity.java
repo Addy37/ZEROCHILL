@@ -1349,6 +1349,7 @@ public class VideoDetailActivity extends Activity {
 
             @Override
             public void onPlayerError(PlaybackException error) {
+                ZeroChillDiagnostics.playback(error);
                 if (player != next) return;
                 AnalyticsTracker.failure(VideoDetailActivity.this,"playback_failure",AnalyticsV2Policy.playbackCategory(error.errorCode));
                 if (showsOrigin && showsSavedOnExit) return;

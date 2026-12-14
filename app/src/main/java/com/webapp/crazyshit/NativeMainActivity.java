@@ -831,6 +831,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
             syncRetiredShitTokHeader();
             return;
         }
+        if (renderedPrimaryPage >= 0 && renderedPrimaryPage != position) ZeroChillDiagnostics.navigation();
         renderedPrimaryPage = position;
         // Library already presents the current account in its profile header.
         if (headerProfileAvatar != null) headerProfileAvatar.setProfileInContent(

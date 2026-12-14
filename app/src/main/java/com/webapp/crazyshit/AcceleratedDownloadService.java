@@ -312,7 +312,9 @@ public final class AcceleratedDownloadService extends Service {
                 VideoDownloadStore.updateCustom(this, id, DownloadManager.STATUS_PAUSED,
                         partialBytes(tempDirectory), total, remaining, 2);
             }
-        } catch (Exception ignored) {
+        } catch (Exception error) {
+            if (!PAUSES.contains(id)) ZeroChillDiagnostics.download(SmartCacheDiagnostics.classify(
+                    SmartCacheDiagnostics.Provider.UNKNOWN, SmartCacheDiagnostics.Stage.PREPARATION, error).http());
             String remaining = cleanupDestination(destination, destinationTree, retainedUri);
             VideoDownloadStore.updateCustom(this, id,
                     PAUSES.contains(id) ? DownloadManager.STATUS_PAUSED : DownloadManager.STATUS_FAILED,

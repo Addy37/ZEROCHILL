@@ -1,0 +1,62 @@
+package com.webapp.crazyshit;
+
+import android.app.Application;
+import com.webapp.crazyshit.ZeroChillDiagnostics.*;
+import com.webapp.crazyshit.SmartCacheDiagnostics.Provider;
+import java.io.*;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+import static org.junit.Assert.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(application = Application.class, sdk = 35)
+public class ZeroChillDiagnosticsTest {
+    private Entry entry(int index) {
+        return new Entry(1700000000000L + index, Area.PLAYBACK, Event.PLAYER_ERROR,
+                Provider.UNKNOWN, null, null, 403, index, 1);
+    }
+
+    @Test public void historyIsBoundedCoalescedAndSurvivesSerialization() throws Exception {
+        History history = new History();
+        for (int i = 0; i < 100; i++) history.add(entry(i));
+        history.add(entry(99));
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        history.write(new DataOutputStream(bytes));
+        History restored = History.read(new DataInputStream(new ByteArrayInputStream(bytes.toByteArray())));
+        assertEquals(64, restored.events.size());
+        assertEquals(2, restored.events.getFirst().count());
+        assertEquals(36, restored.events.getLast().value());
+        assertTrue(restored.events.getFirst().line().contains("HTTP 403"));
+    }
+
+    @Test public void fitsWholeSectionsWithinServerBudget() {
+        History history = new History();
+        history.add(entry(2001));
+        history.add(new Entry(1700000000001L,Area.NAVIGATION, Event.BLOCKED,
+                Provider.UNKNOWN,null,null,0,0,1));
+        for (int budget = 0; budget <= 350; budget++) {
+            String attachment = ZeroChillDiagnostics.render(history, 5, budget, true);
+            assertTrue(attachment.length() <= budget);
+            if (!attachment.isEmpty()) assertTrue(attachment.startsWith("\n\n[ZEROCHILL Diagnostics v1]\n[App]\n"));
+            if (attachment.contains("[Playback]")) assertTrue(attachment.contains("code=2001"));
+        }
+        String report = ZeroChillDiagnostics.render(history, 5, 2000, true);
+        assertEquals(report.indexOf("[Navigation]"), report.lastIndexOf("[Navigation]"));
+        assertTrue(report.contains("Tab transitions this session: 5"));
+    }
+
+    @Test public void providerAndClipboardReportsExcludeRawValuesAndClearImmediately() {
+        ZeroChillDiagnostics.initialize(org.robolectric.RuntimeEnvironment.getApplication());
+        ZeroChillDiagnostics.provider("https://bunkr.test/private?token=secret",
+                new IOException("HTTP 503 Cookie: secret private message john@example.org"));
+        String report = ZeroChillDiagnostics.report();
+        assertTrue(report.contains("BUNKR"));
+        assertTrue(report.contains("HTTP 503"));
+        for (String forbidden : new String[]{"private","secret","https","@","Cookie","token"})
+            assertFalse(report.contains(forbidden));
+        ZeroChillDiagnostics.clear();
+        assertFalse(ZeroChillDiagnostics.report().contains("[Providers]"));
+    }
+}

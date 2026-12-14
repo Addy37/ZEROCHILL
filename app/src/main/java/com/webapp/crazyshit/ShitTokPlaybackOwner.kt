@@ -452,6 +452,7 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
                             }
                         }
                         override fun onPlayerError(error: PlaybackException) {
+                            if (owns(url, player, generation)) ZeroChillDiagnostics.playback(error)
                             endSpeedBoost(player)
                             if (owns(url, player, generation)) scope.launch {
                                 if (owns(url, player, generation) && !recoverDecoder(player, error)

@@ -268,6 +268,7 @@ public class PlayerActivity extends Activity {
 
             @Override
             public void onPlayerError(PlaybackException error) {
+                ZeroChillDiagnostics.playback(error);
                 showPlaybackFailure();
             }
         });

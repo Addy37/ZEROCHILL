@@ -18,6 +18,7 @@ final class GalleryDiagnostics {
 
     static void imageFailure(String stage, NativeContentItem item, String requested,
             String referer, Object model, GlideException error) {
+        if (error != null) ZeroChillDiagnostics.provider(requested, error);
         if (!ShitTokPoolDiagnostics.isEnabled()) return;
         String actualReferer = referer;
         if (model instanceof GlideUrl) {

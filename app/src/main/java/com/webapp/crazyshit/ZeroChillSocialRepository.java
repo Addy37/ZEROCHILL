@@ -2177,11 +2177,13 @@ final class ZeroChillSocialRepository {
                 }
             }
             int status = connection.getResponseCode();
+            ZeroChillDiagnostics.backend(status);
             if(status>=400 && status!=409 && !path.contains("reaction")) AnalyticsTracker.backendFailure(status);
             InputStream stream = status >= 200 && status < 300
                     ? connection.getInputStream() : connection.getErrorStream();
             return new Response(status, read(stream));
         } catch(java.io.IOException error) {
+            ZeroChillDiagnostics.backend(0);
             if(!path.contains("reaction")) AnalyticsTracker.backendFailure(0);
             throw error;
         } finally {

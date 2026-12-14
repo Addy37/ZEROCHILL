@@ -54,6 +54,14 @@ final class PlaybackFailureHistory {
     private PlaybackFailureHistory() {}
 
     static void record(Event event, String page, String media, Player player, Throwable error) {
+        switch (event) {
+            case FEED_SWIPE_HANDOFF_REJECTED, FEED_RETURN_WATCH_TIMEOUT ->
+                    ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.NAVIGATION, ZeroChillDiagnostics.Event.HANDOFF_REJECTED);
+            case GALLERY_SESSION_MISMATCH -> ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.NAVIGATION, ZeroChillDiagnostics.Event.SESSION_MISMATCH);
+            case GALLERY_SELECTION_MISSING -> ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.NAVIGATION, ZeroChillDiagnostics.Event.MISSING_SELECTION);
+            case GRID_OPEN_BLOCKED -> ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.NAVIGATION, ZeroChillDiagnostics.Event.BLOCKED);
+            default -> { }
+        }
         if (!ShitTokPoolDiagnostics.isEnabled()) return;
         try {
             int state = player == null ? -1 : player.getPlaybackState();

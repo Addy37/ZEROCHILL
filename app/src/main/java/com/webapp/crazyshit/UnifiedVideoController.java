@@ -727,6 +727,7 @@ final class UnifiedVideoController {
 
             @Override
             public void onPlayerError(PlaybackException error) {
+                ZeroChillDiagnostics.playback(error);
                 if (!playbackRecovery.recover(activity, error, recovered -> {
                     releasePlayer();
                     mediaUrl = recovered.stream.mediaUrl;

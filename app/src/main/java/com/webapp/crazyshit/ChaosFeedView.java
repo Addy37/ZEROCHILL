@@ -7202,6 +7202,7 @@ public final class ChaosFeedView extends FrameLayout {
 
                 @Override
                 public void onPlayerError(PlaybackException error) {
+                ZeroChillDiagnostics.playback(error);
                     if (listenerGeneration != feedGeneration || !validUiCallback(createdPlayer, listenerUrl, listenerToken)) return;
                     postOwnerUi(createdPlayer, listenerUrl, listenerToken, () -> {
                         if (createdPlayer.getPlayerError() != error

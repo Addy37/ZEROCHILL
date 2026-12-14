@@ -825,6 +825,7 @@ final class ZeroChillAccountRepository {
             }
 
             int status = connection.getResponseCode();
+            ZeroChillDiagnostics.backend(status);
             InputStream stream = status >= 200 && status < 300
                     ? connection.getInputStream()
                     : connection.getErrorStream();

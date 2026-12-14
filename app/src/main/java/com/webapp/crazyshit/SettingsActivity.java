@@ -20,6 +20,7 @@ public class SettingsActivity extends ComponentActivity {
     public static final String EXTRA_CHECK_FOR_UPDATES = "check_for_updates";
     public static final String EXTRA_SECTION = "settings_section";
     private SettingsComposeScreen.Navigation navigation;
+    private static final int EXPORT_DIAGNOSTICS = 8652;
 
     private SharedPreferences prefs;
     private AppUpdater appUpdater;
@@ -272,6 +273,14 @@ public class SettingsActivity extends ComponentActivity {
         );
 
         system.group("Diagnostics");
+        addAction(system, "ZEROCHILL Diagnostics", "Review the last 64 local events. Bug reports let you preview or exclude this information.", "",
+                this::showDiagnostics);
+        addAction(system, "Copy diagnostics", "Copy the redacted report to the clipboard.", "",
+                () -> copyDiagnostics(ZeroChillDiagnostics.report()));
+        addAction(system, "Export diagnostics", "Save a text report to a location you choose.", "", this::exportDiagnostics);
+        addAction(system, "Clear diagnostic history", "Remove local events without changing downloads or Smart Cache jobs.", "",
+                () -> confirmDestructive("Clear diagnostic history?", "This clears the local report. Existing support conversations and job records stay.",
+                        () -> { ZeroChillDiagnostics.clear(); diagnosticsToast("Diagnostic history cleared."); }));
         sourceConfigStatusView = addAction(
                 system,
                 "Source configuration",
@@ -448,6 +457,48 @@ public class SettingsActivity extends ComponentActivity {
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Clear", (dialog, which) -> action.run())
                 .show();
+    }
+
+    private void diagnosticsToast(String message) {
+        if (!isFinishing() && !isDestroyed()) ZeroChillToast.makeText(this, message, ZeroChillToast.LENGTH_SHORT).show();
+    }
+
+    private void showDiagnostics() {
+        String report = ZeroChillDiagnostics.report();
+        TextView details = new TextView(this);
+        details.setText(report);
+        details.setTextColor(AppearanceTheme.primaryText(this));
+        details.setTextSize(13);
+        details.setTextIsSelectable(true);
+        details.setPadding(dp(20), dp(12), dp(20), dp(12));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(details);
+        new ZeroChillDialog.Builder(this).setTitle("ZEROCHILL Diagnostics").setView(scroll)
+                .setNeutralButton("Copy", (dialog, which) -> copyDiagnostics(report))
+                .setPositiveButton("Close", null).show();
+    }
+
+    private void copyDiagnostics(String report) {
+        try {
+            android.content.ClipData clip = android.content.ClipData.newPlainText("ZEROCHILL diagnostics", report);
+            android.os.PersistableBundle extras = new android.os.PersistableBundle();
+            extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
+            clip.getDescription().setExtras(extras);
+            getSystemService(android.content.ClipboardManager.class).setPrimaryClip(clip);
+            if (android.os.Build.VERSION.SDK_INT < 33) diagnosticsToast("Diagnostics copied.");
+        } catch (RuntimeException unavailable) {
+            diagnosticsToast("Could not copy diagnostics.");
+        }
+    }
+
+    private void exportDiagnostics() {
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain")
+                    .putExtra(Intent.EXTRA_TITLE, "ZEROCHILL-diagnostics.txt"), EXPORT_DIAGNOSTICS);
+        } catch (android.content.ActivityNotFoundException unavailable) {
+            diagnosticsToast("No file picker available.");
+        }
     }
 
     private void showPerformanceDetails() {
@@ -658,6 +709,23 @@ public class SettingsActivity extends ComponentActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == EXPORT_DIAGNOSTICS) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                android.net.Uri target = data.getData();
+                String report = ZeroChillDiagnostics.report();
+                new Thread(() -> {
+                    try (java.io.OutputStream out = getContentResolver().openOutputStream(target, "wt")) {
+                        if (out == null) throw new java.io.IOException();
+                        out.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    } catch (Exception error) {
+                        runOnUiThread(() -> diagnosticsToast("Could not export diagnostics."));
+                        return;
+                    }
+                    runOnUiThread(() -> diagnosticsToast("Diagnostics exported."));
+                }, "diagnostics-export").start();
+            }
+            return;
+        }
         if (requestCode == PICK_DOWNLOAD_FOLDER) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
                 try {

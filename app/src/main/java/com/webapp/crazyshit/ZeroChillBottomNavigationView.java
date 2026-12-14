@@ -45,6 +45,7 @@ final class ZeroChillBottomNavigationView extends BottomNavigationView {
 
     void dispatchDockAction(DockItem item, Runnable action) {
         if (currentItem == item && downloadTarget > 0 && action != null) action.run();
+        else if (action != null) ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.DOCK, ZeroChillDiagnostics.Event.STALE_ACTION);
     }
 
     ZeroChillBottomNavigationView(Context context) {

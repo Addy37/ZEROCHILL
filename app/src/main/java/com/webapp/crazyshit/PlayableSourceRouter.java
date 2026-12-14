@@ -39,6 +39,7 @@ final class PlayableSourceRouter {
             if(result==null) AnalyticsTracker.provider(context,pageUrl,"provider_missing");
             return result;
         } catch(IOException error) {
+            ZeroChillDiagnostics.provider(pageUrl, error);
             AnalyticsTracker.provider(context,pageUrl,"provider_failure");
             throw error;
         }

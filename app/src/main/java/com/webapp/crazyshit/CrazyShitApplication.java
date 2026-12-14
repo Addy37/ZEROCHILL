@@ -16,9 +16,15 @@ public final class CrazyShitApplication extends Application implements androidx.
     @Override public androidx.work.Configuration getWorkManagerConfiguration(){
         return new androidx.work.Configuration.Builder().setExecutor(workExecutor).build();
     }
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level == TRIM_MEMORY_UI_HIDDEN) ZeroChillDiagnostics.background();
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
+        ZeroChillDiagnostics.initialize(this);
         CrashReporter.install(this);
         AppPerformance.begin();
         long initializationAt = android.os.SystemClock.elapsedRealtime();

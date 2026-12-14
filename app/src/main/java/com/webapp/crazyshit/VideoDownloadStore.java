@@ -69,6 +69,7 @@ final class VideoDownloadStore {
                     content == null ? OnlyFapVideoMetadata.basic(title, pageUrl, imageUrl) : content);
             MAIN.post(() -> {
                 if (resolved == null || resolved.mediaUrl == null || resolved.mediaUrl.isEmpty()) {
+                    ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.DOWNLOAD, ZeroChillDiagnostics.Event.RESOLVE_FAILED);
                     toast(app, "Couldn't find a downloadable video file.");
                     return;
                 }

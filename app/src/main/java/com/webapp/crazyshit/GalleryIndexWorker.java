@@ -554,6 +554,8 @@ public final class GalleryIndexWorker extends Worker {
                             value.optBoolean("paginationIncomplete") || detail.contains("pagination"),
                             detail.contains("storage") || detail.contains("limit") || detail.contains("checkpoint"));
                 if (!prefs(context).edit().putString(key, value.toString()).commit()) return false;
+                if (SmartCacheDiagnostics.failed(value) && (!old.equals(status) || value.optBoolean("retriesExhausted")))
+                    ZeroChillDiagnostics.cache(SmartCacheDiagnostics.persisted(value), value.optInt("retryCount"));
                 SmartCacheBatch.recordTerminal(context, value);
                 notifyProgress(context, value);
                 if(!GalleryIndexQueue.active(status))SmartCacheAutomation.kick(context);
