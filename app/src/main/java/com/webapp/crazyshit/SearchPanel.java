@@ -1016,7 +1016,7 @@ final class SearchPanel {
         }
         if (scope == Scope.ONLYFAP && onlyFapAdapter != null) {
             boolean firstBatch = onlyFapAdapter.getItemCount() == 0 && !visible.isEmpty();
-            onlyFapAdapter.replace(visible);
+            onlyFapAdapter.replace(visible, snapshot.availabilityLabels());
             refreshPublishedResults(firstBatch);
         }
         updateResultSize();
@@ -1049,7 +1049,10 @@ final class SearchPanel {
                 local = CreatorCategoryIndex.filter(activity.getApplicationContext(), requestedCategory, local);
             local.sort(java.util.Comparator.comparingInt((NativeContentItem item) -> index.rank(item, requestedQuery))
                     .thenComparing(item -> CreatorNameMatcher.normalized(item.title)));
-            final OnlyFapResultSnapshot initial = OnlyFapResultSnapshot.EMPTY.append(local);
+            final java.util.Map<String, CreatorProfileAvailability.Status> availability =
+                    CreatorProfileAvailability.snapshot(activity.getApplicationContext());
+            final OnlyFapResultSnapshot initial = OnlyFapResultSnapshot.EMPTY.append(local)
+                    .annotate(availability, java.util.Collections.emptySet());
             final OnlyFapResultSnapshot[] accumulated = {initial};
             long localElapsed = android.os.SystemClock.elapsedRealtime() - searchStarted;
             activity.runOnUiThread(() -> {
@@ -1063,7 +1066,9 @@ final class SearchPanel {
             try {
                 FapzoneCreatorSearchRepository.ResultListener listener = (partial, complete) -> {
                     if (complete || partial == null || partial.isEmpty()) return;
-                    OnlyFapResultSnapshot next = accumulated[0].append(partial);
+                    OnlyFapResultSnapshot next = accumulated[0].append(partial)
+                            .annotate(CreatorProfileAvailability.snapshot(activity.getApplicationContext()),
+                                    creatorSearch.currentProfiles());
                     accumulated[0] = next;
                     activity.runOnUiThread(() -> {
                         if (!delivers(token, requestedScope, requestedQuery)) return;
@@ -1076,7 +1081,9 @@ final class SearchPanel {
                         : creatorSearch.searchForCategory(activity, requestedQuery, 80, requestedCategory, listener);
             } catch (Exception ignored) { }
             List<NativeContentItem> creators = result;
-            OnlyFapResultSnapshot finished = accumulated[0].append(creators);
+            OnlyFapResultSnapshot finished = accumulated[0].append(creators)
+                    .annotate(CreatorProfileAvailability.snapshot(activity.getApplicationContext()),
+                            creatorSearch.currentProfiles());
             boolean sourcesComplete = creatorSearch.wasComplete();
             // Catalog decoding and serialization can be costly on large saved catalogs.
             if (creators != null && !Thread.currentThread().isInterrupted())
