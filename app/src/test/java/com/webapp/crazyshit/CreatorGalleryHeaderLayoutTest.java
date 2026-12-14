@@ -143,7 +143,7 @@ public class CreatorGalleryHeaderLayoutTest {
             assertEquals(View.VISIBLE, empty.getVisibility());
             // Reproduce a queue owner holding a finished, empty session.
             org.json.JSONObject task = new org.json.JSONObject().put("session", old)
-                    .put("status", "Running").put("key", key);
+                    .put("status", "Fetching").put("key", key);
             GalleryIndexWorker.preferences(browser).edit().putString(key, task.toString()).commit();
             assertTrue(GalleryIndexWorker.owns(browser, key, old));
             int submitted = work.submitted;
