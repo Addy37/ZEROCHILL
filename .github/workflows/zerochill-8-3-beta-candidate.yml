@@ -1,4 +1,4 @@
-name: ZEROCHILL 8.3.0 Beta 9 candidate
+name: ZEROCHILL 8.3.0 Beta 10 candidate
 
 on:
   pull_request:
@@ -23,18 +23,18 @@ jobs:
     if: >-
       github.repository == 'Addy37/ZEROCHILL' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.head_ref == 'feature/zerochill-8.3-download-location'
+      github.head_ref == 'feature/zerochill-8.3-download-indicator'
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
-      APP_VERSION_NAME: '8.3.0-beta.9'
-      APP_VERSION_CODE: '8029009'
+      APP_VERSION_NAME: '8.3.0-beta.10'
+      APP_VERSION_CODE: '8029010'
       PREVIOUS_VERSION: '8.0.0'
       PREVIOUS_CODE: '8000000'
-      BETA_8_CODE: '8029008'
-      BETA_8_SHA: '3f7e41a1a0613ea9a910613805fb0e44bc2a32ed'
-      BETA_8_ARTIFACT: '16687085673'
-      BETA_8_ARCHIVE_SHA256: '7a1e0922bb829f58ff22a92cb9ce05f17bcf4fc9eee1b200f6bef05dce4a1361'
+      BETA_9_CODE: '8029009'
+      BETA_9_SHA: '902ef21dd2f68d0b0da6936cc569ce2f5488a27b'
+      BETA_9_ARTIFACT: '16702691360'
+      BETA_9_ARCHIVE_SHA256: '91d86dd998bb6060f9008cd95c2be248f3c8a3397bf07c20ad2ab50d211080f7'
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
       ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref }}
       ZEROCHILL_V7_TRAFFIC: 'true'
@@ -53,9 +53,9 @@ jobs:
           persist-credentials: false
       - name: Verify source includes current main
         run: bash tools/verify-android-build-lineage.sh "$RUNNER_TEMP/BUILD_LINEAGE.txt"
-      - name: Verify the Beta 8 baseline is included
+      - name: Verify the Beta 9 baseline is included
         run: |
-          git merge-base --is-ancestor "$BETA_8_SHA" "$ZEROCHILL_SOURCE_SHA"
+          git merge-base --is-ancestor "$BETA_9_SHA" "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 5537a33fcd55f16011cca2fc296a467de7525402 "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 4ebd78d2b9cf0845cc9d97e8e13aa16ff7688733 "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 4a751905daf16c5730aea541df5a2572921da00d "$ZEROCHILL_SOURCE_SHA"
@@ -145,30 +145,30 @@ jobs:
             --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
             --source-sha "$ZEROCHILL_SOURCE_SHA" --source-branch "$ZEROCHILL_SOURCE_BRANCH" \
             --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" \
-            --previous-version "$PREVIOUS_VERSION" --previous-code "$PREVIOUS_CODE" --approved-code "$BETA_8_CODE" --output candidate/VALIDATION.json
+            --previous-version "$PREVIOUS_VERSION" --previous-code "$PREVIOUS_CODE" --approved-code "$BETA_9_CODE" --output candidate/VALIDATION.json
           cp "$RUNNER_TEMP/BUILD_LINEAGE.txt" candidate/
           (cd candidate && sha256sum *.apk > SHA256SUMS.txt)
           printf 'CANDIDATE_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$apk" >> "$GITHUB_ENV"
       - name: Remove runner-only signing key
         if: always() && matrix.variant == 'Release'
         run: rm -f "$RUNNER_TEMP/zerochill-8-3-beta.jks"
-      - name: Verify the exact distributed Beta 8 APK
+      - name: Verify the exact distributed Beta 9 APK
         if: matrix.variant == 'Release'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          archive="$RUNNER_TEMP/beta8.zip"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BETA_8_ARTIFACT/zip" > "$archive"
-          printf '%s  %s\n' "$BETA_8_ARCHIVE_SHA256" "$archive" | sha256sum -c -
-          baseline="$RUNNER_TEMP/beta8"
+          archive="$RUNNER_TEMP/beta9.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BETA_9_ARTIFACT/zip" > "$archive"
+          printf '%s  %s\n' "$BETA_9_ARCHIVE_SHA256" "$archive" | sha256sum -c -
+          baseline="$RUNNER_TEMP/beta9"
           unzip -q "$archive" -d "$baseline"
-          grep -Fx "BUILD_SHA=$BETA_8_SHA" "$baseline/BUILD_LINEAGE.txt"
+          grep -Fx "BUILD_SHA=$BETA_9_SHA" "$baseline/BUILD_LINEAGE.txt"
           (cd "$baseline" && sha256sum -c SHA256SUMS.txt)
           mapfile -t apks < <(find "$baseline" -maxdepth 1 -type f -name '*.apk')
           test "${#apks[@]}" -eq 1
-          echo "6ba74c4f79af93d2ad56cc25711050b2e9c4e44b15951fbbb00ec92b8e14ea84  ${apks[0]}" | sha256sum -c -
-          printf 'BETA_8_APK=%s\n' "${apks[0]}" >> "$GITHUB_ENV"
+          echo "4aa22626cc63554e8422d8ccc3e542af77f9a02ce45391b3bd48fbbeb6f66cbe  ${apks[0]}" | sha256sum -c -
+          printf 'BETA_9_APK=%s\n' "${apks[0]}" >> "$GITHUB_ENV"
       - name: Enable Android emulator acceleration
         if: matrix.variant == 'Release'
         run: |
@@ -189,7 +189,7 @@ jobs:
             if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 5))"; fi
           done
           exit 1
-      - name: Verify upgrades from stable and Beta 8
+      - name: Verify upgrades from stable and Beta 9
         if: matrix.variant == 'Release'
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
@@ -202,7 +202,7 @@ jobs:
           script: |
             python3 tools/verify_release_upgrade.py --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$PREVIOUS_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/stable
             adb uninstall com.addy37.crazyshitunofficial
-            python3 tools/verify_release_upgrade.py --previous "$BETA_8_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$BETA_8_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/beta8
+            python3 tools/verify_release_upgrade.py --previous "$BETA_9_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$BETA_9_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/beta9
       - name: Upload verified signed APK
         if: matrix.variant == 'Release'
         uses: actions/upload-artifact@v4
