@@ -56,6 +56,15 @@ final class CreatorProfileAvailability {
         } catch (RuntimeException unavailable) { return Collections.emptyMap(); }
     }
 
+    static boolean confirmedMissing(Context context, String url) {
+        if (context == null || !FapelloRepository.isModelUrl(url)) return false;
+        String key = key(url);
+        if (key.isEmpty()) return false;
+        try {
+            return status(preferences(context).getLong(key, 0L), System.currentTimeMillis()) == Status.MISSING;
+        } catch (RuntimeException unavailable) { return false; }
+    }
+
     static Status status(Map<String, Status> observations, String profileUrl) {
         return observations.getOrDefault(key(profileUrl), Status.UNKNOWN);
     }
