@@ -548,7 +548,26 @@ public final class GalleryIndexWorker extends Worker {
                     value.remove("providerRetryDelay");
                     if (value.optBoolean("retriesExhausted")) value.remove("retryAt");
                 }
-                SmartCacheDiagnostics.checkpoint(value, SmartCacheFeedback.diagnostic(token));
+                SmartCacheDiagnostics.Failure diagnostic = SmartCacheFeedback.diagnostic(token);
+                if ((PARTIAL.equals(status) || FAILED.equals(status)) && value.optInt("items") == 0
+                        && !value.optBoolean("refreshPending") && value.optBoolean("paginationFinished")
+                        && FapelloRepository.isModelUrl(value.optString("profile"))
+                        && list(value, "urls").isEmpty()) {
+                    BunkrGallerySessionStore.Snapshot snapshot =
+                            BunkrGallerySessionStore.committedSnapshot(value.optString("session"));
+                    String cursor = value.optString("refreshCursor");
+                    if (cursor.isEmpty() && snapshot != null && snapshot.endReached) cursor = snapshot.cursor;
+                    long missingAt = BunkrCreatorGalleryRepository.missingProfileTime(cursor);
+                    if (missingAt > 0) {
+                        diagnostic = new SmartCacheDiagnostics.Failure(Provider.FAPELLO, Stage.PAGE,
+                                SmartCacheDiagnostics.Reason.NOT_FOUND, 404, missingAt);
+                        if (BunkrCreatorGalleryRepository.onlyPermanentFailure(cursor)) {
+                            value.put("retriesExhausted", true).remove("retryAt");
+                            value.put("detail", "Creator profile returned HTTP 404. Try again manually.");
+                        }
+                    }
+                }
+                SmartCacheDiagnostics.checkpoint(value, diagnostic);
                 if (PARTIAL.equals(status) || FAILED.equals(status))
                     GalleryDiagnostics.preparation(status,items,value.optInt("ready"),value.optInt("total"),
                             value.optBoolean("paginationIncomplete") || detail.contains("pagination"),
@@ -1085,6 +1104,7 @@ public final class GalleryIndexWorker extends Worker {
             boolean stalled = SmartCacheStall.recordPage(current, oldCount, count, oldCursor, cursor, sweep);
             if (count > oldCount || (!stalled && !java.util.Objects.equals(oldCursor, cursor)))
                 markProgress(current);
+            SmartCacheDiagnostics.checkpoint(current, SmartCacheFeedback.diagnostic(token));
             return !prefs(app).edit().putString(key, current.toString()).commit() || stalled;
         }
     }
@@ -1692,7 +1712,9 @@ public final class GalleryIndexWorker extends Worker {
             queued = enqueueInternal(context, current.optString("key"), session,
                     current.optString("title"), current.optString("query"), current.optString("profile"),
                     current.optString("favorite"), list(current, "names"), list(current, "urls"),
-                    list(current, "images"), list(current, "aliases"), false, "", "");
+                    list(current, "images"), list(current, "aliases"),
+                    current.optInt("items") == 0 && current.optBoolean("paginationIncomplete")
+                            ? SmartCacheBatch.Mode.CHECK : null, "", "", "");
         }
         if (queued) BunkrGallerySessionStore.enqueueIndexCheckpoint(context, session);
         return queued;
