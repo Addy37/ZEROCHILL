@@ -11,6 +11,7 @@ import java.util.Set;
 final class CreatorFavoriteStore {
     private static final String PREFS = "creator_favorites";
     private static final String KEY_CREATORS = "creators";
+    private static long revision;
 
     private CreatorFavoriteStore() {
     }
@@ -25,9 +26,15 @@ final class CreatorFavoriteStore {
     }
 
     static synchronized boolean toggle(Context context, NativeContentItem creator) {
-        String key = key(creator);
-        if (key.isEmpty()) return false;
+        FavoriteStore.Change change = change(context, creator);
+        return change != null && change.saved;
+    }
 
+    static synchronized FavoriteStore.Change change(Context context, NativeContentItem creator) {
+        String key = key(creator);
+        if (key.isEmpty()) return null;
+
+        Context app = context.getApplicationContext();
         SharedPreferences preferences = context.getApplicationContext()
                 .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         Set<String> favorites = new HashSet<>(
@@ -55,7 +62,35 @@ final class CreatorFavoriteStore {
             for (String saved : removed)
                 ZeroChillAccountRepository.setCreatorFavorite(context, saved, creator.title, false);
         }
-        return favorite;
+        String owner = preferences.getString("account_owner", "");
+        String session = ZeroChillSessionStore.currentUserId(app);
+        long changedAt = ++revision;
+        return new FavoriteStore.Change(favorite,
+                () -> undo(app, creator, key, linked, removed, favorite, owner, session, changedAt));
+    }
+
+    private static synchronized boolean undo(Context app, NativeContentItem creator, String key,
+            Set<String> linked, Set<String> removed, boolean favorite, String owner, String session, long changedAt) {
+        SharedPreferences prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (changedAt != revision || !owner.equals(prefs.getString("account_owner", ""))
+                || !session.equals(ZeroChillSessionStore.currentUserId(app))) return false;
+        Set<String> names = names(app);
+        Set<String> matching = new HashSet<>();
+        for (String saved : names)
+            if (linked.contains(saved) || CreatorIdentity.sameReviewedIdentity(saved, key)) matching.add(saved);
+        if (favorite) {
+            if (!matching.equals(java.util.Collections.singleton(key))) return false;
+            names.remove(key);
+        } else {
+            if (!matching.isEmpty()) return false;
+            names.addAll(removed);
+        }
+        prefs.edit().putStringSet(KEY_CREATORS, names).apply();
+        revision++;
+        if (favorite) ZeroChillAccountRepository.setCreatorFavorite(app, key, creator.title, false);
+        else for (String saved : removed)
+            ZeroChillAccountRepository.setCreatorFavorite(app, saved, creator.title, true);
+        return true;
     }
 
     static Set<String> names(Context context) {
@@ -82,6 +117,7 @@ final class CreatorFavoriteStore {
         Set<String> current = names(context);
         SharedPreferences.Editor edit = prefs.edit();
         if (!userId.equals(active)) {
+            revision++;
             if (active.isEmpty()) edit.putStringSet("guest_creators", current);
             else edit.putStringSet("account_creators_" + active, current);
             Set<String> scoped = new HashSet<>(prefs.getStringSet("account_creators_" + userId, new HashSet<>()));
@@ -110,6 +146,7 @@ final class CreatorFavoriteStore {
         SharedPreferences prefs = context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String active = prefs.getString("account_owner", "");
         if (active.isEmpty()) return;
+        revision++;
         prefs.edit().putStringSet("account_creators_" + active, names(context))
                 .putStringSet(KEY_CREATORS, new HashSet<>(prefs.getStringSet("guest_creators", new HashSet<>())))
                 .remove("account_owner").apply();

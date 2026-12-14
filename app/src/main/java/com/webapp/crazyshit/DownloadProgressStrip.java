@@ -23,7 +23,9 @@ final class DownloadProgressStrip {
     private final BooleanSupplier chromeAllowed;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
-    private final Runnable cancelAction = this::cancelShown;
+    private LiveDock dock;
+    private DockItem snapshot;
+    void attach(LiveDock dock) { this.dock = dock; }
     private String label;
     private boolean cancellable;
     private final View.OnLayoutChangeListener layout = (v,l,t,r,b,ol,ot,or,ob) -> syncChrome();
@@ -55,7 +57,7 @@ final class DownloadProgressStrip {
                 && nav.getAlpha() > .01f && nav.getWidth() > 0 && chromeAllowed.getAsBoolean();
     }
 
-    boolean isPresenting() { return showing && canPresent(); }
+    boolean isPresenting() { return showing && canPresent() && dock.showingTransfer(); }
 
     void resume() {
         if (closed || resumed) return;
@@ -75,7 +77,8 @@ final class DownloadProgressStrip {
         main.removeCallbacks(dismiss);
         showing = false;
         terminalUntil = 0;
-        nav.showDownload(null, -1, false, false, false, null, false);
+        snapshot = null;
+        dock.download(null, 0, false);
     }
 
     void close() {
@@ -183,17 +186,19 @@ final class DownloadProgressStrip {
     /** Hidden navigation never captures input or leaves a visible extension. */
     void syncChrome() {
         if (closed) return;
-        if (!canPresent()) {
-            nav.showDownload(null, -1, false, false, false, null, false);
-            return;
+        String action = !cancellable ? null : cancelToken == visibleToken ? "Canceling…" : "Cancel";
+        if (!showing) snapshot = null;
+        else if (snapshot == null || !label.equals(snapshot.title) || progress != snapshot.percent
+                || !java.util.Objects.equals(action, snapshot.action) || snapshotToken != visibleToken) {
+            snapshotToken = visibleToken;
+            snapshot = new DockItem(label, progress, action,
+                    cancellable && cancelToken != visibleToken ? this::cancelShown : null,
+                    null, null, null, null);
         }
-        if (!showing) {
-            nav.showDownload(null, -1, false, false, false, null, true);
-            return;
-        }
-        nav.showDownload(label, progress, success, cancellable,
-                cancellable && cancelToken != visibleToken, cancelAction, true);
+        dock.download(snapshot, visibleToken, success);
     }
+
+    private long snapshotToken;
 
     private void cancelShown() {
         if (!resumed || visibleToken == 0 || cancelToken == visibleToken) return;

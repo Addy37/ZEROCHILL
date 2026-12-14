@@ -65,10 +65,10 @@ internal class SquareNavigationBridge(private val nav: ZeroChillBottomNavigation
     private val committedIndex = mutableIntStateOf(0)
     private val collapse = mutableFloatStateOf(0f)
     private val unread = mutableStateOf(false)
+    private var caching by mutableStateOf(false)
     private data class DownloadChrome(
-        val label: String? = null, val percent: Int = -1, val complete: Boolean = false,
-        val cancellable: Boolean = false, val cancelEnabled: Boolean = false,
-        val cancelAction: Runnable? = null, val heightPx: Int = 0, val targetPx: Int = 0
+        val item: DockItem? = null, val complete: Boolean = false,
+        val heightPx: Int = 0, val targetPx: Int = 0
     )
     private var download by mutableStateOf(DownloadChrome())
     private val appearanceRevision = mutableIntStateOf(0)
@@ -112,7 +112,7 @@ internal class SquareNavigationBridge(private val nav: ZeroChillBottomNavigation
         }
     }
 
-    fun update(backdrop: ViewPageBackdrop?, pagerPosition: Float, moving: Boolean, folded: Float, hasUnread: Boolean) {
+    fun update(backdrop: ViewPageBackdrop?, pagerPosition: Float, moving: Boolean, folded: Float, hasUnread: Boolean, cacheIndicator: Boolean) {
         page = backdrop ?: emptyBackdrop()
         position.floatValue = pagerPosition
         pagerInMotion.value = moving
@@ -121,11 +121,10 @@ internal class SquareNavigationBridge(private val nav: ZeroChillBottomNavigation
         }
         collapse.floatValue = folded
         unread.value = hasUnread
+        caching = cacheIndicator
     }
-    fun updateDownload(label: String?, percent: Int, complete: Boolean, cancellable: Boolean,
-                       cancelEnabled: Boolean, action: Runnable?, heightPx: Int, targetPx: Int) {
-        download = DownloadChrome(label, percent, complete, cancellable, cancelEnabled,
-            action, heightPx, targetPx)
+    fun updateDownload(item: DockItem?, complete: Boolean, heightPx: Int, targetPx: Int) {
+        download = DownloadChrome(item, complete, heightPx, targetPx)
     }
     fun dispatchInsets() { view?.setPadding(0, 0, 0, 0) }
     fun detach() {
@@ -189,8 +188,8 @@ internal class SquareNavigationBridge(private val nav: ZeroChillBottomNavigation
                         Modifier.background(selectedInk.copy(alpha = .15f * completionGlow), shape)
                             .border(1.dp, selectedInk.copy(alpha = .75f * completionGlow), shape)
                     else Modifier))
-                if (expanded && chrome.label != null) {
-                    DownloadHeader(chrome, selectedInk, extra, Modifier.fillMaxWidth().height(extra)
+                if (expanded && chrome.item != null) {
+                    ActivityHeader(chrome, selectedInk, extra, Modifier.fillMaxWidth().height(extra)
                         .clipToBounds())
                 }
                 LiquidBottomTabs(
@@ -231,6 +230,9 @@ internal class SquareNavigationBridge(private val nav: ZeroChillBottomNavigation
                                     Icon(painterResource(Icons[index]), Labels[index], tint = ink,
                                         modifier = Modifier.size(26.dp))
                                 }
+                                if (index == 3 && caching) Box(Modifier.align(Alignment.TopStart)
+                                    .size(5.dp).background(selectedInk.copy(alpha = .72f), RoundedCornerShape(50))
+                                    .semantics { contentDescription = "Smart Cache active" })
                                 if (index == 3 && unread.value) Box(Modifier.align(Alignment.TopEnd)
                                     .size(5.dp).background(selectedInk, RoundedCornerShape(50)))
                             }
@@ -249,9 +251,10 @@ internal class SquareNavigationBridge(private val nav: ZeroChillBottomNavigation
             }
         }
     }
-    @Composable private fun DownloadHeader(chrome: DownloadChrome, accent: Color,
+    @Composable private fun ActivityHeader(chrome: DownloadChrome, accent: Color,
                                            visibleHeight: androidx.compose.ui.unit.Dp, modifier: Modifier) {
         val density = LocalDensity.current
+        val item = chrome.item ?: return
         val target = with(density) { chrome.targetPx.coerceAtLeast(chrome.heightPx).toDp() }
         val fraction = if (chrome.targetPx > 0)
             (chrome.heightPx.toFloat() / chrome.targetPx).coerceIn(0f, 1f) else 1f
@@ -273,30 +276,49 @@ internal class SquareNavigationBridge(private val nav: ZeroChillBottomNavigation
                         }
                         Spacer(Modifier.width(6.dp))
                     }
-                    Text(chrome.label.orEmpty(),
-                        color = if (chrome.complete) accent else MaterialTheme.colorScheme.onSurface,
-                        fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        modifier = if (chrome.complete) Modifier else Modifier.weight(1f))
-                    if (chrome.cancellable) {
-                        Box(Modifier.heightIn(min = 44.dp).widthIn(min = 64.dp)
-                            .clickable(enabled = chrome.cancelEnabled && fraction >= .98f &&
-                                visibleHeight >= 44.dp, role = Role.Button) {
-                                chrome.cancelAction?.run()
-                            }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
-                            Text(if (chrome.cancelEnabled) "Cancel" else "Canceling…",
-                                color = accent.copy(alpha = if (chrome.cancelEnabled) 1f else .55f),
-                                fontSize = 13.sp, maxLines = 1)
+                    val enabled = fraction >= .98f && visibleHeight >= 44.dp
+                    val open = item.expand
+                    Row(Modifier.weight(1f, fill = !chrome.complete).fillMaxHeight()
+                        .then(if (open == null) Modifier else Modifier.clickable(enabled = enabled,
+                            role = Role.Button, onClickLabel = "Expand") { nav.dispatchDockAction(item, open) }),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        if (!item.thumbnailUrl.isNullOrBlank()) key(item.thumbnailUrl) {
+                            androidx.compose.ui.viewinterop.AndroidView(
+                                modifier = Modifier.size(34.dp).clip(RoundedCornerShape(7.dp)),
+                                factory = { context ->
+                                    android.widget.ImageView(context).also { image ->
+                                        com.bumptech.glide.Glide.with(image).load(item.thumbnailUrl)
+                                            .centerCrop().placeholder(android.R.drawable.ic_media_play).into(image)
+                                    }
+                                }, onRelease = { image -> com.bumptech.glide.Glide.with(image.context.applicationContext).clear(image) })
+                            Spacer(Modifier.width(6.dp))
                         }
+                        Text(item.title, color = if (chrome.complete) accent else MaterialTheme.colorScheme.onSurface,
+                            fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
+                    DockAction(item, item.action, item.click, enabled, accent)
+                    DockAction(item, item.second, item.secondary, enabled, accent)
                 }
-                Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                if (item.percent >= 0) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)
                     .height(2.dp).background(accent.copy(alpha = .16f), RoundedCornerShape(1.dp))) {
-                    if (chrome.percent >= 0) Box(Modifier.fillMaxWidth(
-                        chrome.percent.coerceIn(0, 100) / 100f).fillMaxHeight()
+                    Box(Modifier.fillMaxWidth(
+                        item.percent.coerceIn(0, 100) / 100f).fillMaxHeight()
                         .background(accent, RoundedCornerShape(1.dp)))
                 }
             }
+        }
+    }
+
+    @Composable private fun DockAction(item: DockItem, label: String?, action: Runnable?,
+                                       enabled: Boolean, accent: Color) {
+        if (label == null) return
+        Box(Modifier.heightIn(min = 44.dp).widthIn(min = 48.dp, max = 98.dp)
+            .clickable(enabled = enabled && action != null, role = Role.Button) {
+                nav.dispatchDockAction(item, action)
+            }.padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+            Text(label, color = accent.copy(alpha = if (action == null) .55f else 1f),
+                fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 

@@ -27,8 +27,11 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -38,11 +41,17 @@ final class AppUpdater {
     private static final String PREF_CARD_LATER_VERSION = "update_card_later_version";
     private static final String PREF_CARD_LATER_UNTIL = "update_card_later_until";
     private static final String PREF_PREVIEW_NEXT_RESUME = "beta_update_preview_next_resume";
+    private static final String PREF_DOCK_RELEASE = "update_dock_available_version";
+    private static final String PREF_DOCK_SHOWN = "update_dock_shown_versions";
 
     private final Activity activity;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final boolean betaChannel;
     private final UpdateCardController card;
+    private final SharedPreferences prefs;
+    private SharedPreferences.OnSharedPreferenceChangeListener dockListener;
+    private String offeredDockVersion = "";
+    private boolean closed;
 
     private volatile boolean checking;
     private volatile boolean cancelDownload;
@@ -57,6 +66,7 @@ final class AppUpdater {
         this.activity = activity;
         this.betaChannel = activity.getPackageName().endsWith(".dev");
         this.card = new UpdateCardController(activity);
+        this.prefs = updatePrefs(activity);
     }
 
     void check(boolean manual) {
@@ -67,7 +77,6 @@ final class AppUpdater {
             return;
         }
 
-        SharedPreferences prefs = activity.getSharedPreferences("app_prefs", Activity.MODE_PRIVATE);
         if (!manual && !prefs.getBoolean(NotificationCoordinator.PREF_UPDATE_ALERTS, true)) return;
         String key = betaChannel ? "beta_last_update_check" : "stable_last_update_check";
         long now = System.currentTimeMillis();
@@ -84,6 +93,8 @@ final class AppUpdater {
                 boolean newer = release != null && compareVersions(release.version, current) > 0;
                 activity.runOnUiThread(() -> {
                     checking = false;
+                    if (closed) return;
+                    if (!manual && release != null) recordDockRelease(activity, release.version, current);
                     if (newer) {
                         if (!manual) {
                             NotificationCoordinator.showUpdateNotification(
@@ -95,7 +106,8 @@ final class AppUpdater {
                         }
                         if (manual) {
                             showUpdateCard(release, current);
-                        } else if (!isCardSnoozed(release.version) && AccessNoticeDialog.isAccepted(activity)) {
+                        } else if (dockListener == null && !isCardSnoozed(release.version)
+                                && AccessNoticeDialog.isAccepted(activity)) {
                             GuidedPopups.offer(activity, () -> {
                                 showUpdateCard(release, current);
                                 return true;
@@ -144,8 +156,76 @@ final class AppUpdater {
     }
 
     void close() {
+        closed = true;
+        if (dockListener != null) prefs.unregisterOnSharedPreferenceChangeListener(dockListener);
         card.detachImmediately();
         io.shutdownNow();
+    }
+
+    void offerDockUpdate() {
+        if (closed) return;
+        if (dockListener == null) {
+            dockListener = (shared, key) -> {
+                if (PREF_DOCK_RELEASE.equals(key) || NotificationCoordinator.PREF_UPDATE_ALERTS.equals(key)) {
+                    offerDockUpdate();
+                }
+            };
+            prefs.registerOnSharedPreferenceChangeListener(dockListener);
+        }
+        String available = prefs.getString(PREF_DOCK_RELEASE, "");
+        if (!canOfferDockUpdate(available)) {
+            clearOfferedDockUpdate();
+            return;
+        }
+        if (!available.equals(offeredDockVersion)) clearOfferedDockUpdate();
+        String version = dockUpdateCandidate(activity, BuildConfig.VERSION_NAME);
+        if (version.isEmpty()) return;
+        if (LiveDock.update(activity, version, () -> {
+            if (!closed && canOfferDockUpdate(version)
+                    && version.equals(prefs.getString(PREF_DOCK_RELEASE, ""))) check(true);
+        })) {
+            offeredDockVersion = version;
+            markDockUpdateShown(activity, version);
+        }
+    }
+
+    private boolean canOfferDockUpdate(String version) {
+        return version != null && !version.isEmpty()
+                && prefs.getBoolean(NotificationCoordinator.PREF_UPDATE_ALERTS, true)
+                && AccessNoticeDialog.isAccepted(activity)
+                && !isCardSnoozed(version)
+                && ZeroChillNotificationPreferences.cached(activity).appUpdates;
+    }
+
+    private void clearOfferedDockUpdate() {
+        if (offeredDockVersion.isEmpty()) return;
+        offeredDockVersion = "";
+        LiveDock.clearUpdate();
+    }
+
+    static void recordDockRelease(Context context, String latest, String installed) {
+        String version = latest != null && ReleaseVersionOrder.compare(latest, installed) > 0
+                ? latest.trim() : "";
+        updatePrefs(context).edit().putString(PREF_DOCK_RELEASE, version).apply();
+    }
+
+    static String dockUpdateCandidate(Context context, String installed) {
+        SharedPreferences prefs = updatePrefs(context);
+        String version = prefs.getString(PREF_DOCK_RELEASE, "");
+        Set<String> shown = prefs.getStringSet(PREF_DOCK_SHOWN, Collections.emptySet());
+        return !version.isEmpty() && ReleaseVersionOrder.compare(version, installed) > 0
+                && !shown.contains(version) ? version : "";
+    }
+
+    static void markDockUpdateShown(Context context, String version) {
+        SharedPreferences prefs = updatePrefs(context);
+        Set<String> shown = new HashSet<>(prefs.getStringSet(PREF_DOCK_SHOWN, Collections.emptySet()));
+        shown.add(version);
+        prefs.edit().putStringSet(PREF_DOCK_SHOWN, shown).apply();
+    }
+
+    private static SharedPreferences updatePrefs(Context context) {
+        return context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
     }
 
     static void requestPreviewOnNextResume(Context context) {

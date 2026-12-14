@@ -2570,8 +2570,8 @@ public class NativeFeedBrowserActivity extends Activity {
                         }),
                         VideoActionSheet.action(favorite ? R.drawable.ic_action_heart_filled
                                 : R.drawable.ic_action_heart_outline, favorite ? "Unfavorite" : "Favorite", "", () -> io.execute(() -> {
-                            FavoriteStore.setMediaFavorite(this, item, !favorite, creatorGalleryCacheKey);
-                            runOnUiThread(this::refreshMediaFavorites);
+                            LibrarySaveActions.changeMediaFavorite(this, item, !favorite, creatorGalleryCacheKey,
+                                    this::refreshMediaFavorites);
                         })),
                         VideoActionSheet.action(R.drawable.ic_action_download, "Download", "",
                                 () -> GalleryMediaDownloader.download(this, io, item, "", "", null)),
@@ -2700,13 +2700,7 @@ public class NativeFeedBrowserActivity extends Activity {
     }
 
     private void toggleWatchLater(NativeContentItem item) {
-        if (FavoriteStore.contains(this, item.url)) {
-            FavoriteStore.remove(this, item.url);
-            ZeroChillToast.makeText(this, "Removed from Watch Later.", ZeroChillToast.LENGTH_SHORT).show();
-        } else {
-            FavoriteStore.add(this, item);
-            ZeroChillToast.makeText(this, "Saved to Watch Later.", ZeroChillToast.LENGTH_SHORT).show();
-        }
+        LibrarySaveActions.toggleWatchLater(this, item, null);
     }
 
     private void showOptions(View anchor) {

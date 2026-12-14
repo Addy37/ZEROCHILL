@@ -10,6 +10,7 @@ import org.robolectric.RobolectricTestRunner;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertTrue;
 
 @RunWith(RobolectricTestRunner.class)
 public class ZeroChillPushNotificationPresenterTest {
@@ -22,6 +23,26 @@ public class ZeroChillPushNotificationPresenterTest {
 
         assertEquals(ZeroChillMessageActivity.class.getName(), intent.getComponent().getClassName());
         assertEquals(sender, intent.getStringExtra(ZeroChillMessageActivity.EXTRA_USER_ID));
+    }
+
+    @Test
+    public void dockReplyCarriesTheRecipientAccountAndSenderConversation() {
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        String sender = "707ec1ff-d140-4081-a254-b2bf5d9342b2";
+        String recipient = "550e8400-e29b-41d4-a716-446655440000";
+
+        Intent intent = ZeroChillPushNotificationPresenter.dockReplyIntent(activity, sender, recipient);
+
+        assertEquals(ZeroChillMessageActivity.class.getName(), intent.getComponent().getClassName());
+        assertEquals(sender, intent.getStringExtra(ZeroChillMessageActivity.EXTRA_USER_ID));
+        assertEquals(recipient, intent.getStringExtra(ZeroChillMessageActivity.EXTRA_EXPECTED_ACCOUNT));
+        assertTrue((intent.getFlags() & Intent.FLAG_ACTIVITY_NEW_TASK) != 0);
+    }
+
+    @Test
+    public void dockSenderNameIsHiddenUntilPreviewsAreEnabled() {
+        assertEquals("New message", ZeroChillPushNotificationPresenter.dockMessageTitle(false, "Alice"));
+        assertEquals("Message from Alice", ZeroChillPushNotificationPresenter.dockMessageTitle(true, " Alice\t"));
     }
 
     @Test

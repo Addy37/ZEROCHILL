@@ -4879,21 +4879,15 @@ public final class ChaosFeedView extends FrameLayout {
 
     private void toggleSaved(NativeContentItem item, TextView button) {
         if (item == null) return;
-        if (FavoriteStore.contains(activity, item.url)) {
-            FavoriteStore.remove(activity, item.url);
-            ZeroChillToast.makeText(activity, "Removed from Watch Later.", ZeroChillToast.LENGTH_SHORT).show();
-        } else {
-            FavoriteStore.add(activity, item);
-            ShitTokSmartRanker.action(item, ShitTokSmartRanker.Action.FAVORITE);
-            ZeroChillToast.makeText(activity, "Saved to Watch Later.", ZeroChillToast.LENGTH_SHORT).show();
-        }
-        updateSaveButton(item, button);
-        ChaosHolder selected = holderAt(selectedPosition);
-        if (selected != null && selected.item != null
-                && selected.item.url.equals(item.url)) {
-            updateSaveButton(item, selected.save);
-            updateSaveButton(item, selected.landscapeSave);
-        }
+        boolean saved = LibrarySaveActions.toggleWatchLater(activity, item, () -> {
+            updateSaveButton(item, button);
+            ChaosHolder selected = holderAt(selectedPosition);
+            if (selected != null && selected.item != null && selected.item.url.equals(item.url)) {
+                updateSaveButton(item, selected.save);
+                updateSaveButton(item, selected.landscapeSave);
+            }
+        });
+        if (saved) ShitTokSmartRanker.action(item, ShitTokSmartRanker.Action.FAVORITE);
     }
 
     private void updateSaveButton(NativeContentItem item, TextView button) {
@@ -6588,12 +6582,14 @@ public final class ChaosFeedView extends FrameLayout {
         private void favoriteCreator(View view) {
             if (creatorIdentity == null || CreatorFavoriteStore.contains(activity, creatorIdentity)) return;
             haptic(view);
-            CreatorFavoriteStore.toggle(activity, creatorIdentity);
+            NativeContentItem creator = creatorIdentity;
+            String mediaUrl = item.url;
+            LibrarySaveActions.toggleCreator(activity, creator, () -> {
+                creatorFavoriteCache.put(mediaUrl, CreatorFavoriteStore.contains(activity, creator));
+                if (creator == creatorIdentity) refreshCreatorFavoriteBadge();
+            });
             ShitTokSmartRanker.action(item, ShitTokSmartRanker.Action.CREATOR_FAVORITE);
-            refreshCreatorFavoriteBadge();
             pulse(view == landscapeFavorite ? landscapeFavorite : creatorFavoriteBadge, 1.15f);
-            ZeroChillToast.makeText(activity,
-                    "Added " + creatorIdentity.title + " to Favorite Creators.", ZeroChillToast.LENGTH_SHORT).show();
             showControlsTemporarily();
         }
 

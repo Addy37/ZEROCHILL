@@ -522,10 +522,8 @@ public class MainActivity extends Activity {
                         ));
                     } else if (!image && which == 3) {
                         String pageTitle = webView.getTitle();
-                        FavoriteStore.add(this,
-                                pageTitle == null ? "Saved video" : pageTitle,
-                                url);
-                        ZeroChillToast.makeText(this, "Saved to Watch Later.", ZeroChillToast.LENGTH_SHORT).show();
+                        LibrarySaveActions.setWatchLater(this, OnlyFapVideoMetadata.basic(
+                                pageTitle == null ? "Saved video" : pageTitle, url, ""), true, null);
                         haptic(webView);
                     }
                 })

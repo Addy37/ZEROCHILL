@@ -887,8 +887,7 @@ public final class CreatorsActivity extends Activity {
 
     private void removeGroup(CreatorCatalog.FavoriteGroup group) {
         // Remove just the displayed primary and its reviewed aliases, never other manual members.
-        CreatorFavoriteStore.toggle(this, group.item);
-        render();
+        LibrarySaveActions.toggleCreator(this, group.item, this::render);
     }
 
     private List<String> creatorAliases(CreatorCatalog.FavoriteGroup group) {

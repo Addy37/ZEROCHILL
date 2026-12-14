@@ -3,6 +3,11 @@ package com.webapp.crazyshit;
 import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
+import android.content.Intent;
+
+import androidx.media3.common.C;
+import androidx.media3.common.Player;
+import androidx.media3.exoplayer.ExoPlayer;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -104,12 +109,19 @@ public class ShowsEpisodeListTest {
         assertNotNull(VideoDetailActivity.pendingShowsNext(context, "current"));
     }
 
-    private androidx.media3.exoplayer.ExoPlayer miniPlayerStub() {
-        return (androidx.media3.exoplayer.ExoPlayer) java.lang.reflect.Proxy.newProxyInstance(
-                androidx.media3.exoplayer.ExoPlayer.class.getClassLoader(),
-                new Class<?>[] {androidx.media3.exoplayer.ExoPlayer.class}, (proxy, method, args) -> {
-                    if (method.getName().equals("getCurrentPosition")) return 5_000L;
-                    if (method.getName().equals("getDuration")) return 100_000L;
+    private ExoPlayer miniPlayerStub(boolean[] playWhenReady) {
+        return (ExoPlayer) java.lang.reflect.Proxy.newProxyInstance(
+                ExoPlayer.class.getClassLoader(),
+                new Class<?>[] {ExoPlayer.class}, (proxy, method, args) -> {
+                    switch (method.getName()) {
+                        case "getCurrentPosition": return 5_000L;
+                        case "getDuration": return 100_000L;
+                        case "getPlaybackState": return Player.STATE_READY;
+                        case "getPlayWhenReady": return playWhenReady[0];
+                        case "play": playWhenReady[0] = true; return null;
+                        case "pause": playWhenReady[0] = false; return null;
+                        default: break;
+                    }
                     if (method.getReturnType() == boolean.class) return false;
                     if (method.getReturnType() == int.class) return 0;
                     if (method.getReturnType() == long.class) return 0L;
@@ -121,8 +133,11 @@ public class ShowsEpisodeListTest {
     @Test public void minimizedShowsRetainTheirIdentityWhenReopened() {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         final android.content.Intent[] reopened = {null};
-        NativeMiniPlayer mini = new NativeMiniPlayer(activity, new FrameLayout(activity), intent -> reopened[0] = intent);
-        ReflectionHelpers.setField(mini, "player", miniPlayerStub());
+        NativeMiniPlayer mini = new NativeMiniPlayer(activity, new NativeMiniPlayer.Host() {
+            @Override public void reopenMiniPlayer(android.content.Intent intent) { reopened[0] = intent; }
+            @Override public void onMiniDock(DockItem item) {}
+        });
+        ReflectionHelpers.setField(mini, "player", miniPlayerStub(new boolean[] {false}));
         ReflectionHelpers.setField(mini, "mediaUrl", "https://cdn.test/episode.mp4");
         ReflectionHelpers.setField(mini, "pageUrl", episode("mini").url);
         ReflectionHelpers.setField(mini, "showsPlayback", true);
@@ -131,13 +146,18 @@ public class ShowsEpisodeListTest {
         assertNotNull(reopened[0]);
         assertTrue(reopened[0].getBooleanExtra(VideoDetailActivity.EXTRA_MANUAL_LANDSCAPE_FULLSCREEN, false));
         assertEquals(episode("mini").url, reopened[0].getStringExtra(PlayerActivity.EXTRA_PAGE_URL));
+        assertEquals(5_000L, reopened[0].getLongExtra(PlayerActivity.EXTRA_START_POSITION, -1L));
+        assertFalse(reopened[0].getBooleanExtra(NativeMiniPlayer.EXTRA_PLAY_WHEN_READY, true));
         activity.finish();
     }
 
     @Test public void minimizedNextCannotResolveOutsideShowsAndPauseCancelsStaleWork() {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
-        NativeMiniPlayer mini = new NativeMiniPlayer(activity, new FrameLayout(activity), intent -> {});
-        ReflectionHelpers.setField(mini, "player", miniPlayerStub());
+        NativeMiniPlayer mini = new NativeMiniPlayer(activity, new NativeMiniPlayer.Host() {
+            @Override public void reopenMiniPlayer(android.content.Intent intent) {}
+            @Override public void onMiniDock(DockItem item) {}
+        });
+        ReflectionHelpers.setField(mini, "player", miniPlayerStub(new boolean[] {false}));
         ReflectionHelpers.setField(mini, "pageUrl", episode("current").url);
         VideoDetailActivity.setShowsPlayNext(context, episode("next"), "efukt", "series");
         ReflectionHelpers.callInstanceMethod(mini, "playPendingShowsNext");
@@ -148,11 +168,53 @@ public class ShowsEpisodeListTest {
         assertNull(ReflectionHelpers.getField(mini, "nextTask"));
         java.util.concurrent.CompletableFuture<Void> task = new java.util.concurrent.CompletableFuture<>();
         ReflectionHelpers.setField(mini, "nextTask", task);
+        ReflectionHelpers.setField(mini, "hostResumed", true);
         mini.onPause();
         assertTrue(task.isCancelled());
         assertNull(ReflectionHelpers.getField(mini, "nextTask"));
         assertNotNull(VideoDetailActivity.pendingShowsNext(context, "current"));
         mini.stop(); activity.finish();
+    }
+
+    @Test public void miniDockRestoresPausedSnapshotAndYieldsToCompetingPlayback() {
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        List<DockItem> updates = new ArrayList<>();
+        NativeMiniPlayer mini = new NativeMiniPlayer(activity, new NativeMiniPlayer.Host() {
+            @Override public void reopenMiniPlayer(Intent intent) {}
+            @Override public void onMiniDock(DockItem item) { updates.add(item); }
+        });
+        boolean[] playWhenReady = {true};
+        ReflectionHelpers.setField(mini, "player", miniPlayerStub(playWhenReady));
+        mini.onResume();
+        assertEquals("Pause", updates.get(0).action);
+        assertEquals(5, updates.get(0).percent);
+        updates.get(0).click.run();
+        assertFalse(playWhenReady[0]);
+        assertEquals("Play", updates.get(1).action);
+
+        mini.onPause();
+        mini.onResume();
+        assertFalse(playWhenReady[0]);
+        assertEquals("Play", updates.get(2).action);
+        updates.get(2).click.run();
+        assertTrue(playWhenReady[0]);
+
+        mini.setCompetingPlayback(true);
+        assertFalse(playWhenReady[0]);
+        assertNull(updates.get(4).click);
+        mini.setCompetingPlayback(false);
+        assertEquals("Play", updates.get(5).action);
+        updates.get(5).secondary.run();
+        assertNull(updates.get(6));
+        assertFalse(mini.isVisible());
+        activity.finish();
+    }
+
+    @Test public void minimizedProgressUsesPlaybackPositionAndWaitsForKnownDuration() {
+        assertEquals(-1, NativeMiniPlayer.progressPercent(20_000L, C.TIME_UNSET));
+        assertEquals(0, NativeMiniPlayer.progressPercent(0L, 100_000L));
+        assertEquals(23, NativeMiniPlayer.progressPercent(23_500L, 100_000L));
+        assertEquals(100, NativeMiniPlayer.progressPercent(105_000L, 100_000L));
     }
 
     @Test public void invalidNextDoesNotReplacePendingEpisodeAndFailureLeavesItPending() {

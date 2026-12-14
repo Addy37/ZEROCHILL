@@ -388,22 +388,19 @@ public final class NativeCategoryAdapter extends RecyclerView.Adapter<NativeCate
                 if (currentPosition == RecyclerView.NO_POSITION) return false;
                 NativeContentItem current = items.get(currentPosition);
                 v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-                boolean favorite = CreatorFavoriteStore.toggle(v.getContext(), current);
-                holder.favoriteStar.setVisibility(favorite ? View.VISIBLE : View.GONE);
-                holder.card.setContentDescription(
-                        "Rank " + creatorRank(current, currentPosition) + ", " +
-                                current.title + ". Open pictures and videos. " +
-                                (favorite
-                                        ? "Long press to remove from favorites."
-                                        : "Long press to add to favorites.")
-                );
-                ZeroChillToast.makeText(
-                        v.getContext(),
-                        favorite
-                                ? current.title + " added to favorites."
-                                : current.title + " removed from favorites.",
-                        ZeroChillToast.LENGTH_SHORT
-                ).show();
+                LibrarySaveActions.toggleCreator(v.getContext(), current, () -> {
+                    int bound = holder.getBindingAdapterPosition();
+                    if (bound < 0 || bound >= items.size() || items.get(bound) != current) return;
+                    boolean favorite = CreatorFavoriteStore.contains(v.getContext(), current);
+                    holder.favoriteStar.setVisibility(favorite ? View.VISIBLE : View.GONE);
+                    holder.card.setContentDescription(
+                            "Rank " + creatorRank(current, bound) + ", " +
+                                    current.title + ". Open pictures and videos. " +
+                                    (favorite
+                                            ? "Long press to remove from favorites."
+                                            : "Long press to add to favorites.")
+                    );
+                });
                 return true;
             });
         } else {

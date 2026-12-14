@@ -195,10 +195,12 @@ public class PlayerActivity extends Activity {
         if (userAgent != null && !userAgent.isEmpty()) httpFactory.setUserAgent(userAgent);
 
         Map<String, String> headers = new HashMap<>();
-        if (pageUrl != null && !pageUrl.isEmpty()) {
-            headers.put("Referer", pageUrl);
+        String referer = getIntent().getStringExtra(VideoDetailActivity.EXTRA_MEDIA_REFERER);
+        String requestPage = referer == null || referer.isEmpty() ? pageUrl : referer;
+        if (requestPage != null && !requestPage.isEmpty()) {
+            headers.put("Referer", requestPage);
             try {
-                Uri page = Uri.parse(pageUrl);
+                Uri page = Uri.parse(requestPage);
                 if (page.getScheme() != null && page.getHost() != null) {
                     headers.put("Origin", page.getScheme() + "://" + page.getHost());
                 }
@@ -236,7 +238,7 @@ public class PlayerActivity extends Activity {
         long startPosition = requestedPosition >= 0L ? requestedPosition : savedPosition;
         if (startPosition > 0L) player.seekTo(startPosition);
 
-        player.setPlayWhenReady(true);
+        player.setPlayWhenReady(getIntent().getBooleanExtra(NativeMiniPlayer.EXTRA_PLAY_WHEN_READY, true));
         player.prepare();
 
         player.addListener(new Player.Listener() {
@@ -532,14 +534,8 @@ public class PlayerActivity extends Activity {
             ZeroChillToast.makeText(this, "This video has no page to save.", ZeroChillToast.LENGTH_SHORT).show();
             return;
         }
-        if (FavoriteStore.contains(this, pageUrl)) {
-            FavoriteStore.remove(this, pageUrl);
-            ZeroChillToast.makeText(this, "Removed from Watch Later.", ZeroChillToast.LENGTH_SHORT).show();
-        } else {
-            FavoriteStore.add(this, title, pageUrl);
-            ZeroChillToast.makeText(this, "Saved to Watch Later.", ZeroChillToast.LENGTH_SHORT).show();
-        }
-        fullscreenControls.syncSaved(FavoriteStore.contains(this, pageUrl));
+        LibrarySaveActions.toggleWatchLater(this, OnlyFapVideoMetadata.basic(title, pageUrl, ""),
+                () -> fullscreenControls.syncSaved(FavoriteStore.contains(this, pageUrl)));
         haptic(playerView);
     }
 
@@ -593,7 +589,16 @@ public class PlayerActivity extends Activity {
         result.putExtra(EXTRA_TITLE, title);
         result.putExtra(EXTRA_USER_AGENT, userAgent);
         result.putExtra(EXTRA_COOKIES, cookies);
-        if (player != null) result.putExtra(EXTRA_START_POSITION, player.getCurrentPosition());
+        result.putExtra(VideoDetailActivity.EXTRA_POSTER_URL,
+                getIntent().getStringExtra(VideoDetailActivity.EXTRA_POSTER_URL));
+        result.putExtra(VideoDetailActivity.EXTRA_MEDIA_REFERER,
+                getIntent().getStringExtra(VideoDetailActivity.EXTRA_MEDIA_REFERER));
+        if (player != null) {
+            result.putExtra(EXTRA_START_POSITION, player.getCurrentPosition());
+            result.putExtra(NativeMiniPlayer.EXTRA_PLAY_WHEN_READY, player.getPlayWhenReady()
+                    && player.getPlaybackState() != Player.STATE_ENDED);
+            player.pause();
+        }
         setResult(RESULT_OK, result);
         finish();
     }

@@ -33,11 +33,19 @@ final class ZeroChillBottomNavigationView extends BottomNavigationView {
     private int downloadTarget;
     private int downloadFullHeight;
     private String downloadLabel;
-    private int downloadPercent = -1;
+    private DockItem currentItem;
     private boolean downloadComplete;
-    private boolean downloadCancellable;
-    private boolean downloadCancelEnabled;
-    private Runnable downloadCancelAction;
+    private boolean cacheIndicator;
+
+    void setCacheIndicator(boolean value) {
+        if (cacheIndicator == value) return;
+        cacheIndicator = value;
+        updateBridge();
+    }
+
+    void dispatchDockAction(DockItem item, Runnable action) {
+        if (currentItem == item && downloadTarget > 0 && action != null) action.run();
+    }
 
     ZeroChillBottomNavigationView(Context context) {
         super(context);
@@ -140,17 +148,16 @@ final class ZeroChillBottomNavigationView extends BottomNavigationView {
     /** Grow into the page, not into its measured viewport. The dock's lower edge stays fixed. */
     void showDownload(String label, int percent, boolean complete, boolean cancellable,
                       boolean cancelEnabled, Runnable cancelAction, boolean animated) {
-        if (label != null) {
-            downloadLabel = label;
-            downloadPercent = percent;
-            downloadComplete = complete;
-            downloadCancellable = cancellable;
-            downloadCancelEnabled = cancelEnabled;
-            downloadCancelAction = cancelAction;
-        } else {
-            downloadCancelEnabled = false;
-            downloadCancelAction = null;
-        }
+        showItem(label == null ? null : new DockItem(label, percent,
+                cancellable ? "Cancel" : null, cancelEnabled ? cancelAction : null,
+                null, null, null, null), complete, animated);
+    }
+
+    void showItem(DockItem item, boolean complete, boolean animated) {
+        currentItem = item;
+        downloadComplete = complete;
+        String label = item == null ? null : item.title;
+        downloadLabel = label;
         int target = label == null ? 0 : dp(Math.max(44f,
                 36f * getResources().getConfiguration().fontScale + 12f));
         if (target > 0) downloadFullHeight = target;
@@ -201,9 +208,8 @@ final class ZeroChillBottomNavigationView extends BottomNavigationView {
     }
 
     private void updateDownloadBridge() {
-        if (bridge != null) bridge.updateDownload(downloadLabel, downloadPercent,
-                downloadComplete, downloadCancellable, downloadCancelEnabled,
-                downloadCancelAction, downloadHeight, Math.max(downloadHeight, downloadFullHeight));
+        if (bridge != null) bridge.updateDownload(currentItem, downloadComplete,
+                downloadHeight, Math.max(downloadHeight, downloadFullHeight));
     }
 
     int downloadExtensionHeight() { return downloadHeight; }
@@ -226,7 +232,7 @@ final class ZeroChillBottomNavigationView extends BottomNavigationView {
         updateBridge();
     }
     private void updateBridge() {
-        if (bridge != null) bridge.update(pageBackdrop, pagerPosition, pagerInMotion, collapseProgress, libraryUnread);
+        if (bridge != null) bridge.update(pageBackdrop, pagerPosition, pagerInMotion, collapseProgress, libraryUnread, cacheIndicator);
     }
     boolean isCollapsedForTest() { return collapsedTarget; }
     float collapseProgressForTest() { return collapseProgress; }

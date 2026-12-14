@@ -3421,14 +3421,14 @@ final class OnlyFapHubView extends FrameLayout {
                 ShitTokShareSheet.share(activity, creator, null, VideoActionSheet.section("CREATOR",
                         VideoActionSheet.action(saved ? R.drawable.ic_action_heart_filled : R.drawable.ic_action_heart_outline,
                                 saved ? "Unfavorite" : "Favorite", "", () -> {
-                                    boolean updated = CreatorFavoriteStore.toggle(context, creator);
-                                    int bound = holder.getBindingAdapterPosition();
-                                    if (bound >= 0 && bound < identities.size()
-                                            && identities.get(bound).equals(OnlyFapCategoryLoader.identity(creator)))
-                                        holder.favorite.setVisibility(updated ? View.VISIBLE : View.GONE);
-                                    ZeroChillToast.makeText(context, creator.title + (updated
-                                            ? " added to favorites." : " removed from favorites."),
-                                            ZeroChillToast.LENGTH_SHORT).show();
+                                    LibrarySaveActions.toggleCreator(activity, creator, () -> {
+                                        int bound = holder.getBindingAdapterPosition();
+                                        if (bound >= 0 && bound < identities.size()
+                                                && identities.get(bound).equals(OnlyFapCategoryLoader.identity(creator))) {
+                                            boolean favorite = CreatorFavoriteStore.contains(context, creator);
+                                            holder.favorite.setVisibility(favorite ? View.VISIBLE : View.GONE);
+                                        }
+                                    });
                                 })));
                 return true;
             });

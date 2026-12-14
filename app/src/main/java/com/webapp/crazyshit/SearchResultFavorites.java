@@ -21,8 +21,7 @@ final class SearchResultFavorites {
         }
         update(star, creator);
         View.OnClickListener toggle = v -> {
-            CreatorFavoriteStore.toggle(star.getContext(), creator);
-            update(star, creator);
+            LibrarySaveActions.toggleCreator(star.getContext(), creator, () -> update(star, creator));
         };
         star.setOnClickListener(toggle);
         row.setOnLongClickListener(v -> {

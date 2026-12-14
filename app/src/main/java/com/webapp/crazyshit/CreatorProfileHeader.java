@@ -395,8 +395,7 @@ final class CreatorProfileHeader extends LinearLayout {
     }
 
     void toggleFavorite() {
-        CreatorFavoriteStore.toggle(getContext(), creator);
-        refresh();
+        LibrarySaveActions.toggleCreator(getContext(), creator, this::refresh);
     }
 
     boolean isFavoriteOffscreen(int verticalOffset) {

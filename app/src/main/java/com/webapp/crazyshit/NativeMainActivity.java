@@ -87,6 +87,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
     private TextView emptyView;
     private ZeroChillBottomNavigationView bottomNavigation;
     private DownloadProgressStrip downloadProgressStrip;
+    private LiveDock liveDock;
     private NativeFeedAdapter feedAdapter;
     private NativeMiniPlayer miniPlayer;
     private FrameLayout legacyContent;
@@ -551,9 +552,12 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         });
 
         downloadProgressStrip = new DownloadProgressStrip(this, bottomNavigation,
-                () -> !shitTokStripPinched && searchPanel == null
-                        && (miniPlayer == null || !miniPlayer.isVisible()));
-        miniPlayer = new NativeMiniPlayer(this, overlayRoot, this);
+                () -> !shitTokStripPinched && searchPanel == null);
+        liveDock = new LiveDock(this, bottomNavigation, downloadProgressStrip,
+                () -> { if (appUpdater != null) appUpdater.offerDockUpdate(); });
+        downloadProgressStrip.attach(liveDock);
+        miniPlayer = new NativeMiniPlayer(this, this);
+        miniPlayer.setCompetingPlayback(currentPrimaryPage() == MainPagerAdapter.PAGE_CHAOS);
         setContentView(overlayRoot);
         headerSearchControl.setContentDescription("Global Search");
     }
@@ -882,6 +886,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         }
 
         if (position != MainPagerAdapter.PAGE_CHAOS) chaosClearDisplay = false;
+        if (miniPlayer != null) miniPlayer.setCompetingPlayback(position == MainPagerAdapter.PAGE_CHAOS);
         if (primaryPagerAdapter != null) primaryPagerAdapter.setPrimaryActive(position);
         if (headerTitle != null) {
             if (position == MainPagerAdapter.PAGE_HOME) {
@@ -1438,13 +1443,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
     }
 
     private void toggleWatchLater(NativeContentItem item) {
-        if (FavoriteStore.contains(this, item.url)) {
-            FavoriteStore.remove(this, item.url);
-            ZeroChillToast.makeText(this, "Removed from Watch Later.", ZeroChillToast.LENGTH_SHORT).show();
-        } else {
-            FavoriteStore.add(this, item.title, item.url);
-            ZeroChillToast.makeText(this, "Saved to Watch Later.", ZeroChillToast.LENGTH_SHORT).show();
-        }
+        LibrarySaveActions.toggleWatchLater(this, item, null);
     }
 
     private void showSearchDialog() {
@@ -1665,6 +1664,8 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         }
     }
 
+    @Override public void onMiniDock(DockItem item) { liveDock.player(item); }
+
     @Override
     public void reopenMiniPlayer(Intent intent) {
         startActivityForResult(intent, PLAYER_REQUEST);
@@ -1687,7 +1688,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         if (bottomNavigation != null) bottomNavigation.endSquareDrag(true);
         if (tabReveal != null) tabReveal.cancel();
         foregroundForGuidance = false;
-        if (downloadProgressStrip != null) downloadProgressStrip.pause();
+        if (liveDock != null) liveDock.pause();
         super.onPause();
         if (headerProfileAvatar != null) headerProfileAvatar.pause();
         if (overlayRoot != null) overlayRoot.removeCallbacks(ratingPromptCheck);
@@ -1707,6 +1708,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
             return;
         }
         if (headerProfileAvatar != null) headerProfileAvatar.resume();
+        if (liveDock != null) liveDock.resume();
         if (miniPlayer != null) miniPlayer.onResume();
         if (searchPanel != null) searchPanel.resume();
         if (primaryPagerAdapter != null) primaryPagerAdapter.onHostResume();
@@ -1720,13 +1722,12 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         }
         ZeroChillMessageBadgeStore.refresh(this);
         applyChaosFullscreenChrome();
-        if (downloadProgressStrip != null) downloadProgressStrip.resume();
         scheduleRatingPromptCheck();
     }
 
     @Override
     protected void onDestroy() {
-        if (downloadProgressStrip != null) downloadProgressStrip.close();
+        if (liveDock != null) liveDock.close();
         if (searchPanel != null) searchPanel.close();
         if (headerProfileAvatar != null) headerProfileAvatar.close();
         if (miniPlayer != null) miniPlayer.stop();

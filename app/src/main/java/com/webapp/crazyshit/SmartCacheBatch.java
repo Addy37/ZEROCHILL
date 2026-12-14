@@ -54,7 +54,7 @@ public final class SmartCacheBatch {
             this.running=running; this.pending=pending; this.stopped=stopped;
         }
     }
-    private static SharedPreferences prefs(Context c) { return c.getApplicationContext().getSharedPreferences(PREFS, 0); }
+    static SharedPreferences prefs(Context c) { return c.getApplicationContext().getSharedPreferences(PREFS, 0); }
     private static JSONObject read(Context c) {
         try { return new JSONObject(prefs(c).getString(CURRENT, "")); } catch (Exception ignored) { return null; }
     }

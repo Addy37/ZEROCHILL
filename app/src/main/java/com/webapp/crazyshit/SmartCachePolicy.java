@@ -41,7 +41,7 @@ final class SmartCachePolicy {
         return externalPower;
     }
 
-    private static SharedPreferences prefs(Context context) {
+    static SharedPreferences prefs(Context context) {
         return context.getApplicationContext().getSharedPreferences("smart_cache_settings", Context.MODE_PRIVATE);
     }
 

@@ -947,13 +947,7 @@ final class UnifiedVideoController {
 
     private void toggleWatchLater() {
         if (pageUrl.isEmpty()) return;
-        if (FavoriteStore.contains(activity, pageUrl)) {
-            FavoriteStore.remove(activity, pageUrl);
-            ZeroChillToast.makeText(activity, "Removed from Watch Later.", ZeroChillToast.LENGTH_SHORT).show();
-        } else {
-            FavoriteStore.add(activity, title, pageUrl);
-            ZeroChillToast.makeText(activity, "Saved to Watch Later.", ZeroChillToast.LENGTH_SHORT).show();
-        }
+        LibrarySaveActions.toggleWatchLater(activity, OnlyFapVideoMetadata.basic(title, pageUrl, ""), null);
     }
 
     private void sharePage() {

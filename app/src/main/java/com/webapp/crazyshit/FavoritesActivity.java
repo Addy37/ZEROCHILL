@@ -684,9 +684,9 @@ public class FavoritesActivity extends Activity {
                         try { MediaCollectionStore.remove(this, collectionId, item.url); }
                         catch (Exception error) { MediaCollectionPicker.failure(this); }
                     } else if (mediaFavorites && item.content != null) {
-                        FavoriteStore.setMediaFavorite(this, item.content, false);
+                        LibrarySaveActions.changeMediaFavorite(this, item.content, false, "", null);
                     } else {
-                        FavoriteStore.remove(this, item.url);
+                        LibrarySaveActions.setWatchLater(this, content, false, null);
                     }
                     renderAllPages();
                 }));
