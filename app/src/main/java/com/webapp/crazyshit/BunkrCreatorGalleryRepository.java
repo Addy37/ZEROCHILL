@@ -310,7 +310,10 @@ final class BunkrCreatorGalleryRepository {
                 BunkrGallerySessionStore.Snapshot shared = BunkrGallerySessionStore.committedSnapshot(sessionId);
                 // An in-flight preparation batch can satisfy the same demand while browsing waits.
                 if (shared != null && (shared.endReached || (seenPage >= 0 && shared.currentPage > seenPage))) {
-                    return new Batch(new ArrayList<>(), shared.endReached);
+                    Batch reused = new Batch(new ArrayList<>(), shared.endReached,
+                            missingProfileFailure(shared.cursor));
+                    reused.indexIncomplete = cursorIncomplete(shared.cursor);
+                    return reused;
                 }
                 Batch batch = fetchNextPage(context, sessionId, query, sourceProfileUrl, creatorName,
                         seedNames, seedUrls, seedImages, aliases, listener);
@@ -526,7 +529,7 @@ final class BunkrCreatorGalleryRepository {
     }
 
     private Batch fetchNextLocked(Context context, State state, ProgressListener listener) throws IOException {
-        if (state.finished()) return new Batch(new ArrayList<>(), true, state.lastFapelloFailure);
+        if (state.finished()) return new Batch(new ArrayList<>(), true, visibleFailure(state));
 
         Context appContext = context.getApplicationContext();
 
@@ -671,7 +674,7 @@ final class BunkrCreatorGalleryRepository {
             for (IOException error : catalogErrors.values()) failure.addSuppressed(error);
             throw failure;
         }
-        return new Batch(result, state.finished(), state.lastFapelloFailure);
+        return new Batch(result, state.finished(), visibleFailure(state));
     }
 
     private void runFastFirstPaint(
@@ -1028,6 +1031,10 @@ final class BunkrCreatorGalleryRepository {
         if (page.error != null) {
             recordFailure(state, Provider.FAPELLO, Stage.PAGE, page.error);
             state.lastFapelloFailure = fapelloFailure(page.error);
+            if (page.cursor.selectedProfile && page.cursor.nextPage == 1
+                    && state.lastFapelloFailure.reason == FapelloSourceException.Reason.NOT_FOUND
+                    && state.lastFapelloFailure.statusCode == 404)
+                state.missingProfileAt = System.currentTimeMillis();
             retryFapello(state, page.cursor);
             return;
         }
@@ -1066,6 +1073,44 @@ final class BunkrCreatorGalleryRepository {
             if (page.cursor.nextPage >= MAX_FAPELLO_PAGES || state.loadedMediaUrls.size() >= MAX_MEDIA_ITEMS)
                 state.coverageLimited = true;
         }
+    }
+
+    // Only a typed 404 for a selected profile's first page qualifies. Do not
+    // infer a deleted profile from an empty result, optional catalog or later page.
+    private static FapelloSourceException visibleFailure(State state) {
+        return state.missingProfileAt > 0 && state.loadedMediaUrls.isEmpty()
+                ? missingProfileException() : state.lastFapelloFailure;
+    }
+
+    private static FapelloSourceException missingProfileException() {
+        return new FapelloSourceException(FapelloSourceException.Reason.NOT_FOUND, 404,
+                "Selected profile returned HTTP 404");
+    }
+
+    static long missingProfileTime(String cursor) {
+        if (cursor == null || cursor.isEmpty()) return 0;
+        try { return Math.max(0L, new org.json.JSONObject(cursor).optLong("missingProfileAt")); }
+        catch (org.json.JSONException invalid) { return 0; }
+    }
+
+    static FapelloSourceException missingProfileFailure(String cursor) {
+        return missingProfileTime(cursor) > 0 ? missingProfileException() : null;
+    }
+
+    static boolean cursorIncomplete(String cursor) {
+        if (cursor == null || cursor.isEmpty()) return false;
+        try { return new org.json.JSONObject(cursor).optBoolean("indexIncomplete"); }
+        catch (org.json.JSONException invalid) { return false; }
+    }
+
+    static boolean onlyPermanentFailure(String cursor) {
+        if (missingProfileTime(cursor) <= 0) return false;
+        try {
+            org.json.JSONObject data = new org.json.JSONObject(cursor);
+            return data.optBoolean("indexIncomplete") && !data.optBoolean("sourceUnavailable")
+                    && !data.optBoolean("coverageLimited")
+                    && data.optJSONArray("models") != null && data.optJSONArray("models").length() == 1;
+        } catch (org.json.JSONException invalid) { return false; }
     }
 
     private void retryFapello(State state, FapelloCursor cursor) {
@@ -1386,6 +1431,7 @@ final class BunkrCreatorGalleryRepository {
         try {
             org.json.JSONObject json = new org.json.JSONObject().put("query", state.query).put("version", CURSOR_VERSION)
                     .put("indexIncomplete", state.indexIncomplete)
+                    .put("missingProfileAt", state.missingProfileAt)
                     .put("coverageLimited", state.coverageLimited)
                     .put("sourceUnavailable", state.sourceUnavailable)
                     .put("reconcileSweep", state.reconcileSweep)
@@ -1472,6 +1518,7 @@ final class BunkrCreatorGalleryRepository {
         state.deepSweep = json.optBoolean("deepSweep");
         state.sweepSources = json.optString("sweepSources");
         state.indexIncomplete = json.optBoolean("indexIncomplete");
+        state.missingProfileAt = Math.max(0L, json.optLong("missingProfileAt"));
         state.coverageLimited = json.optBoolean("coverageLimited");
         state.sourceUnavailable = json.optBoolean("sourceUnavailable");
         state.pawProfile = json.optString("pawProfile");
@@ -1659,6 +1706,7 @@ final class BunkrCreatorGalleryRepository {
         boolean wikiFeetXCatalogLoaded;
         boolean onlyHavenCatalogLoaded;
         FapelloSourceException lastFapelloFailure;
+        long missingProfileAt;
         volatile boolean indexIncomplete;
         volatile boolean coverageLimited;
         volatile boolean sourceUnavailable;
