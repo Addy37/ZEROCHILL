@@ -1103,8 +1103,10 @@ final class FapelloRepository {
         }
         // Do not mark a profile missing for an AJAX route, later page, or mixed
         // fallback failures. This is a local observation, not a catalog deletion.
-        if (last != null && allMissing && isModelUrl(url))
+        if (last != null && allMissing && isModelUrl(url)) {
             CreatorProfileAvailability.record(context, url, CreatorProfileAvailability.Status.MISSING);
+            ZeroChillDiagnostics.provider(url, last);
+        }
         throw last == null ? new IOException("Fapello page request failed") : last;
     }
 
