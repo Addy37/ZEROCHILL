@@ -86,6 +86,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
     private View progress;
     private TextView emptyView;
     private ZeroChillBottomNavigationView bottomNavigation;
+    private DownloadProgressStrip downloadProgressStrip;
     private NativeFeedAdapter feedAdapter;
     private NativeMiniPlayer miniPlayer;
     private FrameLayout legacyContent;
@@ -330,6 +331,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
                 // during pinch so transparent controls cannot steal video touches.
                 updateShitTokCategoryStrip();
                 if (bottomNavigation != null) bottomNavigation.setAlpha(pinching ? 0f : 1f);
+                if (downloadProgressStrip != null) downloadProgressStrip.syncChrome();
             }
 
             @Override
@@ -548,6 +550,9 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
             }
         });
 
+        downloadProgressStrip = new DownloadProgressStrip(this, overlayRoot, bottomNavigation,
+                () -> !shitTokStripPinched && searchPanel == null
+                        && (miniPlayer == null || !miniPlayer.isVisible()));
         miniPlayer = new NativeMiniPlayer(this, overlayRoot, this);
         setContentView(overlayRoot);
         headerSearchControl.setContentDescription("Global Search");
@@ -735,6 +740,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         searchPanel.create(restored);
         searchPanel.setEmptyBackdrop(((FrostedNavigationLayout) shell).pageBackdropForOverlay());
         overlayRoot.addView(searchPanel.view, new FrameLayout.LayoutParams(-1, -1));
+        if (downloadProgressStrip != null) downloadProgressStrip.syncChrome();
         shell.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         topBar.setAlpha(0f);
         searchOriginBar.setAlpha(0f);
@@ -751,6 +757,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
             closing.close();
             searchPanel = null;
             searchClosing = false;
+            if (downloadProgressStrip != null) downloadProgressStrip.syncChrome();
             topBar.setAlpha(1f);
             searchOriginBar.setAlpha(1f);
             searchOrigin = null;
@@ -979,6 +986,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         if (bottomNavigation != null) {
             bottomNavigation.setVisibility(fullscreen ? View.GONE : View.VISIBLE);
         }
+        if (downloadProgressStrip != null) downloadProgressStrip.syncChrome();
         updateShitTokCategoryStrip();
 
         if (Build.VERSION.SDK_INT >= 30) {
@@ -1612,6 +1620,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
             if (resultCode == RESULT_OK && data != null &&
                     data.getBooleanExtra(PlayerActivity.EXTRA_MINIMIZED, false)) {
                 miniPlayer.start(data);
+                if (downloadProgressStrip != null) downloadProgressStrip.syncChrome();
                 return;
             }
             if (data != null) {
@@ -1670,6 +1679,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         if (bottomNavigation != null) bottomNavigation.endSquareDrag(true);
         if (tabReveal != null) tabReveal.cancel();
         foregroundForGuidance = false;
+        if (downloadProgressStrip != null) downloadProgressStrip.pause();
         super.onPause();
         if (headerProfileAvatar != null) headerProfileAvatar.pause();
         if (overlayRoot != null) overlayRoot.removeCallbacks(ratingPromptCheck);
@@ -1702,11 +1712,13 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         }
         ZeroChillMessageBadgeStore.refresh(this);
         applyChaosFullscreenChrome();
+        if (downloadProgressStrip != null) downloadProgressStrip.resume();
         scheduleRatingPromptCheck();
     }
 
     @Override
     protected void onDestroy() {
+        if (downloadProgressStrip != null) downloadProgressStrip.close();
         if (searchPanel != null) searchPanel.close();
         if (headerProfileAvatar != null) headerProfileAvatar.close();
         if (miniPlayer != null) miniPlayer.stop();
