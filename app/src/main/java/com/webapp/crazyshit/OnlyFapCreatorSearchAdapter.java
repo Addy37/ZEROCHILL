@@ -310,7 +310,7 @@ final class OnlyFapCreatorSearchAdapter
         String status = availabilityLabels.get(creatorKey(item));
         String metadata = metaText(item);
         holder.meta.setText(status == null || status.equals(metadata) ? metadata
-                : metadata + "\n" + status);
+                : status + " · " + metadata);
         holder.card.setContentDescription(item.title + ", OnlyFap creator");
         holder.card.setOnClickListener(v -> open.accept(item));
         SearchResultFavorites.bind(holder.favorite, holder.card, item);
