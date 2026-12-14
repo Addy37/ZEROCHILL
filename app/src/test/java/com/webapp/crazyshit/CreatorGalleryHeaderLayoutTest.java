@@ -23,7 +23,8 @@ import static org.junit.Assert.*;
 public class CreatorGalleryHeaderLayoutTest {
     private static final class NoProviderWork extends java.util.concurrent.AbstractExecutorService {
         private boolean closed;
-        @Override public void execute(Runnable task) { }
+        int submitted;
+        @Override public void execute(Runnable task) { submitted++; }
         @Override public void shutdown() { closed = true; }
         @Override public java.util.List<Runnable> shutdownNow() { closed = true; return java.util.Collections.emptyList(); }
         @Override public boolean isShutdown() { return closed; }
@@ -107,6 +108,59 @@ public class CreatorGalleryHeaderLayoutTest {
         controller.pause().stop().destroy();
         ResponsiveFitmentController.release(browser);
         OledImmersiveUiController.detach(browser);
+    }
+
+    @Test public void restoredEmptyGalleryUsesExact404AndRetryLeavesOldSessionIntact() throws Exception {
+        String profile = "https://fapello.com/fixture-1/";
+        Intent intent = new Intent().putExtra(NativeFeedBrowserActivity.EXTRA_TITLE, "Fixture")
+                .putExtra(NativeFeedBrowserActivity.EXTRA_BUNKR_CREATOR_QUERY, "x")
+                .putExtra(NativeFeedBrowserActivity.EXTRA_FAPELLO_PROFILE_URL, profile);
+        ActivityController<OnlyFapGalleryActivity> controller =
+                Robolectric.buildActivity(OnlyFapGalleryActivity.class, intent);
+        OnlyFapGalleryActivity browser = controller.get();
+        NoProviderWork work = new NoProviderWork();
+        ReflectionHelpers.setField(browser, "io", work);
+        controller.setup();
+        try {
+            String old = ReflectionHelpers.getField(browser, "bunkrGallerySessionId");
+            String key = ReflectionHelpers.getField(browser, "creatorGallerySessionKey");
+            assertNotNull(old);
+            BunkrGallerySessionStore.recordCreatorBatch(browser, old, java.util.Collections.emptyList(),
+                    true, new org.json.JSONObject().put("query", "x"));
+            ReflectionHelpers.setField(browser, "loading", false);
+            ReflectionHelpers.setField(browser, "endReached", true);
+            ReflectionHelpers.setField(browser, "currentPage", 1);
+            // A different numbered profile must never supply the error.
+            CreatorProfileAvailability.record(browser, "https://fapello.com/fixture-2/",
+                    CreatorProfileAvailability.Status.MISSING);
+            ReflectionHelpers.callInstanceMethod(browser, "updateCreatorEmptyState");
+            TextView empty = ReflectionHelpers.getField(browser, "empty");
+            assertFalse(empty.getText().toString().contains("HTTP 404"));
+            CreatorProfileAvailability.record(browser, profile, CreatorProfileAvailability.Status.MISSING);
+            ReflectionHelpers.callInstanceMethod(browser, "load",
+                    ReflectionHelpers.ClassParameter.from(boolean.class, false));
+            assertTrue(empty.getText().toString().contains("HTTP 404"));
+            assertEquals(View.VISIBLE, empty.getVisibility());
+            // Reproduce a queue owner holding a finished, empty session.
+            org.json.JSONObject task = new org.json.JSONObject().put("session", old)
+                    .put("status", "Running").put("key", key);
+            GalleryIndexWorker.preferences(browser).edit().putString(key, task.toString()).commit();
+            assertTrue(GalleryIndexWorker.owns(browser, key, old));
+            int submitted = work.submitted;
+            assertTrue(empty.performClick());
+            String fresh = ReflectionHelpers.getField(browser, "bunkrGallerySessionId");
+            assertNotEquals(old, fresh);
+            assertEquals(0, (int) ReflectionHelpers.getField(browser, "currentPage"));
+            assertFalse((boolean) ReflectionHelpers.getField(browser, "endReached"));
+            assertTrue(work.submitted > submitted);
+            assertTrue(GalleryIndexWorker.owns(browser, key, old));
+            assertTrue(BunkrGallerySessionStore.committedSnapshot(old).endReached);
+            assertTrue(BunkrGallerySessionStore.committedSnapshot(old).items.isEmpty());
+        } finally {
+            controller.pause().stop().destroy();
+            ResponsiveFitmentController.release(browser);
+            OledImmersiveUiController.detach(browser);
+        }
     }
 
     @Test public void ordinaryBrowserRetainsItsExistingToolbarAndOptions() {
