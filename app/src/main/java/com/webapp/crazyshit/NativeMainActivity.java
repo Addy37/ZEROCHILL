@@ -1756,6 +1756,14 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
                         activeContent.getVisibility() == View.VISIBLE &&
                         activeContent.getGlobalVisibleRect(contentBounds) &&
                         contentBounds.contains((int) event.getRawX(), (int) event.getRawY());
+                if (contentTouchCandidate && bottomNavigation != null
+                        && bottomNavigation.downloadExtensionHeight() > 0
+                        && bottomNavigation.isShown() && bottomNavigation.getAlpha() > .01f) {
+                    Rect dockBounds = new Rect();
+                    if (bottomNavigation.getGlobalVisibleRect(dockBounds)
+                            && dockBounds.contains((int) event.getRawX(), (int) event.getRawY()))
+                        contentTouchCandidate = false;
+                }
                 contentTouchPage = activeContent == primaryPager
                         ? currentPrimaryPage() : MainPagerAdapter.PAGE_HOME;
                 contentDownX = event.getRawX();
