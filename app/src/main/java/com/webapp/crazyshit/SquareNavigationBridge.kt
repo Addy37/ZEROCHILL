@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -168,6 +169,10 @@ internal class SquareNavigationBridge(private val nav: ZeroChillBottomNavigation
         val extra = with(LocalDensity.current) { chrome.heightPx.toDp() }
         val expanded = chrome.heightPx > 0
         val shape = if (expanded) RoundedCornerShape(height / 2) else RoundedCornerShape(50)
+        val completionGlow by animateFloatAsState(
+            targetValue = if (expanded && chrome.complete) 1f else 0f,
+            animationSpec = tween(if (ZeroChillMotion.animationsEnabled(activity)) 190 else 0),
+            label = "downloadCompletionGlow")
         val film = Color.White.copy(alpha = .04f)
         CompositionLocalProvider(
             LocalAppBackdrop provides page,
@@ -180,13 +185,13 @@ internal class SquareNavigationBridge(private val nav: ZeroChillBottomNavigation
                 Box(Modifier.fillMaxSize().layerBackdrop(shell)
                     .background(film, shape).clip(shape)
                     .liquidGlass(config, shape, highlightAlpha = glassRimAlpha(activity))
-                    .then(if (expanded && chrome.complete)
-                        Modifier.background(selectedInk.copy(alpha = .15f), shape)
-                            .border(1.dp, selectedInk.copy(alpha = .75f), shape)
+                    .then(if (expanded && completionGlow > 0f)
+                        Modifier.background(selectedInk.copy(alpha = .15f * completionGlow), shape)
+                            .border(1.dp, selectedInk.copy(alpha = .75f * completionGlow), shape)
                     else Modifier))
                 if (expanded && chrome.label != null) {
                     DownloadHeader(chrome, selectedInk, extra, Modifier.fillMaxWidth().height(extra)
-                        .clip(shape).clipToBounds())
+                        .clipToBounds())
                 }
                 LiquidBottomTabs(
                     selectedTabIndex = selectedIndex,
