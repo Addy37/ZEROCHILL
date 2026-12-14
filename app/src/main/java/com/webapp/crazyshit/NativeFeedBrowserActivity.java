@@ -2278,6 +2278,16 @@ public class NativeFeedBrowserActivity extends Activity {
             return;
         }
         if (itemCount() == 0) {
+            BunkrGallerySessionStore.Snapshot saved =
+                    BunkrGallerySessionStore.committedSnapshot(bunkrGallerySessionId);
+            FapelloSourceException missing = saved == null ? null
+                    : BunkrCreatorGalleryRepository.missingProfileFailure(saved.cursor);
+            if (missing != null && FapelloSourceException.belongsToGallerySelection(
+                    fapelloProfileUrl, null, true)) {
+                empty.setText(missing.userMessage() + "\nTap to try again.");
+                empty.setVisibility(View.VISIBLE);
+                return;
+            }
             empty.setText(endReached
                     ? "No matching pictures or videos were found.\nTap to try again."
                     : "No matching pictures or videos loaded.\nTap to load more.");
