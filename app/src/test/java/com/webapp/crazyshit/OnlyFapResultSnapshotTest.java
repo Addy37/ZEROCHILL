@@ -27,6 +27,41 @@ public class OnlyFapResultSnapshotTest {
         assertSame(updated, updated.append(null));
     }
 
+    @Test public void availabilityRanksCurrentAboveSavedAndKeepsDistinctProfiles() {
+        NativeContentItem stale = creator("Fixture Person", "https://fapello.com/fixture-1/");
+        NativeContentItem live = creator("Fixture Person", "https://fapello.com/fixture-2/");
+        NativeContentItem saved = creator("Another Fixture", "https://fapello.com/other-fixture/");
+        String staleKey = CreatorProfileAvailability.key(stale.url);
+        String liveKey = CreatorProfileAvailability.key(live.url);
+        assertNotEquals(staleKey, liveKey);
+        assertEquals(64, staleKey.length());
+        assertEquals(staleKey, CreatorProfileAvailability.key("https://fapello.com/fixture-1"));
+        OnlyFapResultSnapshot snapshot = OnlyFapResultSnapshot.EMPTY.append(Arrays.asList(stale, saved, live))
+                .annotate(Collections.singletonMap(staleKey, CreatorProfileAvailability.Status.MISSING),
+                        Collections.singleton(liveKey));
+        List<NativeContentItem> results = snapshot.results(OnlyFapSearchSource.ALL);
+        assertEquals(3, results.size());
+        assertEquals(live.url, results.get(0).url);
+        assertEquals(saved.url, results.get(1).url);
+        assertEquals(stale.url, results.get(2).url);
+        assertTrue(snapshot.availabilityLabels().get(OnlyFapCreatorResults.key(stale)).contains("404"));
+        assertEquals(results, snapshot.results(OnlyFapSearchSource.FAPELLO));
+        assertEquals(3, snapshot.append(Collections.singletonList(live)).results(OnlyFapSearchSource.ALL).size());
+    }
+
+    @Test public void observationsExpireAndRejectMalformedOrFutureRecords() {
+        long now = 1700000000000L;
+        assertEquals(CreatorProfileAvailability.Status.MISSING, CreatorProfileAvailability.status(-now, now));
+        assertEquals(CreatorProfileAvailability.Status.LOADED, CreatorProfileAvailability.status(now, now));
+        assertEquals(CreatorProfileAvailability.Status.UNKNOWN, CreatorProfileAvailability.status(
+                -(now - CreatorProfileAvailability.MISSING_TTL), now));
+        assertEquals(CreatorProfileAvailability.Status.UNKNOWN, CreatorProfileAvailability.status(
+                now - CreatorProfileAvailability.LOADED_TTL, now));
+        assertEquals(CreatorProfileAvailability.Status.UNKNOWN, CreatorProfileAvailability.status(now + 1, now));
+        assertEquals(CreatorProfileAvailability.Status.UNKNOWN, CreatorProfileAvailability.status("bad", now));
+        assertEquals(CreatorProfileAvailability.Status.UNKNOWN, CreatorProfileAvailability.status(Long.MIN_VALUE, now));
+    }
+
     @Test public void newQueryStartsEmptyAcrossEverySource() {
         for (OnlyFapSearchSource source : OnlyFapSearchSource.values())
             assertTrue(OnlyFapResultSnapshot.EMPTY.results(source).isEmpty());
