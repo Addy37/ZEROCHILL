@@ -89,6 +89,39 @@ public class DownloadProgressStripTest {
         } finally { host.pause().stop().destroy(); }
     }
 
+    @Test public void acceptedDownloadClearsOnlyDownloadPreparationOnMainDock() {
+        ActivityController<NativeMainActivity> host = BottomNavigationInsetsTest.createActivity();
+        NativeMainActivity activity = host.get();
+        try {
+            FrostedNavigationLayout shell = ReflectionHelpers.getField(activity, "shell");
+            BottomNavigationInsetsTest.layoutShell(shell);
+            ZeroChillToast.onResumed(activity);
+            assertTrue(activity.canPresentDownloadDock());
+            ZeroChillToast.downloadPreparing(activity, "Preparing download…");
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+            assertEquals("Preparing download…",
+                    ReflectionHelpers.getStaticField(ZeroChillToast.class, "visibleText"));
+            ZeroChillToast.downloadAccepted(activity, "Fast download started in Downloads.");
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+            assertNull(ReflectionHelpers.getStaticField(ZeroChillToast.class, "visibleText"));
+            ZeroChillToast.makeText(activity, "Unrelated error", ZeroChillToast.LENGTH_SHORT).show();
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+            ZeroChillToast.downloadAccepted(activity, "Fast download started in Downloads.");
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+            assertEquals("Unrelated error",
+                    ReflectionHelpers.getStaticField(ZeroChillToast.class, "visibleText"));
+            ZeroChillBottomNavigationView dock = ReflectionHelpers.getField(activity, "bottomNavigation");
+            dock.setAlpha(0f);
+            ZeroChillToast.downloadAccepted(activity, "Fast download started in Downloads.");
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+            assertEquals("Fast download started in Downloads.",
+                    ReflectionHelpers.getStaticField(ZeroChillToast.class, "visibleText"));
+        } finally {
+            ZeroChillToast.onPaused(activity);
+            host.pause().stop().destroy();
+        }
+    }
+
     private static int occupied(View view) {
         ViewGroup.MarginLayoutParams p = (ViewGroup.MarginLayoutParams) view.getLayoutParams();
         return p.height + p.topMargin + p.bottomMargin;
