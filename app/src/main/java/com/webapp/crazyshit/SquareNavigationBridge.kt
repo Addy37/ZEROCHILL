@@ -261,6 +261,18 @@ internal class SquareNavigationBridge(private val nav: ZeroChillBottomNavigation
                 Row(Modifier.weight(1f).fillMaxWidth().padding(start = 16.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = if (chrome.complete) Arrangement.Center else Arrangement.Start) {
+                    if (chrome.complete) {
+                        Canvas(Modifier.size(18.dp)) {
+                            val stroke = 2.dp.toPx()
+                            drawLine(accent, androidx.compose.ui.geometry.Offset(size.width * .18f, size.height * .52f),
+                                androidx.compose.ui.geometry.Offset(size.width * .42f, size.height * .75f),
+                                strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                            drawLine(accent, androidx.compose.ui.geometry.Offset(size.width * .42f, size.height * .75f),
+                                androidx.compose.ui.geometry.Offset(size.width * .85f, size.height * .25f),
+                                strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                        }
+                        Spacer(Modifier.width(6.dp))
+                    }
                     Text(chrome.label.orEmpty(),
                         color = if (chrome.complete) accent else MaterialTheme.colorScheme.onSurface,
                         fontSize = 13.sp, fontWeight = FontWeight.Medium,
