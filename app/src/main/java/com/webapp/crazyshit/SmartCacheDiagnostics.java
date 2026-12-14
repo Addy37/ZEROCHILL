@@ -134,7 +134,8 @@ final class SmartCacheDiagnostics {
                 && (error.reason == Reason.IO_ERROR || error.reason == Reason.PREPARATION_FAILED))
             error = null;
         if (error == null && saved == null && failed(task)) error = fallback(task);
-        if (error != null && (saved == null || error.time >= saved.optLong("time"))) {
+        if (error != null && (saved == null || error.time >= saved.optLong("time")
+                || (error.http > 0 && saved.optInt("http") <= 0))) {
             saved = new JSONObject().put("provider", error.provider.name()).put("stage", error.stage.name())
                     .put("reason", error.reason.name()).put("http", error.http).put("time", error.time);
             task.put(FIELD, saved);
