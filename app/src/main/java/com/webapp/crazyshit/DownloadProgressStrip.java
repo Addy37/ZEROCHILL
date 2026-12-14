@@ -2,7 +2,6 @@ package com.webapp.crazyshit;
 
 import android.app.Activity;
 import android.app.DownloadManager;
-import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
@@ -110,7 +109,8 @@ final class DownloadProgressStrip {
         resumed = true;
         epoch++;
         DownloadIndicatorState.listen(signal);
-        kick();
+        if (initialScan && DownloadIndicatorState.snapshot().isEmpty()) main.postDelayed(tick, 1000);
+        else kick();
     }
 
     void pause() {
@@ -244,6 +244,7 @@ final class DownloadProgressStrip {
         }
         syncChrome();
         if (!wasShowing && bar.getVisibility() == View.VISIBLE && ZeroChillMotion.animationsEnabled(host)) {
+            bar.animate().cancel();
             bar.setAlpha(0f);
             bar.animate().alpha(1f).setDuration(ZeroChillMotion.QUICK_MS).start();
         }
@@ -306,7 +307,7 @@ final class DownloadProgressStrip {
         worker.execute(() -> {
             try {
                 if (DownloadIndicatorState.current(id, token))
-                    VideoDownloadStore.cancelFromIndicator(host.getApplicationContext(), id);
+                    VideoDownloadStore.cancelFromIndicator(host.getApplicationContext(), id, token);
             } finally {
                 main.post(() -> {
                     if (closed) return;
@@ -327,7 +328,10 @@ final class DownloadProgressStrip {
             bar.animate().alpha(0f).setDuration(ZeroChillMotion.QUICK_MS).withEndAction(() -> {
                 if (!showing) { bar.setVisibility(View.GONE); bar.setAlpha(1f); }
             }).start();
-        } else bar.setVisibility(View.GONE);
+        } else {
+            bar.setVisibility(View.GONE);
+            bar.setAlpha(1f);
+        }
     }
 
     private int dp(float value) { return Math.round(value * host.getResources().getDisplayMetrics().density); }
