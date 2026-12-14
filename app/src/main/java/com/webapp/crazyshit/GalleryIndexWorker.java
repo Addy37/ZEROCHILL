@@ -1636,8 +1636,7 @@ public final class GalleryIndexWorker extends Worker {
         JSONObject prior = read(c, key);
         if (prior != null) {
             if (!SmartCacheAutomation.recoverable(prior, System.currentTimeMillis())) return false;
-            boolean restartSweep = !prior.optBoolean("refreshPending") && prior.optInt("items") > 0 && prior.optBoolean("paginationIncomplete")
-                    && !prior.optBoolean("refreshPending");
+            boolean restartSweep = !prior.optBoolean("refreshPending") && prior.optBoolean("paginationIncomplete");
             return enqueueInternal(c,key,prior.optString("session"),spec.item.title,spec.query,spec.profileHint,
                     spec.cacheKey,spec.seedNames,spec.seedUrls,spec.seedImages,spec.aliases,
                     restartSweep ? SmartCacheBatch.Mode.CHECK : null, "", SmartCacheAutomation.FAVORITES,owner);
@@ -1650,7 +1649,7 @@ public final class GalleryIndexWorker extends Worker {
         JSONObject existing = read(c, v.optString("key"));
         if (existing != null) {
             if (!SmartCacheAutomation.recoverable(existing, System.currentTimeMillis())) return false;
-            SmartCacheBatch.Mode mode = !existing.optBoolean("refreshPending") && existing.optInt("items") > 0 && existing.optBoolean("paginationIncomplete")
+            SmartCacheBatch.Mode mode = !existing.optBoolean("refreshPending") && existing.optBoolean("paginationIncomplete")
                     ? SmartCacheBatch.Mode.CHECK : null;
             return enqueueInternal(c, existing.optString("key"), existing.optString("session"), v.optString("title"),
                     v.optString("query"), v.optString("profile"), v.optString("favorite"), list(v,"names"),
