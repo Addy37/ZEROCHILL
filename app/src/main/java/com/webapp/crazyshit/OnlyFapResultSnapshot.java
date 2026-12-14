@@ -11,14 +11,17 @@ final class OnlyFapResultSnapshot {
             new EnumMap<>(OnlyFapSearchSource.class);
 
     private final java.util.Map<String, String> availabilityLabels;
+    private final List<NativeContentItem> mergeOrder;
 
     static final OnlyFapResultSnapshot EMPTY = new OnlyFapResultSnapshot(Collections.emptyList());
 
     private OnlyFapResultSnapshot(List<NativeContentItem> merged) {
-        this(merged, java.util.Collections.emptyMap());
+        this(merged, java.util.Collections.emptyMap(), merged);
     }
 
-    private OnlyFapResultSnapshot(List<NativeContentItem> merged, java.util.Map<String, String> labels) {
+    private OnlyFapResultSnapshot(List<NativeContentItem> merged, java.util.Map<String, String> labels,
+                                  List<NativeContentItem> mergeOrder) {
+        this.mergeOrder = Collections.unmodifiableList(new ArrayList<>(mergeOrder));
         availabilityLabels = java.util.Collections.unmodifiableMap(new java.util.HashMap<>(labels));
         for (OnlyFapSearchSource source : OnlyFapSearchSource.values())
             bySource.put(source, Collections.unmodifiableList(source.filter(merged)));
@@ -33,7 +36,7 @@ final class OnlyFapResultSnapshot {
     // Stable sorting retains the existing relevance order within each evidence tier.
     OnlyFapResultSnapshot annotate(java.util.Map<String, CreatorProfileAvailability.Status> observed,
                                     java.util.Set<String> current) {
-        List<NativeContentItem> items = new ArrayList<>(results(OnlyFapSearchSource.ALL));
+        List<NativeContentItem> items = new ArrayList<>(mergeOrder);
         java.util.Map<String, String> labels = new java.util.HashMap<>();
         java.util.Map<String, Integer> ranks = new java.util.HashMap<>();
         for (NativeContentItem item : items) {
@@ -44,13 +47,13 @@ final class OnlyFapResultSnapshot {
             String label;
             if (state == CreatorProfileAvailability.Status.MISSING) {
                 rank = 4;
-                label = "Primary profile last returned HTTP 404";
+                label = "Primary profile unavailable (404)";
             } else if (state == CreatorProfileAvailability.Status.LOADED) {
                 rank = 0;
                 label = "Profile loaded recently";
             } else if (!key.isEmpty() && current.contains(key)) {
                 rank = 1;
-                label = "Source search result · not checked";
+                label = "Current result · not checked";
             } else if (!OnlyFapCreatorResults.unresolved(item)) {
                 rank = 2;
                 label = "Saved profile · not checked";
@@ -62,13 +65,13 @@ final class OnlyFapResultSnapshot {
             labels.put(id, label);
         }
         items.sort(java.util.Comparator.comparingInt(item -> ranks.get(OnlyFapCreatorResults.key(item))));
-        return new OnlyFapResultSnapshot(items, labels);
+        return new OnlyFapResultSnapshot(items, labels, mergeOrder);
     }
 
     OnlyFapResultSnapshot append(List<NativeContentItem> next) {
         if (next == null || next.isEmpty()) return this;
         List<NativeContentItem> merged = OnlyFapCreatorResults.prioritizeConfirmed(
-                OnlyFapCreatorResults.merge(results(OnlyFapSearchSource.ALL), next, 160), 80);
+                OnlyFapCreatorResults.merge(mergeOrder, next, 160), 80);
         return new OnlyFapResultSnapshot(merged);
     }
 }
