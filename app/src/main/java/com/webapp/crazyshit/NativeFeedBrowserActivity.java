@@ -541,6 +541,8 @@ public class NativeFeedBrowserActivity extends Activity {
                         if (isMatchingCreatorSession(restored) && !restored.items.isEmpty()) {
                             showHotCreatorSnapshot(restored);
                         } else if (isMatchingCreatorSession(restored)) {
+                            currentPage = restored.currentPage;
+                            endReached = restored.endReached;
                             load(false);
                         } else {
                             reload();
@@ -1016,7 +1018,9 @@ public class NativeFeedBrowserActivity extends Activity {
                 return;
             }
             if (isCreatorGallery()) {
-                if (!endReached && currentPage > 0) load(true);
+                if (loading || restoringBrowser) return;
+                if (shouldRestartEmptyCreator()) reload();
+                else if (!endReached && currentPage > 0) load(true);
                 else if (itemCount() == 0) reload();
             }
             else if (showDetailsMode) reload();
@@ -1664,13 +1668,36 @@ public class NativeFeedBrowserActivity extends Activity {
         return caps == null || !caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
     }
 
+    private boolean confirmedMissingCreator() {
+        return isCreatorGallery() && itemCount() == 0
+                && CreatorProfileAvailability.confirmedMissing(this, fapelloProfileUrl);
+    }
+
+    private boolean shouldRestartEmptyCreator() {
+        if (!isCreatorGallery() || itemCount() != 0 || !FapelloRepository.isModelUrl(fapelloProfileUrl))
+            return false;
+        BunkrGallerySessionStore.Snapshot saved =
+                BunkrGallerySessionStore.committedSnapshot(bunkrGallerySessionId);
+        // Never detach an inventory containing media just because the UI has not rendered it.
+        return saved != null && isMatchingCreatorSession(saved) && saved.items.isEmpty()
+                && (endReached || saved.endReached || confirmedMissingCreator());
+    }
+
+    private boolean renderConfirmedMissingCreator() {
+        if (!confirmedMissingCreator()) return false;
+        empty.setText("Fapello profile returned HTTP 404.\nTap to try again.");
+        empty.setVisibility(View.VISIBLE);
+        return true;
+    }
+
     private void reload() {
         if (preparedOffline() && itemCount() > 0) {
             refresh.setRefreshing(false);
             ZeroChillToast.makeText(this, "Offline: showing prepared gallery", ZeroChillToast.LENGTH_SHORT).show();
             return;
         }
-        if (isCreatorGallery() && GalleryIndexWorker.owns(this, creatorGallerySessionKey, bunkrGallerySessionId)
+        boolean restartEmpty = shouldRestartEmptyCreator();
+        if (!restartEmpty && isCreatorGallery() && GalleryIndexWorker.owns(this, creatorGallerySessionKey, bunkrGallerySessionId)
                 && BunkrGallerySessionStore.snapshot(bunkrGallerySessionId) != null) {
             refresh.setRefreshing(false);
             lastAutomaticGalleryPage = -1;
@@ -1687,6 +1714,11 @@ public class NativeFeedBrowserActivity extends Activity {
         if (albumGridAdapter != null) albumGridAdapter.resetBlackImageOmissions();
         generation++;
         fapelloFailureShown = false;
+        if (restartEmpty) {
+            indexWasActive = false;
+            indexSeenPage = -1;
+            indexSeenCount = -1;
+        }
         currentPage = 0;
         lastAutomaticGalleryPage = -1;
         loading = false;
@@ -1869,7 +1901,15 @@ public class NativeFeedBrowserActivity extends Activity {
         if (preparedOffline() && itemCount() > 0) return;
         if (restoringBrowser || loading || isFinishing() || isDestroyed()) return;
         if (isCreatorGallery()) syncGalleryIndex();
-        if (endReached) return;
+        if (endReached) {
+            if (isCreatorGallery() && itemCount() == 0) {
+                progress.setVisibility(View.GONE);
+                if (gallerySkeleton != null) gallerySkeleton.setVisibility(View.GONE);
+                refresh.setRefreshing(false);
+                updateCreatorEmptyState();
+            }
+            return;
+        }
         loading = true;
         updateAlbumMore();
         updateEpisodeRangeUi();
@@ -2043,7 +2083,9 @@ public class NativeFeedBrowserActivity extends Activity {
                         FapelloSourceException failure = fapelloFailure(e);
                         if (itemCount() == 0) {
                             String message = "Couldn't load this creator gallery.";
-                            if (failure != null && FapelloSourceException.belongsToGallerySelection(
+                            if (confirmedMissingCreator()) message = "Fapello profile returned HTTP 404.";
+                            else if (failure != null && failure.reason != FapelloSourceException.Reason.NOT_FOUND
+                                    && FapelloSourceException.belongsToGallerySelection(
                                     fapelloProfileUrl, null, true)) message = failure.userMessage();
                             else if (PawchiveRepository.isProfile(fapelloProfileUrl))
                                 message = "Couldn't load this Pawchive gallery.";
@@ -2079,6 +2121,8 @@ public class NativeFeedBrowserActivity extends Activity {
     }
 
     private void showFapelloFailure(FapelloSourceException failure) {
+        if (renderConfirmedMissingCreator()) return;
+        if (failure != null && failure.reason == FapelloSourceException.Reason.NOT_FOUND) return;
         if (failure == null || fapelloFailureShown || !FapelloSourceException.belongsToGallerySelection(
                 fapelloProfileUrl, null, itemCount() == 0)) return;
         fapelloFailureShown = true;
@@ -2278,16 +2322,7 @@ public class NativeFeedBrowserActivity extends Activity {
             return;
         }
         if (itemCount() == 0) {
-            BunkrGallerySessionStore.Snapshot saved =
-                    BunkrGallerySessionStore.committedSnapshot(bunkrGallerySessionId);
-            FapelloSourceException missing = saved == null ? null
-                    : BunkrCreatorGalleryRepository.missingProfileFailure(saved.cursor);
-            if (missing != null && FapelloSourceException.belongsToGallerySelection(
-                    fapelloProfileUrl, null, true)) {
-                empty.setText(missing.userMessage() + "\nTap to try again.");
-                empty.setVisibility(View.VISIBLE);
-                return;
-            }
+            if (renderConfirmedMissingCreator()) return;
             empty.setText(endReached
                     ? "No matching pictures or videos were found.\nTap to try again."
                     : "No matching pictures or videos loaded.\nTap to load more.");
