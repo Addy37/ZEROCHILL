@@ -1,5 +1,7 @@
 package com.webapp.crazyshit;
 
+import com.webapp.crazyshit.SmartCacheDiagnostics.Provider;
+import com.webapp.crazyshit.SmartCacheDiagnostics.Stage;
 import android.content.Context;
 import android.os.SystemClock;
 
@@ -164,6 +166,15 @@ final class BunkrCreatorGalleryRepository {
         return new ReconcileBatch(batch.items, encodeCursor(state), batch.endReached,
                 state.indexIncomplete, state.coverageLimited, state.sourceUnavailable,
                 state.retryAfterMs);
+    }
+
+    // Only the background worker opts in. Parallel source tasks report to its live sample.
+    private String diagnosticToken;
+    void observeFailures(String token) { diagnosticToken = token; }
+
+    private void recordFailure(State state, Provider provider, Stage stage, Throwable error) {
+        if (diagnosticToken != null) SmartCacheFeedback.diagnose(diagnosticToken, provider, stage, error);
+        markRateLimit(state, error);
     }
 
     private static void markRateLimit(State state, Throwable failure) {
@@ -403,7 +414,7 @@ final class BunkrCreatorGalleryRepository {
                     state.pawFinished = false;
                 }
                 if (listener != null && !items.isEmpty()) listener.onItems(new ArrayList<>(items));
-            } catch (IOException failure) { pawFailure = failure; markRateLimit(state, failure); }
+            } catch (IOException failure) { pawFailure = failure; recordFailure(state, Provider.PAWCHIVE, Stage.PAGE, failure); }
         }
         Batch other;
         try { other = fetchNextLocked(context, state, listener); }
@@ -463,7 +474,7 @@ final class BunkrCreatorGalleryRepository {
                 if (listener != null && !result.isEmpty()) listener.onItems(new ArrayList<>(result));
             } catch (IOException failure) {
                 pawFailure = failure;
-                markRateLimit(state, failure);
+                recordFailure(state, Provider.PAWCHIVE, Stage.PAGE, failure);
             }
         }
 
@@ -475,7 +486,7 @@ final class BunkrCreatorGalleryRepository {
                 loadAlbumsIfNeeded(app, state);
                 state.bunkrSearchFailures = 0;
             } catch (IOException failure) {
-                markRateLimit(state, failure);
+                recordFailure(state, Provider.BUNKR, Stage.DISCOVERY, failure);
                 if (++state.bunkrSearchFailures >= 2) {
                     state.indexIncomplete = true;
                     state.sourceUnavailable = true;
@@ -534,7 +545,7 @@ final class BunkrCreatorGalleryRepository {
                 state.fapelloSearchFailures = 0;
                 return null;
             } catch (IOException error) {
-                markRateLimit(state, error);
+                recordFailure(state, Provider.FAPELLO, Stage.DISCOVERY, error);
                 state.lastFapelloFailure = fapelloFailure(error);
                 state.fapelloSearchFailures++;
                 if (!retryableFapello(state.lastFapelloFailure) ||
@@ -552,7 +563,7 @@ final class BunkrCreatorGalleryRepository {
                 state.bunkrSearchFailures = 0;
                 return null;
             } catch (IOException error) {
-                markRateLimit(state, error);
+                recordFailure(state, Provider.BUNKR, Stage.DISCOVERY, error);
                 state.bunkrSearchFailures++;
                 if (state.bunkrSearchFailures >= 2) {
                     state.indexIncomplete = true;
@@ -712,14 +723,14 @@ final class BunkrCreatorGalleryRepository {
         AlbumCursor cursor = state.pending.removeFirst();
         batch.submit(MediaSource.BUNKR, () -> MediaPage.album(new AlbumPage(cursor,
                 new BunkrRepository().fetchAlbum(context, cursor.albumUrl, cursor.nextPage), null)),
-                error -> { markRateLimit(state, error); retry(state, cursor); });
+                error -> { recordFailure(state, Provider.BUNKR, Stage.PAGE, error); retry(state, cursor); });
     }
 
     private void requestFapello(Context context, State state, BatchWork batch) {
         FapelloCursor cursor = state.fapelloPending.removeFirst();
         batch.submit(MediaSource.FAPELLO, () -> MediaPage.fapello(fetchFapelloPage(context, cursor)),
                 error -> {
-                    markRateLimit(state, error);
+                    recordFailure(state, Provider.FAPELLO, Stage.PAGE, error);
                     state.lastFapelloFailure = fapelloFailure(error);
                     retryFapello(state, cursor);
                 });
@@ -730,7 +741,7 @@ final class BunkrCreatorGalleryRepository {
         batch.submit(MediaSource.ONLYHAVEN, () -> MediaPage.onlyHaven(new OnlyHavenPage(cursor,
                 new OnlyHavenRepository().fetchCreatorMediaPage(
                         context, cursor.creator, cursor.nextPage, ONLYHAVEN_PAGE_SIZE), null)),
-                error -> { markRateLimit(state, error); retryOnlyHaven(state, cursor); });
+                error -> { recordFailure(state, Provider.ONLYHAVEN, Stage.PAGE, error); retryOnlyHaven(state, cursor); });
     }
 
     private void requestWikiFeet(Context context, State state, BatchWork batch) {
@@ -738,7 +749,7 @@ final class BunkrCreatorGalleryRepository {
         batch.submit(MediaSource.WIKIFEET_X, () -> MediaPage.wikiFeet(new WikiFeetPage(cursor,
                 new WikiFeetRepository().fetchCreatorMedia(
                         context, cursor.creator, cursor.nextPage, WIKIFEET_PAGE_SIZE), null)),
-                error -> { markRateLimit(state, error); retryWikiFeet(state, cursor); });
+                error -> { recordFailure(state, Provider.WIKIFEET_X, Stage.PAGE, error); retryWikiFeet(state, cursor); });
     }
 
     private void applyCompletedPage(State state, BatchWork batch, Future<MediaPage> future,
@@ -884,7 +895,7 @@ final class BunkrCreatorGalleryRepository {
             state.onlyHavenSearchFailures = 0;
             return null;
         } catch (IOException error) {
-            markRateLimit(state, error);
+            recordFailure(state, Provider.ONLYHAVEN, Stage.DISCOVERY, error);
             if (++state.onlyHavenSearchFailures >= 2) {
                 state.onlyHavenCatalogLoaded = true;
                 state.indexIncomplete = true;
@@ -913,7 +924,7 @@ final class BunkrCreatorGalleryRepository {
             state.wikiFeetXSearchFailures = 0;
             return null;
         } catch (IOException error) {
-            markRateLimit(state, error);
+            recordFailure(state, Provider.WIKIFEET_X, Stage.DISCOVERY, error);
             if (++state.wikiFeetXSearchFailures >= 2) {
                 state.wikiFeetXCatalogLoaded = true;
                 state.indexIncomplete = true;
@@ -930,7 +941,7 @@ final class BunkrCreatorGalleryRepository {
     ) {
         if (page == null || page.cursor == null) return;
         if (page.error != null) {
-            markRateLimit(state, page.error);
+            recordFailure(state, Provider.BUNKR, Stage.PAGE, page.error);
             retry(state, page.cursor);
             return;
         }
@@ -1015,7 +1026,7 @@ final class BunkrCreatorGalleryRepository {
     ) {
         if (page == null || page.cursor == null) return;
         if (page.error != null) {
-            markRateLimit(state, page.error);
+            recordFailure(state, Provider.FAPELLO, Stage.PAGE, page.error);
             state.lastFapelloFailure = fapelloFailure(page.error);
             retryFapello(state, page.cursor);
             return;
@@ -1026,6 +1037,8 @@ final class BunkrCreatorGalleryRepository {
                     FapelloSourceException.Reason.MALFORMED,
                     "Fapello returned no media page"
             );
+            if (diagnosticToken != null) SmartCacheFeedback.diagnose(diagnosticToken,
+                    Provider.FAPELLO, Stage.PAGE, state.lastFapelloFailure);
             return;
         }
         state.lastFapelloFailure = null;
@@ -1090,7 +1103,7 @@ final class BunkrCreatorGalleryRepository {
     ) {
         if (page == null || page.cursor == null) return;
         if (page.error != null) {
-            markRateLimit(state, page.error);
+            recordFailure(state, Provider.ONLYHAVEN, Stage.PAGE, page.error);
             retryOnlyHaven(state, page.cursor);
             return;
         }
@@ -1142,7 +1155,7 @@ final class BunkrCreatorGalleryRepository {
     ) {
         if (page == null || page.cursor == null) return;
         if (page.error != null) {
-            markRateLimit(state, page.error);
+            recordFailure(state, Provider.WIKIFEET_X, Stage.PAGE, page.error);
             retryWikiFeet(state, page.cursor);
             return;
         }

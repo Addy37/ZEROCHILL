@@ -20,6 +20,7 @@ final class SmartCacheFeedback {
         long start, lastProgress, lastError = -1, limitedUntil;
         double rate;
         String reported = "";
+        SmartCacheDiagnostics.Failure failure;
 
         void resetEstimate() { count = -1; rate = 0; }
 
@@ -78,6 +79,20 @@ final class SmartCacheFeedback {
         Sample sample = LIVE.get(token);
         if (sample != null) sample.observe(known, count, offset, SystemClock.elapsedRealtime());
     }
+    static void diagnose(String token, SmartCacheDiagnostics.Provider provider,
+                         SmartCacheDiagnostics.Stage stage, Throwable error) {
+        SmartCacheDiagnostics.Failure next = SmartCacheDiagnostics.classify(provider, stage, error);
+        synchronized (SmartCacheFeedback.class) {
+            Sample sample = LIVE.get(token);
+            if (sample != null) sample.failure = SmartCacheDiagnostics.prefer(sample.failure, next);
+        }
+    }
+
+    static synchronized SmartCacheDiagnostics.Failure diagnostic(String token) {
+        Sample sample = LIVE.get(token);
+        return sample == null ? null : sample.failure;
+    }
+
     static synchronized void success(String token) {
         Sample sample = LIVE.get(token);
         if (sample != null) sample.succeeded();

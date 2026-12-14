@@ -225,7 +225,7 @@ final class PreparedGalleryThumbnails {
                         return true;
                     }
                 } catch (CacheFull full) { throw full; }
-                catch (IOException ignored) { }
+                catch (IOException error) { feedback.accept(error); }
                 finally { bitmap.recycle(); }
             }
         }

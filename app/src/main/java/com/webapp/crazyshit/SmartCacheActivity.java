@@ -1,9 +1,12 @@
 package com.webapp.crazyshit;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PersistableBundle;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.content.res.ColorStateList;
@@ -642,18 +645,25 @@ public final class SmartCacheActivity extends Activity {
             return order != 0 ? order : Long.compare(b.optLong("lastAccess", b.optLong("created")), a.optLong("lastAccess", a.optLong("created")));
         });
         ArrayList<JSONObject> active = new ArrayList<>(), ready = new ArrayList<>(), other = new ArrayList<>();
+        boolean hasFailedDiagnostics = false;
+        boolean canManageFailed = false;
         StringBuilder version = new StringBuilder().append(showReady).append(':').append(showActive).append(':').append(showIssues);
         for (JSONObject task : tasks) {
             String status = task.optString("status");
             if (GalleryIndexWorker.active(task)) active.add(task);
             else if (SmartCachePresentation.browsable(status,task.optInt("items"))) ready.add(task);
-            else other.add(task);
+            else {
+                other.add(task);
+                canManageFailed |= GalleryIndexWorker.failedEntry(task);
+            }
+            hasFailedDiagnostics |= SmartCacheDiagnostics.failed(task);
             // Do not recreate artwork and animations on every progress event.
             version.append('|').append(task.optString("key")).append(':')
                     .append(GalleryIndexWorker.active(task) ? "active" : status)
                     .append(':').append(task.optBoolean("pinned")).append(':').append(task.optInt("newItems"))
                     .append(':').append(GalleryIndexWorker.active(task)?0:task.optInt("items"));
         }
+        version.append(':').append(hasFailedDiagnostics).append(':').append(canManageFailed);
         setTextIfChanged(readyCount,String.valueOf(ready.size()));setTextIfChanged(preparingCount,String.valueOf(active.size()));
         boolean stoppable=!active.isEmpty()||(batch!=null&&!batch.stopped&&batch.pending+batch.running>0);
         stopAllAction.setEnabled(stoppable&&!stoppingAll);stopAllAction.setAlpha(stoppable?1f:.45f);
@@ -685,7 +695,7 @@ public final class SmartCacheActivity extends Activity {
         stableOrder(active,activeOrder);stableOrder(ready,readyOrder);stableOrder(other,issueOrder);
         renderActiveSection(active);
         renderReadySection(ready);
-        renderIssueSection(other);
+        renderIssueSection(other, hasFailedDiagnostics, canManageFailed);
         if(anchor!=null&&anchor.isAttachedToWindow()){
             android.view.ViewTreeObserver observer=dashboardScroll.getViewTreeObserver();
             observer.addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener(){
@@ -822,19 +832,20 @@ public final class SmartCacheActivity extends Activity {
             }
         }
     }
-    private void renderIssueSection(ArrayList<JSONObject> other){
+    private void renderIssueSection(ArrayList<JSONObject> other, boolean hasFailedDiagnostics, boolean canManageFailed){
         ArrayList<View> desired=new ArrayList<>();java.util.HashSet<String> shown=new java.util.HashSet<>();
         if(!other.isEmpty()){
             desired.add(sectionView("issueHeader","Preparation details",showIssues?"Hide":"Show "+other.size(),()->{showIssues=!showIssues;last="";refresh();}));
-            if(showIssues){
-                boolean failed=false;for(JSONObject task:other)if(GalleryIndexWorker.failedEntry(task)){failed=true;break;}
-                if(failed)desired.add(moreView("manageIssues","Manage unfinished jobs",this::manageFailed));
-                for(JSONObject task:other){
-                    String key=task.optString("key");shown.add(key);View view=issueViews.get(key);
-                    if(view==null){view=activeTile(task,false);issueViews.put(key,view);}
-                    TextView state=view.findViewWithTag("issueState");if(state!=null)setTextIfChanged(state,GalleryIndexWorker.displayStatus(this,task));
-                    desired.add(view);
-                }
+        }
+        if ((showIssues || other.isEmpty()) && (canManageFailed || hasFailedDiagnostics)) {
+            desired.add(moreView("manageIssues", "Manage unfinished jobs", () -> manageFailed(canManageFailed)));
+        }
+        if (showIssues) {
+            for(JSONObject task:other){
+                String key=task.optString("key");shown.add(key);View view=issueViews.get(key);
+                if(view==null){view=activeTile(task,false);issueViews.put(key,view);}
+                TextView state=view.findViewWithTag("issueState");if(state!=null)setTextIfChanged(state,GalleryIndexWorker.displayStatus(this,task));
+                desired.add(view);
             }
         }
         reconcile(issueSection,desired);issueViews.keySet().retainAll(shown);
@@ -945,6 +956,7 @@ public final class SmartCacheActivity extends Activity {
         labels.add("Open gallery"); actions.add(() -> open(key));
         labels.add(task.optBoolean("pinned") ? "Stop keeping ready" : "Keep ready");
         actions.add(() -> { GalleryIndexWorker.setPinned(this, key, !task.optBoolean("pinned")); refresh(); });
+        labels.add("Copy diagnostics"); actions.add(() -> copyDiagnostics(key));
         if (GalleryIndexWorker.active(task)) {
             labels.add("Stop preparing"); actions.add(() -> { GalleryIndexWorker.cancel(this, task); refresh(); });
         } else {
@@ -971,18 +983,66 @@ public final class SmartCacheActivity extends Activity {
             row.setGravity(Gravity.CENTER_VERTICAL);row.setTextColor(labels.get(x).equals("Remove cache") || labels.get(x).equals("Dismiss failed job") ? destructive : ink);
             panel.addView(row,new LinearLayout.LayoutParams(-1,-2));
         }
-        showSheet(sheet,panel);
+        androidx.core.widget.NestedScrollView options = new androidx.core.widget.NestedScrollView(this);
+        options.addView(panel);
+        showSheet(sheet,options);
     }
 
-    private void manageFailed() {
+    private void manageFailed(boolean canManageFailed) {
         com.google.android.material.bottomsheet.BottomSheetDialog sheet = new com.google.android.material.bottomsheet.BottomSheetDialog(this);
         LinearLayout panel = sheetPanel(sheet, "Failed preparations");
-        panel.addView(text("Retry or dismiss jobs with no prepared items. Ready galleries, favorites, history and downloads stay.", 14, muted, false));
-        panel.addView(action("Retry all", () -> { sheet.dismiss(); runFailedAction(null, true); }), new LinearLayout.LayoutParams(-1, dp(48)));
-        TextView clear = action("Clear failed", () -> { sheet.dismiss(); confirmDismiss(null); });
-        clear.setTextColor(destructive);
-        panel.addView(clear, new LinearLayout.LayoutParams(-1, dp(48)));
+        if (canManageFailed) {
+            panel.addView(text("Retry or dismiss jobs with no prepared items. Ready galleries, favorites, history and downloads stay.", 14, muted, false));
+            panel.addView(action("Retry all", () -> { sheet.dismiss(); runFailedAction(null, true); }), new LinearLayout.LayoutParams(-1, dp(48)));
+        }
+        panel.addView(action("Copy all failed diagnostics", () -> { sheet.dismiss(); copyDiagnostics(null); }),
+                new LinearLayout.LayoutParams(-1, -2));
+        if (canManageFailed) {
+            TextView clear = action("Clear failed", () -> { sheet.dismiss(); confirmDismiss(null); });
+            clear.setTextColor(destructive);
+            panel.addView(clear, new LinearLayout.LayoutParams(-1, dp(48)));
+        }
         showSheet(sheet, panel);
+    }
+
+    private void copyDiagnostics(String key) {
+        if (io.isShutdown()) return;
+        io.execute(() -> {
+            String report;
+            if (key == null) {
+                ArrayList<String> reports = new ArrayList<>();
+                for (JSONObject task : GalleryIndexWorker.records(getApplicationContext())) {
+                    if (SmartCacheDiagnostics.failed(task)) reports.add(SmartCacheDiagnostics.report(task));
+                }
+                report = String.join("\n\n", reports);
+            } else {
+                JSONObject task = GalleryIndexWorker.record(getApplicationContext(), key);
+                report = task == null ? "" : SmartCacheDiagnostics.report(task);
+            }
+            runOnUiThread(() -> {
+                if (isDestroyed() || isFinishing()) return;
+                if (report.isEmpty()) {
+                    notifyAction(key == null ? "No failed preparation diagnostics to copy" : "Job diagnostics are unavailable");
+                    return;
+                }
+                ClipboardManager clipboard = getSystemService(ClipboardManager.class);
+                if (clipboard == null) {
+                    notifyAction("Clipboard is unavailable");
+                    return;
+                }
+                ClipData clip = ClipData.newPlainText("ZEROCHILL Smart Cache diagnostics", report);
+                PersistableBundle extras = new PersistableBundle();
+                extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
+                clip.getDescription().setExtras(extras);
+                try {
+                    clipboard.setPrimaryClip(clip);
+                } catch (RuntimeException ignored) {
+                    notifyAction("Could not copy Smart Cache diagnostics");
+                    return;
+                }
+                notifyAction("Smart Cache diagnostics copied");
+            });
+        });
     }
 
     private void confirmDismiss(String key) {
@@ -1076,7 +1136,7 @@ public final class SmartCacheActivity extends Activity {
         });
         return panel;
     }
-    private void showSheet(com.google.android.material.bottomsheet.BottomSheetDialog sheet,LinearLayout panel){
+    private void showSheet(com.google.android.material.bottomsheet.BottomSheetDialog sheet,View panel){
         sheet.setDismissWithAnimation(ZeroChillMotion.animationsEnabled(this));sheet.setContentView(panel);sheet.show();
         View bottom=sheet.findViewById(com.google.android.material.R.id.design_bottom_sheet);
         if(bottom!=null)bottom.setBackgroundColor(Color.TRANSPARENT);
