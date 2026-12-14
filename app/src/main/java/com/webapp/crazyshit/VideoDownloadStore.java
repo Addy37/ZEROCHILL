@@ -312,8 +312,20 @@ final class VideoDownloadStore {
         }
     }
 
-    /** Cancel only the transfer displayed by the strip, never an already completed row. */
-    static void cancelFromIndicator(Context context, long id, long token) {
+    /** Keep an explicit cancellation alive if its Activity pauses or is recreated. */
+    static void cancelFromIndicatorAsync(Context context, long id, long token, Runnable complete) {
+        Context app = context.getApplicationContext();
+        RESOLVER.execute(() -> {
+            try {
+                cancelFromIndicator(app, id, token);
+            } finally {
+                complete.run();
+            }
+        });
+    }
+
+    /** Recheck the displayed transfer immediately before cancellation. */
+    private static void cancelFromIndicator(Context context, long id, long token) {
         try {
             synchronized (VideoDownloadStore.class) {
                 if (!DownloadIndicatorState.current(id, token)) return;
