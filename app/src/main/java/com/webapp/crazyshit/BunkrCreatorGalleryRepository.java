@@ -315,7 +315,7 @@ final class BunkrCreatorGalleryRepository {
                 // An in-flight preparation batch can satisfy the same demand while browsing waits.
                 if (shared != null && (shared.endReached || (seenPage >= 0 && shared.currentPage > seenPage))) {
                     Batch reused = new Batch(new ArrayList<>(), shared.endReached,
-                            missingProfileFailure(shared.cursor));
+                            shared.items.isEmpty() ? missingProfileFailure(shared.cursor) : null);
                     reused.indexIncomplete = cursorIncomplete(shared.cursor);
                     return reused;
                 }
