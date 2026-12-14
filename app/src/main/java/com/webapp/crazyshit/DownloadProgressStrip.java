@@ -319,6 +319,7 @@ final class DownloadProgressStrip {
         final long id = visibleId, token = visibleToken;
         if (!DownloadIndicatorState.current(id, token)) return;
         cancelToken = token;
+        rendered = "";
         cancel.setEnabled(false);
         cancel.setText("Canceling…");
         VideoDownloadStore.cancelFromIndicatorAsync(host.getApplicationContext(), id, token, () ->
