@@ -56,7 +56,7 @@ final class VideoDownloadStore {
                                      NativeContentItem content) {
         if (context == null || pageUrl == null || pageUrl.trim().isEmpty()) return;
         Context app = context.getApplicationContext();
-        toast(app, "Preparing download…");
+        ZeroChillToast.downloadPreparing(app, "Preparing download…");
         RESOLVER.execute(() -> {
             CrazyShitRepository.StreamInfo stream = null;
             try {
@@ -239,7 +239,7 @@ final class VideoDownloadStore {
                         requestHeaders
                 );
                 DownloadIndicatorState.accepted(id);
-                toast(context, destinationTree.isEmpty() ? "Fast download started in Downloads."
+                ZeroChillToast.downloadAccepted(context, destinationTree.isEmpty() ? "Fast download started in Downloads."
                         : "Download started in your selected folder.");
             } catch (Exception ignored) {
                 removeMetadata(context, id);
@@ -288,7 +288,7 @@ final class VideoDownloadStore {
                     0, OnlyFapVideoMetadata.applies(content) ? content : null
             ));
             DownloadIndicatorState.accepted(id);
-            toast(context, "Download started in Downloads.");
+            ZeroChillToast.downloadAccepted(context, "Download started in Downloads.");
         } catch (Exception ignored) {
             toast(context, "Couldn't start the download.");
         }
@@ -568,7 +568,7 @@ final class VideoDownloadStore {
             toast(app, "Finishing the pause. Try Resume in a moment."); return;
         }
         if (!RESTARTING.add(entry.id)) return;
-        toast(app, "Refreshing download link…");
+        ZeroChillToast.downloadPreparing(app, "Refreshing download link…");
         RESOLVER.execute(() -> {
             boolean pawchive = PawchiveRepository.isDirectMedia(entry.pageUrl);
             boolean legacyParts = pawchive && entry.id < 0L && entry.destinationTree.isEmpty()
@@ -612,6 +612,7 @@ final class VideoDownloadStore {
                                          pawchive ? PawchiveMediaRequests.USER_AGENT : defaultUserAgent(app),
                                          pawchive ? "" : cookiesFor(media, entry.pageUrl)));
                         DownloadIndicatorState.accepted(entry.id);
+                        ZeroChillToast.downloadAccepted(app, "Download resumed.");
                     }
                 } catch (Exception error) {
                     updateCustom(app, entry.id, DownloadManager.STATUS_PAUSED,
