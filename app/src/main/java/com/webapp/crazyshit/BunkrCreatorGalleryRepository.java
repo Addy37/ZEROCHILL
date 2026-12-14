@@ -174,6 +174,10 @@ final class BunkrCreatorGalleryRepository {
 
     private void recordFailure(State state, Provider provider, Stage stage, Throwable error) {
         if (diagnosticToken != null) SmartCacheFeedback.diagnose(diagnosticToken, provider, stage, error);
+        if (!(provider == Provider.FAPELLO && stage == Stage.PAGE
+                && error instanceof FapelloSourceException missing
+                && missing.reason == FapelloSourceException.Reason.NOT_FOUND && missing.statusCode == 404))
+            state.otherFailure = true;
         markRateLimit(state, error);
     }
 
@@ -1108,7 +1112,7 @@ final class BunkrCreatorGalleryRepository {
         try {
             org.json.JSONObject data = new org.json.JSONObject(cursor);
             return data.optBoolean("indexIncomplete") && !data.optBoolean("sourceUnavailable")
-                    && !data.optBoolean("coverageLimited")
+                    && !data.optBoolean("coverageLimited") && !data.optBoolean("otherFailure")
                     && data.optJSONArray("models") != null && data.optJSONArray("models").length() == 1;
         } catch (org.json.JSONException invalid) { return false; }
     }
@@ -1432,6 +1436,7 @@ final class BunkrCreatorGalleryRepository {
             org.json.JSONObject json = new org.json.JSONObject().put("query", state.query).put("version", CURSOR_VERSION)
                     .put("indexIncomplete", state.indexIncomplete)
                     .put("missingProfileAt", state.missingProfileAt)
+                    .put("otherFailure", state.otherFailure)
                     .put("coverageLimited", state.coverageLimited)
                     .put("sourceUnavailable", state.sourceUnavailable)
                     .put("reconcileSweep", state.reconcileSweep)
@@ -1519,6 +1524,7 @@ final class BunkrCreatorGalleryRepository {
         state.sweepSources = json.optString("sweepSources");
         state.indexIncomplete = json.optBoolean("indexIncomplete");
         state.missingProfileAt = Math.max(0L, json.optLong("missingProfileAt"));
+        state.otherFailure = json.optBoolean("otherFailure");
         state.coverageLimited = json.optBoolean("coverageLimited");
         state.sourceUnavailable = json.optBoolean("sourceUnavailable");
         state.pawProfile = json.optString("pawProfile");
@@ -1707,6 +1713,7 @@ final class BunkrCreatorGalleryRepository {
         boolean onlyHavenCatalogLoaded;
         FapelloSourceException lastFapelloFailure;
         long missingProfileAt;
+        volatile boolean otherFailure;
         volatile boolean indexIncomplete;
         volatile boolean coverageLimited;
         volatile boolean sourceUnavailable;
