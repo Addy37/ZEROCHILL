@@ -238,6 +238,7 @@ final class VideoDownloadStore {
                         mime,
                         requestHeaders
                 );
+                DownloadIndicatorState.accepted(id);
                 toast(context, destinationTree.isEmpty() ? "Fast download started in Downloads."
                         : "Download started in your selected folder.");
             } catch (Exception ignored) {
@@ -286,9 +287,66 @@ final class VideoDownloadStore {
                     "",
                     0, OnlyFapVideoMetadata.applies(content) ? content : null
             ));
+            DownloadIndicatorState.accepted(id);
             toast(context, "Download started in Downloads.");
         } catch (Exception ignored) {
             toast(context, "Couldn't start the download.");
+        }
+    }
+
+    /** Read exactly one transfer for the foreground progress strip; never delete saved metadata. */
+    static synchronized Entry indicatorEntry(Context context, long id) {
+        Entry base = entry(context, id);
+        if (base == null || id < 0L) return base;
+        DownloadManager manager = (DownloadManager) context.getSystemService(Context.DOWNLOAD_SERVICE);
+        if (manager == null) throw new IllegalStateException("Download service unavailable");
+        try (Cursor cursor = manager.query(new DownloadManager.Query().setFilterById(id))) {
+            if (cursor == null) throw new IllegalStateException("Download query unavailable");
+            if (!cursor.moveToFirst()) return null;
+            return base.withState(
+                    value(cursor, cursor.getColumnIndex(DownloadManager.COLUMN_STATUS), base.status),
+                    longValue(cursor, cursor.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR), 0L),
+                    longValue(cursor, cursor.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES), -1L),
+                    stringValue(cursor, cursor.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI)),
+                    value(cursor, cursor.getColumnIndex(DownloadManager.COLUMN_REASON), 0));
+        }
+    }
+
+    /** Cancel only the transfer displayed by the strip, never an already completed row. */
+    static void cancelFromIndicator(Context context, long id, long token) {
+        try {
+            synchronized (VideoDownloadStore.class) {
+                if (!DownloadIndicatorState.current(id, token)) return;
+                Entry current = indicatorEntry(context, id);
+                if (current == null || !DownloadIndicatorState.active(id, current.status)
+                        || RESTARTING.contains(id) || REMOVING.contains(id)) return;
+                if (id >= 0L) {
+                    DownloadManager manager = (DownloadManager) context.getSystemService(Context.DOWNLOAD_SERVICE);
+                    if (manager != null && manager.remove(id) > 0) removeMetadata(context, id);
+                    else toast(context, "Couldn't cancel this download.");
+                    return;
+                }
+                AcceleratedDownloadService.cancel(context, id);
+            }
+            // The service owns its partial output until its worker has stopped. Do not
+            // delete a completed file if publication won the race with cancellation.
+            long until = android.os.SystemClock.elapsedRealtime() + 4000L;
+            while (AcceleratedDownloadService.isActive(id)
+                    && android.os.SystemClock.elapsedRealtime() < until) {
+                Thread.sleep(100L);
+            }
+            synchronized (VideoDownloadStore.class) {
+                if (AcceleratedDownloadService.isActive(id)) {
+                    toast(context, "Finishing cancellation. Check Downloads in Library.");
+                    return;
+                }
+                if (!DownloadIndicatorState.current(id, token) || RESTARTING.contains(id)) return;
+                Entry current = entry(context, id);
+                if (current != null && current.status != DownloadManager.STATUS_SUCCESSFUL)
+                    remove(context, current);
+            }
+        } catch (Exception unavailable) {
+            toast(context, "Couldn't cancel this download. Check Downloads in Library.");
         }
     }
 
@@ -541,6 +599,7 @@ final class VideoDownloadStore {
                                 requestHeaders(media, stream.requestReferer,
                                          pawchive ? PawchiveMediaRequests.USER_AGENT : defaultUserAgent(app),
                                          pawchive ? "" : cookiesFor(media, entry.pageUrl)));
+                        DownloadIndicatorState.accepted(entry.id);
                     }
                 } catch (Exception error) {
                     updateCustom(app, entry.id, DownloadManager.STATUS_PAUSED,
