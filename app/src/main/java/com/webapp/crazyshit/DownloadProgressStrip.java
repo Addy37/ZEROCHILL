@@ -61,6 +61,7 @@ final class DownloadProgressStrip {
         bar = new FrameLayout(host);
         bar.setVisibility(View.GONE);
         bar.setElevation(dp(4));
+        bar.setClipToOutline(true);
         LinearLayout row = new LinearLayout(host);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -227,6 +228,7 @@ final class DownloadProgressStrip {
         String key = label + "|" + percent + "|" + complete + "|" + cancellable + "|" + visibleToken
                 + "|" + (cancelToken == visibleToken);
         boolean wasShowing = showing;
+        boolean wasSuccess = success;
         showing = true;
         if (!key.equals(rendered)) {
             rendered = key;
@@ -243,10 +245,23 @@ final class DownloadProgressStrip {
             style(complete);
         }
         syncChrome();
+        if (!wasShowing) {
+            glow.animate().cancel();
+            glow.setAlpha(1f);
+        }
         if (!wasShowing && bar.getVisibility() == View.VISIBLE && ZeroChillMotion.animationsEnabled(host)) {
             bar.animate().cancel();
             bar.setAlpha(0f);
             bar.animate().alpha(1f).setDuration(ZeroChillMotion.QUICK_MS).start();
+        }
+        if (complete && !wasSuccess && glow.getVisibility() == View.VISIBLE
+                && ZeroChillMotion.animationsEnabled(host)) {
+            glow.animate().cancel();
+            glow.setAlpha(0f);
+            glow.animate().alpha(1f).setDuration(ZeroChillMotion.STANDARD_MS).start();
+        } else if (!complete) {
+            glow.animate().cancel();
+            glow.setAlpha(1f);
         }
     }
 
@@ -270,6 +285,8 @@ final class DownloadProgressStrip {
             bar.animate().cancel();
             bar.setAlpha(1f);
             bar.setVisibility(View.GONE);
+            glow.animate().cancel();
+            glow.setAlpha(1f);
             glow.setVisibility(View.GONE);
             return;
         }
@@ -304,18 +321,12 @@ final class DownloadProgressStrip {
         cancelToken = token;
         cancel.setEnabled(false);
         cancel.setText("Canceling…");
-        worker.execute(() -> {
-            try {
-                if (DownloadIndicatorState.current(id, token))
-                    VideoDownloadStore.cancelFromIndicator(host.getApplicationContext(), id, token);
-            } finally {
+        VideoDownloadStore.cancelFromIndicatorAsync(host.getApplicationContext(), id, token, () ->
                 main.post(() -> {
                     if (closed) return;
                     if (cancelToken == token) cancelToken = -1;
                     if (resumed) kick();
-                });
-            }
-        });
+                }));
     }
 
     private void dismissTerminal() {
@@ -323,7 +334,15 @@ final class DownloadProgressStrip {
         terminalUntil = 0;
         showing = false;
         rendered = "";
-        glow.setVisibility(View.GONE);
+        if (glow.getVisibility() == View.VISIBLE && ZeroChillMotion.animationsEnabled(host)) {
+            glow.animate().cancel();
+            glow.animate().alpha(0f).setDuration(ZeroChillMotion.QUICK_MS).withEndAction(() -> {
+                if (!showing) { glow.setVisibility(View.GONE); glow.setAlpha(1f); }
+            }).start();
+        } else {
+            glow.setVisibility(View.GONE);
+            glow.setAlpha(1f);
+        }
         if (bar.getVisibility() == View.VISIBLE && ZeroChillMotion.animationsEnabled(host)) {
             bar.animate().alpha(0f).setDuration(ZeroChillMotion.QUICK_MS).withEndAction(() -> {
                 if (!showing) { bar.setVisibility(View.GONE); bar.setAlpha(1f); }
