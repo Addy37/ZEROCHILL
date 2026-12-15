@@ -227,6 +227,7 @@ final class LibraryHubView extends ScrollView {
     }
 
     private void render(Snapshot snapshot) {
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.LIBRARY, ZeroChillDiagnostics.Event.LIBRARY_REFRESH, 1);
         if (customCollections != null) customCollections.bind(snapshot.customCollections);
         videoMetadata = snapshot.videoMetadata;
         int scrollY = getScrollY();
