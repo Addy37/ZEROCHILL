@@ -32,6 +32,7 @@ Use existing scripts and targeted tests, filter long logs without concealing fai
 
 Trace bugs to their cause. For features, define acceptance criteria, inspect current implementation, reuse existing components, implement smallest complete change, test realistic failure states and nearby shared paths. Review the complete diff. Use a focused branch and PR for substantial work. Do not rewrite shared history.
 Run focused tests first. For broad app changes/candidates, use the CI-equivalent build and required release gates from docs/engineering/release.md. Documentation/config-only work does not require Android builds unless it affects the build system. Do not claim tests that did not run.
+For Android gestures and navigation use Maestro, for interactive emulator inspection use Maestro MCP, for deterministic pixel checks use Roborazzi, and for frame, CPU and memory diagnosis use Perfetto. Follow [Android Developer Toolkit](docs/engineering/developer-toolkit.md) for focused runs, offline Shows fixtures and evidence. Keep these jobs outside Fast Beta builds.
 Never infer phone acceptance from CI. Preserve current main lineage and prior approved beta changes; increment every installable beta version name/code. Verify package, signer, upgrades, source SHA, run/artifact and direct links. Reuse exact approved artifacts when eligible. Never merge, tag, publish stable, update the updater or deploy backend changes without separate explicit approval.
 
 ## Handoff

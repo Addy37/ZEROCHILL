@@ -18,6 +18,7 @@ Use this as a starting index, not an exhaustive inventory or evidence of current
 | Source repair | REMOTE_SOURCE_CONFIG.md, app/src/main/assets/source_config_defaults.json; locate provider by symbol | security-and-sources policy; preserve working sources and bundled defaults |
 | Supabase / admin | supabase/, feedbackadmin/; inspect current routing and relevant migrations | security-and-sources policy; verify project, auth, cost, rollback |
 | Build, release, upgrade | ZEROCHILL_BUILD_LINEAGE.md, app/build.gradle.kts, .github/workflows/ | release policy; live main/release/candidate lineage, version, signing, approval |
+| Android developer toolkit | tools/developer-toolkit/, app/src/toolkitTest/ | [Toolkit runbook](docs/engineering/developer-toolkit.md), Shows fixtures and isolated Actions evidence |
 | Performance measurement | AppPerformance, baselineprofile/, tools/run_performance_audit.sh, tools/measure_shittok_cold_start.sh, tools/stress_shittok_runway.sh | UI policy; measure before/after; distinguish device, emulator and static evidence |
 
 ## Narrow search

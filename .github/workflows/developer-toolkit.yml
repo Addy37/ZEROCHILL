@@ -1,0 +1,145 @@
+name: Android Developer Toolkit
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Checks to run
+        type: choice
+        options: [all, visual, device]
+        default: all
+      visual_mode:
+        description: Roborazzi mode (record uploads proposed reference images)
+        type: choice
+        options: [verify, compare, record]
+        default: verify
+  # Bootstrap verification while this workflow is being introduced on its draft PR.
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: developer-toolkit-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  visual:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.suite != 'device') ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'feature/zerochill-developer-toolkit')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      ANALYTICS_ENDPOINT: ""
+      ANALYTICS_V2_ENDPOINT: ""
+      VISUAL_MODE: ${{ inputs.visual_mode || 'verify' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            17
+      - uses: android-actions/setup-android@v4
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.11.1'
+      - name: Run Shows screenshot tests
+        run: |
+          gradle --no-daemon -PzerochillDeveloperToolkit=true -PzerochillVisualMode="$VISUAL_MODE" \
+            :app:testDebugUnitTest --tests '*.ShowsScreenshotTest' --tests '*.ShowsEpisodeRangesTest'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shows-visual-${{ github.run_attempt }}
+          path: |
+            app/src/toolkitTest/screenshots/
+            app/build/outputs/developer-toolkit/visual/
+            app/build/test-results/testDebugUnitTest/
+            app/build/reports/tests/testDebugUnitTest/
+          retention-days: 7
+
+  device:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.suite != 'visual') ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'feature/zerochill-developer-toolkit')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      ANALYTICS_ENDPOINT: ""
+      ANALYTICS_V2_ENDPOINT: ""
+      EVIDENCE: ${{ runner.temp }}/shows-toolkit
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools cmdline-tools;latest'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.11.1'
+      - name: Install pinned Maestro and Perfetto
+        run: |
+          maestro=$(bash tools/developer-toolkit/install.sh maestro "$RUNNER_TEMP/android-toolkit")
+          trace_processor=$(bash tools/developer-toolkit/install.sh perfetto "$RUNNER_TEMP/android-toolkit")
+          printf 'MAESTRO=%s\nTRACE_PROCESSOR=%s\n' "$maestro" "$trace_processor" >> "$GITHUB_ENV"
+          MAESTRO_CLI_NO_ANALYTICS=true MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true "$maestro" --version
+          "$trace_processor" --version
+      - name: Build the isolated offline toolkit APK
+        run: gradle --no-daemon -PzerochillDeveloperToolkit=true :app:assembleDebug
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Exercise Shows through Maestro and MCP while collecting a Perfetto trace
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 2048M
+          disk-size: 4096M
+          disable-animations: false
+          script: bash tools/developer-toolkit/run_shows.sh app/build/outputs/apk/debug/app-debug.apk "$EVIDENCE"
+      - name: Summarize trace and validate signal coverage
+        run: |
+          python3 - <<'PY'
+          import csv
+          import os
+          from pathlib import Path
+
+          reports = Path(os.environ["EVIDENCE"]) / "perfetto"
+          with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as summary:
+              print("## Shows emulator trace", file=summary)
+              for path in sorted(reports.glob("*.csv")):
+                  print(f"\n**{path.stem}**\n\n```csv\n{path.read_text()}```", file=summary)
+          def rows(name):
+              with (reports / f"{name}.csv").open() as report:
+                  return list(csv.DictReader(report))
+          assert int(rows("frames")[0]["frames"]) > 0, "Trace contains no Shows frame timing"
+          assert rows("memory"), "Trace contains no Shows memory samples"
+          assert rows("scheduling"), "Trace contains no Shows scheduling samples"
+          assert rows("sections"), "Trace contains no Shows picker markers"
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shows-device-evidence-${{ github.run_attempt }}
+          path: ${{ env.EVIDENCE }}/
+          retention-days: 7

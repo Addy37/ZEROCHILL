@@ -1,0 +1,69 @@
+# Android Developer Toolkit
+
+Use the **Android Developer Toolkit** workflow from GitHub Actions for targeted Android checks. It uses standard Linux runners, the existing Android emulator action, JDK 17, Gradle 8.11.1 and the app’s Robolectric setup. Roborazzi uses the existing Java 21 test launcher. Fast Beta builds run on their existing workflow.
+
+| Need | Tool | Evidence |
+|---|---|---|
+| Exercise taps, scrolling, gestures and Back | Maestro | JUnit XML, before/after PNGs, command log and failure screenshot |
+| Explore the current Android screen and try a flow | Maestro MCP | Tool list, device list, view hierarchy, interaction result and screenshot |
+| Detect unexpected changes to a stable UI state | Roborazzi | Reference pixels, current image, comparison image and JSON when pixels differ |
+| Find frames with jank, inspect CPU scheduling or track memory | Perfetto | Raw trace, frame-duration percentiles, jank counts, process memory counters, CPU time and picker trace sections |
+
+## Run the Shows pilot
+
+Once GitHub has registered the workflow on the default branch, choose **Actions → Android Developer Toolkit → Run workflow**, select the branch, and choose `all`, `visual` or `device`. While the workflow is in its first draft PR, the PR runs both jobs on open and on new commits. Download the evidence from that exact run. Artifacts expire after seven days.
+
+The pilot renders the real `ShowsEpisodeRangeSheet` with 124 synthetic episodes. The device suite opens the picker, scrolls to the final range, selects it, reopens the picker, swipes, and verifies Back returns to the same selection. MCP then opens the picker using inline Maestro YAML, reads its hierarchy and takes a screenshot. The test APK uses `com.addy37.crazyshitunofficial.dev.toolkit`, drops the Internet permission and uses a plain Android application. The runner checks the package and permission before installation and targets a disposable emulator. The regular Debug and Release APKs exclude the fixture and Roborazzi.
+
+## Roborazzi from Cloud Codex
+
+Activate the workspace’s Android/Gradle toolchain and run:
+
+```bash
+gradle --no-daemon -PzerochillDeveloperToolkit=true -PzerochillVisualMode=verify \
+  :app:testDebugUnitTest --tests '*.ShowsScreenshotTest'
+```
+
+- Use `verify` to fail on a visual change or a missing reference image. Review the checked-in PNGs in `app/src/toolkitTest/screenshots/` and generated evidence in `app/build/outputs/developer-toolkit/visual/`.
+- Use `compare` to inspect changed pixels without making the difference itself fail the task.
+- Use `record` to generate proposed reference images for an intentional design change. Review the image diff before committing PNGs and rerun `verify`. Actions uploads the proposed references as an artifact.
+- Add fixed synthetic data and stable theme, density, locale and dimensions when extending the suite. Capture distinct UI states separately and keep reference images free of personal data and live artwork.
+
+## Maestro and Maestro MCP from Cloud Codex
+
+Install the pinned CLI in the workspace and use the stdio client directly from the current Codex session:
+
+```bash
+export MAESTRO="$(bash tools/developer-toolkit/install.sh maestro "$PWD/.gradle/developer-toolkit")"
+timeout 90s python3 tools/developer-toolkit/maestro_mcp.py
+timeout 90s python3 tools/developer-toolkit/maestro_mcp.py list_devices
+```
+
+With a booted, disposable Android emulator and the toolkit fixture open, use its device ID from `list_devices`:
+
+```bash
+timeout 90s python3 tools/developer-toolkit/maestro_mcp.py inspect_screen \
+  '{"device_id":"emulator-5554"}'
+timeout 90s python3 tools/developer-toolkit/maestro_mcp.py run \
+  '{"device_id":"emulator-5554","yaml":"- tapOn: Browse episodes\n- assertVisible: Jump to episodes"}'
+timeout 90s python3 tools/developer-toolkit/maestro_mcp.py take_screenshot \
+  '{"device_id":"emulator-5554"}' --image /tmp/shows-picker.jpg
+```
+
+If the executor supports user-managed Codex CLI MCP servers, register Maestro with `codex mcp add maestro --env MAESTRO_CLI_NO_ANALYTICS=true --env MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true -- "$MAESTRO" mcp --no-viewer --working-dir "$PWD"` before a new CLI session. Hosted Codex sessions can use the stdio client even when they cannot add native MCP tools to the current session. A Cloud machine without Android or KVM can run the host tools and analyze downloaded evidence. Use Actions for device interaction when the Cloud machine has no usable emulator. GitHub’s emulator is reachable only inside its running job.
+
+## Perfetto
+
+The device suite records a bounded Android trace during the Shows flow. It also collects app logcat, `gfxinfo` and `meminfo`. Read the Actions summary and open `shows.pftrace` in Perfetto UI to inspect janky frames, thread scheduling, picker trace markers and memory over time. Use the same API, device profile, workload and animation settings for comparisons. An emulator trace measures the fixture on that runner. Use the existing [Shows Macrobenchmark](../../baselineprofile/src/main/java/com/webapp/crazyshit/baselineprofile/ShowsWatchMotionBenchmark.kt) lane for the broader watch-and-return journey and record physical-device evidence for hardware performance claims.
+
+To regenerate the CSVs from an Actions artifact in Cloud Codex:
+
+```bash
+export TRACE_PROCESSOR="$(bash tools/developer-toolkit/install.sh perfetto "$PWD/.gradle/developer-toolkit")"
+bash tools/developer-toolkit/trace_report.sh path/to/shows.pftrace /tmp/shows-report
+```
+
+- `frames.csv` groups Shows surface frames and summarizes recorded durations and jank classifications.
+- `memory.csv` summarizes sampled process memory counters. `meminfo.txt` adds an end-of-run memory breakdown.
+- `scheduling.csv` shows CPU time by thread. `sections.csv` reports the picker construction sections for correlation with frame timing.
+- Keep full traces and screenshots in scoped development artifacts. The pilot collects synthetic fixture activity and uses no backend credentials.

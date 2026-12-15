@@ -9,6 +9,7 @@ plugins {
 // Keep existing 6.x builds on their configured backend, but never package a 7.x
 // build against the old account project or without the low-traffic behavior.
 val appVersionName = System.getenv("APP_VERSION_NAME") ?: "6.0.1"
+val developerToolkit = providers.gradleProperty("zerochillDeveloperToolkit").orNull == "true"
 val zerochill7Build = appVersionName.startsWith("7.")
 val zerochillV7Traffic = System.getenv("ZEROCHILL_V7_TRAFFIC")?.equals("true", ignoreCase = true) == true
 if (zerochill7Build) {
@@ -125,9 +126,13 @@ android {
             // Betas remain side-by-side with stable while using the same persistent signing key.
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
-            resValue("string", "app_name", "ZeroChill Beta")
+            resValue("string", "app_name", if (developerToolkit) "ZeroChill Toolkit" else "ZeroChill Beta")
             signingConfigs.findByName("release")?.let {
                 signingConfig = it
+            }
+            if (developerToolkit) {
+                applicationIdSuffix = ".dev.toolkit"
+                signingConfig = signingConfigs.getByName("debug")
             }
         }
         release {
@@ -137,6 +142,14 @@ android {
         }
     }
 
+    if (developerToolkit) {
+        sourceSets.getByName("debug") {
+            manifest.srcFile("src/toolkit/AndroidManifest.xml")
+            java.srcDir("src/toolkit/java")
+        }
+        sourceSets.getByName("testDebug").java.srcDir("src/toolkitTest/java")
+    }
+
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }
@@ -144,6 +157,26 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+if (developerToolkit) {
+    // This offline application ID has no Firebase registration.
+    tasks.matching { it.name == "processDebugGoogleServices" }.configureEach { enabled = false }
+    val visualMode = providers.gradleProperty("zerochillVisualMode").orElse("verify").get()
+    require(visualMode in setOf("record", "compare", "verify")) { "Invalid zerochillVisualMode: $visualMode" }
+    tasks.withType<org.gradle.api.tasks.testing.Test>().matching { it.name == "testDebugUnitTest" }.configureEach {
+        val baselines = file("src/toolkitTest/screenshots")
+        if (visualMode != "record") inputs.dir(baselines)
+        val visualEvidence = layout.buildDirectory.dir("outputs/developer-toolkit/visual").get().asFile
+        outputs.dir(visualEvidence)
+        outputs.upToDateWhen { false }
+        systemProperty("zerochill.visual.baselines", baselines.absolutePath)
+        systemProperty("roborazzi.test.$visualMode", "true")
+        systemProperty("roborazzi.compare.output.dir", visualEvidence.resolve("comparison").absolutePath)
+        systemProperty("roborazzi.result.dir", visualEvidence.resolve("results").absolutePath)
+        workingDir(projectDir)
+        doFirst { visualEvidence.deleteRecursively() }
     }
 }
 
@@ -178,6 +211,9 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
     testImplementation("org.robolectric:robolectric:4.16")
+    if (developerToolkit) {
+        add("testDebugImplementation", "io.github.takahirom.roborazzi:roborazzi:1.60.0")
+    }
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.browser:browser:1.8.0")
     implementation("androidx.core:core:1.15.0")
