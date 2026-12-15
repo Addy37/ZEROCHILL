@@ -1,4 +1,4 @@
-name: ZEROCHILL 8.4.0 Beta 11 Advanced Diagnostics candidate
+name: ZEROCHILL 8.4.0 Beta 12 Advanced Diagnostics candidate
 
 on:
   pull_request:
@@ -27,14 +27,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
-      APP_VERSION_NAME: '8.4.0-beta.11'
-      APP_VERSION_CODE: '8039012'
+      APP_VERSION_NAME: '8.4.0-beta.12'
+      APP_VERSION_CODE: '8039013'
       PREVIOUS_VERSION: '8.0.0'
       PREVIOUS_CODE: '8000000'
-      BETA_9_CODE: '8039010'
-      BETA_9_SHA: '89d8ab1a98e61e6c44d5d06c7d20fb41ec7e06b8'
-      BETA_9_ARTIFACT: '16845349900'
-      BETA_9_ARCHIVE_SHA256: 'b21cabdc24b4da6f20911da874c858f03e96460ba97686d09e49301385e0c4ed'
+      BETA_10_CODE: '8039011'
+      BETA_10_SHA: '6ccf99c393d233ac154bf8ce991be39459c8af6f'
+      BETA_10_ARTIFACT: '16850601821'
+      BETA_10_ARCHIVE_SHA256: 'a6fc62647bf92bf9a1afbbeffb239f05bdb73912e8493c81fc8c09cae396b583'
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
       ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref }}
       ZEROCHILL_V7_TRAFFIC: 'true'
@@ -53,10 +53,10 @@ jobs:
           persist-credentials: false
       - name: Verify source includes current main
         run: bash tools/verify-android-build-lineage.sh "$RUNNER_TEMP/BUILD_LINEAGE.txt"
-      - name: Verify the Beta 9 baseline is included
+      - name: Verify the Beta 10 baseline is included
         run: |
-          git merge-base --is-ancestor "$BETA_9_SHA" "$ZEROCHILL_SOURCE_SHA"
-          git merge-base --is-ancestor 6ccf99c393d233ac154bf8ce991be39459c8af6f "$ZEROCHILL_SOURCE_SHA"
+          git merge-base --is-ancestor "$BETA_10_SHA" "$ZEROCHILL_SOURCE_SHA"
+          git merge-base --is-ancestor 3da3263c07362a742b411a3334092733f2f9eeed "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 5537a33fcd55f16011cca2fc296a467de7525402 "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 4ebd78d2b9cf0845cc9d97e8e13aa16ff7688733 "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 4a751905daf16c5730aea541df5a2572921da00d "$ZEROCHILL_SOURCE_SHA"
@@ -146,30 +146,30 @@ jobs:
             --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
             --source-sha "$ZEROCHILL_SOURCE_SHA" --source-branch "$ZEROCHILL_SOURCE_BRANCH" \
             --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" \
-            --previous-version "$PREVIOUS_VERSION" --previous-code "$PREVIOUS_CODE" --approved-code "$BETA_9_CODE" --output candidate/VALIDATION.json
+            --previous-version "$PREVIOUS_VERSION" --previous-code "$PREVIOUS_CODE" --approved-code "$BETA_10_CODE" --output candidate/VALIDATION.json
           cp "$RUNNER_TEMP/BUILD_LINEAGE.txt" candidate/
           (cd candidate && sha256sum *.apk | tee SHA256SUMS.txt)
           printf 'CANDIDATE_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$apk" >> "$GITHUB_ENV"
       - name: Remove runner-only signing key
         if: always() && matrix.variant == 'Release'
         run: rm -f "$RUNNER_TEMP/zerochill-8-4-beta.jks"
-      - name: Verify the exact distributed Beta 9 APK
+      - name: Verify the exact distributed Beta 10 APK
         if: matrix.variant == 'Release'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          archive="$RUNNER_TEMP/beta9.zip"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BETA_9_ARTIFACT/zip" > "$archive"
-          printf '%s  %s\n' "$BETA_9_ARCHIVE_SHA256" "$archive" | sha256sum -c -
-          baseline="$RUNNER_TEMP/beta9"
+          archive="$RUNNER_TEMP/beta10.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BETA_10_ARTIFACT/zip" > "$archive"
+          printf '%s  %s\n' "$BETA_10_ARCHIVE_SHA256" "$archive" | sha256sum -c -
+          baseline="$RUNNER_TEMP/beta10"
           unzip -q "$archive" -d "$baseline"
-          grep -Fx "BUILD_SHA=$BETA_9_SHA" "$baseline/BUILD_LINEAGE.txt"
+          grep -Fx "BUILD_SHA=$BETA_10_SHA" "$baseline/BUILD_LINEAGE.txt"
           (cd "$baseline" && sha256sum -c SHA256SUMS.txt)
           mapfile -t apks < <(find "$baseline" -maxdepth 1 -type f -name '*.apk')
           test "${#apks[@]}" -eq 1
 
-          printf 'BETA_9_APK=%s\n' "${apks[0]}" >> "$GITHUB_ENV"
+          printf 'BETA_10_APK=%s\n' "${apks[0]}" >> "$GITHUB_ENV"
       - name: Enable Android emulator acceleration
         if: matrix.variant == 'Release'
         run: |
@@ -190,7 +190,7 @@ jobs:
             if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 5))"; fi
           done
           exit 1
-      - name: Verify upgrades from stable and Beta 9
+      - name: Verify upgrades from stable and Beta 10
         if: matrix.variant == 'Release'
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
@@ -203,7 +203,7 @@ jobs:
           script: |
             python3 tools/verify_release_upgrade.py --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$PREVIOUS_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/stable
             adb uninstall com.addy37.crazyshitunofficial
-            python3 tools/verify_release_upgrade.py --previous "$BETA_9_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$BETA_9_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/beta9
+            python3 tools/verify_release_upgrade.py --previous "$BETA_10_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$BETA_10_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/beta10
       - name: Upload verified signed APK
         if: matrix.variant == 'Release'
         uses: actions/upload-artifact@v4
