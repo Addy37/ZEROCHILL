@@ -1,5 +1,7 @@
 """Walk the live Shows rails by their Android accessibility bounds on an empty CI emulator."""
 from pathlib import Path
+import io
+from PIL import Image
 import re
 import subprocess
 import sys
@@ -34,8 +36,10 @@ def bounds(node):
 
 
 def snap(name):
-    with (out / (name + '.png')).open('wb') as dest:
-        subprocess.run(['adb', 'exec-out', 'screencap', '-p'], stdout=dest, check=True, timeout=30)
+    raw = subprocess.check_output(['adb', 'exec-out', 'screencap', '-p'], timeout=30)
+    screen = Image.open(io.BytesIO(raw)).convert('RGB')
+    screen.thumbnail((648, 1440))
+    screen.save(out / (name + '.jpg'), quality=82)
 
 
 def tap(node):
@@ -48,7 +52,7 @@ def rail(nodes, name):
     if heading is None:
         return []
     top = bounds(heading)[3]
-    stop = min([bounds(n)[1] for n in nodes if label(n) in headings and bounds(n)[1] > top] + [height - 135])
+    stop = min([bounds(n)[1] for n in nodes if label(n) in headings and bounds(n)[1] > top] + [height - 100])
     return [n for n in nodes if label(n).startswith('Open ') and n.get('package') == pkg
             and top <= bounds(n)[1] and bounds(n)[3] <= stop and bounds(n)[2] - bounds(n)[0] >= 120]
 
@@ -77,7 +81,7 @@ for page in range(12):
             y = (bounds(cards[0])[1] + bounds(cards[0])[3]) // 2
             if bounds(cards[0])[3] > height - 220 or bounds(cards[0])[3] - bounds(cards[0])[1] < 160:
                 break
-            snap(f'shelf-{index}-{step:02d}')
+            snap(f'shelf-{index}-{page}-{step:02d}')
             for card in cards:
                 key = (name, label(card))
                 if key in seen:

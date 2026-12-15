@@ -70,7 +70,7 @@ final class ShowsJourney implements Application.ActivityLifecycleCallbacks {
 
     @Override public void onActivityPreCreated(Activity a, Bundle state) {
         if (a instanceof ShowsWatchActivity) {
-            a.getIntent().putExtra(PlayerActivity.EXTRA_MEDIA_URL, "asset:///glass-probe.mp4");
+            a.getIntent().putExtra(PlayerActivity.EXTRA_MEDIA_URL, "file:///android_asset/glass-probe.mp4");
         }
     }
     @Override public void onActivityCreated(Activity a, Bundle state) {}

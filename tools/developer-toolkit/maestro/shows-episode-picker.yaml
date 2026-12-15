@@ -2,6 +2,10 @@ appId: com.addy37.crazyshitunofficial.dev.toolkit
 name: Shows episode picker
 ---
 # The runner starts the offline fixture activity directly.
+# A freshly booted Pixel AVD can display a transient launcher ANR.
+- tapOn:
+    text: "Wait"
+    optional: true
 - assertVisible: "Shows episode picker"
 - assertVisible: "Selected: Episodes 1–10"
 - tapOn: "Browse episodes"

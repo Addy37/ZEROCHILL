@@ -52,6 +52,29 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '8.11.1'
+      - name: Cache the required Robolectric runtimes
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: robolectric-4.16-i7-api35-v1
+      - name: Preload Robolectric's existing Android runtimes
+        run: |
+          set -euo pipefail
+          # Robolectric 4.16 downloads these on demand. Fetch them atomically with
+          # retries so a transient Maven failure does not interrupt a test worker.
+          revisions=(15-robolectric-13954326-i7)
+          for revision in "${revisions[@]}"; do
+            coordinate="org/robolectric/android-all-instrumented/$revision"
+            jar="android-all-instrumented-$revision.jar"
+            dir="$HOME/.m2/repository/$coordinate"
+            url="https://repo.maven.apache.org/maven2/$coordinate/$jar"
+            mkdir -p "$dir"
+            digest="$(curl -fsSL --retry 5 --retry-all-errors --max-time 30 "$url.sha512")"
+            if printf '%s  %s\n' "$digest" "$dir/$jar" | sha512sum --status -c -; then continue; fi
+            curl -fsSL --retry 5 --retry-all-errors --max-time 180 "$url" -o "$dir/$jar.part"
+            printf '%s  %s\n' "$digest" "$dir/$jar.part" | sha512sum -c -
+            mv "$dir/$jar.part" "$dir/$jar"
+          done
       - name: Run Shows screenshot tests
         run: |
           gradle --no-daemon -PzerochillDeveloperToolkit=true -PzerochillVisualMode="$VISUAL_MODE" \
@@ -142,8 +165,16 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
+          name: shows-trace-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/shows-toolkit/shows.pftrace
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
           name: shows-device-evidence-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/shows-toolkit/
+          path: |
+            ${{ runner.temp }}/shows-toolkit/
+            !${{ runner.temp }}/shows-toolkit/*.pftrace
           retention-days: 7
 
   live:
@@ -176,6 +207,7 @@ jobs:
             "$maestro" "$trace_processor" "$RUNNER_TEMP" >> "$GITHUB_ENV"
           MAESTRO_CLI_NO_ANALYTICS=true MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true "$maestro" --version
           "$trace_processor" --version
+      - run: python3 -m pip install Pillow==11.3.0
       - name: Build ordinary Debug with providers enabled
         run: gradle --no-daemon :app:assembleDebug
       - name: Enable KVM

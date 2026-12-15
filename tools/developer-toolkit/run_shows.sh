@@ -88,7 +88,7 @@ test -s "$output/screens/mcp-picker.jpg"
 trace_pid=$("${device[@]}" shell perfetto --background-wait --txt -c - -o "$device_trace" \
   < "$toolkit/perfetto/shows.pbtxt" 2> "$output/perfetto-start.log")
 [[ $trace_pid =~ ^[0-9]+$ ]]
-"${device[@]}" shell screenrecord --size 540x960 --bit-rate 1800000 --time-limit 60 /sdcard/shows.mp4 &
+"${device[@]}" shell screenrecord --size 720x1280 --bit-rate 1800000 --time-limit 85 /sdcard/shows.mp4 &
 recorder=$!
 journey_status=0
 "${MAESTRO:-maestro}" --device "$serial" test --format junit --output "$output/journey.xml" \

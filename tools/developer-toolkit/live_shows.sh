@@ -13,11 +13,18 @@ adb install "$apk"
 adb shell run-as "$pkg" mkdir -p shared_prefs
 printf '%s\n' '<?xml version="1.0" encoding="utf-8"?><map><boolean name="startup_wizard_v1_complete" value="true"/><boolean name="access_notice_2_8_3_accepted" value="true"/></map>' | adb shell run-as "$pkg" sh -c '"cat > shared_prefs/app_prefs.xml"'
 adb shell am start -W -n "$pkg/com.webapp.crazyshit.SplashActivity"
+sleep 6
 mcp=(timeout 110s python3 tools/developer-toolkit/maestro_mcp.py)
 flow=$(python3 - "$ANDROID_SERIAL" "$pkg" <<'PY'
 import json, sys
 print(json.dumps(dict(device_id=sys.argv[1], yaml=f"""appId: {sys.argv[2]}
 ---
+- tapOn:
+    text: "Wait"
+    optional: true
+- tapOn:
+    text: "NOT NOW"
+    optional: true
 - extendedWaitUntil:
     visible: "Shows tab|Shows"
     timeout: 30000

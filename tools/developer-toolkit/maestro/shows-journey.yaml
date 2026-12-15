@@ -1,14 +1,21 @@
 appId: com.addy37.crazyshitunofficial.dev.toolkit
 name: Shows offline collection and return
 ---
-- assertVisible: ".*Tap to retry.*"
+- assertVisible: "(?s).*Tap to retry.*"
 - takeScreenshot: shows-retry
-- tapOn: ".*Tap to retry.*"
+- tapOn: "(?s).*Tap to retry.*"
 - assertVisible: "Open Funny"
 - takeScreenshot: shows-home
 - tapOn: "Open Funny"
 - assertVisible: "Choose episode range.*"
 - takeScreenshot: shows-detail
+- tapOn: "Choose episode range.*"
+- tapOn: "Search episode titles"
+- inputText: "Sample episode 11"
+- hideKeyboard
+- takeScreenshot: shows-episode-search
+- assertVisible: ".*Sample episode 11.*"
+- pressKey: Back
 - tapOn: "Choose episode range.*"
 - tapOn: "Episodes 11–20"
 - assertVisible: ".*Sample episode 11.*"
@@ -21,7 +28,8 @@ name: Shows offline collection and return
 - pressKey: Back
 - assertVisible: "Open Funny"
 - swipe:
-    from: "Open Funny"
+    from:
+      text: "Open Funny"
     direction: LEFT
     duration: 400
 - assertVisible: "Open Gallery Dumps|Open WTF|Open Fights|Open Verified User Submissions"
