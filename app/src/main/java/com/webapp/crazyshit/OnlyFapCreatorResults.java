@@ -64,7 +64,7 @@ final class OnlyFapCreatorResults {
                 boolean isolatedPawchive = PawchiveRepository.isProfile(item.url)
                         || PawchiveRepository.isProfile(result.get(i).url);
                 boolean mirroredAccount = compatibleSources(existingProfiles, itemProfiles)
-                        && sameUpstreamAccount(result.get(i), item, sameName);
+                        && sameUpstreamAccount(result.get(i), item, likelySameName(result.get(i).title, item.title));
                 if (overlaps(existingProfiles, itemProfiles) || mirroredAccount
                         || (!isolatedPawchive && (reviewed || placeholder))) {
                     match = i;
@@ -80,13 +80,54 @@ final class OnlyFapCreatorResults {
                 NativeContentItem combined = combine(previous, item);
                 result.set(match, combined);
                 profiles.set(match, profileKeys(combined));
+                // A newly arrived record can bridge two previously separate rows.
+                // Collapse only explicitly overlapping profile sets, never a name
+                // resemblance alone. Keep the first row's position and launch route.
+                for (int i = match + 1; i < result.size();) {
+                    if (!overlaps(profiles.get(match), profiles.get(i))) {
+                        i++;
+                        continue;
+                    }
+                    combined = combine(result.get(match), result.get(i));
+                    result.set(match, combined);
+                    profiles.set(match, profileKeys(combined));
+                    result.remove(i);
+                    profiles.remove(i);
+                    names.remove(i);
+                    // New evidence may connect an earlier skipped row.
+                    i = match + 1;
+                }
             }
         }
         return result.size() > limit ? new ArrayList<>(result.subList(0, limit)) : result;
     }
 
+    // Candidate names are intentionally separate from the identity decision.
+    // Require independent account evidence before linking two profiles.
+    static boolean likelySameName(String first, String second) {
+        String a = CreatorIdentity.key(first).replace(" ", "");
+        String b = CreatorIdentity.key(second).replace(" ", "");
+        if (a.isEmpty() || b.isEmpty()) return false;
+        if (a.equals(b)) return true;
+        // Only longer handles receive one-edit tolerance. Short/common handles
+        // and different numeric account suffixes must not be blurred together.
+        if (Math.min(a.length(), b.length()) < 8 || Math.abs(a.length() - b.length()) > 1
+                || !a.replaceAll("[^0-9]", "").equals(b.replaceAll("[^0-9]", ""))) return false;
+        if (a.length() > b.length()) { String swap = a; a = b; b = swap; }
+        int left = 0, right = 0, edits = 0;
+        while (left < a.length() && right < b.length()) {
+            if (a.charAt(left) == b.charAt(right)) { left++; right++; }
+            else {
+                if (++edits > 1) return false;
+                if (a.length() == b.length()) left++;
+                right++;
+            }
+        }
+        return edits + (b.length() - right) <= 1;
+    }
+
     // The two mirrors expose an upstream service and account ID in their profile routes.
-    // Require a matching name as corroboration. Never infer identity from the name alone.
+    // Require independent account evidence and a compatible name, or a reviewed link.
     private static boolean sameUpstreamAccount(NativeContentItem first, NativeContentItem second, boolean sameName) {
         ArrayList<String> a = new ArrayList<>(first.creatorProfileUrls);
         ArrayList<String> b = new ArrayList<>(second.creatorProfileUrls);
