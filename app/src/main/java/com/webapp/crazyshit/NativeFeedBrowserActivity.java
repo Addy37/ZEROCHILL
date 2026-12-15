@@ -449,8 +449,14 @@ public class NativeFeedBrowserActivity extends Activity {
         if (aliases != null) creatorAliases = new ArrayList<>(aliases);
         creatorGallerySessionKey = CreatorGallerySpec.sessionKey(creatorQuery, fapelloProfileUrl,
                 creatorGalleryCacheKey, creatorSeedNames, creatorSeedUrls, creatorAliases);
-        if (!creatorQuery.isEmpty()) creatorGallerySessionKey = GalleryIndexWorker.resolvedKey(this,
-                creatorGallerySessionKey, fapelloProfileUrl, creatorGalleryCacheKey, creatorSeedUrls);
+        if (!creatorQuery.isEmpty()) {
+            String requestedKey = creatorGallerySessionKey;
+            creatorGallerySessionKey = GalleryIndexWorker.resolvedKey(this,
+                    creatorGallerySessionKey, fapelloProfileUrl, creatorGalleryCacheKey, creatorSeedUrls);
+            ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.SESSION_REMAP, requestedKey.equals(creatorGallerySessionKey) ? 0 : 1);
+            ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.IDENTITY_ALIASES, creatorAliases == null ? 0 : creatorAliases.size());
+            ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.IDENTITY_SEEDS, creatorSeedUrls == null ? 0 : creatorSeedUrls.size());
+        }
         shitTokReturnTransition = value(
                 getIntent().getStringExtra(EXTRA_SHITTOK_RETURN_TRANSITION),
                 ""
@@ -562,6 +568,8 @@ public class NativeFeedBrowserActivity extends Activity {
     }
 
     private void showHotCreatorSnapshot(BunkrGallerySessionStore.Snapshot warm) {
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.SESSION_REUSED, warm.items.size());
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.GALLERY_END, warm.endReached ? 1 : 0);
         replaceBunkrItems(warm.items);
         currentPage = warm.currentPage;
         endReached = warm.endReached;
@@ -2021,6 +2029,8 @@ public class NativeFeedBrowserActivity extends Activity {
                     if (isCreatorGallery()) {
                         endReached = currentCreator != null ? currentCreator.endReached
                                 : completedCreatorBatch == null || completedCreatorBatch.endReached;
+                        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.GALLERY_VISIBLE, itemCount());
+                        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.GALLERY_END, endReached ? 1 : 0);
                     } else if (isEromeAlbum()) {
                         endReached = true;
                     } else if (result.isEmpty() || (append && added == 0) || isEfukt()) {
