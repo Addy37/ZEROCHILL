@@ -173,6 +173,7 @@ final class BunkrCreatorGalleryRepository {
     void observeFailures(String token) { diagnosticToken = token; }
 
     private void recordFailure(State state, Provider provider, Stage stage, Throwable error) {
+        ZeroChillDiagnostics.failure(ZeroChillDiagnostics.Area.ONLYFAP, provider, stage, error);
         if (diagnosticToken != null) SmartCacheFeedback.diagnose(diagnosticToken, provider, stage, error);
         if (!(provider == Provider.FAPELLO && stage == Stage.PAGE
                 && error instanceof FapelloSourceException missing
@@ -317,6 +318,8 @@ final class BunkrCreatorGalleryRepository {
                     Batch reused = new Batch(new ArrayList<>(), shared.endReached,
                             shared.items.isEmpty() ? missingProfileFailure(shared.cursor) : null);
                     reused.indexIncomplete = cursorIncomplete(shared.cursor);
+                    ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.SESSION_REUSED, shared.items.size());
+                    ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.GALLERY_END, shared.endReached ? 1 : 0);
                     return reused;
                 }
                 Batch batch = fetchNextPage(context, sessionId, query, sourceProfileUrl, creatorName,
@@ -811,6 +814,7 @@ final class BunkrCreatorGalleryRepository {
 
     private void loadAlbumsIfNeeded(Context context, State state) throws IOException {
         if (state.discoveryQueries.isEmpty()) {
+            ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.IDENTITY_ALIASES, Provider.BUNKR, 0);
             state.searchFinished = true;
             return;
         }
@@ -821,6 +825,8 @@ final class BunkrCreatorGalleryRepository {
         for (int attempt = 0; state.pending.isEmpty() && attempt < 2; attempt++) {
             if (!state.searchFinished) {
                 int page = state.nextSearchPage;
+                ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.BUNKR_SEARCH_PAGE, Provider.BUNKR, page);
+                ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.NUMBERED_HANDLE, Provider.BUNKR, queries.get(0).matches(".*-[0-9]{1,3}$") ? 1 : 0);
                 List<NativeContentItem> albums = repository.searchAlbums(context, queries.get(0), page);
                 state.nextSearchPage = page + 1;
                 state.searchFinished = albums == null || albums.isEmpty() || page >= searchLimit;
@@ -831,6 +837,8 @@ final class BunkrCreatorGalleryRepository {
                 }
                 addBunkrAlbums(state, albums);
             } else if (state.nextBunkrAlias < queries.size()) {
+                ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.BUNKR_SEARCH_PAGE, Provider.BUNKR, 1);
+                ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.NUMBERED_HANDLE, Provider.BUNKR, queries.get(state.nextBunkrAlias).matches(".*-[0-9]{1,3}$") ? 1 : 0);
                 List<NativeContentItem> albums = repository.searchAlbums(
                         context, queries.get(state.nextBunkrAlias), 1);
                 state.nextBunkrAlias++;
@@ -842,11 +850,18 @@ final class BunkrCreatorGalleryRepository {
     }
 
     private void addBunkrAlbums(State state, List<NativeContentItem> albums) {
-        if (albums == null) return;
-        for (NativeContentItem album : albums) {
-            if (!confirmedAlbum(album, state.discoveryQueries)) continue;
-            if (state.albumUrls.add(album.url)) state.pending.addLast(new AlbumCursor(album.url));
+        int accepted = 0, rejected = 0, duplicates = 0;
+        if (albums != null) for (NativeContentItem album : albums) {
+            if (!confirmedAlbum(album, state.discoveryQueries)) { rejected++; continue; }
+            if (state.albumUrls.add(album.url)) {
+                state.pending.addLast(new AlbumCursor(album.url));
+                accepted++;
+            } else duplicates++;
         }
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.ALBUMS_RETURNED, Provider.BUNKR, albums == null ? 0 : albums.size());
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.ALBUMS_ACCEPTED, Provider.BUNKR, accepted);
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.ALBUMS_REJECTED, Provider.BUNKR, rejected);
+        ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.ALBUMS_DUPLICATE, Provider.BUNKR, duplicates);
     }
 
     static boolean confirmedAlbum(NativeContentItem album, Iterable<String> identities) {
@@ -1425,6 +1440,9 @@ final class BunkrCreatorGalleryRepository {
     }
 
     private void saveCursor(Context context, String id, State state, Batch batch) {
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.GALLERY_BATCH, batch.items.size());
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.GALLERY_END, batch.endReached ? 1 : 0);
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.GALLERY_INCOMPLETE, state.indexIncomplete ? 1 : 0);
         try {
             BunkrGallerySessionStore.recordCreatorBatch(context, id, batch.items, batch.endReached,
                     new org.json.JSONObject(encodeCursor(state)));
