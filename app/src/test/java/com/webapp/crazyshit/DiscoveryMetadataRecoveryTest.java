@@ -2,6 +2,8 @@ package com.webapp.crazyshit;
 
 import android.app.Application;
 import org.junit.Test;
+import org.junit.Before;
+import org.junit.After;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
@@ -18,7 +20,21 @@ public class DiscoveryMetadataRecoveryTest {
                 "", "", profile, "", "", name);
     }
 
-    @Test public void freshDiscoveryIsolatedFromLegacyRecordsAndOriginalStoresRemain() {
+    private java.lang.reflect.Field activeField;
+    private Object previousActive;
+
+    @Before public void isolateProcessState() throws Exception {
+        activeField = DiscoveryMetadataRecovery.class.getDeclaredField("active");
+        activeField.setAccessible(true);
+        previousActive = activeField.get(null);
+        activeField.set(null, null);
+    }
+
+    @After public void restoreProcessState() throws Exception {
+        if (activeField != null) activeField.set(null, previousActive);
+    }
+
+    @Test public void freshDiscoveryIsolatedFromLegacyRecordsAndOriginalStoresRemain() throws Exception {
         Application app = RuntimeEnvironment.getApplication();
         NativeContentItem old = fixture("Archive Fixture", "https://fapello.com/archive-fixture/");
         NativeContentItem fresh = fixture("Fresh Fixture", "https://fapello.com/fresh-fixture/");
@@ -43,5 +59,11 @@ public class DiscoveryMetadataRecoveryTest {
         assertTrue(DiscoveryMetadataRecovery.request(app, false));
         assertFalse(DiscoveryMetadataRecovery.requested(app));
         assertTrue(DiscoveryMetadataRecovery.active(app)); // Switch only after restart.
+        activeField.set(null, null); // Simulate restart after disabling recovery.
+        assertFalse(DiscoveryMetadataRecovery.active(app));
+        assertEquals(CreatorCatalog.PREFS, CreatorCatalog.activePrefs(app));
+        assertTrue(CreatorCatalog.discovery(app).stream().anyMatch(item -> old.url.equals(item.url)));
+        assertTrue(CreatorCatalog.discovery(app).stream().noneMatch(item -> fresh.url.equals(item.url)));
+        assertTrue(CreatorCatalog.all(app).stream().anyMatch(item -> fresh.url.equals(item.url)));
     }
 }
