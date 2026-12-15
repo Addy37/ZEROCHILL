@@ -31,6 +31,37 @@ public class ZeroChillDiagnosticsTest {
         assertTrue(restored.events.getFirst().line().contains("HTTP 403"));
     }
 
+    @Test public void noisySubsystemCannotEvictAnotherSubsystemAndZeroCountsAreVisible() throws Exception {
+        History history = new History();
+        history.add(new Entry(1700000000000L, Area.ONLYFAP, Event.ALBUMS_ACCEPTED,
+                Provider.BUNKR, null, null, 0, 0, 1));
+        for (int i = 0; i < 200; i++) history.add(entry(i));
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        history.write(new DataOutputStream(bytes));
+        History restored = History.read(new DataInputStream(new ByteArrayInputStream(bytes.toByteArray())));
+        assertEquals(65, restored.events.size());
+        assertEquals(Area.ONLYFAP, restored.events.getLast().area());
+        String report = ZeroChillDiagnostics.render(restored, 0, 32768, false);
+        assertTrue(report.contains("ALBUMS_ACCEPTED BUNKR value=0"));
+        assertTrue(report.contains("[Playback]"));
+        assertFalse(ZeroChillDiagnostics.render(restored, 0, 2000, true).contains("ALBUMS_ACCEPTED"));
+    }
+
+    @Test public void everySubsystemHasItsOwnBoundedHistory() throws Exception {
+        History history = new History();
+        for (Area area : Area.values()) {
+            for (int i = 0; i < 100; i++)
+                history.add(new Entry(1700000000000L + i, area, Event.GALLERY_BATCH,
+                        Provider.UNKNOWN, null, null, 0, i, 1));
+        }
+        // Performance coalesces changing values for the same event by design.
+        assertTrue(history.events.size() <= ZeroChillDiagnostics.TOTAL_LIMIT);
+        for (Area area : Area.values()) {
+            long count = history.events.stream().filter(e -> e.area() == area).count();
+            assertTrue(count > 0 && count <= ZeroChillDiagnostics.LIMIT);
+        }
+    }
+
     @Test public void fitsWholeSectionsWithinServerBudget() {
         History history = new History();
         history.add(entry(2001));
