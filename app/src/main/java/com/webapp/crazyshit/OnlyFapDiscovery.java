@@ -36,7 +36,7 @@ final class OnlyFapDiscovery {
 
     static OnlyFapDiscovery create(Context context, Rows previous, Consumer<Rows> publish) {
         List<ManualCreatorMergeStore.Group> manual = ManualCreatorMergeStore.load(context);
-        OnlyFapDiscovery session = new OnlyFapDiscovery(CreatorCatalog.all(context), manual,
+        OnlyFapDiscovery session = new OnlyFapDiscovery(CreatorCatalog.discovery(context), manual,
                 new Random().nextLong(), publish);
         if (previous != null) session.retain(previous);
         return session;
