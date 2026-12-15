@@ -224,6 +224,47 @@ public class OnlyFapPortraitRecoveryTest {
         assertEquals(FIRST.url, retained.getString("profile"));
     }
 
+    @Test public void localSharedCoverIsReusedOnlyForExactProfile() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        NativeContentItem selected = creator("shared-cover-fixture-1");
+        NativeContentItem neighbor = creator("shared-cover-fixture-2");
+        File shared = CreatorAvatarFallback.favoriteCoverFile(app,
+                CreatorAvatarFallback.favoriteSessionKeys(CreatorGallerySpec.from(selected)));
+        writeFixtureCover(shared);
+        assertEquals(shared, CreatorAvatarFallback.cachedHomeSharedCover(app, selected));
+        assertEquals(shared, resolve(app, selected));
+        assertNull(CreatorAvatarFallback.cachedHomeSharedCover(app, neighbor));
+    }
+
+    @Test public void localSharedCoverCanFollowExactSavedMetadataRevision() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        NativeContentItem selected = creator("shared-cover-metadata-fixture");
+        NativeContentItem saved = selected.withCreatorIdentity(
+                List.of("verified-fixture-alias"), List.of(selected.url));
+        CreatorCatalog.remember(app, List.of(saved));
+        File shared = CreatorAvatarFallback.favoriteCoverFile(app,
+                CreatorAvatarFallback.favoriteSessionKeys(CreatorGallerySpec.from(saved)));
+        File direct = CreatorAvatarFallback.favoriteCoverFile(app,
+                CreatorAvatarFallback.favoriteSessionKeys(CreatorGallerySpec.from(selected)));
+        assertNotEquals(direct, shared);
+        writeFixtureCover(shared);
+        assertEquals(shared, CreatorAvatarFallback.cachedHomeSharedCover(app, selected));
+        assertEquals(shared, resolve(app, selected));
+        assertTrue(shared.delete());
+        assertNull(CreatorAvatarFallback.cachedHomeSharedCover(app, selected));
+    }
+
+    private static void writeFixtureCover(File file) throws Exception {
+        assertTrue(file.getParentFile().isDirectory() || file.getParentFile().mkdirs());
+        Bitmap tile = Bitmap.createBitmap(100, 140, Bitmap.Config.ARGB_8888);
+        tile.eraseColor(Color.CYAN);
+        try (FileOutputStream bytes = new FileOutputStream(file)) {
+            assertTrue(tile.compress(Bitmap.CompressFormat.JPEG, 90, bytes));
+        } finally {
+            tile.recycle();
+        }
+    }
+
     private static File resolve(Application app, NativeContentItem item) {
         try {
             return CreatorAvatarFallback.resolveHomePortrait(app, item, false);
