@@ -89,9 +89,19 @@ final class ShowsTitleArt {
     }
 
     /** Compact caption: same style family as the hero, preserving the existing shelf geometry. */
-    static void caption(TextView view, String title) {
+    static void caption(TextView view, String title, boolean portrait) {
         String value = title == null ? "" : title;
+        if (portrait && view.getLayoutParams() != null) {
+            ViewGroup.LayoutParams params = view.getLayoutParams();
+            params.height = dp(view, 60);
+            view.setLayoutParams(params);
+        }
+        view.setMaxLines(3);
+        view.setIncludeFontPadding(false);
+        view.setLineSpacing(0, 1f);
         apply(view, value, false);
+        TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
+                view, 8, portrait ? 15 : 13, 1, TypedValue.COMPLEX_UNIT_SP);
     }
 
     private static void apply(TextView view, String value, boolean header) {
