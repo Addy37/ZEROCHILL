@@ -38,8 +38,8 @@ finish() {
     "${device[@]}" shell dumpsys meminfo "$pkg" > "$output/meminfo.txt" 2>&1
   fi
   if [[ -n $trace_pid ]]; then
-    # SIGINT flushes data. The bounded trace may already have finished.
-    "${device[@]}" shell kill -INT "$trace_pid" 2>/dev/null
+    # Perfetto's background mode documents SIGTERM for a graceful flush.
+    "${device[@]}" shell kill -TERM "$trace_pid" 2>/dev/null
     for attempt in {1..10}; do
       "${device[@]}" shell kill -0 "$trace_pid" 2>/dev/null || break
       sleep 1
@@ -78,7 +78,8 @@ mcp=(timeout 90s python3 "$toolkit/maestro_mcp.py")
 "${mcp[@]}" > "$output/mcp-tools.json"
 "${mcp[@]}" list_devices > "$output/mcp-devices.json"
 device_arg=$(python3 -c 'import json, sys; print(json.dumps({"device_id": sys.argv[1]}))' "$serial")
-run_arg=$(python3 -c 'import json, sys; print(json.dumps({"device_id": sys.argv[1], "yaml": "- tapOn: Browse episodes\n- assertVisible: Jump to episodes"}))' "$serial")
+printf -v mcp_flow 'appId: %s\n---\n- tapOn: Browse episodes\n- assertVisible: Jump to episodes\n' "$pkg"
+run_arg=$(python3 -c 'import json, sys; print(json.dumps({"device_id": sys.argv[1], "yaml": sys.argv[2]}))' "$serial" "$mcp_flow")
 "${mcp[@]}" run "$run_arg" > "$output/mcp-run.json"
 "${mcp[@]}" inspect_screen "$device_arg" > "$output/mcp-hierarchy.json"
 grep -q 'Jump to episodes' "$output/mcp-hierarchy.json"

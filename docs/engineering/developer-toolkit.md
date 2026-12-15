@@ -46,7 +46,7 @@ With a booted, disposable Android emulator and the toolkit fixture open, use its
 timeout 90s python3 tools/developer-toolkit/maestro_mcp.py inspect_screen \
   '{"device_id":"emulator-5554"}'
 timeout 90s python3 tools/developer-toolkit/maestro_mcp.py run \
-  '{"device_id":"emulator-5554","yaml":"- tapOn: Browse episodes\n- assertVisible: Jump to episodes"}'
+  '{"device_id":"emulator-5554","yaml":"appId: com.addy37.crazyshitunofficial.dev.toolkit\n---\n- tapOn: Browse episodes\n- assertVisible: Jump to episodes"}'
 timeout 90s python3 tools/developer-toolkit/maestro_mcp.py take_screenshot \
   '{"device_id":"emulator-5554"}' --image /tmp/shows-picker.jpg
 ```

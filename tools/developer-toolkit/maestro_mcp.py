@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 
 
 def main():
@@ -54,6 +55,9 @@ def main():
                 args.image.write_bytes(base64.b64decode(item.pop("data"), validate=True))
         print(json.dumps(result, indent=2))
         if result.get("isError"):
+            for item in result.get("content", []):
+                if item["type"] == "text":
+                    print(item["text"], file=sys.stderr)
             raise SystemExit(1)
     finally:
         server.stdin.close()
