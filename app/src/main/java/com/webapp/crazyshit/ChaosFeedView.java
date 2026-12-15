@@ -7112,6 +7112,7 @@ public final class ChaosFeedView extends FrameLayout {
                 @Override
                 public void onPlaybackStateChanged(int state) {
                     if (listenerGeneration != feedGeneration || !validUiCallback(createdPlayer, listenerUrl, listenerToken)) return;
+                    ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.SHITTOK, ZeroChillDiagnostics.Event.PLAYBACK_STATE, SmartCacheDiagnostics.Provider.UNKNOWN, state);
                     final int completionVisit = playbackVisit;
                     final boolean completionOwned = ownsPlayback();
                     postOwnerUi(createdPlayer, listenerUrl, listenerToken, () -> {
