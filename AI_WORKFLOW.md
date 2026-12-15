@@ -99,6 +99,10 @@ Useful wording:
 
 > This is the current ZEROCHILL behavior. Find the code responsible for what is shown here, compare it with the intended behavior, fix it, and test related states.
 
+## Android developer checks
+
+Use the [Android Developer Toolkit](docs/engineering/developer-toolkit.md) from Codex or GitHub Actions. Start with Shows for gesture and navigation flows, interactive emulator inspection, reference screenshots or frame and memory traces. Link the exact Actions run and report device, screenshot and performance evidence in the draft PR.
+
 ## Releases
 
 Treat release work as a separate task from ordinary feature development.
