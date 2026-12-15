@@ -46,7 +46,8 @@ public class PhoneContentGridLayoutTest {
                 activity.getResources().getDisplayMetrics());
         ShowsHubView hub = new ShowsHubView(activity, item -> {}, item -> {}, item -> {});
         hub.setCrazyShit(items(NativeContentItem.KIND_SERIES));
-        RecyclerView rail = rail(hub, "crazyShelf");
+        hub.setEfukt(items(NativeContentItem.KIND_SERIES));
+        RecyclerView rail = rail(hub, "efuktShelf");
         layout(rail, dp(activity, 328));
         checkShowCard(rail.findViewHolderForAdapterPosition(0));
         hub.setActive(false);
@@ -61,13 +62,18 @@ public class PhoneContentGridLayoutTest {
         RecyclerView showsRail = rail(shows, "crazyShelf");
         layout(showsRail, dp(activity, widthDp));
         checkGrid(showsRail);
-        checkShowCard(showsRail.findViewHolderForAdapterPosition(0));
-        checkShowCard(showsRail.findViewHolderForAdapterPosition(1));
+        checkPortraitSeries(showsRail.findViewHolderForAdapterPosition(0), activity);
+        checkPortraitSeries(showsRail.findViewHolderForAdapterPosition(1), activity);
         assertEquals(showsRail.findViewHolderForAdapterPosition(0).itemView.getHeight(),
                 showsRail.findViewHolderForAdapterPosition(1).itemView.getHeight());
         showsRail.findViewHolderForAdapterPosition(1).itemView.performClick();
         assertSame(showsItems.get(1), clicked.get(0));
         render(showsRail, "shows-grid-" + widthDp);
+
+        shows.setEfukt(showsItems);
+        RecyclerView efuktRail = rail(shows, "efuktShelf");
+        layout(efuktRail, dp(activity, widthDp));
+        checkShowCard(efuktRail.findViewHolderForAdapterPosition(0));
 
         shows.setBaddieHubCategories(showsItems);
         RecyclerView baddieRail = rail(shows, "baddieHubCategoryShelf");
@@ -150,6 +156,18 @@ public class PhoneContentGridLayoutTest {
         rail.scrollBy(36, 0);
         assertTrue(first.getLeft() < oldFirst);
         assertEquals(first.getLeft() - oldFirst, second.getLeft() - oldSecond);
+    }
+
+    private void checkPortraitSeries(RecyclerView.ViewHolder holder, Activity activity) {
+        assertNotNull(holder);
+        ImageView image = ReflectionHelpers.getField(holder, "image");
+        TextView title = ReflectionHelpers.getField(holder, "title");
+        assertEquals(dp(activity, 128), holder.itemView.getWidth());
+        assertEquals(dp(activity, 178), holder.itemView.getHeight());
+        assertEquals(holder.itemView.getWidth(), image.getWidth());
+        assertEquals(holder.itemView.getHeight(), image.getHeight());
+        assertEquals(2, title.getMaxLines());
+        assertTrue(title.getBottom() <= holder.itemView.getHeight());
     }
 
     private void checkShowCard(RecyclerView.ViewHolder holder) {
