@@ -85,6 +85,43 @@ final class SeriesArtwork {
         try { return Double.parseDouble(value); } catch (RuntimeException invalid) { return 0; }
     }
 
+    static void bindLogo(android.widget.ImageView image, android.widget.TextView fallback,
+                         String logo, String page) {
+        String safe = logo == null ? "" : logo;
+        if (safe.equals(image.getTag())) return;
+        image.setTag(safe);
+        com.bumptech.glide.Glide.with(image).clear(image);
+        image.setVisibility(android.view.View.GONE);
+        fallback.setVisibility(android.view.View.VISIBLE);
+        if (!(safe.startsWith("https://") || safe.startsWith("http://"))) return;
+        com.bumptech.glide.load.model.LazyHeaders headers = new com.bumptech.glide.load.model.LazyHeaders.Builder()
+                .addHeader("Referer", page).build();
+        int width = Math.round(320 * image.getResources().getDisplayMetrics().density);
+        int height = Math.round(64 * image.getResources().getDisplayMetrics().density);
+        com.bumptech.glide.Glide.with(image).load(new com.bumptech.glide.load.model.GlideUrl(safe, headers))
+                .fitCenter().override(width, height).dontAnimate()
+                .listener(new com.bumptech.glide.request.RequestListener<android.graphics.drawable.Drawable>() {
+                    @Override public boolean onLoadFailed(com.bumptech.glide.load.engine.GlideException error,
+                            Object model, com.bumptech.glide.request.target.Target<android.graphics.drawable.Drawable> target,
+                            boolean first) {
+                        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.SHOWS, ZeroChillDiagnostics.Event.ARTWORK_OMITTED,
+                                SmartCacheDiagnostics.Provider.CRAZYSHIT, 1);
+                        return false;
+                    }
+                    @Override public boolean onResourceReady(android.graphics.drawable.Drawable resource, Object model,
+                            com.bumptech.glide.request.target.Target<android.graphics.drawable.Drawable> target,
+                            com.bumptech.glide.load.DataSource source, boolean first) {
+                        image.post(() -> {
+                            if (safe.equals(image.getTag())) {
+                                image.setVisibility(android.view.View.VISIBLE);
+                                fallback.setVisibility(android.view.View.GONE);
+                            }
+                        });
+                        return false;
+                    }
+                }).into(image);
+    }
+
     static synchronized void remember(String url, Document doc) {
         if (!applies(url)) return;
         String logo = logo(doc);
