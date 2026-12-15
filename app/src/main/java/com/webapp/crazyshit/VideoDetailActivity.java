@@ -1304,6 +1304,7 @@ public class VideoDetailActivity extends Activity {
             @Override
             public void onPlaybackStateChanged(int playbackState) {
                 if (showsOrigin && showsSavedOnExit) return;
+                ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.PLAYBACK, ZeroChillDiagnostics.Event.PLAYBACK_STATE, SmartCacheDiagnostics.Provider.UNKNOWN, playbackState);
                 if(playbackState==Player.STATE_BUFFERING && analyticsBufferStart==0) analyticsBufferStart=android.os.SystemClock.elapsedRealtime();
                 if (playbackState == Player.STATE_READY) {
                     if(analyticsBufferStart!=0 && android.os.SystemClock.elapsedRealtime()-analyticsBufferStart>=2000) AnalyticsTracker.event(VideoDetailActivity.this,"buffering");
