@@ -274,7 +274,13 @@ final class ZeroChillDiagnostics {
     static synchronized String attachment(Context context, int budget) {
         return render(HISTORY, navigations, Math.min(2000, budget), true);
     }
-    static synchronized String report() { return render(HISTORY, navigations, 131072, false); }
+    static synchronized String report() {
+        Runtime runtime = Runtime.getRuntime();
+        return render(HISTORY, navigations, 131072, false)
+                + "\n[Process snapshot]\nJava heap used MiB: " + (runtime.totalMemory() - runtime.freeMemory()) / 1048576L
+                + "\nJava heap limit MiB: " + runtime.maxMemory() / 1048576L
+                + "\nProcess CPU time ms: " + android.os.Process.getElapsedCpuTime();
+    }
     static synchronized String report(Area area) {
         History selected = new History();
         for (Entry entry : HISTORY.events) if (entry.area == area) selected.events.addLast(entry);
