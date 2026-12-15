@@ -3,7 +3,6 @@ package com.webapp.crazyshit;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Bitmap;
-import android.graphics.Canvas;
 import android.graphics.RenderEffect;
 import android.graphics.Shader;
 import android.graphics.drawable.ColorDrawable;
@@ -91,17 +90,25 @@ final class ShowsHubView extends FrameLayout {
     private final ShowsContinueFrameStore.Listener continueFrameListener =
             this::onContinueFrameUpdated;
     private final Handler heroHandler = new Handler(Looper.getMainLooper());
-    private final int heroShuffleSeed = new java.util.Random().nextInt();
+    private int heroShuffleSeed = new java.util.Random().nextInt();
     private final Set<String> rejectedHeroImages = new HashSet<>();
     private final ScrollView scroll;
+    private final ColdTabSnapshot snapshot;
+    private final HorizontalSwipeFrameLayout heroSwipe;
+    private final MaterialCardView heroArtworkCard;
     private final LinearLayout content;
     private final LinearLayout body;
     private final MaterialCardView heroCard;
     private final ImageView heroBackdrop;
-    private final ImageView heroImage;
+    private ImageView heroImage;
+    private final LinearLayout heroCopy;
+    private final View heroShade;
+    private boolean heroOnScreen = true;
+    private Target<Drawable> heroPreload;
+    private String heroPreloadKey;
     private final ImageView heroSearch;
     private final ImageView heroMore;
-    private final ImageView heroPrevious;
+    private ImageView heroPrevious;
     private final TextView heroSource;
     private final TextView heroTitle;
     private final ImageView heroTitleLogo;
@@ -116,6 +123,7 @@ final class ShowsHubView extends FrameLayout {
     private final Shelf categoryShelf;
     private final Shelf kaoticCategoryShelf;
     private final Shelf baddieHubCategoryShelf;
+    private final ShowsBaddieCovers baddieCovers;
     private final Shelf xMegaDriveCategoryShelf;
     private final List<Shelf> categoryRails;
     private View.OnScrollChangeListener navigationScroll;
@@ -141,6 +149,7 @@ final class ShowsHubView extends FrameLayout {
     private boolean active;
     private ShowsCategoryLoader categoryLoader;
     private Bundle pendingRestoreState;
+    private final Bundle lateRailOffsets = new Bundle();
 
     ShowsHubView(
             Context context,
@@ -214,15 +223,14 @@ final class ShowsHubView extends FrameLayout {
         backdropDim.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         heroFrame.addView(backdropDim, new FrameLayout.LayoutParams(-1, -1));
 
-        MaterialCardView heroArtworkCard = new MaterialCardView(context);
+        heroArtworkCard = new MaterialCardView(context);
         heroArtworkCard.setRadius(0f);
         heroArtworkCard.setCardElevation(0f);
         heroArtworkCard.setStrokeWidth(0);
-        heroArtworkCard.setCardBackgroundColor(Color.rgb(13, 16, 19));
+        heroArtworkCard.setCardBackgroundColor(Color.TRANSPARENT);
         heroArtworkCard.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        int heroArtworkHeight = Math.round(
-                getResources().getDisplayMetrics().widthPixels * 9f / 16f
-        );
+        int heroArtworkHeight = Math.max(dp(180), Math.min(dp(320),
+                Math.round(getResources().getDisplayMetrics().widthPixels * 9f / 16f)));
         FrameLayout.LayoutParams heroArtworkParams = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 heroArtworkHeight,
@@ -231,20 +239,20 @@ final class ShowsHubView extends FrameLayout {
         heroArtworkParams.topMargin = 0;
         heroFrame.addView(heroArtworkCard, heroArtworkParams);
 
-        heroPrevious = new ImageView(context);
+        heroPrevious = new FeaturedImage(context);
         heroPrevious.setScaleType(ImageView.ScaleType.FIT_CENTER);
         heroPrevious.setVisibility(View.GONE);
         heroPrevious.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         heroArtworkCard.addView(heroPrevious, new MaterialCardView.LayoutParams(-1, -1));
 
-        heroImage = new ImageView(context);
+        heroImage = new FeaturedImage(context);
         heroImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        heroImage.setBackground(new ColorDrawable(Color.rgb(13, 16, 19)));
+
         heroImage.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         heroArtworkCard.addView(heroImage, new MaterialCardView.LayoutParams(-1, -1));
 
         int heroBackground = ZeroChillUi.background(context);
-        View heroShade = new View(context);
+        heroShade = new View(context);
         // Fade over the artwork itself, reaching the control-bar color at its edge.
         android.graphics.drawable.ShapeDrawable heroScrim =
                 new android.graphics.drawable.ShapeDrawable(
@@ -286,11 +294,21 @@ final class ShowsHubView extends FrameLayout {
 
         heroFrame.addView(heroBar, new FrameLayout.LayoutParams(-1, dp(78), Gravity.TOP));
 
-        heroDots = new LinearLayout(context);
+        heroDots = new LinearLayout(context) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                // Leave room for the selected marker on narrow phones and at large font scales.
+                int count = getChildCount();
+                if (count > 0 && MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED) {
+                    int slot = Math.min(dp(24), MeasureSpec.getSize(widthSpec) / count);
+                    for (int i = 0; i < count; i++) getChildAt(i).getLayoutParams().width = slot;
+                }
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
         heroDots.setVisibility(View.GONE);
         heroDots.setContentDescription("Featured show position");
 
-        LinearLayout heroCopy = new LinearLayout(context);
+        heroCopy = new LinearLayout(context);
         heroCopy.setOrientation(LinearLayout.VERTICAL);
         heroCopy.setGravity(Gravity.BOTTOM | Gravity.START);
         heroCopy.setPadding(dp(20), 0, dp(20), dp(5));
@@ -337,7 +355,7 @@ final class ShowsHubView extends FrameLayout {
         heroAction = text("VIEW SHOW", 12f, Color.WHITE);
         heroAction.setTypeface(null, android.graphics.Typeface.BOLD);
         heroAction.setGravity(Gravity.CENTER);
-        heroAction.setSingleLine(true);
+        heroAction.setMaxLines(1);
         heroAction.setMinWidth(dp(128));
         heroAction.setVisibility(View.GONE);
         GradientDrawable actionBackground = new GradientDrawable();
@@ -366,11 +384,11 @@ final class ShowsHubView extends FrameLayout {
         heroFrame.addView(controls, new FrameLayout.LayoutParams(-1, dp(60), Gravity.BOTTOM));
         controls.addView(heroAction, new LinearLayout.LayoutParams(-2, dp(44)));
         LinearLayout.LayoutParams heroDotsParams =
-                new LinearLayout.LayoutParams(0, dp(30), 1f);
+                new LinearLayout.LayoutParams(0, dp(44), 1f);
         heroDots.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         controls.addView(heroDots, heroDotsParams);
 
-        HorizontalSwipeFrameLayout heroSwipe = new HorizontalSwipeFrameLayout(context);
+        heroSwipe = new HorizontalSwipeFrameLayout(context);
         heroSwipe.setListener(new HorizontalSwipeFrameLayout.Listener() {
             @Override public void onSwipeLeft() {
                 if (heroItems.size() > 1) {
@@ -402,7 +420,9 @@ final class ShowsHubView extends FrameLayout {
                 12f,
                 ZeroChillUi.color(context, R.color.zc_text_muted)
         );
-        loadingLabel.setGravity(Gravity.CENTER_HORIZONTAL);
+        loadingLabel.setGravity(Gravity.CENTER);
+        loadingLabel.setMinHeight(dp(48));
+        loadingLabel.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
         LinearLayout.LayoutParams loadingParams = new LinearLayout.LayoutParams(-1, -2);
         loadingParams.setMargins(0, 0, 0, dp(10));
         body.addView(loadingLabel, loadingParams);
@@ -432,7 +452,24 @@ final class ShowsHubView extends FrameLayout {
                 true
         );
 
-        categoryRails = Arrays.asList(categoryShelf, kaoticCategoryShelf, baddieHubCategoryShelf, xMegaDriveCategoryShelf);
+        RailAdapter baddie = baddieHubCategoryShelf.adapter;
+        baddieCovers = new ShowsBaddieCovers(baddieHubCategoryShelf.rail, new ShowsBaddieCovers.Host() {
+            @Override public NativeContentItem category(int pos) { return baddie.items.get(pos); }
+            @Override public RequestBuilder<Drawable> request(NativeContentItem choice) {
+                return shelfRequest(Glide.with(ShowsHubView.this), choice, baddie.width, baddie.height, true);
+            }
+            @Override public void resolved(int pos) {
+                baddie.notifyItemChanged(pos);
+                rebuildHeroCandidates();
+            }
+        });
+        baddieHubCategoryShelf.rail.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override public void onScrollStateChanged(@NonNull RecyclerView view, int state) {
+                if (active && state == RecyclerView.SCROLL_STATE_IDLE) baddieCovers.schedule();
+            }
+        });
+        // BaddieHub has its own visible-only portrait selection, never preload unverified covers.
+        categoryRails = Arrays.asList(categoryShelf, kaoticCategoryShelf, xMegaDriveCategoryShelf);
         for (Shelf shelf : categoryRails) {
             shelf.rail.addOnScrollListener(new RecyclerView.OnScrollListener() {
                 @Override public void onScrolled(@NonNull RecyclerView rail, int dx, int dy) {
@@ -445,6 +482,12 @@ final class ShowsHubView extends FrameLayout {
             });
         }
         scroll.setOnScrollChangeListener((v, x, y, oldX, oldY) -> {
+            boolean visible = y < heroSwipe.getBottom();
+            if (heroOnScreen != visible) {
+                heroOnScreen = visible;
+                if (visible) prewarmNextHero(); else clearHeroPreload();
+                scheduleHeroRotation();
+            }
             if (navigationScroll != null) navigationScroll.onScrollChange(v, x, y, oldX, oldY);
             requestCategoryArtwork();
         });
@@ -453,19 +496,35 @@ final class ShowsHubView extends FrameLayout {
         heroCard.setOnClickListener(v -> openHero());
         ShitTokShareSheet.attach(heroCard, () -> heroItem);
         heroAction.setOnClickListener(v -> openHero());
+        ZeroChillMotion.installPressFeedback(heroAction);
         refreshContinueWatching();
-        ColdTabSnapshot.installShows(this, scroll, heroImage,
+        snapshot = ColdTabSnapshot.installShows(this, scroll, heroImage,
                 () -> heroItem != null && itemCount() > 0,
                 () -> heroItem != null || itemCount() > 0);
     }
 
+    @Override protected void onMeasure(int widthSpec, int heightSpec) {
+        int w = MeasureSpec.getSize(widthSpec), h = MeasureSpec.getSize(heightSpec);
+        if (w > 0 && h > 0) {
+            int height = Math.max(dp(180), Math.min(Math.round(w * 9f / 16f),
+                    Math.min(dp(320), Math.round(h * .57f))));
+            heroArtworkCard.getLayoutParams().height = height;
+            heroShade.getLayoutParams().height = height;
+            heroSwipe.getLayoutParams().height = height + dp(60);
+            ((FeaturedImage) heroImage).position(w);
+        }
+        super.onMeasure(widthSpec, heightSpec);
+    }
+
     void clear() {
         stopCategoryArtwork();
+        lateRailOffsets.clear();
         thisWeekItems = Collections.emptyList();
         crazyItems = Collections.emptyList();
         efuktItems = Collections.emptyList();
         categoryItems = Collections.emptyList();
         kaoticCategoryItems = Collections.emptyList();
+        baddieCovers.stop(true);
         baddieHubCategoryItems = Collections.emptyList();
         xMegaDriveCategoryItems = Collections.emptyList();
         heroHandler.removeCallbacksAndMessages(null);
@@ -474,8 +533,8 @@ final class ShowsHubView extends FrameLayout {
         heroTitle.animate().cancel();
         heroArtworkRequest++;
         cancelHeroReveal();
-        heroPrevious.setVisibility(View.GONE);
-        heroPrevious.setImageDrawable(null);
+        clearPrevious();
+        clearHeroPreload();
         heroCard.setAlpha(1f);
         heroImage.setAlpha(1f);
         heroImage.setVisibility(View.VISIBLE);
@@ -499,11 +558,13 @@ final class ShowsHubView extends FrameLayout {
         kaoticCategoryShelf.container.setVisibility(View.GONE);
         baddieHubCategoryShelf.container.setVisibility(View.GONE);
         xMegaDriveCategoryShelf.container.setVisibility(View.GONE);
+        loadingLabel.setEnabled(false);
+        loadingLabel.setTextColor(AppearanceTheme.secondaryText(getContext()));
         loadingLabel.setText("Loading Shows…");
         loadingLabel.setVisibility(View.VISIBLE);
         heroSource.setText("FEATURED");
         ShowsTitleArt.header(heroTitle, "Featured Shows", false, 24f);
-            SeriesArtwork.bindLogo(heroTitleLogo, heroTitle, "", "");
+        SeriesArtwork.bindLogo(heroTitleLogo, heroTitle, "", "");
         heroHint.setText("CrazyShit, EFukt and Kaotic together in one media hub.");
         heroAction.setVisibility(View.GONE);
         EmbeddedBrowseArtwork.cancel(heroBackdrop);
@@ -526,7 +587,10 @@ final class ShowsHubView extends FrameLayout {
         thisWeekShelf.container.setVisibility(
                 thisWeekItems.isEmpty() ? View.GONE : View.VISIBLE
         );
-        if (!thisWeekItems.isEmpty()) loadingLabel.setVisibility(View.GONE);
+        if (!thisWeekItems.isEmpty()) {
+            loadingLabel.setVisibility(View.GONE);
+            restoreRailState(lateRailOffsets, "this_week", thisWeekShelf.rail);
+        }
     }
 
     void setCrazyShit(List<NativeContentItem> items) {
@@ -563,9 +627,11 @@ final class ShowsHubView extends FrameLayout {
     }
 
     void setBaddieHubCategories(List<NativeContentItem> items) {
+        baddieCovers.stop(true);
         baddieHubCategoryItems = safe(items);
         ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.SHOWS, ZeroChillDiagnostics.Event.SHELF_RESULTS, SmartCacheDiagnostics.Provider.BADDIEHUB, baddieHubCategoryItems.size());
         baddieHubCategoryShelf.adapter.replace(baddieHubCategoryItems);
+        if (active) baddieCovers.schedule();
         baddieHubCategoryShelf.container.setVisibility(
                 baddieHubCategoryItems.isEmpty() ? View.GONE : View.VISIBLE
         );
@@ -586,22 +652,37 @@ final class ShowsHubView extends FrameLayout {
         xMegaDriveCategoryShelf.container.setVisibility(
                 xMegaDriveCategoryItems.isEmpty() ? View.GONE : View.VISIBLE
         );
-        if (!xMegaDriveCategoryItems.isEmpty()) loadingLabel.setVisibility(View.GONE);
+        if (!xMegaDriveCategoryItems.isEmpty()) {
+            loadingLabel.setVisibility(View.GONE);
+            restoreRailState(lateRailOffsets, "xmegadrive_categories", xMegaDriveCategoryShelf.rail);
+        }
         rebuildHeroCandidates();
+    }
+
+    void setRetry(Runnable retry) {
+        loadingLabel.setOnClickListener(v -> {
+            if (itemCount() == 0) retry.run();
+        });
+        loadingLabel.setEnabled(false);
     }
 
     void finishLoading() {
         loadingLabel.setVisibility(itemCount() == 0 ? View.VISIBLE : View.GONE);
         if (itemCount() == 0) {
-            loadingLabel.setText("Shows could not load right now.");
+            loadingLabel.setText("Couldn’t load Shows. Tap to retry.");
+            loadingLabel.setEnabled(true);
+            loadingLabel.setTextColor(themeAccent());
         }
         applyPendingRestoreState();
     }
 
     void saveState(Bundle out) {
         if (out == null) return;
+        out.putAll(lateRailOffsets);
         out.putInt("scroll_y", scroll.getScrollY());
         out.putInt("hero_index", heroIndex);
+        out.putInt("hero_seed", heroShuffleSeed);
+        out.putString("hero_page", heroItem == null ? "" : heroItem.url);
         saveRailState(out, "continue", continueShelf.rail);
         saveRailState(out, "this_week", thisWeekShelf.rail);
         saveRailState(out, "crazy", crazyShelf.rail);
@@ -613,6 +694,7 @@ final class ShowsHubView extends FrameLayout {
     }
 
     void restoreState(Bundle state) {
+        if (state != null) heroShuffleSeed = state.getInt("hero_seed", heroShuffleSeed);
         pendingRestoreState = state == null ? null : new Bundle(state);
     }
 
@@ -676,6 +758,7 @@ final class ShowsHubView extends FrameLayout {
         if (categoryLoader != null) categoryLoader.setActive(active && isAttachedToWindow());
         if (!active) {
             stopCategoryArtwork();
+            clearHeroPreload();
             heroHandler.removeCallbacksAndMessages(null);
             heroCard.animate().cancel();
             heroCard.setAlpha(1f);
@@ -690,8 +773,12 @@ final class ShowsHubView extends FrameLayout {
         ArrayList<NativeContentItem> crazy = new ArrayList<>(crazyItems);
         crazy.addAll(categoryItems);
         // V2's round-robin provider order. All collections are already loaded by Shows.
-        return Arrays.asList(crazy, kaoticCategoryItems, efuktItems,
-                xMegaDriveCategoryItems, baddieHubCategoryItems);
+        ArrayList<NativeContentItem> verified = new ArrayList<>();
+        for (NativeContentItem item : baddieHubCategoryItems) {
+            NativeContentItem cover = baddieCovers.verified(item);
+            if (cover != null) verified.add(cover);
+        }
+        return Arrays.asList(crazy, kaoticCategoryItems, efuktItems, xMegaDriveCategoryItems, verified);
     }
 
     private void rebuildHeroCandidates() {
@@ -711,6 +798,7 @@ final class ShowsHubView extends FrameLayout {
             for (List<NativeContentItem> provider : heroProviderPools()) {
                 for (NativeContentItem item : provider) {
                     if (item == null || item.title.trim().isEmpty()
+                            || (item.isSeries() && SeriesArtwork.applies(item.url))
                             || !EmbeddedBrowseArtwork.has(item.url)) continue;
                     bundled.add(item);
                     break;
@@ -726,6 +814,9 @@ final class ShowsHubView extends FrameLayout {
         if (heroItems.isEmpty()) {
             heroArtworkRequest++;
             cancelHeroReveal();
+            clearPrevious();
+            clearHeroPreload();
+            heroImage.setVisibility(View.VISIBLE);
             heroItem = null;
             heroIndex = -1;
             heroCard.setContentDescription(null);
@@ -769,6 +860,7 @@ final class ShowsHubView extends FrameLayout {
         if (heroItems.isEmpty()) return;
         int index = Math.floorMod(requestedIndex, heroItems.size());
         NativeContentItem next = heroItems.get(index);
+        if (next == heroItem && heroIndex == index && animate) return;
         boolean reveal = animate && ZeroChillMotion.animationsEnabled(getContext())
                 && heroItem != null;
         heroTitle.animate().cancel();
@@ -784,8 +876,6 @@ final class ShowsHubView extends FrameLayout {
         heroCard.setContentDescription(next.title);
         heroAction.setContentDescription("Open " + next.title);
         heroAction.setVisibility(View.VISIBLE);
-        heroImage.setTag(R.id.shows_watch_source_page, next.url);
-        loadArtwork(heroBackdrop, next, true);
         loadHeroArtwork(next, reveal);
         updateHeroDots();
         loadingLabel.setVisibility(View.GONE);
@@ -798,44 +888,77 @@ final class ShowsHubView extends FrameLayout {
         }
     }
 
-    private void loadHeroArtwork(NativeContentItem item, boolean reveal) {
-        final int request = ++heroArtworkRequest;
-        cancelHeroReveal();
-        boolean hasPrevious = reveal && snapshotHeroArtwork();
-        heroImage.setVisibility(hasPrevious ? View.INVISIBLE : View.VISIBLE);
+    /** The two layers keep their own Glide requests until the reveal completes. */
+    private final class FeaturedImage extends ImageView {
+        private boolean inset;
+        FeaturedImage(Context context) { super(context); }
 
-        boolean remote = ShowsHeroPicks.hasRemoteArtwork(item)
-                && !rejectedHeroImages.contains(ShowsHeroPicks.imageKey(item));
-        Object model = remote ? null : EmbeddedBrowseArtwork.get(item.url);
-        if (remote) {
-            String imageUrl = item.imageUrl.trim();
-            LazyHeaders.Builder headers = new LazyHeaders.Builder()
-                    .addHeader("User-Agent", artworkAgent(imageUrl, item.url));
-            if (item.url != null && item.url.startsWith("http")) {
-                headers.addHeader("Referer", item.url);
-            }
-            addXMegaDriveArtworkHeaders(headers, imageUrl, item.url);
-            model = new GlideUrl(imageUrl, headers.build());
+        void position(int width) {
+            int start = inset ? width / 2 : 0;
+            int end = inset ? width - start : dp(20);
+            if (getPaddingStart() != start)
+                setPaddingRelative(start, inset ? dp(62) : 0, inset ? dp(16) : 0, inset ? dp(4) : 0);
+            if (heroCopy.getPaddingEnd() != end) heroCopy.setPaddingRelative(dp(20), 0, end, dp(5));
         }
 
-        if (model == null) {
+        @Override public void setImageDrawable(Drawable drawable) {
+            super.setImageDrawable(drawable);
+            if (this != heroImage) return;
+            boolean portrait = drawable != null && drawable.getIntrinsicWidth() > 0
+                    && drawable.getIntrinsicHeight() >= drawable.getIntrinsicWidth();
+            boolean official = heroItem != null && SeriesArtwork.applies(heroItem.url);
+            inset = portrait || official;
+            setScaleType(inset ? ScaleType.FIT_END : ScaleType.CENTER_CROP);
+            position(getWidth() > 0 ? getWidth() : getResources().getDisplayMetrics().widthPixels);
+            heroShade.setAlpha(inset ? .22f : 1f);
+            Drawable.ConstantState state = inset && drawable != null ? drawable.getConstantState() : null;
+            heroBackdrop.setImageDrawable(state == null ? null : state.newDrawable(getResources()));
+        }
+    }
+
+    private void loadHeroArtwork(NativeContentItem item, boolean reveal) {
+        int request = ++heroArtworkRequest;
+        cancelHeroReveal();
+        boolean hasPrevious = reveal && heroImage.getVisibility() == VISIBLE
+                && heroImage.getDrawable() instanceof android.graphics.drawable.BitmapDrawable;
+        if (hasPrevious) {
+            ImageView outgoing = heroImage;
+            heroImage = heroPrevious;
+            heroPrevious = outgoing;
+            heroImage.bringToFront();
+            if (snapshot != null) snapshot.setHero(heroImage);
+        } else clearPrevious();
+        heroImage.setTag(R.id.shows_watch_source_page, item.url);
+        heroImage.setVisibility(hasPrevious ? INVISIBLE : VISIBLE);
+        boolean remote = ShowsHeroPicks.hasRemoteArtwork(item)
+                && !rejectedHeroImages.contains(ShowsHeroPicks.imageKey(item));
+        RequestBuilder<Drawable> builder = featuredRequest(item, remote);
+        if (builder == null) {
             Glide.with(heroImage).clear(heroImage);
             heroImage.setImageDrawable(artworkPlaceholder());
             finishHeroReveal(request, false);
             return;
         }
+        // A quick A → B → A can reuse a completed request with a stale generation listener.
+        Glide.with(heroImage).clear(heroImage);
+        builder.placeholder(artworkPlaceholder()).error(artworkPlaceholder())
+                .listener(heroArtworkListener(request, item, remote, hasPrevious)).into(heroImage);
+    }
 
-        Glide.with(heroImage).load(model)
+    private RequestBuilder<Drawable> featuredRequest(NativeContentItem item, boolean remote) {
+        Object model;
+        if (remote) {
+            String imageUrl = item.imageUrl.trim();
+            LazyHeaders.Builder headers = new LazyHeaders.Builder()
+                    .addHeader("User-Agent", artworkAgent(imageUrl, item.url));
+            if (item.url.startsWith("http")) headers.addHeader("Referer", item.url);
+            addXMegaDriveArtworkHeaders(headers, imageUrl, item.url);
+            model = new GlideUrl(imageUrl, headers.build());
+        } else model = SeriesArtwork.applies(item.url) ? null : EmbeddedBrowseArtwork.get(item.url);
+        if (model == null) return null;
+        return Glide.with(this).load(model)
                 .diskCacheStrategy(remote ? DiskCacheStrategy.ALL : DiskCacheStrategy.NONE)
-                .disallowHardwareConfig()
-                // Inspect decoded image pixels, not a thumbnail already shrunk
-                // by fitting a tall poster into the wide hero slot.
-                .override(1080, 1080)
-                .dontTransform()
-                .placeholder(artworkPlaceholder())
-                .error(artworkPlaceholder())
-                .listener(heroArtworkListener(request, item, remote, hasPrevious))
-                .into(heroImage);
+                .disallowHardwareConfig().override(1080, 1080).dontTransform();
     }
 
     private RequestListener<android.graphics.drawable.Drawable> heroArtworkListener(
@@ -859,8 +982,10 @@ final class ShowsHubView extends FrameLayout {
                     Target<android.graphics.drawable.Drawable> target,
                     DataSource dataSource, boolean firstResource
             ) {
-                if (remote && !ShowsHeroPicks.usableArtworkSize(
-                        resource.getIntrinsicWidth(), resource.getIntrinsicHeight())) {
+                if (remote && (!ShowsHeroPicks.usableArtworkSize(
+                        resource.getIntrinsicWidth(), resource.getIntrinsicHeight())
+                        || item.isCategory() && !BaddieHubRepository.categorySlug(item.url).isEmpty()
+                        && !ShowsBaddieCovers.portrait(resource))) {
                     heroImage.post(() -> rejectHeroArtwork(request, item));
                     // Do not briefly display a rejected low-resolution poster.
                     return true;
@@ -882,38 +1007,18 @@ final class ShowsHubView extends FrameLayout {
         }
     }
 
-    private boolean snapshotHeroArtwork() {
-        ImageView source = heroPrevious.getVisibility() == View.VISIBLE
-                ? heroPrevious : heroImage;
-        if (source.getDrawable() == null || source.getWidth() <= 0 || source.getHeight() <= 0) {
-            heroPrevious.setVisibility(View.GONE);
-            return false;
-        }
-        int width = source.getWidth();
-        int height = source.getHeight();
-        float scale = Math.min(1f, 1024f / Math.max(width, height));
-        try {
-            Bitmap bitmap = Bitmap.createBitmap(Math.max(1, Math.round(width * scale)),
-                    Math.max(1, Math.round(height * scale)), Bitmap.Config.ARGB_8888);
-            Canvas canvas = new Canvas(bitmap);
-            canvas.scale(scale, scale);
-            source.draw(canvas);
-            heroPrevious.setImageBitmap(bitmap);
-            heroPrevious.setVisibility(View.VISIBLE);
-            return true;
-        } catch (RuntimeException | OutOfMemoryError error) {
-            heroPrevious.setImageDrawable(null);
-            heroPrevious.setVisibility(View.GONE);
-            return false;
-        }
+    private void clearPrevious() {
+        heroPrevious.setVisibility(GONE);
+        heroPrevious.setTag(R.id.shows_watch_source_page, null);
+        Glide.with(getContext().getApplicationContext()).clear(heroPrevious);
+        heroPrevious.setImageDrawable(null);
     }
 
     private void finishHeroReveal(int request, boolean reveal) {
         if (request != heroArtworkRequest) return;
         heroImage.setVisibility(View.VISIBLE);
-        if (!reveal || heroImage.getWidth() <= 0 || heroImage.getHeight() <= 0) {
-            heroPrevious.setVisibility(View.GONE);
-            heroPrevious.setImageDrawable(null);
+        if (!reveal || !active || !isAttachedToWindow() || heroImage.getWidth() <= 0 || heroImage.getHeight() <= 0) {
+            clearPrevious();
             return;
         }
         int centerX = heroImage.getWidth() / 2;
@@ -927,8 +1032,7 @@ final class ShowsHubView extends FrameLayout {
             @Override public void onAnimationEnd(Animator animation) {
                 if (heroRevealAnimator == animation) heroRevealAnimator = null;
                 if (request == heroArtworkRequest) {
-                    heroPrevious.setVisibility(View.GONE);
-                    heroPrevious.setImageDrawable(null);
+                    clearPrevious();
                 }
             }
         });
@@ -953,7 +1057,7 @@ final class ShowsHubView extends FrameLayout {
             for (int index = 0; index < heroItems.size(); index++) {
                 final int destination = index;
                 FrameLayout target = new FrameLayout(getContext());
-                heroDots.addView(target, new LinearLayout.LayoutParams(dp(20), dp(30)));
+                heroDots.addView(target, new LinearLayout.LayoutParams(dp(24), dp(44)));
                 target.setFocusable(true);
                 target.setOnClickListener(v -> {
                     showHero(destination, true);
@@ -989,7 +1093,7 @@ final class ShowsHubView extends FrameLayout {
 
     private void scheduleHeroRotation() {
         heroHandler.removeCallbacksAndMessages(null);
-        if (!active || heroItems.size() <= 1 || !isAttachedToWindow()
+        if (!active || !heroOnScreen || heroItems.size() <= 1 || !isAttachedToWindow()
                 || !ZeroChillMotion.animationsEnabled(getContext())) return;
         heroHandler.postDelayed(this::rotateHero, HERO_ROTATION_MS);
     }
@@ -1005,27 +1109,28 @@ final class ShowsHubView extends FrameLayout {
         scheduleHeroRotation();
     }
 
-    private void prewarmNextHero() {
-        if (!active || heroItems.size() <= 1 || heroIndex < 0) return;
-        preloadArtwork(heroItems.get((heroIndex + 1) % heroItems.size()));
+    private void clearHeroPreload() {
+        if (heroPreload != null) Glide.with(getContext().getApplicationContext()).clear(heroPreload);
+        heroPreload = null;
+        heroPreloadKey = null;
     }
 
-    private void preloadArtwork(NativeContentItem item) {
-        if (item == null) return;
-        String imageUrl = item.imageUrl == null ? "" : item.imageUrl.trim();
-        if (imageUrl.isEmpty()) return;
-
-        LazyHeaders.Builder headers = new LazyHeaders.Builder()
-                .addHeader("User-Agent", artworkAgent(imageUrl, item.url));
-        if (item.url != null && item.url.startsWith("http")) {
-            headers.addHeader("Referer", item.url);
+    private void prewarmNextHero() {
+        if (!active || !heroOnScreen || !isAttachedToWindow() || heroItems.size() <= 1 || heroIndex < 0
+                || !ZeroChillMotion.animationsEnabled(getContext())) {
+            clearHeroPreload();
+            return;
         }
-        addXMegaDriveArtworkHeaders(headers, imageUrl, item.url);
-        Glide.with(this)
-                .load(new GlideUrl(imageUrl, headers.build()))
-                .diskCacheStrategy(DiskCacheStrategy.ALL)
-                .disallowHardwareConfig()
-                .preload(dp(360), dp(220));
+        NativeContentItem next = heroItems.get((heroIndex + 1) % heroItems.size());
+        String key = next.url + "\n" + next.imageUrl;
+        if (key.equals(heroPreloadKey)) return;
+        clearHeroPreload();
+        if (!ShowsHeroPicks.hasRemoteArtwork(next) || rejectedHeroImages.contains(ShowsHeroPicks.imageKey(next))) return;
+        RequestBuilder<Drawable> builder = featuredRequest(next, true);
+        if (builder != null) {
+            heroPreloadKey = key;
+            heroPreload = builder.priority(com.bumptech.glide.Priority.LOW).preload();
+        }
     }
 
     private void saveRailState(Bundle out, String key, RecyclerView rail) {
@@ -1036,7 +1141,9 @@ final class ShowsHubView extends FrameLayout {
         int position = linear.findFirstVisibleItemPosition();
         if (position < 0) return;
         View child = linear.findViewByPosition(position);
-        int offset = child == null ? 0 : child.getLeft() - rail.getPaddingLeft();
+        int offset = child == null ? 0 : rail.getLayoutDirection() == LAYOUT_DIRECTION_RTL
+                ? rail.getWidth() - rail.getPaddingRight() - child.getRight()
+                : child.getLeft() - rail.getPaddingLeft();
         out.putInt(key + "_position", position);
         out.putInt(key + "_offset", offset);
     }
@@ -1048,7 +1155,18 @@ final class ShowsHubView extends FrameLayout {
         int position = state.getInt(key + "_position", 0);
         int offset = state.getInt(key + "_offset", 0);
         LinearLayoutManager linear = (LinearLayoutManager) manager;
-        rail.post(() -> linear.scrollToPositionWithOffset(position, offset));
+        // Weekly and XMegaDrive can arrive after the five core providers have completed.
+        if (linear.getItemCount() == 0 && (rail == thisWeekShelf.rail || rail == xMegaDriveCategoryShelf.rail)) {
+            lateRailOffsets.putInt(key + "_position", position);
+            lateRailOffsets.putInt(key + "_offset", offset);
+            return;
+        }
+        lateRailOffsets.remove(key + "_position");
+        lateRailOffsets.remove(key + "_offset");
+        rail.post(() -> {
+            if (linear.getItemCount() > 0)
+                linear.scrollToPositionWithOffset(Math.min(position, linear.getItemCount() - 1), offset);
+        });
     }
 
     private void applyPendingRestoreState() {
@@ -1056,8 +1174,9 @@ final class ShowsHubView extends FrameLayout {
         if (state == null) return;
         pendingRestoreState = null;
 
-        int restoredHero = state.getInt("hero_index", -1);
-        if (restoredHero >= 0 && restoredHero < heroItems.size()) {
+        int restoredHero = indexOfUrl(heroItems, state.getString("hero_page", ""));
+        if (restoredHero < 0) restoredHero = state.getInt("hero_index", -1);
+        if (restoredHero >= 0 && restoredHero < heroItems.size() && restoredHero != heroIndex) {
             showHero(restoredHero, false);
         }
 
@@ -1071,7 +1190,15 @@ final class ShowsHubView extends FrameLayout {
         restoreRailState(state, "xmegadrive_categories", xMegaDriveCategoryShelf.rail);
 
         int y = Math.max(0, state.getInt("scroll_y", 0));
-        scroll.post(() -> scroll.scrollTo(0, y));
+        if (scroll.isLayoutRequested()) {
+            scroll.addOnLayoutChangeListener(new OnLayoutChangeListener() {
+                @Override public void onLayoutChange(View v, int l, int t, int r, int b,
+                        int oldL, int oldT, int oldR, int oldB) {
+                    scroll.removeOnLayoutChangeListener(this);
+                    scroll.scrollTo(0, y);
+                }
+            });
+        } else scroll.post(() -> scroll.scrollTo(0, y));
     }
 
     @Override
@@ -1082,6 +1209,7 @@ final class ShowsHubView extends FrameLayout {
         ShowsContinueFrameStore.addListener(continueFrameListener);
         requestCategoryArtwork();
         refreshContinueWatching();
+        prewarmNextHero();
         scheduleHeroRotation();
     }
 
@@ -1095,8 +1223,8 @@ final class ShowsHubView extends FrameLayout {
         heroArtworkRequest++;
         cancelHeroReveal();
         heroImage.setVisibility(View.VISIBLE);
-        heroPrevious.setVisibility(View.GONE);
-        heroPrevious.setImageDrawable(null);
+        clearPrevious();
+        clearHeroPreload();
         SeriesArtwork.bindLogo(heroTitleLogo, heroTitle, "", "");
         super.onDetachedFromWindow();
     }
@@ -1145,12 +1273,12 @@ final class ShowsHubView extends FrameLayout {
         LinearLayout block = new LinearLayout(getContext());
         block.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams blockParams = new LinearLayout.LayoutParams(-1, -2);
-        blockParams.setMargins(0, 0, 0, dp(20));
+        blockParams.setMargins(0, 0, 0, dp(16));
         body.addView(block, blockParams);
 
         LinearLayout heading = new LinearLayout(getContext());
         heading.setOrientation(LinearLayout.VERTICAL);
-        heading.setPadding(0, 0, 0, dp(12));
+        heading.setPadding(0, 0, 0, dp(7));
 
         TextView titleView = text("Continue Watching", 19f, AppearanceTheme.primaryText(getContext()));
         ZeroChillTypography.apply(titleView, ZeroChillTypography.Role.SECTION);
@@ -1198,17 +1326,17 @@ final class ShowsHubView extends FrameLayout {
             boolean portraitCards,
             Listener clickListener,
             boolean showSource,
-            boolean prewarmCollections
+            boolean collection
     ) {
         LinearLayout block = new LinearLayout(getContext());
         block.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams blockParams = new LinearLayout.LayoutParams(-1, -2);
-        blockParams.setMargins(0, 0, 0, dp(20));
+        blockParams.setMargins(0, 0, 0, dp(16));
         body.addView(block, blockParams);
 
         LinearLayout heading = new LinearLayout(getContext());
         heading.setOrientation(LinearLayout.VERTICAL);
-        heading.setPadding(0, 0, 0, dp(12));
+        heading.setPadding(0, 0, 0, dp(7));
 
         TextView titleView = text(title, 19f, AppearanceTheme.primaryText(getContext()));
         ZeroChillTypography.apply(titleView, ZeroChillTypography.Role.SECTION);
@@ -1218,16 +1346,14 @@ final class ShowsHubView extends FrameLayout {
         titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         heading.addView(titleView);
 
-        TextView subtitleView = text(
-                subtitle,
-                11f,
-                ZeroChillUi.color(getContext(), R.color.zc_text_secondary)
-        );
-        subtitleView.setSingleLine(true);
-        subtitleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(-1, -2);
-        subtitleParams.topMargin = dp(2);
-        heading.addView(subtitleView, subtitleParams);
+        if (showSource) {
+            TextView subtitleView = text(subtitle, 11f, AppearanceTheme.secondaryText(getContext()));
+            subtitleView.setSingleLine(true);
+            subtitleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(-1, -2);
+            subtitleParams.topMargin = dp(2);
+            heading.addView(subtitleView, subtitleParams);
+        }
         block.addView(heading);
 
         RecyclerView rail = new RecyclerView(getContext());
@@ -1243,13 +1369,13 @@ final class ShowsHubView extends FrameLayout {
                 portraitCards,
                 clickListener,
                 showSource,
-                prewarmCollections
+                collection
         );
         rail.setAdapter(adapter);
         rail.setPadding(0, 0, dp(16), 0);
         block.addView(rail, new LinearLayout.LayoutParams(
                 -1,
-                portraitCards ? dp(368) : 2 * (dp(97) + shelfTitleHeight)
+                2 * (adapter.height + 2 * dp(3))
         ));
 
         block.setVisibility(View.GONE);
@@ -1263,6 +1389,7 @@ final class ShowsHubView extends FrameLayout {
     }
 
     private void stopCategoryArtwork() {
+        baddieCovers.stop(false);
         removeCallbacks(artworkPlan);
         planPosted = false;
         plannedShelf = touchedShelf = null;
@@ -1274,6 +1401,7 @@ final class ShowsHubView extends FrameLayout {
     private void planCategoryArtwork() {
         planPosted = false;
         if (!active || !isAttachedToWindow()) return;
+        if (!baddieHubCategoryItems.isEmpty()) baddieCovers.schedule();
         int top = scroll.getScrollY() - body.getTop();
         int bottom = top + scroll.getHeight();
         int largest = 0;
@@ -1307,18 +1435,18 @@ final class ShowsHubView extends FrameLayout {
         plannedStart = start;
         RequestManager manager = Glide.with(this);
         if (shelfQueue == null) shelfQueue = new OnlyFapArtworkQueue(manager);
-        boolean portrait = selected.adapter.portrait;
-        int width = dp(portrait ? 128 : 160);
-        int height = portrait ? dp(178) : Math.round(width * 9f / 16f);
+        int width = selected.adapter.width;
+        int height = selected.adapter.height;
         int count = Math.min(10, 2 * ((selected.rail.getWidth() + width - 1) / width));
         List<NativeContentItem> items = selected.adapter.items;
         List<OnlyFapArtworkQueue.Artwork> plan = new ArrayList<>(count);
         for (int i = 0, pos = start; i < count && pos >= 0 && pos < items.size(); i++, pos += direction) {
             NativeContentItem item = items.get(pos);
-            if (!EmbeddedBrowseArtwork.has(item.url) && item.imageUrl.trim().isEmpty()) continue;
+            if (item.imageUrl.trim().isEmpty() && ((item.isSeries() && SeriesArtwork.applies(item.url))
+                    || !EmbeddedBrowseArtwork.has(item.url))) continue;
             String key = item.url + "\n" + item.imageUrl + "\n" + width;
             plan.add(new OnlyFapArtworkQueue.Artwork(key,
-                    () -> artworkRequest(manager, item, false).fitCenter().override(width, height)));
+                    () -> shelfRequest(manager, item, width, height, false)));
         }
         shelfQueue.prioritize(plan, 1);
     }
@@ -1334,11 +1462,17 @@ final class ShowsHubView extends FrameLayout {
     private void loadArtwork(ImageView view, NativeContentItem item, boolean hero, boolean trimLetterbox,
                              RailHolder holder) {
         boolean shelf = !hero && !trimLetterbox;
-        boolean fitCollection = shelf && (item.isCategory() || item.isSeries());
+        boolean official = item.isSeries() && SeriesArtwork.applies(item.url);
+        boolean portraitOnly = holder != null && holder.portraitOnly;
         if (shelf) SharedArtworkReveal.finishNow(view);
-        if (EmbeddedBrowseArtwork.deferUntilLoaded(view, artworkPlaceholder(),
+        if (official) EmbeddedBrowseArtwork.cancel(view);
+        if (!official && EmbeddedBrowseArtwork.deferUntilLoaded(view, artworkPlaceholder(),
                 () -> loadArtwork(view, item, hero, trimLetterbox, holder))) return;
-        RequestBuilder<Drawable> request = artworkRequest(Glide.with(view), item, hero);
+        RequestBuilder<Drawable> request = holder != null
+                ? shelfRequest(Glide.with(view), item, holder.card.getLayoutParams().width,
+                        holder.image instanceof ShowsPosterImage ? holder.card.getLayoutParams().height
+                                : holder.image.getLayoutParams().height, portraitOnly)
+                : artworkRequest(Glide.with(view), item, hero);
         if (request == null) {
             if (shelf) AppPerformance.record("Shows shelf missing artwork metadata", 0L);
             Glide.with(view).clear(view);
@@ -1370,10 +1504,9 @@ final class ShowsHubView extends FrameLayout {
                         @Override public boolean onResourceReady(Drawable resource, Object model,
                                 Target<Drawable> target, DataSource source, boolean first) {
                             AppPerformance.record("Shows shelf ready " + source.name(), android.os.SystemClock.elapsedRealtime() - start);
+                            if (portraitOnly && !ShowsBaddieCovers.portrait(resource)) return true;
                             if (holder != null && holder.bound == item
                                     && ShowsTitleArt.hidePosterCaption(item, resource.getIntrinsicWidth(), resource.getIntrinsicHeight())) {
-                                holder.title.setVisibility(View.GONE);
-                                holder.shade.setVisibility(View.GONE);
                                 ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.SHOWS,
                                         ZeroChillDiagnostics.Event.ARTWORK_READY, SmartCacheDiagnostics.Provider.CRAZYSHIT, 1);
                             }
@@ -1383,32 +1516,33 @@ final class ShowsHubView extends FrameLayout {
         } else {
             request.transition(SharedArtworkReveal.artwork(hero ? "shows-hero" : "shows-shelf", item.url, false));
         }
-        if ((hero && view == heroImage) || fitCollection) request.fitCenter();
-        else if (trimLetterbox) request.transform(continueWatchingFill());
-        else request.centerCrop();
-        request.placeholder(artworkPlaceholder()).error(artworkPlaceholder());
-        if (SeriesArtwork.applies(item.url) && !item.imageUrl.trim().isEmpty()) {
-            byte[] embedded = EmbeddedBrowseArtwork.get(item.url);
-            if (embedded != null) {
-                RequestBuilder<Drawable> fallback = Glide.with(view).load(embedded)
-                        .diskCacheStrategy(DiskCacheStrategy.NONE).disallowHardwareConfig().dontAnimate();
-                if ((hero && view == heroImage) || fitCollection) fallback.fitCenter();
-                else if (trimLetterbox) fallback.transform(continueWatchingFill());
-                else fallback.centerCrop();
-                request.error(fallback.error(artworkPlaceholder()));
-            }
-        }
+        if (trimLetterbox) request.transform(continueWatchingFill());
+        else if (holder == null) request.centerCrop();
+        Drawable placeholder = artworkPlaceholder();
+        request.placeholder(placeholder).error(placeholder);
         request.into(view);
+    }
+
+    private RequestBuilder<Drawable> shelfRequest(RequestManager manager, NativeContentItem item, int w, int h, boolean portraitOnly) {
+        RequestBuilder<Drawable> request = artworkRequest(manager, item, false);
+        if (request == null) return null;
+        request.override(w, h);
+        // Decode the uncropped source. Only a verified portrait may fill a BaddieHub slot.
+        if (portraitOnly)
+            return request.dontTransform().downsample(com.bumptech.glide.load.resource.bitmap.DownsampleStrategy.CENTER_INSIDE);
+        return item.isSeries() && SeriesArtwork.applies(item.url) ? request.fitCenter() : request.centerCrop();
     }
 
     // Warm and bound requests must agree on the model, headers, transform and decode options.
     private RequestBuilder<Drawable> artworkRequest(RequestManager manager, NativeContentItem item, boolean hero) {
-        byte[] embedded = EmbeddedBrowseArtwork.get(item.url);
-        if (embedded != null && !(SeriesArtwork.applies(item.url) && !item.imageUrl.trim().isEmpty())) {
+        // The legacy /series bundle maps episode thumbnails by ordinal, not by series.
+        byte[] embedded = item.isSeries() && SeriesArtwork.applies(item.url) ? null : EmbeddedBrowseArtwork.get(item.url);
+        if (embedded != null) {
             return manager.load(embedded).diskCacheStrategy(DiskCacheStrategy.NONE)
                     .skipMemoryCache(false).disallowHardwareConfig().dontAnimate();
         }
-        String imageUrl = item.imageUrl == null ? "" : item.imageUrl.trim();
+        String imageUrl = item.imageUrl.trim();
+        if (imageUrl.isEmpty() && item.isSeries() && SeriesArtwork.applies(item.url)) imageUrl = seriesLogo(item);
         if (imageUrl.isEmpty()) return null;
         LazyHeaders.Builder headers = new LazyHeaders.Builder()
                 .addHeader("User-Agent", artworkAgent(imageUrl, item.url));
@@ -1705,22 +1839,24 @@ final class ShowsHubView extends FrameLayout {
     }
 
     private final class RailAdapter extends RecyclerView.Adapter<RailHolder> {
-        private final boolean portrait;
+        private final int width, height;
         private final Listener clickListener;
-        private final boolean showSource;
-        private final boolean prewarmCollections;
+        private final boolean collection;
         private final List<NativeContentItem> items = new ArrayList<>();
 
         RailAdapter(
                 boolean portrait,
                 Listener clickListener,
                 boolean showSource,
-                boolean prewarmCollections
+                boolean collection
         ) {
-            this.portrait = portrait;
+            int window = getResources().getConfiguration().screenWidthDp;
+            int extra = window >= 600 ? 16 : 0;
+            width = dp(showSource ? 160 : (portrait ? 148 : 192) + extra);
+            height = showSource ? dp(91) + shelfTitleHeight
+                    : Math.round(width * (portrait ? 178f / 128f : 9f / 16f));
             this.clickListener = clickListener;
-            this.showSource = showSource;
-            this.prewarmCollections = prewarmCollections;
+            this.collection = collection;
             setHasStableIds(true);
         }
 
@@ -1745,47 +1881,26 @@ final class ShowsHubView extends FrameLayout {
         public RailHolder onCreateViewHolder(@NonNull android.view.ViewGroup parent, int viewType) {
             MaterialCardView card = new MaterialCardView(getContext());
             ZeroChillUi.styleMediaCard(card, R.dimen.zc_radius_medium);
-            card.setRadius(dp(portrait ? 6 : 0));
-            if (!portrait) card.setCardBackgroundColor(Color.TRANSPARENT);
+            card.setRadius(dp(collection ? 6 : 0));
+            card.setCardBackgroundColor(Color.TRANSPARENT);
             card.setCardElevation(0f);
             card.setClickable(true);
             card.setFocusable(true);
             ZeroChillMotion.installPressFeedback(card);
-
-            int width = dp(portrait ? 128 : 160);
-            int height = portrait ? dp(178) : dp(91) + shelfTitleHeight;
             RecyclerView.LayoutParams params = new RecyclerView.LayoutParams(width, height);
-            params.setMargins(0, dp(3), dp(12), dp(3));
+            params.setMargins(0, dp(3), 0, dp(3));
+            params.setMarginEnd(dp(7));
             card.setLayoutParams(params);
 
-            FrameLayout frame = new FrameLayout(getContext());
-            card.addView(frame, new MaterialCardView.LayoutParams(-1, -1));
-
-            ImageView image = new ImageView(getContext());
+            ImageView image = collection ? new ShowsPosterImage(getContext()) : new ImageView(getContext());
             image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            image.setBackground(new GradientDrawable(
-                    GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[] { Color.rgb(27, 40, 51), Color.rgb(10, 16, 21) }));
-            if (!portrait) {
-                GradientDrawable corners = new GradientDrawable();
-                corners.setColor(Color.rgb(17, 26, 34));
-                corners.setCornerRadius(dp(6));
-                image.setBackground(corners);
-                image.setClipToOutline(true);
-            }
-            frame.addView(image, new FrameLayout.LayoutParams(
-                    -1, portrait ? -1 : Math.round(width * 9f / 16f)));
-
-            View shade = new View(getContext());
-            shade.setBackground(new GradientDrawable(
-                    GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[] {
-                            Color.argb(0, 0, 0, 0),
-                            Color.argb(36, 0, 0, 0),
-                            Color.argb(235, 0, 0, 0)
-                    }
-            ));
-            if (portrait) frame.addView(shade, new FrameLayout.LayoutParams(-1, -1));
+            GradientDrawable corners = new GradientDrawable();
+            corners.setColor(Color.rgb(17, 26, 34));
+            corners.setCornerRadius(dp(6));
+            image.setBackground(corners);
+            image.setClipToOutline(true);
+            card.addView(image, new MaterialCardView.LayoutParams(-1, collection ? -1 : Math.round(width * 9f / 16f)));
+            if (collection) return new RailHolder(card, image, null, null);
 
             TextView source = text("", 8f, AppearanceTheme.accent(getContext()));
             source.setTypeface(null, android.graphics.Typeface.BOLD);
@@ -1794,59 +1909,34 @@ final class ShowsHubView extends FrameLayout {
             badge.setShape(GradientDrawable.OVAL);
             badge.setColor(Color.argb(190, 9, 16, 23));
             source.setBackground(badge);
-            source.setVisibility(showSource ? View.VISIBLE : View.GONE);
-            FrameLayout.LayoutParams sourceParams =
-                    new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.TOP | Gravity.START);
+            FrameLayout.LayoutParams sourceParams = new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.TOP | Gravity.START);
             sourceParams.setMargins(dp(6), dp(6), 0, 0);
-            frame.addView(source, sourceParams);
-
-            TextView title = portrait ? text("", 14.5f, Color.WHITE) : text("", 12f, Color.WHITE);
-            title.setTypeface(null, android.graphics.Typeface.BOLD);
+            card.addView(source, sourceParams);
+            TextView title = text("", 12f, AppearanceTheme.primaryText(getContext()));
             title.setMaxLines(2);
             title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            if (portrait) {
-                title.setGravity(Gravity.BOTTOM);
-                title.setPadding(dp(11), dp(8), dp(11), dp(10));
-            } else {
-                styleThumbnailCaption(title);
-            }
-            frame.addView(title, new FrameLayout.LayoutParams(
-                    -1, portrait ? -2 : shelfTitleHeight, Gravity.BOTTOM));
-
-            return new RailHolder(card, image, source, title, shade);
+            styleThumbnailCaption(title);
+            card.addView(title, new FrameLayout.LayoutParams(-1, shelfTitleHeight, Gravity.BOTTOM));
+            return new RailHolder(card, image, source, title);
         }
 
         @Override
         public void onBindViewHolder(@NonNull RailHolder holder, int position) {
-            NativeContentItem item = items.get(position);
+            NativeContentItem original = items.get(position);
+            NativeContentItem item = this == baddieHubCategoryShelf.adapter && original.isCategory()
+                    ? baddieCovers.display(original) : original;
             ShitTokShareSheet.attach(holder.card, () -> item);
-            holder.image.setTag(R.id.shows_watch_source_page, item.url);
             holder.bound = item;
-            holder.title.setVisibility(View.VISIBLE);
-            holder.shade.setVisibility(portrait ? View.VISIBLE : View.GONE);
-            holder.image.setScaleType(item.isSeries() || item.isCategory()
-                    ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
-            if (prewarmCollections && ShowsTitleArt.custom(item)) {
-                ShowsTitleArt.caption(holder.title, item.title, portrait);
+            holder.portraitOnly = this == baddieHubCategoryShelf.adapter;
+            if (collection) {
+                ShowsPosterImage poster = (ShowsPosterImage) holder.image;
+                poster.bind(item, width, height);
             } else {
-                androidx.core.widget.TextViewCompat.setAutoSizeTextTypeWithDefaults(holder.title,
-                        androidx.core.widget.TextViewCompat.AUTO_SIZE_TEXT_TYPE_NONE);
-                holder.title.setMaxLines(2);
-                holder.title.setTextScaleX(1f);
-                holder.title.setLetterSpacing(0f);
-                if (portrait) {
-                    holder.title.setTypeface(null, android.graphics.Typeface.BOLD);
-                    holder.title.setTextSize(14.5f);
-                    android.view.ViewGroup.LayoutParams params = holder.title.getLayoutParams();
-                    params.height = -2;
-                    holder.title.setLayoutParams(params);
-                } else styleThumbnailCaption(holder.title);
                 holder.title.setText(item.title);
+                String provider = WeeklyShowsFeed.sourceLabel(item);
+                holder.source.setText(sourceMark(provider));
+                holder.source.setContentDescription(provider.isEmpty() ? null : provider + " source");
             }
-            String provider = showSource ? WeeklyShowsFeed.sourceLabel(item) : "";
-            holder.source.setText(sourceMark(provider));
-            holder.source.setContentDescription(provider.isEmpty() ? null : provider + " source");
-            holder.source.setVisibility(showSource ? View.VISIBLE : View.GONE);
             holder.card.setContentDescription("Open " + item.title);
             holder.card.setOnClickListener(v -> {
                 if (clickListener != null) clickListener.onOpen(item, holder.image);
@@ -1862,6 +1952,7 @@ final class ShowsHubView extends FrameLayout {
             Glide.with(holder.image).clear(holder.image);
             holder.image.setTag(R.id.shows_watch_source_page, null);
             holder.bound = null;
+            if (collection) ((ShowsPosterImage) holder.image).reset();
             holder.card.setOnClickListener(null);
             holder.card.setOnLongClickListener(null);
             super.onViewRecycled(holder);
@@ -1938,16 +2029,15 @@ final class ShowsHubView extends FrameLayout {
         final ImageView image;
         final TextView source;
         final TextView title;
-        final View shade;
         NativeContentItem bound;
+        boolean portraitOnly;
 
-        RailHolder(MaterialCardView card, ImageView image, TextView source, TextView title, View shade) {
+        RailHolder(MaterialCardView card, ImageView image, TextView source, TextView title) {
             super(card);
             this.card = card;
             this.image = image;
             this.source = source;
             this.title = title;
-            this.shade = shade;
         }
     }
 }

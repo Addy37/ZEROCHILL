@@ -132,7 +132,7 @@ public class ShowsHeroDesignTest {
             RecyclerView rail = shelfRail(hub, fieldName);
             RecyclerView.ViewHolder holder =
                     rail.getAdapter().createViewHolder(rail, rail.getAdapter().getItemViewType(0));
-            assertEquals(dp(activity, 160), holder.itemView.getLayoutParams().width);
+            assertEquals(dp(activity, fieldName.equals("thisWeekShelf") ? 160 : 192), holder.itemView.getLayoutParams().width);
             androidx.recyclerview.widget.GridLayoutManager manager =
                     (androidx.recyclerview.widget.GridLayoutManager) rail.getLayoutManager();
             assertEquals(2, manager.getSpanCount());
@@ -142,15 +142,15 @@ public class ShowsHeroDesignTest {
 
         RecyclerView series = shelfRail(hub, "crazyShelf");
         RecyclerView.ViewHolder seriesHolder = series.getAdapter().createViewHolder(series, 0);
-        assertEquals(dp(activity, 128), seriesHolder.itemView.getLayoutParams().width);
-        assertEquals(dp(activity, 178), seriesHolder.itemView.getLayoutParams().height);
+        assertEquals(dp(activity, 148), seriesHolder.itemView.getLayoutParams().width);
+        assertEquals(Math.round(dp(activity, 148) * 178f / 128f), seriesHolder.itemView.getLayoutParams().height);
         assertEquals(2, ((androidx.recyclerview.widget.GridLayoutManager) series.getLayoutManager()).getSpanCount());
 
         RecyclerView baddie = shelfRail(hub, "baddieHubCategoryShelf");
         RecyclerView.ViewHolder baddieHolder = baddie.getAdapter().createViewHolder(baddie, 0);
-        assertEquals(dp(activity, 128), baddieHolder.itemView.getLayoutParams().width);
-        assertEquals(dp(activity, 178), baddieHolder.itemView.getLayoutParams().height);
-        assertEquals(2 * (dp(activity, 178) + dp(activity, 6)), baddie.getLayoutParams().height);
+        assertEquals(dp(activity, 148), baddieHolder.itemView.getLayoutParams().width);
+        assertEquals(Math.round(dp(activity, 148) * 178f / 128f), baddieHolder.itemView.getLayoutParams().height);
+        assertEquals(2 * (Math.round(dp(activity, 148) * 178f / 128f) + dp(activity, 6)), baddie.getLayoutParams().height);
         androidx.recyclerview.widget.GridLayoutManager baddieManager =
                 (androidx.recyclerview.widget.GridLayoutManager) baddie.getLayoutManager();
         assertEquals(2, baddieManager.getSpanCount());
@@ -265,7 +265,7 @@ public class ShowsHeroDesignTest {
     public void landscapeCaptionsHaveNoCardSurfaceAndStayBelowTheImage() throws Exception {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         ShowsHubView hub = new ShowsHubView(activity, item -> { }, item -> { }, item -> { });
-        for (String fieldName : new String[]{"continueShelf", "thisWeekShelf", "efuktShelf"}) {
+        for (String fieldName : new String[]{"continueShelf", "thisWeekShelf"}) {
             RecyclerView rail = shelfRail(hub, fieldName);
             RecyclerView.ViewHolder holder = rail.getAdapter().createViewHolder(rail, 0);
             MaterialCardView card = (MaterialCardView) holder.itemView;

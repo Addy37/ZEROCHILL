@@ -253,7 +253,8 @@ final class SharedArtworkReveal {
             if (progress >= 1f) { finish(); return; }
             setBounds(0, 0, view.getWidth(), view.getHeight());
             invalidateSelf();
-            MAIN.postDelayed(tick, 16L);
+            if (identity.startsWith("shows-")) view.postOnAnimation(tick);
+            else MAIN.postDelayed(tick, 16L);
         }
 
         @Override public void draw(@NonNull Canvas canvas) {
@@ -284,6 +285,7 @@ final class SharedArtworkReveal {
                     && view.isShown() && view.getGlobalVisibleRect(visible);
             finished = true;
             MAIN.removeCallbacks(tick);
+            if (view != null) view.removeCallbacks(tick);
             MAIN.removeCallbacks(timeout);
             if (view != null) {
                 if (installed) view.getOverlay().remove(this);

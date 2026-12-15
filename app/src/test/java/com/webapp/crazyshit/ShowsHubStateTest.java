@@ -135,6 +135,30 @@ public class ShowsHubStateTest {
                 restoredLayout.findFirstVisibleItemPosition());
     }
 
+    @Test public void restoresWeeklyRailThatArrivesAfterCoreProvidersAndOffersEmptyRetry() {
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        ShowsHubView hub = hub(activity);
+        activity.setContentView(hub);
+        int[] retries = {0};
+        hub.setRetry(() -> retries[0]++);
+        Bundle saved = new Bundle();
+        saved.putInt("this_week_position", 6);
+        saved.putInt("this_week_offset", -12);
+        hub.restoreState(saved);
+        hub.finishLoading();
+        View retry = ReflectionHelpers.getField(hub, "loadingLabel");
+        assertTrue(retry.isEnabled());
+        retry.performClick();
+        assertEquals(1, retries[0]);
+        hub.setThisWeek(items(24, "https://example.com/video/"));
+        layout(hub);
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        RecyclerView weekly = ReflectionHelpers.getField(ReflectionHelpers.getField(hub, "thisWeekShelf"), "rail");
+        layout(weekly);
+        assertEquals(6, ((LinearLayoutManager) weekly.getLayoutManager()).findFirstVisibleItemPosition());
+        assertEquals(View.GONE, retry.getVisibility());
+    }
+
     private static ShowsHubView hub(Activity activity) {
         return new ShowsHubView(activity, item -> { }, item -> { }, item -> { });
     }

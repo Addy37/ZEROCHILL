@@ -156,7 +156,29 @@ final class BaddieHubRepository {
         return new ArrayList<>(found.values());
     }
 
-    List<NativeContentItem> fetchCategory(
+    // A category tap during cover selection joins the same page request. Both callers are workers.
+    private static final ConcurrentHashMap<String, java.util.concurrent.FutureTask<List<NativeContentItem>>>
+            FIRST_PAGES = new ConcurrentHashMap<>();
+
+    List<NativeContentItem> fetchCategory(Context context, String categoryUrl, int page) throws IOException {
+        if (page != 1 || categoryUrl == null) return loadCategory(context, categoryUrl, page);
+        java.util.concurrent.FutureTask<List<NativeContentItem>> task =
+                new java.util.concurrent.FutureTask<>(() -> loadCategory(context, categoryUrl, page));
+        java.util.concurrent.FutureTask<List<NativeContentItem>> running = FIRST_PAGES.putIfAbsent(categoryUrl, task);
+        try {
+            if (running == null) task.run();
+            return new ArrayList<>((running == null ? task : running).get());
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+            throw new IOException(stopped);
+        } catch (java.util.concurrent.ExecutionException failed) {
+            throw new IOException(failed.getCause());
+        } finally {
+            if (running == null) FIRST_PAGES.remove(categoryUrl, task);
+        }
+    }
+
+    private List<NativeContentItem> loadCategory(
             Context context,
             String categoryUrl,
             int page
@@ -167,12 +189,56 @@ final class BaddieHubRepository {
         if (slug.isEmpty()) return new ArrayList<>();
         int safePage = Math.max(1, page);
         String url = categoryPageUrl(config, categoryUrl, safePage);
-        List<Candidate> candidates = parseListing(
-                fetch(context, url, config.baseUrl, config),
-                config.cardLinksSelector,
-                MAX_SHOWS_PAGE_ITEMS
-        );
+        Document document = fetch(context, url, config.baseUrl, config);
+        List<Candidate> candidates = parseListing(document, config.cardLinksSelector, MAX_SHOWS_PAGE_ITEMS);
+        if (safePage == 1) {
+            // Never borrow art after a redirect, or change which videos the listing returns.
+            List<String> covers = slug.equalsIgnoreCase(categorySlug(document.location(), config))
+                    ? categoryCovers(document, config.cardLinksSelector) : Collections.emptyList();
+            synchronized (COVERS) {
+                COVERS.put(categoryUrl, covers);
+                if (COVERS.size() > 24) COVERS.remove(COVERS.keySet().iterator().next());
+            }
+        }
         return toShowsItems(candidates);
+    }
+
+    // Thumbnail dimensions are hints for the cover only. Never use them as video metadata.
+    private static final LinkedHashMap<String, List<String>> COVERS = new LinkedHashMap<>();
+
+    static List<String> categoryCovers(Document page, String selector) {
+        java.util.LinkedHashSet<String> portrait = new java.util.LinkedHashSet<>();
+        java.util.LinkedHashSet<String> unknown = new java.util.LinkedHashSet<>();
+        Element main = page.selectFirst("main,[role=main],#primary");
+        for (Element link : (main == null ? page : main).select(selector)) {
+            if (link.closest("aside,nav,footer,header,.sidebar,.related,.related-videos,.random,.random-videos") != null
+                    || !isVideoPage(absolute(link, "href", page.location()))) continue;
+            Element image = link.selectFirst("img");
+            if (image == null) continue;
+            String url = categoryArtwork(image, page.location());
+            if (url.isEmpty()) continue;
+            int w = integer(image.attr("width")), h = integer(image.attr("height"));
+            if (isPortraitDimensions(w, h, 0)) portrait.add(url);
+            else if (w <= 0 || h <= 0) unknown.add(url);
+            if (portrait.size() >= 3) break;
+        }
+        portrait.addAll(unknown);
+        List<String> result = new ArrayList<>(3);
+        for (String image : portrait) {
+            result.add(image);
+            if (result.size() == 3) break;
+        }
+        return result;
+    }
+
+    static List<String> coverChoices(NativeContentItem category, boolean pageLoaded) {
+        List<String> result = new ArrayList<>(4);
+        synchronized (COVERS) {
+            List<String> candidates = COVERS.get(category.url);
+            if (pageLoaded && candidates != null) result.addAll(candidates);
+        }
+        if (!category.imageUrl.isEmpty() && !result.contains(category.imageUrl)) result.add(category.imageUrl);
+        return result;
     }
 
     /**

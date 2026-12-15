@@ -1047,6 +1047,7 @@ public final class MainPagerAdapter extends RecyclerView.Adapter<MainPagerAdapte
                     }
             );
             page.showsHub.setHeaderActions(host::onSearch, host::onOpenMore);
+            page.showsHub.setRetry(() -> refresh(page.index));
             android.os.Handler categoryMain = new android.os.Handler(android.os.Looper.getMainLooper());
             page.showsHub.setCategoryLoader(new ShowsCategoryLoader(
                     xMegaDriveIo, categoryMain::post,

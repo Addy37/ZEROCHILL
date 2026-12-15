@@ -40,6 +40,21 @@ public final class BaddieHubRepositoryTest {
         assertEquals("https://baddiehub.com/four.jpg", rows.get(3).imageUrl);
     }
 
+    @Test public void categoryCoverPrefersItsPortraitAndNeverFiltersTheActualVideos() {
+        String url = "https://baddiehub.com/category/sample/";
+        String html = "<main><a href='/wide/'><img width='640' height='360' src='/wide.jpg'></a>"
+                + "<a href='/uncertain/'><img src='/unknown.jpg'></a>"
+                + "<a href='/square/'><img width='320' height='320' src='/square.jpg'></a>"
+                + "<a href='/tall/'><img width='320' height='480' data-src='/tall.jpg' src='/blank.gif'></a></main>"
+                + "<aside><a href='/neighbor/'><img width='320' height='480' src='/other.jpg'></a></aside>";
+        assertEquals(java.util.List.of("https://baddiehub.com/tall.jpg", "https://baddiehub.com/unknown.jpg"),
+                BaddieHubRepository.categoryCovers(org.jsoup.Jsoup.parse(html, url), SourceConfig.defaultBaddieHub().cardLinksSelector));
+        var items = BaddieHubRepository.parseShowsListing(html, url, "main a[href]");
+        assertEquals(4, items.size());
+        assertTrue(items.get(0).url.endsWith("/wide/"));
+        assertTrue(items.get(2).url.endsWith("/square/"));
+    }
+
     @Test public void acceptsOnlyBaddieHubPageHosts() {
         assertTrue(BaddieHubRepository.isBaddieHubUrl("https://baddiehub.com/lala-koi-54/"));
         assertTrue(BaddieHubRepository.isBaddieHubUrl("https://www.baddiehub.com/lala-koi-54/"));

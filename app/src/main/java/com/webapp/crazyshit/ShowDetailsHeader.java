@@ -52,7 +52,10 @@ final class ShowDetailsHeader extends FrameLayout {
     private String officialEpisodes = "", officialViews = "", officialLogo = "";
     private final TextView action;
     private final String collectionUrl;
-    private final String fallbackImageUrl;
+    private String fallbackImageUrl;
+    private final boolean official;
+    private final LinearLayout identity;
+    private boolean loadingEpisode;
 
     ShowDetailsHeader(
             Context context,
@@ -65,15 +68,16 @@ final class ShowDetailsHeader extends FrameLayout {
     ) {
         super(context);
         this.collectionUrl = collectionUrl == null ? "" : collectionUrl;
-        fallbackImageUrl = imageUrl;
+        official = SeriesArtwork.applies(this.collectionUrl);
+        fallbackImageUrl = official ? new SeriesArtwork("", "", "", "").cover(imageUrl) : imageUrl;
         setBackgroundColor(Color.BLACK);
 
         artwork = new ImageView(context);
-        artwork.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        artwork.setScaleType(official ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
         artwork.setBackground(new ColorDrawable(Color.rgb(14, 16, 19)));
         addView(artwork, new FrameLayout.LayoutParams(-1, -1));
 
-        category = clean(sourceLabel, "SHOW")
+        category = !official && clean(sourceLabel, "SHOW")
                 .toUpperCase(java.util.Locale.US)
                 .contains("CATEGORY");
         FrameLayout imageHost = new FrameLayout(context);
@@ -97,6 +101,16 @@ final class ShowDetailsHeader extends FrameLayout {
                 }
         ));
         addView(shade, new FrameLayout.LayoutParams(-1, -1));
+        if (official) {
+            // Reserve the toolbar above and playback row below. Never put text over a supplied poster.
+            artwork.bringToFront();
+            artwork.setBackground(null);
+            FrameLayout.LayoutParams cover = new FrameLayout.LayoutParams(dp(102), -1,
+                    Gravity.END | Gravity.CENTER_VERTICAL);
+            cover.setMargins(0, dp(66), 0, dp(70));
+            cover.setMarginEnd(dp(18));
+            artwork.setLayoutParams(cover);
+        }
 
         LinearLayout copy = new LinearLayout(context);
         copy.setOrientation(LinearLayout.VERTICAL);
@@ -104,27 +118,38 @@ final class ShowDetailsHeader extends FrameLayout {
         copy.setPadding(dp(18), dp(18), dp(18), dp(18));
         addView(copy, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
 
+        identity = new LinearLayout(context);
+        identity.setOrientation(LinearLayout.VERTICAL);
+        copy.addView(identity, new LinearLayout.LayoutParams(-1, -2));
+        if (official && !fallbackImageUrl.isEmpty()) identity.setPaddingRelative(0, 0, dp(114), 0);
         TextView source = text(clean(sourceLabel, "SHOW")
                 .replace(" CATEGORY", "").replace(" SERIES", "").replace(" SHOW", ""),
                 11f, AppearanceTheme.accent(context));
         source.setTypeface(null, android.graphics.Typeface.BOLD);
         source.setLetterSpacing(0.10f);
-        copy.addView(source);
+        identity.addView(source);
 
         heading = text(clean(title, "Show"), 28f, Color.WHITE);
         heading.setTypeface(null, android.graphics.Typeface.BOLD);
         heading.setMaxLines(2);
+        if (official) {
+            heading.setIncludeFontPadding(false);
+            heading.setGravity(Gravity.BOTTOM);
+            androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
+                    heading, 12, 28, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        }
         heading.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams headingParams = new LinearLayout.LayoutParams(-1, -2);
+        LinearLayout.LayoutParams headingParams = new LinearLayout.LayoutParams(-1, official ? dp(56) : -2);
         headingParams.topMargin = dp(4);
-        copy.addView(heading, headingParams);
+        identity.addView(heading, headingParams);
         if (!SeriesArtwork.applies(this.collectionUrl) && (category || "EFUKT SERIES".equals(sourceLabel)))
             ShowsTitleArt.header(heading, clean(title, "Show"), true, 28f);
         titleLogo = new ImageView(context);
         titleLogo.setScaleType(ImageView.ScaleType.FIT_START);
-        titleLogo.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        titleLogo.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+        titleLogo.setContentDescription(clean(title, "Show"));
         titleLogo.setVisibility(View.GONE);
-        copy.addView(titleLogo, new LinearLayout.LayoutParams(-1, dp(52)));
+        identity.addView(titleLogo, new LinearLayout.LayoutParams(-1, dp(52)));
 
         String cleanDescription = description == null ? "" : description.trim();
         descriptionView = text(cleanDescription, 13f,
@@ -135,7 +160,7 @@ final class ShowDetailsHeader extends FrameLayout {
         descriptionView.setVisibility(cleanDescription.isEmpty() || category ? View.GONE : View.VISIBLE);
         LinearLayout.LayoutParams descriptionParams = new LinearLayout.LayoutParams(-1, -2);
         descriptionParams.topMargin = dp(5);
-        copy.addView(descriptionView, descriptionParams);
+        identity.addView(descriptionView, descriptionParams);
 
         LinearLayout metaRow = new LinearLayout(context);
         metaRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -156,6 +181,7 @@ final class ShowDetailsHeader extends FrameLayout {
         action.setGravity(Gravity.CENTER);
         action.setContentDescription("Play first episode");
         action.setEnabled(false);
+        action.setAlpha(.45f);
         GradientDrawable actionBackground = new GradientDrawable();
         actionBackground.setColor(AppearanceTheme.accent(context));
         actionBackground.setCornerRadius(dp(19));
@@ -168,7 +194,6 @@ final class ShowDetailsHeader extends FrameLayout {
         });
         metaRow.addView(action, new LinearLayout.LayoutParams(dp(132), dp(38)));
 
-        loadArtwork(imageUrl);
     }
 
     void setCategoryItems(java.util.List<NativeContentItem> items) {
@@ -182,6 +207,7 @@ final class ShowDetailsHeader extends FrameLayout {
         candidates.addAll(next);
         clearPreload();
         generation++;
+        loadingEpisode = false;
         pendingIndex = -1;
         showing = -1;
         for (int i = 0; i < candidates.size(); i++) {
@@ -197,6 +223,7 @@ final class ShowDetailsHeader extends FrameLayout {
         if (candidates.size() < 2) {
             rotation.removeCallbacksAndMessages(null);
             generation++;
+            loadingEpisode = false;
             showing = -1;
             for (ImageView image : episodeArtwork) {
                 image.animate().cancel();
@@ -216,13 +243,9 @@ final class ShowDetailsHeader extends FrameLayout {
 
     private boolean sameCandidates(List<NativeContentItem> next) {
         if (next.size() != candidates.size()) return false;
-        for (NativeContentItem item : next) {
-            boolean found = false;
-            for (NativeContentItem existing : candidates) {
-                if (item.imageUrl.equals(existing.imageUrl)) { found = true; break; }
-            }
-            if (!found) return false;
-        }
+        java.util.HashSet<String> images = new java.util.HashSet<>();
+        for (NativeContentItem item : candidates) images.add(item.imageUrl);
+        for (NativeContentItem item : next) if (!images.contains(item.imageUrl)) return false;
         return true;
     }
 
@@ -236,6 +259,8 @@ final class ShowDetailsHeader extends FrameLayout {
 
     private void showNext() {
         if (!active || !isAttachedToWindow() || getWindowVisibility() != VISIBLE || candidates.size() < 2) return;
+        if (loadingEpisode) return;
+        loadingEpisode = true;
         int next = pendingIndex >= 0 && pendingIndex < candidates.size()
                 && pendingIndex != showing ? pendingIndex
                 : ShowsDetailHeroSelector.next(showing, candidates.size(), random);
@@ -248,21 +273,23 @@ final class ShowDetailsHeader extends FrameLayout {
         incoming.animate().cancel();
         incoming.setAlpha(0f);
         incoming.bringToFront();
-        Glide.with(incoming).load(episodeUrl(item)).centerCrop()
-                .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
-                .disallowHardwareConfig()
+        // A repeated A → B → A must install the current generation listener.
+        Glide.with(incoming).clear(incoming);
+        episodeRequest(item)
                 .listener(new com.bumptech.glide.request.RequestListener<android.graphics.drawable.Drawable>() {
                     @Override public boolean onLoadFailed(com.bumptech.glide.load.engine.GlideException e,
                             Object model, com.bumptech.glide.request.target.Target<android.graphics.drawable.Drawable> target,
                             boolean first) {
-                        if (request == generation) scheduleRotation();
+                        if (request == generation) { loadingEpisode = false; scheduleRotation(); }
                         return false;
                     }
                     @Override public boolean onResourceReady(android.graphics.drawable.Drawable resource,
                             Object model, com.bumptech.glide.request.target.Target<android.graphics.drawable.Drawable> target,
                             com.bumptech.glide.load.DataSource source, boolean first) {
                         incoming.post(() -> {
-                            if (request != generation || !active || !isAttachedToWindow()
+                            if (request != generation) return;
+                            loadingEpisode = false;
+                            if (!active || !isAttachedToWindow()
                                     || getWindowVisibility() != VISIBLE) return;
                             int old = activeLayer;
                             if (ZeroChillMotion.animationsEnabled(getContext())) {
@@ -288,9 +315,14 @@ final class ShowDetailsHeader extends FrameLayout {
         // Keep the next choice random but fixed until the next rotation.
         pendingIndex = ShowsDetailHeroSelector.next(showing, candidates.size(), random);
         clearPreload();
-        preloadTarget = Glide.with(this).load(episodeUrl(candidates.get(pendingIndex)))
-                .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
-                .preload(Math.max(dp(360), getWidth()), Math.max(dp(286), getHeight()));
+        if (getWidth() > 0 && getHeight() > 0)
+            preloadTarget = episodeRequest(candidates.get(pendingIndex))
+                    .priority(com.bumptech.glide.Priority.LOW).preload(getWidth(), getHeight());
+    }
+
+    private com.bumptech.glide.RequestBuilder<android.graphics.drawable.Drawable> episodeRequest(NativeContentItem item) {
+        return Glide.with(this).load(episodeUrl(item)).centerCrop()
+                .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC).disallowHardwareConfig();
     }
 
     private void clearPreload() {
@@ -304,6 +336,7 @@ final class ShowDetailsHeader extends FrameLayout {
         this.active = active;
         if (!active) {
             generation++;
+            loadingEpisode = false;
             rotation.removeCallbacksAndMessages(null);
             clearPreload();
             pendingIndex = -1;
@@ -352,9 +385,14 @@ final class ShowDetailsHeader extends FrameLayout {
 
     void setSeriesMetadata(SeriesArtwork metadata) {
         if (metadata == null || !SeriesArtwork.applies(collectionUrl)) return;
-        if (!metadata.logo.isEmpty()) {
+        if (!metadata.poster.isEmpty() && !metadata.poster.equals(fallbackImageUrl)) {
+            fallbackImageUrl = metadata.poster;
+            identity.setPaddingRelative(0, 0, dp(114), 0);
+            if (isAttachedToWindow()) loadArtwork(fallbackImageUrl);
+        }
+        if (!metadata.logo.isEmpty() && !metadata.logo.equals(officialLogo)) {
             officialLogo = metadata.logo;
-            SeriesArtwork.bindLogo(titleLogo, heading, officialLogo, collectionUrl);
+            if (isAttachedToWindow()) SeriesArtwork.bindLogo(titleLogo, heading, officialLogo, collectionUrl);
         }
         if (!metadata.episodes.isEmpty()) officialEpisodes = metadata.episodes;
         if (!metadata.views.isEmpty()) officialViews = metadata.views;
@@ -387,16 +425,16 @@ final class ShowDetailsHeader extends FrameLayout {
     void setAlbumArtwork(String imageUrl) {
         if (imageUrl != null && !imageUrl.isEmpty() && !imageUrl.equals(artwork.getTag())) {
             artwork.setTag(imageUrl);
-            loadArtwork(imageUrl);
+            fallbackImageUrl = imageUrl;
+            if (isAttachedToWindow()) loadArtwork(imageUrl);
         }
     }
 
     private void loadArtwork(String imageUrl) {
-        if (EmbeddedBrowseArtwork.deferUntilLoaded(artwork, new ColorDrawable(Color.rgb(14, 16, 19)),
+        if (!official && EmbeddedBrowseArtwork.deferUntilLoaded(artwork, new ColorDrawable(Color.rgb(14, 16, 19)),
                 () -> loadArtwork(imageUrl))) return;
-        byte[] embedded = EmbeddedBrowseArtwork.get(collectionUrl);
-        if (embedded != null && embedded.length >= 512
-                && !(SeriesArtwork.applies(collectionUrl) && imageUrl != null && !imageUrl.trim().isEmpty())) {
+        byte[] embedded = official ? null : EmbeddedBrowseArtwork.get(collectionUrl);
+        if (embedded != null && embedded.length >= 512) {
             Glide.with(artwork)
                     .load(embedded)
                     .diskCacheStrategy(DiskCacheStrategy.NONE)
@@ -427,10 +465,7 @@ final class ShowDetailsHeader extends FrameLayout {
                 .transition(ThumbnailFades.hero())
                 .placeholder(new ColorDrawable(Color.rgb(14, 16, 19)))
                 .error(new ColorDrawable(Color.rgb(14, 16, 19)));
-        if (embedded != null && embedded.length >= 512 && SeriesArtwork.applies(collectionUrl)) {
-            remote.error(Glide.with(artwork).load(embedded).diskCacheStrategy(DiskCacheStrategy.NONE)
-                    .centerCrop().dontAnimate().error(new ColorDrawable(Color.rgb(14, 16, 19))));
-        }
+        if (official) remote.fitCenter().placeholder(artwork.getBackground()).error(new ColorDrawable(Color.TRANSPARENT));
         remote.into(artwork);
     }
 
@@ -445,6 +480,8 @@ final class ShowDetailsHeader extends FrameLayout {
             Glide.with(image).clear(image);
         }
         showing = -1;
+        loadingEpisode = false;
+        EmbeddedBrowseArtwork.cancel(artwork);
         Glide.with(artwork).clear(artwork);
         SeriesArtwork.bindLogo(titleLogo, heading, "", "");
         super.onDetachedFromWindow();

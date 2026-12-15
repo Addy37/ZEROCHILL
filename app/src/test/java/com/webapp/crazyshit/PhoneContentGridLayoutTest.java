@@ -37,7 +37,7 @@ public class PhoneContentGridLayoutTest {
     public void largeWindow() { checkShelves(968); }
 
     @Test @Config(qualifiers = "w360dp-h800dp")
-    public void largerTextKeepsShowTitleOutsideArtwork() {
+    public void largerTextKeepsIntegratedTitleInsideArtwork() {
         Activity activity = activity();
         android.content.res.Configuration configuration = new android.content.res.Configuration(
                 activity.getResources().getConfiguration());
@@ -88,10 +88,12 @@ public class PhoneContentGridLayoutTest {
         RecyclerView.ViewHolder baddieHolder =
                 baddieRail.findViewHolderForAdapterPosition(0);
         ImageView baddieImage = ReflectionHelpers.getField(baddieHolder, "image");
-        assertEquals(dp(activity, 128), baddieHolder.itemView.getWidth());
-        assertEquals(dp(activity, 178), baddieHolder.itemView.getHeight());
+        assertEquals(posterWidth(activity), baddieHolder.itemView.getWidth());
+        assertEquals(Math.round(posterWidth(activity) * 178f / 128f), baddieHolder.itemView.getHeight());
         assertEquals(baddieHolder.itemView.getWidth(), baddieImage.getWidth());
         assertEquals(baddieHolder.itemView.getHeight(), baddieImage.getHeight());
+        assertEquals(ImageView.ScaleType.CENTER_CROP, baddieImage.getScaleType());
+        checkIntegrated(baddieHolder, baddieImage);
         render(baddieRail, "baddie-grid-" + widthDp);
 
         List<NativeContentItem> illustratedCategories = new ArrayList<>();
@@ -167,33 +169,31 @@ public class PhoneContentGridLayoutTest {
     private void checkPortraitSeries(RecyclerView.ViewHolder holder, Activity activity) {
         assertNotNull(holder);
         ImageView image = ReflectionHelpers.getField(holder, "image");
-        TextView title = ReflectionHelpers.getField(holder, "title");
-        assertEquals(dp(activity, 128), holder.itemView.getWidth());
-        assertEquals(dp(activity, 178), holder.itemView.getHeight());
+        assertEquals(posterWidth(activity), holder.itemView.getWidth());
+        assertEquals(Math.round(posterWidth(activity) * 178f / 128f), holder.itemView.getHeight());
+        assertEquals(ImageView.ScaleType.FIT_CENTER, image.getScaleType());
+        checkIntegrated(holder, image);
+    }
+
+    private int posterWidth(Activity activity) {
+        return dp(activity, activity.getResources().getConfiguration().screenWidthDp >= 600 ? 164 : 148);
+    }
+
+    private void checkIntegrated(RecyclerView.ViewHolder holder, ImageView image) {
+        assertTrue(image instanceof ShowsPosterImage);
         assertEquals(holder.itemView.getWidth(), image.getWidth());
         assertEquals(holder.itemView.getHeight(), image.getHeight());
-        assertEquals(2, title.getMaxLines());
-        assertEquals(View.VISIBLE, title.getVisibility());
-        assertEquals(ImageView.ScaleType.FIT_CENTER, image.getScaleType());
-        assertTrue(title.getBottom() <= holder.itemView.getHeight());
+        assertNotNull(holder.itemView.getContentDescription());
+        assertNull(ReflectionHelpers.getField(holder, "title"));
+        assertNotNull(ReflectionHelpers.getField(image, "lettering"));
+        assertTrue(image.getClipToOutline());
     }
 
     private void checkShowCard(RecyclerView.ViewHolder holder) {
         ImageView image = ReflectionHelpers.getField(holder, "image");
-        TextView title = ReflectionHelpers.getField(holder, "title");
-        // Title treatments may adapt font size and line count without changing card geometry.
-        assertEquals(3, title.getMaxLines());
-        assertEquals(TextUtils.TruncateAt.END, title.getEllipsize());
-        assertNotNull(title.getLayout());
-        assertTrue(title.getLayout().getLineCount() <= 3);
-        assertTrue(title.getLayout().getHeight() <= title.getHeight()
-                - title.getCompoundPaddingTop() - title.getCompoundPaddingBottom());
-        assertTrue(title.getTextSize() > 0);
-        assertEquals(ImageView.ScaleType.FIT_CENTER, image.getScaleType());
+        assertEquals(ImageView.ScaleType.CENTER_CROP, image.getScaleType());
         assertEquals(16f / 9f, image.getWidth() / (float) image.getHeight(), 0.02f);
-        assertTrue(title.getTop() >= image.getBottom());
-        assertTrue(title.getHeight() >= title.getLineHeight());
-        assertTrue(title.getBottom() <= holder.itemView.getHeight());
+        checkIntegrated(holder, image);
     }
 
     private void checkTitle(TextView title) {

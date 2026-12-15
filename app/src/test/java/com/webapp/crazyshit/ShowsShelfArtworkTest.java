@@ -72,6 +72,9 @@ public class ShowsShelfArtworkTest {
         activity.setContentView(rail);
         layout(activity.getWindow().getDecorView());
         assertTrue(image.getGlobalVisibleRect(new Rect()));
+        // Drive the animation clock at 120 Hz. The default shadow drains every posted frame at once.
+        org.robolectric.shadows.ShadowChoreographer.setPaused(true);
+        org.robolectric.shadows.ShadowChoreographer.setFrameDelay(java.time.Duration.ofNanos(8_333_333));
         ReflectionHelpers.callInstanceMethod(rail, "setScrollState",
                 ReflectionHelpers.ClassParameter.from(int.class, RecyclerView.SCROLL_STATE_SETTLING));
         hub.setActive(true);
@@ -89,11 +92,11 @@ public class ShowsShelfArtworkTest {
         }
         assertTrue(target.getRequest().isComplete());
         assertTrue(image.getDrawable() instanceof BitmapDrawable);
-        ShadowLooper.idleMainLooper(300, TimeUnit.MILLISECONDS);
+        for (int frame = 0; frame < 36; frame++) ShadowLooper.idleMainLooper(8_333_333L, TimeUnit.NANOSECONDS);
         assertTrue(SharedArtworkReveal.pending(image));
         Map<?, ?> active = ReflectionHelpers.getStaticField(SharedArtworkReveal.class, "ACTIVE");
         assertTrue((float) ReflectionHelpers.getField(active.get(image), "progress") > 0f);
-        ShadowLooper.idleMainLooper(150, TimeUnit.MILLISECONDS);
+        for (int frame = 0; frame < 18; frame++) ShadowLooper.idleMainLooper(8_333_333L, TimeUnit.NANOSECONDS);
         assertFalse(SharedArtworkReveal.pending(image));
         assertEquals(RecyclerView.SCROLL_STATE_SETTLING, rail.getScrollState());
         for (DataSource source : new DataSource[]{DataSource.MEMORY_CACHE, DataSource.DATA_DISK_CACHE,

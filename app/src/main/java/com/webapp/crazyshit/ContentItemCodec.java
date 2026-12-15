@@ -24,6 +24,7 @@ final class ContentItemCodec {
         if (!item.sourcePageUrl.isEmpty()) encoded.put("sourcePageUrl", item.sourcePageUrl);
         if (item.seriesArtwork != null) {
             encoded.put("seriesLogo", item.seriesArtwork.logo)
+                    .put("seriesPoster", item.seriesArtwork.poster)
                     .put("seriesEpisodes", item.seriesArtwork.episodes)
                     .put("seriesViews", item.seriesArtwork.views)
                     .put("seriesDescription", item.seriesArtwork.description);
@@ -44,7 +45,7 @@ final class ContentItemCodec {
                 .withSourceMedia(item.optString("sourceMediaUrl"), item.optString("sourcePageUrl"))
                 .withSeriesArtwork(item.has("seriesLogo") ? new SeriesArtwork(item.optString("seriesLogo"),
                         item.optString("seriesEpisodes"), item.optString("seriesViews"),
-                        item.optString("seriesDescription")) : null);
+                        item.optString("seriesDescription"), item.optString("seriesPoster")) : null);
     }
 
     private static List<String> strings(JSONArray values) {

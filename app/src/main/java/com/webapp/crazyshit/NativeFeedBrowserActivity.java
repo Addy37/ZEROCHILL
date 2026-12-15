@@ -82,6 +82,7 @@ public class NativeFeedBrowserActivity extends Activity {
     public static final String EXTRA_SHOW_IMAGE_URL = "browser_show_image_url";
     public static final String EXTRA_SHOW_DESCRIPTION = "browser_show_description";
     public static final String EXTRA_SHOW_KIND = "browser_show_kind";
+    private static final String EXTRA_SERIES_POSTER = "browser_series_poster";
     private static final String EXTRA_SERIES_LOGO = "browser_series_logo";
     private static final String EXTRA_SERIES_EPISODES = "browser_series_episodes";
     private static final String EXTRA_SERIES_VIEWS = "browser_series_views";
@@ -276,6 +277,7 @@ public class NativeFeedBrowserActivity extends Activity {
         intent.putExtra("album_uploader", item.uploader);
         intent.putExtra(EXTRA_SHOW_KIND, item.kind);
         if (item.seriesArtwork != null) {
+            intent.putExtra(EXTRA_SERIES_POSTER, item.seriesArtwork.poster);
             intent.putExtra(EXTRA_SERIES_LOGO, item.seriesArtwork.logo);
             intent.putExtra(EXTRA_SERIES_EPISODES, item.seriesArtwork.episodes);
             intent.putExtra(EXTRA_SERIES_VIEWS, item.seriesArtwork.views);
@@ -815,7 +817,8 @@ public class NativeFeedBrowserActivity extends Activity {
                 showDetailsHeader.setSeriesMetadata(new SeriesArtwork(
                         getIntent().getStringExtra(EXTRA_SERIES_LOGO),
                         getIntent().getStringExtra(EXTRA_SERIES_EPISODES),
-                        getIntent().getStringExtra(EXTRA_SERIES_VIEWS), showDescription));
+                        getIntent().getStringExtra(EXTRA_SERIES_VIEWS), showDescription,
+                        getIntent().getStringExtra(EXTRA_SERIES_POSTER)));
                 showDetailsHeader.setSeriesMetadata(SeriesArtwork.details(baseUrl));
             }
             ShitTokShareSheet.attach(showDetailsHeader, () ->
@@ -3855,6 +3858,7 @@ public class NativeFeedBrowserActivity extends Activity {
         if (galleryContextMenu != null) galleryContextMenu.dismissFromHost();
         setGalleryPreviewsActive(false);
         showsBrowserResumed = false;
+        if (showDetailsMode && adapter != null) adapter.setEpisodeActive(false);
         if (showDetailsHeader != null) showDetailsHeader.setActive(false);
         persistBrowser();
         super.onPause();
@@ -3872,8 +3876,8 @@ public class NativeFeedBrowserActivity extends Activity {
         setGalleryPreviewsActive(true);
         refreshMediaFavorites();
         showsBrowserResumed = true;
+        if (showDetailsMode && adapter != null) adapter.setEpisodeActive(true);
         if (showDetailsHeader != null) showDetailsHeader.setActive(true);
-        updateShowDetailsHeader();
         if (creatorProfile != null) { creatorProfile.refresh(); creatorProfile.setActive(true); }
         if (isMixedMediaAlbum()) {
             BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.snapshot(bunkrGallerySessionId);

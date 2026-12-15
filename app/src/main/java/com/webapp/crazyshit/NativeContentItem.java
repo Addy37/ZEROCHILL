@@ -124,7 +124,8 @@ public final class NativeContentItem {
         this.kind = kind == null ? KIND_MEDIA : kind;
         this.title = title == null ? "" : title;
         this.url = url == null ? "" : url;
-        this.imageUrl = imageUrl == null ? "" : imageUrl;
+        this.imageUrl = seriesArtwork == null ? (imageUrl == null ? "" : imageUrl)
+                : seriesArtwork.cover(imageUrl);
         this.views = views == null ? "" : views;
         this.uploader = uploader == null ? "" : uploader;
         this.comments = comments == null ? "" : comments;
@@ -158,6 +159,13 @@ public final class NativeContentItem {
         return new NativeContentItem(kind, title, url, imageUrl, views, uploader, comments,
                 description, searchQuery, publishedAtMillis, aspectRatioHint, creatorAliases,
                 creatorProfileUrls, mediaUrl, pageUrl, galleryDetail, seriesArtwork);
+    }
+
+    NativeContentItem withCategoryCover(String image) {
+        if (!isCategory() || imageUrl.equals(image)) return this;
+        return new NativeContentItem(kind, title, url, image, views, uploader, comments,
+                description, searchQuery, publishedAtMillis, aspectRatioHint, creatorAliases,
+                creatorProfileUrls, sourceMediaUrl, sourcePageUrl, galleryDetail, seriesArtwork);
     }
 
     NativeContentItem withRefreshedArtwork(NativeContentItem item) {
@@ -242,6 +250,10 @@ public final class NativeContentItem {
 
     public NativeContentItem merge(NativeContentItem other) {
         if (other == null) return this;
+        SeriesArtwork metadata = seriesArtwork;
+        if (isSeries() && other.seriesArtwork != null && SeriesArtwork.key(url).equals(SeriesArtwork.key(other.url))) {
+            metadata = metadata == null ? other.seriesArtwork : other.seriesArtwork.merge(metadata);
+        }
         return new NativeContentItem(
                 kind,
                 choose(title, other.title),
@@ -256,7 +268,7 @@ public final class NativeContentItem {
                 aspectRatioHint > 0f ? aspectRatioHint : other.aspectRatioHint,
                 creatorAliases, creatorProfileUrls,
                 choose(sourceMediaUrl, other.sourceMediaUrl), choose(sourcePageUrl, other.sourcePageUrl),
-                choose(galleryDetail, other.galleryDetail), seriesArtwork != null ? seriesArtwork : other.seriesArtwork
+                choose(galleryDetail, other.galleryDetail), metadata
         );
     }
 

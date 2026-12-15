@@ -252,8 +252,12 @@ public class ShowsEpisodeListTest {
         assertEquals("Episode one", holder.title.getText().toString());
         assertTrue(holder.episodeNumber.getTextSize() < holder.title.getTextSize());
         View media = (View) holder.image.getParent();
-        assertEquals(132, media.getLayoutParams().width);
-        assertEquals(80, media.getLayoutParams().height);
+        assertEquals(144, media.getLayoutParams().width);
+        assertEquals(81, media.getLayoutParams().height);
+        assertTrue(media.getClipToOutline());
+        assertEquals(6f, ((android.graphics.drawable.GradientDrawable) media.getBackground()).getCornerRadius(), 0f);
+        assertNotNull(holder.card.getTag(R.id.zerochill_motion_installed));
+        assertEquals(View.VISIBLE, holder.play.getVisibility());
         LinearLayout column = (LinearLayout) media.getParent();
         assertEquals(LinearLayout.HORIZONTAL, column.getOrientation());
         assertTrue(column.indexOfChild((View) holder.title.getParent()) >
@@ -314,8 +318,8 @@ public class ShowsEpisodeListTest {
         NativeFeedAdapter.Holder holder = adapter.onCreateViewHolder(parent, NativeFeedAdapter.VIEW_LIST);
         View media = (View) holder.image.getParent();
         // The measured RecyclerView width, rather than display width, determines the card.
-        assertEquals(132, media.getLayoutParams().width);
-        assertEquals(80, media.getLayoutParams().height);
+        assertEquals(176, media.getLayoutParams().width);
+        assertEquals(99, media.getLayoutParams().height);
         assertEquals(LinearLayout.HORIZONTAL, ((LinearLayout) media.getParent()).getOrientation());
         assertEquals(ViewGroup.LayoutParams.WRAP_CONTENT, holder.itemView.getLayoutParams().height);
         adapter.close(); activity.finish();
@@ -339,6 +343,101 @@ public class ShowsEpisodeListTest {
         assertEquals(2, holder.title.getMaxLines());
         adapter.close(); activity.finish();
     }
+
+    @Test public void episodeWarmupWaitsForLayoutAndMatchesNarrowMeasuredSlot() {
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        activity.setTheme(R.style.Theme_CrazyShit);
+        RecyclerView list = new RecyclerView(activity);
+        NativeFeedAdapter adapter = new NativeFeedAdapter(activity, new NativeFeedAdapter.Listener() {
+            public void onOpen(NativeContentItem item) { }
+            public void onLongPress(NativeContentItem item, View anchor) { }
+            public void onComments(NativeContentItem item) { }
+        });
+        try {
+            adapter.setEpisodePresentation(true);
+            list.setAdapter(adapter);
+            List<NativeContentItem> page = new ArrayList<>();
+            for (int i = 0; i < 10; i++) {
+                page.add(new NativeContentItem(NativeContentItem.KIND_MEDIA, "Episode " + i,
+                        "https://example.test/" + i, "file:///missing-" + i + ".jpg", "", "", ""));
+            }
+            adapter.replace(page);
+            PreloadRequestTracker old = ReflectionHelpers.getField(adapter, "directThumbnailPreloads");
+            assertEquals(0, old.size());
+            OnlyFapArtworkQueue queue = ReflectionHelpers.getField(adapter, "episodeQueue");
+            adapter.preloadVisible(0, 2);
+            assertTrue(((List<?>) ReflectionHelpers.getField(queue, "runway")).isEmpty());
+            list.layout(0, 0, 320, 480);
+            NativeFeedAdapter.Holder holder = adapter.onCreateViewHolder(list, NativeFeedAdapter.VIEW_LIST);
+            View slot = (View) holder.image.getParent();
+            assertEquals(125, slot.getLayoutParams().width);
+            assertEquals(70, slot.getLayoutParams().height);
+            adapter.preloadVisible(0, 2);
+            List<OnlyFapArtworkQueue.Artwork> plan = ReflectionHelpers.getField(queue, "runway");
+            assertEquals(2, plan.size());
+            assertTrue(plan.get(0).key.startsWith(page.get(3).url + "\n"));
+            assertTrue(plan.get(1).key.startsWith(page.get(4).url + "\n"));
+            com.bumptech.glide.RequestBuilder<?> request = plan.get(0).request.get();
+            assertEquals(slot.getLayoutParams().width, request.getOverrideWidth());
+            assertEquals(slot.getLayoutParams().height, request.getOverrideHeight());
+            assertTrue(request.getTransformations().get(android.graphics.Bitmap.class)
+                    instanceof com.bumptech.glide.load.resource.bitmap.CenterCrop);
+            assertEquals(Boolean.FALSE, request.getOptions().get(
+                    com.bumptech.glide.load.resource.bitmap.Downsampler.ALLOW_HARDWARE_CONFIG));
+            adapter.preloadVisible(1, 2);
+            assertSame(plan, ReflectionHelpers.getField(queue, "runway"));
+            adapter.setEpisodeActive(false);
+            adapter.preloadVisible(1, 3);
+            assertTrue(((List<?>) ReflectionHelpers.getField(queue, "runway")).isEmpty());
+            adapter.setEpisodeActive(true);
+            adapter.preloadVisible(1, 3);
+            assertEquals(2, ((List<?>) ReflectionHelpers.getField(queue, "runway")).size());
+            list.setAdapter(null);
+            assertTrue(((List<?>) ReflectionHelpers.getField(queue, "runway")).isEmpty());
+            assertNull(ReflectionHelpers.getField(adapter, "episodeQueue"));
+        } finally {
+            adapter.close();
+            activity.finish();
+        }
+    }
+
+    @Test public void pausedArtworkDeliveryOnlyRefreshesCurrentRowsOnceOnResume() {
+        NativeFeedAdapter adapter = new NativeFeedAdapter(context, new NativeFeedAdapter.Listener() {
+            public void onOpen(NativeContentItem item) { }
+            public void onLongPress(NativeContentItem item, View anchor) { }
+            public void onComments(NativeContentItem item) { }
+        });
+        try {
+            List<Integer> refreshed = new ArrayList<>();
+            adapter.registerAdapterDataObserver(new RecyclerView.AdapterDataObserver() {
+                @Override public void onItemRangeChanged(int start, int count, Object payload) {
+                    if ("thumbnail".equals(payload)) refreshed.add(start);
+                }
+            });
+            adapter.setEpisodePresentation(true);
+            adapter.replace(Arrays.asList(episode("one"), episode("two")));
+            adapter.setEpisodeActive(false);
+            RenderedThumbnailResolver[] resolvers = ReflectionHelpers.getField(adapter, "thumbnailResolvers");
+            for (RenderedThumbnailResolver resolver : resolvers)
+                assertFalse((boolean) ReflectionHelpers.getField(resolver, "active"));
+            adapter.setResolvedThumbnail(episode("two").url, "file:///first.jpg");
+            adapter.setResolvedThumbnail(episode("two").url, "file:///second.jpg");
+            assertTrue(refreshed.isEmpty());
+            adapter.setEpisodeActive(true);
+            for (RenderedThumbnailResolver resolver : resolvers)
+                assertTrue((boolean) ReflectionHelpers.getField(resolver, "active"));
+            assertEquals(Collections.singletonList(1), refreshed);
+            adapter.setEpisodeActive(false);
+            adapter.setResolvedThumbnail(episode("one").url, "file:///third.jpg");
+            adapter.replace(Collections.singletonList(episode("new")));
+            adapter.setResolvedThumbnail(episode("two").url, "file:///obsolete.jpg");
+            adapter.setEpisodeActive(true);
+            assertEquals(Collections.singletonList(1), refreshed);
+        } finally {
+            adapter.close();
+        }
+    }
+
     @Test public void progressUsesExistingHistoryAndRecyclingClearsIt() {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         activity.setTheme(R.style.Theme_CrazyShit);
@@ -359,10 +458,18 @@ public class ShowsEpisodeListTest {
         assertEquals(View.VISIBLE, track.getVisibility());
         assertEquals(0.25f, fill.getScaleX(), 0.001f);
         history.put(episode("one").url, watched("one", 100_000, 10, true));
-        adapter.onBindViewHolder(holder, 0);
+        adapter.onBindViewHolder(holder, 0, Arrays.asList("thumbnail", "playback"));
         assertTrue(badge.getText().toString().contains("Watched"));
         assertEquals(View.GONE, track.getVisibility());
+        assertEquals(episode("one").url, holder.image.getTag(R.id.shows_watch_source_page));
+        adapter.onViewRecycled(holder);
+        assertNull(holder.image.getTag(R.id.shows_watch_source_page));
+        assertFalse(holder.card.hasOnClickListeners());
+        assertEquals(View.GONE, holder.play.getVisibility());
+        assertEquals(1f, holder.image.getAlpha(), 0f);
         adapter.onBindViewHolder(holder, 1);
+        assertEquals(episode("two").url, holder.image.getTag(R.id.shows_watch_source_page));
+        assertTrue(holder.card.hasOnClickListeners());
         assertEquals(View.GONE, badge.getVisibility());
         assertEquals(0f, fill.getScaleX(), 0.001f);
         adapter.close(); activity.finish();
