@@ -338,7 +338,7 @@ final class CreatorCatalog {
     static NativeContentItem fromModel(FapelloRepository.Model model) {
         return new NativeContentItem(NativeContentItem.KIND_CREATOR, model.name, model.url,
                 model.imageUrl, "", model.url, "", "Fapello", model.name)
-                .withCreatorIdentity(java.util.Arrays.asList(model.username, model.verifiedAlias),
+                .withCreatorIdentity(java.util.Arrays.asList(FapelloRepository.galleryHandle(model), model.username, model.verifiedAlias),
                         java.util.Collections.singletonList(model.url));
     }
 }
