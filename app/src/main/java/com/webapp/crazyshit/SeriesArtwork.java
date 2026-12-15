@@ -7,6 +7,10 @@ import java.util.regex.Pattern;
 import java.util.regex.Matcher;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
+import org.jsoup.nodes.Node;
+import org.jsoup.nodes.TextNode;
+import org.jsoup.select.NodeTraversor;
+import org.jsoup.select.NodeVisitor;
 
 /** Optional series presentation metadata; no media fetching or route changes. */
 final class SeriesArtwork {
@@ -40,8 +44,23 @@ final class SeriesArtwork {
         return matcher.find() ? matcher.group(1).trim().toUpperCase(Locale.US) : "";
     }
 
+    // Inline spans can be concatenated by Element.text(), e.g. "182 Episodes21.8M Views".
+    // Keep text-node boundaries so adjacent counters remain independently parseable.
+    private static String counterText(Element card) {
+        StringBuilder text = new StringBuilder();
+        NodeTraversor.traverse(new NodeVisitor() {
+            @Override public void head(Node node, int depth) {
+                if (node instanceof TextNode) {
+                    text.append(((TextNode) node).getWholeText()).append(' ');
+                }
+            }
+            @Override public void tail(Node node, int depth) { }
+        }, card);
+        return clean(text.toString());
+    }
+
     static SeriesArtwork fromCard(Element card) {
-        String text = clean(card.text());
+        String text = counterText(card);
         Element description = card.selectFirst(".series-description,.series-desc,[data-series-description],p");
         return new SeriesArtwork(logo(card), number(EPISODES, text), number(VIEWS, text),
                 description == null ? "" : clean(description.text()));
