@@ -46,6 +46,10 @@ final class ShowDetailsHeader extends FrameLayout {
     private com.bumptech.glide.request.target.Target<android.graphics.drawable.Drawable> preloadTarget;
     private static final long ROTATION_MS = 13_000L;
     private final TextView count;
+    private final TextView heading;
+    private final ImageView titleLogo;
+    private final TextView descriptionView;
+    private String officialEpisodes = "", officialViews = "";
     private final TextView action;
     private final String collectionUrl;
     private final String fallbackImageUrl;
@@ -107,29 +111,29 @@ final class ShowDetailsHeader extends FrameLayout {
         source.setLetterSpacing(0.10f);
         copy.addView(source);
 
-        TextView heading = text(clean(title, "Show"), 28f, Color.WHITE);
+        heading = text(clean(title, "Show"), 28f, Color.WHITE);
         heading.setTypeface(null, android.graphics.Typeface.BOLD);
         heading.setMaxLines(2);
         heading.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams headingParams = new LinearLayout.LayoutParams(-1, -2);
         headingParams.topMargin = dp(4);
         copy.addView(heading, headingParams);
+        titleLogo = new ImageView(context);
+        titleLogo.setScaleType(ImageView.ScaleType.FIT_START);
+        titleLogo.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        titleLogo.setVisibility(View.GONE);
+        copy.addView(titleLogo, new LinearLayout.LayoutParams(-1, dp(52)));
 
         String cleanDescription = description == null ? "" : description.trim();
-        if (!cleanDescription.isEmpty() && !category) {
-            TextView descriptionView = text(
-                    cleanDescription,
-                    13f,
-                    ZeroChillUi.color(context, R.color.zc_text_secondary)
-            );
-            descriptionView.setMaxLines(2);
-            descriptionView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            descriptionView.setLineSpacing(0f, 1.06f);
-            LinearLayout.LayoutParams descriptionParams =
-                    new LinearLayout.LayoutParams(-1, -2);
-            descriptionParams.topMargin = dp(5);
-            copy.addView(descriptionView, descriptionParams);
-        }
+        descriptionView = text(cleanDescription, 13f,
+                ZeroChillUi.color(context, R.color.zc_text_secondary));
+        descriptionView.setMaxLines(2);
+        descriptionView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        descriptionView.setLineSpacing(0f, 1.06f);
+        descriptionView.setVisibility(cleanDescription.isEmpty() || category ? View.GONE : View.VISIBLE);
+        LinearLayout.LayoutParams descriptionParams = new LinearLayout.LayoutParams(-1, -2);
+        descriptionParams.topMargin = dp(5);
+        copy.addView(descriptionView, descriptionParams);
 
         LinearLayout metaRow = new LinearLayout(context);
         metaRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -344,7 +348,24 @@ final class ShowDetailsHeader extends FrameLayout {
         action.setAlpha(available ? 1f : 0.45f);
     }
 
+    void setSeriesMetadata(SeriesArtwork metadata) {
+        if (metadata == null || !SeriesArtwork.applies(collectionUrl)) return;
+        if (!metadata.logo.isEmpty()) SeriesArtwork.bindLogo(titleLogo, heading, metadata.logo, collectionUrl);
+        if (!metadata.episodes.isEmpty()) officialEpisodes = metadata.episodes;
+        if (!metadata.views.isEmpty()) officialViews = metadata.views;
+        if (!metadata.description.isEmpty()) {
+            descriptionView.setText(metadata.description);
+            descriptionView.setVisibility(View.VISIBLE);
+        }
+        if (!officialEpisodes.isEmpty()) setItemCount(0);
+    }
+
     void setItemCount(int itemCount) {
+        if (!officialEpisodes.isEmpty()) {
+            count.setText(officialEpisodes + ("1".equals(officialEpisodes) ? " episode" : " episodes")
+                    + (officialViews.isEmpty() ? "" : " · " + officialViews + " views"));
+            return;
+        }
         if (itemCount <= 0) {
             count.setText(category ? "No videos loaded yet" : "No episodes loaded yet");
         } else if (itemCount == 1) {
@@ -369,7 +390,8 @@ final class ShowDetailsHeader extends FrameLayout {
         if (EmbeddedBrowseArtwork.deferUntilLoaded(artwork, new ColorDrawable(Color.rgb(14, 16, 19)),
                 () -> loadArtwork(imageUrl))) return;
         byte[] embedded = EmbeddedBrowseArtwork.get(collectionUrl);
-        if (embedded != null && embedded.length >= 512) {
+        if (embedded != null && embedded.length >= 512
+                && !(SeriesArtwork.applies(collectionUrl) && imageUrl != null && !imageUrl.trim().isEmpty())) {
             Glide.with(artwork)
                     .load(embedded)
                     .diskCacheStrategy(DiskCacheStrategy.NONE)
@@ -392,15 +414,19 @@ final class ShowDetailsHeader extends FrameLayout {
             headers.addHeader("Referer", collectionUrl);
         }
 
-        Glide.with(artwork)
+        com.bumptech.glide.RequestBuilder<android.graphics.drawable.Drawable> remote = Glide.with(artwork)
                 .load(new GlideUrl(cleanImage, headers.build()))
                 .diskCacheStrategy(DiskCacheStrategy.ALL)
                 .centerCrop()
                 .dontAnimate()
                 .transition(ThumbnailFades.hero())
                 .placeholder(new ColorDrawable(Color.rgb(14, 16, 19)))
-                .error(new ColorDrawable(Color.rgb(14, 16, 19)))
-                .into(artwork);
+                .error(new ColorDrawable(Color.rgb(14, 16, 19)));
+        if (embedded != null && embedded.length >= 512 && SeriesArtwork.applies(collectionUrl)) {
+            remote.error(Glide.with(artwork).load(embedded).diskCacheStrategy(DiskCacheStrategy.NONE)
+                    .centerCrop().dontAnimate().error(new ColorDrawable(Color.rgb(14, 16, 19))));
+        }
+        remote.into(artwork);
     }
 
     @Override
