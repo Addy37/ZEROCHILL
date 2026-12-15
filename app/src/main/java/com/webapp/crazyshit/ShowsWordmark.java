@@ -44,6 +44,7 @@ final class ShowsWordmark implements View.OnAttachStateChangeListener {
     }
 
     void bind(int id) {
+        if (resource == id && (bitmap != null || pending != null)) return;
         cancel();
         resource = id;
         bitmap = id == 0 ? null : ART.get(id);
@@ -98,9 +99,12 @@ final class ShowsWordmark implements View.OnAttachStateChangeListener {
     void draw(Canvas canvas, float w, float h, boolean shelf, boolean top) {
         float limit = shelf ? Math.min(h * .66f, w * .59f) : h;
         float scale = Math.min((shelf ? .96f : 1f) * w / bitmap.getWidth(), limit / bitmap.getHeight());
+        // The compact masters are closely trimmed, including strokes and decorations.
+        // Scale the fitted rectangle uniformly, including when height limits a stacked mark.
+        if (shelf) scale *= h > w ? .88f : .77f;
         float width = scale * bitmap.getWidth(), height = scale * bitmap.getHeight();
         float x = (w - width) / 2;
-        float inset = Math.min(h * .045f, w * .038f);
+        float inset = Math.min(h * .085f, w * .072f);
         float y = !shelf ? (h - height) / 2 : top ? inset : h - height - inset;
         bounds.set(x, y, x + width, y + height);
         canvas.drawBitmap(bitmap, null, bounds, FILTER);

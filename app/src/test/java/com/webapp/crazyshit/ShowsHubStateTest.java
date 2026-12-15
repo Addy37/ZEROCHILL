@@ -89,14 +89,14 @@ public class ShowsHubStateTest {
                     "https://example.invalid/image-" + index + ".jpg", "", "", ""));
         }
         hub.setXMegaDriveCategories(categories);
-        assertEquals(9, categories.size()); // Filtering must not mutate the cached directory.
+        assertEquals(9, categories.size()); // Binding must not mutate the cached directory.
 
-        assertEquals(6, hub.itemCount());
+        assertEquals(11, hub.itemCount());
         assertEquals(View.VISIBLE, xMegaDriveShelf(hub).getVisibility());
 
         hub.setXMegaDriveCategories(items(4, "https://example.invalid/category/no-art-"));
-        assertEquals(2, hub.itemCount());
-        assertEquals(View.GONE, xMegaDriveShelf(hub).getVisibility());
+        assertEquals(6, hub.itemCount());
+        assertEquals(View.VISIBLE, xMegaDriveShelf(hub).getVisibility());
         hub.clear();
         assertEquals(0, hub.itemCount());
     }
@@ -157,6 +157,27 @@ public class ShowsHubStateTest {
         layout(weekly);
         assertEquals(6, ((LinearLayoutManager) weekly.getLayoutManager()).findFirstVisibleItemPosition());
         assertEquals(View.GONE, retry.getVisibility());
+    }
+
+    @Test public void partialFailureRetriesOnceAndPreservesTheWorkingShelf() {
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        ShowsHubView hub = hub(activity);
+        int[] retries = {0};
+        hub.directoryResult("EFukt Series", () -> retries[0]++);
+        android.widget.TextView footer = ReflectionHelpers.getField(hub, "directoryStatus");
+        assertEquals(View.GONE, footer.getVisibility());
+        hub.setCategories(items(4, "https://crazyshit.com/category/"));
+        hub.finishLoading();
+        assertEquals(View.VISIBLE, footer.getVisibility());
+        assertTrue(footer.getText().toString().contains("EFukt Series"));
+        footer.performClick();
+        footer.performClick();
+        assertEquals(1, retries[0]);
+        assertEquals(4, hub.itemCount());
+        hub.directoryResult("EFukt Series", () -> retries[0]++);
+        hub.clear();
+        footer.performClick();
+        assertEquals(1, retries[0]);
     }
 
     private static ShowsHubView hub(Activity activity) {

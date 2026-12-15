@@ -240,7 +240,7 @@ public class ShowsHeroDesignTest {
         Field actionField = ShowsHubView.class.getDeclaredField("heroAction");
         actionField.setAccessible(true);
         TextView action = (TextView) actionField.get(hub);
-        assertEquals(dp(activity, 44), action.getLayoutParams().height);
+        assertEquals(dp(activity, 48), action.getLayoutParams().height);
         assertEquals(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, action.getLayoutParams().width);
         action.setVisibility(View.VISIBLE);
         // Measure the actual row: checking only the requested width missed the wrap.

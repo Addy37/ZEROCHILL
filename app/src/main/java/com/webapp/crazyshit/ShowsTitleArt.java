@@ -218,8 +218,8 @@ final class ShowsTitleArt {
             seed = title.hashCode() & Integer.MAX_VALUE;
             boolean tall = h > w;
             unit = Math.min(w / 150f, h / 100f);
-            float maxWidth = w - 20 * unit;
-            float cap = (tall ? 32 : 29) * unit * Math.min(1.18f, scale);
+            float maxWidth = w - (tall ? 26 : 34) * unit;
+            float cap = (tall ? 28 : 23) * unit * Math.min(1.18f, scale);
             centered = style == 1 || style == 2 || style == 5;
             paint.setTypeface(face(style));
             paint.setLetterSpacing(tracking(style));
@@ -238,7 +238,7 @@ final class ShowsTitleArt {
                 paint.setLetterSpacing(0);
                 paint.setTextScaleX(.94f);
                 // Keep more artwork visible for long copy. Extra lines remain available when needed.
-                paragraph = fitParagraph(value, (int) maxWidth, h * (tall ? .51f : .61f),
+                paragraph = fitParagraph(value, (int) maxWidth, h * (tall ? .46f : .54f),
                         (tall ? 17 : 16) * unit * Math.min(1.18f, scale));
                 blockHeight = paragraph.getHeight();
             } else {
@@ -267,7 +267,7 @@ final class ShowsTitleArt {
         }
 
         private float origin(String text, float size) {
-            return centered ? (width - lineWidth(text, size)) / 2f : 10 * unit;
+            return centered ? (width - lineWidth(text, size)) / 2f : (height > width ? 13 : 17) * unit;
         }
 
         private RadialGradient corner(float y) {
@@ -360,9 +360,9 @@ final class ShowsTitleArt {
                 return;
             }
             canvas.save();
-            canvas.translate(0, top ? unit * 10 : height - blockHeight - unit * 9);
+            canvas.translate(0, top ? unit * 13 : height - blockHeight - unit * 12);
             if (paragraph != null) {
-                canvas.translate(10 * unit, 0);
+                canvas.translate((width - paragraph.getWidth()) / 2f, 0);
                 paint.setColor(Color.WHITE);
                 paragraph.draw(canvas);
                 paint.setColor(ink);

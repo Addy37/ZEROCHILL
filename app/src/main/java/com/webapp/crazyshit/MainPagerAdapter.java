@@ -1574,82 +1574,43 @@ public final class MainPagerAdapter extends RecyclerView.Adapter<MainPagerAdapte
             });
         });
 
-        page.showsHubTasks.add(io.submit(() -> {
-            List<NativeContentItem> result = java.util.Collections.emptyList();
-            try {
-                result = browseRepository.fetchSeries(activity);
-            } catch (Exception ignored) {
-            }
-            final List<NativeContentItem> items = result;
-            postPrimaryResult(page, generation, "crazyshit", () -> {
-                if (generation == page.generation && page.showsHub != null) {
-                    page.showsHub.setCrazyShit(items);
-                }
-            });
-            finishShowsHubSource(page, generation, remaining);
-        }));
+        loadDirectory(page, generation, remaining, io, "crazyshit", "CrazyShit Shows",
+                () -> browseRepository.fetchSeries(activity), page.showsHub::setCrazyShit);
+        loadDirectory(page, generation, remaining, io, "efukt", "EFukt Series",
+                () -> efuktRepository.fetchSeries(activity), page.showsHub::setEfukt);
+        loadDirectory(page, generation, remaining, baddieHubIo, "baddiehub", "BaddieHub Categories",
+                () -> baddieHubRepository.fetchCategories(activity), page.showsHub::setBaddieHubCategories);
+        loadDirectory(page, generation, remaining, io, "categories", "CrazyShit Categories",
+                () -> browseRepository.fetchCategories(activity), page.showsHub::setCategories);
+        loadDirectory(page, generation, remaining, io, "kaotic", "Kaotic Categories",
+                () -> webVideoRepository.fetchCategories(activity, WebVideoSourceRepository.Source.KAOTIC),
+                page.showsHub::setKaoticCategories);
+    }
 
-        page.showsHubTasks.add(io.submit(() -> {
-            List<NativeContentItem> result = java.util.Collections.emptyList();
+    private void loadDirectory(Page page, int generation, AtomicInteger remaining,
+            ExecutorService executor, String key, String name,
+            java.util.concurrent.Callable<List<NativeContentItem>> fetch,
+            java.util.function.Consumer<List<NativeContentItem>> publish) {
+        if (page.generation != generation || activity.isFinishing() || activity.isDestroyed()) return;
+        page.showsHubTasks.removeIf(java.util.concurrent.Future::isDone);
+        page.showsHubTasks.add(executor.submit(() -> {
+            List<NativeContentItem> result;
             try {
-                result = efuktRepository.fetchSeries(activity);
-            } catch (Exception ignored) {
+                result = fetch.call();
+            } catch (Exception failure) {
+                result = null;
             }
             final List<NativeContentItem> items = result;
-            postPrimaryResult(page, generation, "efukt", () -> {
-                if (generation == page.generation && page.showsHub != null) {
-                    page.showsHub.setEfukt(items);
-                }
+            postPrimaryResult(page, generation, key, () -> {
+                if (page.showsHub == null) return;
+                // Empty lists can be intentional for disabled providers. Only failed
+                // reads get retry actions, and a retry never clears successful rails.
+                page.showsHub.directoryResult(name, items == null
+                        ? () -> loadDirectory(page, generation, null, executor, key, name, fetch, publish)
+                        : null);
+                publish.accept(items == null ? java.util.Collections.emptyList() : items);
             });
-            finishShowsHubSource(page, generation, remaining);
-        }));
-
-        page.showsHubTasks.add(baddieHubIo.submit(() -> {
-            List<NativeContentItem> result = java.util.Collections.emptyList();
-            try {
-                result = baddieHubRepository.fetchCategories(activity);
-            } catch (Exception ignored) {
-            }
-            final List<NativeContentItem> items = result;
-            postPrimaryResult(page, generation, "baddiehub", () -> {
-                if (generation == page.generation && page.showsHub != null) {
-                    page.showsHub.setBaddieHubCategories(items);
-                }
-            });
-            finishShowsHubSource(page, generation, remaining);
-        }));
-
-        page.showsHubTasks.add(io.submit(() -> {
-            List<NativeContentItem> result = java.util.Collections.emptyList();
-            try {
-                result = browseRepository.fetchCategories(activity);
-            } catch (Exception ignored) {
-            }
-            final List<NativeContentItem> items = result;
-            postPrimaryResult(page, generation, "categories", () -> {
-                if (generation == page.generation && page.showsHub != null) {
-                    page.showsHub.setCategories(items);
-                }
-            });
-            finishShowsHubSource(page, generation, remaining);
-        }));
-
-        page.showsHubTasks.add(io.submit(() -> {
-            List<NativeContentItem> result = java.util.Collections.emptyList();
-            try {
-                result = webVideoRepository.fetchCategories(
-                        activity,
-                        WebVideoSourceRepository.Source.KAOTIC
-                );
-            } catch (Exception ignored) {
-            }
-            final List<NativeContentItem> items = result;
-            postPrimaryResult(page, generation, "kaotic", () -> {
-                if (generation == page.generation && page.showsHub != null) {
-                    page.showsHub.setKaoticCategories(items);
-                }
-            });
-            finishShowsHubSource(page, generation, remaining);
+            if (remaining != null) finishShowsHubSource(page, generation, remaining);
         }));
     }
 
@@ -1675,7 +1636,7 @@ public final class MainPagerAdapter extends RecyclerView.Adapter<MainPagerAdapte
             if (generation != page.generation) return;
             page.loading = false;
             page.endReached = true;
-            page.showsHubTasks.clear();
+            page.showsHubTasks.removeIf(java.util.concurrent.Future::isDone);
             if (page.showsHub != null) page.showsHub.finishLoading();
         });
     }
