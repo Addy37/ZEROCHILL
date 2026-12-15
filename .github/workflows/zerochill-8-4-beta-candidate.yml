@@ -1,4 +1,4 @@
-name: ZEROCHILL 8.4.0 Beta 10 candidate
+name: ZEROCHILL 8.4.0 Beta 11 Advanced Diagnostics candidate
 
 on:
   pull_request:
@@ -23,12 +23,12 @@ jobs:
     if: >-
       github.repository == 'Addy37/ZEROCHILL' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.head_ref == 'fix/zerochill-8.4-spotlight-gallery-handle'
+      github.head_ref == 'feature/zerochill-advanced-diagnostics'
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
-      APP_VERSION_NAME: '8.4.0-beta.10'
-      APP_VERSION_CODE: '8039011'
+      APP_VERSION_NAME: '8.4.0-beta.11'
+      APP_VERSION_CODE: '8039012'
       PREVIOUS_VERSION: '8.0.0'
       PREVIOUS_CODE: '8000000'
       BETA_9_CODE: '8039010'
@@ -56,6 +56,7 @@ jobs:
       - name: Verify the Beta 9 baseline is included
         run: |
           git merge-base --is-ancestor "$BETA_9_SHA" "$ZEROCHILL_SOURCE_SHA"
+          git merge-base --is-ancestor 6ccf99c393d233ac154bf8ce991be39459c8af6f "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 5537a33fcd55f16011cca2fc296a467de7525402 "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 4ebd78d2b9cf0845cc9d97e8e13aa16ff7688733 "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 4a751905daf16c5730aea541df5a2572921da00d "$ZEROCHILL_SOURCE_SHA"
