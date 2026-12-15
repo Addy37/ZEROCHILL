@@ -2,6 +2,7 @@ package com.webapp.crazyshit;
 
 import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -27,6 +28,8 @@ final class ShowsFullscreenControls {
     private final View chrome;
     private final PlayerControlView controller;
     private final int progressBaseEndPadding;
+    private final TextView elapsed;
+    private final TextView remaining;
     private Player player;
     private boolean scrubbing;
     private boolean touchingControl;
@@ -64,6 +67,8 @@ final class ShowsFullscreenControls {
         this.view = view;
         chrome = view.findViewById(R.id.shows_fullscreen_chrome);
         controller = view;
+        elapsed = view.findViewById(androidx.media3.ui.R.id.exo_position);
+        remaining = view.findViewById(R.id.shows_remaining);
         LinearLayout progress = view.findViewById(R.id.shows_progress_row);
         progressBaseEndPadding = progress.getPaddingEnd();
         controller.setAnimationEnabled(false);
@@ -107,6 +112,31 @@ final class ShowsFullscreenControls {
         if (view.getContext() instanceof PlayerActivity) {
             bindStandaloneLike((PlayerActivity) view.getContext());
         }
+    }
+
+    /** Stronger contrast for Shows without changing the standalone and gallery controller layouts. */
+    void styleForShows() {
+        TextView title = view.findViewById(R.id.player_title);
+        title.setTextSize(16);
+        title.setTypeface(null, android.graphics.Typeface.BOLD);
+        for (TextView label : new TextView[]{title, elapsed, remaining}) {
+            label.setShadowLayer(dp(3), 0f, dp(1), Color.BLACK);
+        }
+        for (TextView time : new TextView[]{elapsed, remaining}) {
+            time.setTextSize(13);
+            time.setFontFeatureSettings("tnum");
+        }
+        elapsed.setText(FullscreenPlayerStyle.time(0));
+        remaining.setText("–:––");
+        view.findViewById(R.id.shows_top_scrim).setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xD9000000, 0x72000000, Color.TRANSPARENT}));
+        view.findViewById(R.id.shows_bottom_scrim).setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.TRANSPARENT, 0x85000000, 0xD9000000}));
+        androidx.media3.ui.DefaultTimeBar bar = view.findViewById(androidx.media3.ui.R.id.exo_progress);
+        bar.setUnplayedColor(0x55FFFFFF);
+        bar.setBufferedColor(0xADFFFFFF);
     }
 
     boolean isScrubbing() { return scrubbing; }
@@ -171,7 +201,7 @@ final class ShowsFullscreenControls {
         visible = false;
         if (visibilityListener != null) visibilityListener.accept(false);
         chrome.animate().cancel();
-        chrome.animate().alpha(0f).setDuration(FullscreenPlayerStyle.FADE_MS)
+        chrome.animate().alpha(0f).setDuration(ZeroChillMotion.duration(view.getContext(), FullscreenPlayerStyle.FADE_MS))
                 .withEndAction(() -> { if (!visible) view.hide(); }).start();
     }
 
@@ -246,11 +276,11 @@ final class ShowsFullscreenControls {
 
     private void updateTimes(long position) {
         long duration = player == null ? 0L : Math.max(0L, player.getDuration());
-        TextView elapsed = view.findViewById(androidx.media3.ui.R.id.exo_position);
-        elapsed.setText(FullscreenPlayerStyle.time(position));
-        TextView remaining = view.findViewById(R.id.shows_remaining);
-        remaining.setText(showsLandscapeMode ? FullscreenPlayerStyle.time(duration)
-                : FullscreenPlayerStyle.remaining(position, duration));
+        String positionText = FullscreenPlayerStyle.time(position);
+        if (!positionText.contentEquals(elapsed.getText())) elapsed.setText(positionText);
+        String endText = showsLandscapeMode ? FullscreenPlayerStyle.time(duration)
+                : FullscreenPlayerStyle.remaining(position, duration);
+        if (!endText.contentEquals(remaining.getText())) remaining.setText(endText);
     }
 
     void syncSaved(boolean saved) {

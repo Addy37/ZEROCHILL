@@ -190,6 +190,51 @@ public class ShowsWatchPageTest {
         render(activity, 360, 800, "shows-watch-portrait.png");
     }
 
+    @Test public void deferredPosterIsRetainedForItsPageOnly() {
+        VideoDetailActivity activity = watch(item("1"), item("2"));
+        ImageView poster = ReflectionHelpers.getField(activity, "startupPoster");
+        ReflectionHelpers.callInstanceMethod(activity, "showStartupPoster");
+        android.graphics.drawable.ColorDrawable cover = new android.graphics.drawable.ColorDrawable(0xff164982);
+        poster.setImageDrawable(cover);
+        ReflectionHelpers.callInstanceMethod(activity, "showStartupPoster");
+        assertSame(cover, poster.getDrawable());
+        ReflectionHelpers.setField(activity, "pageUrl", item("2").url);
+        ReflectionHelpers.callInstanceMethod(activity, "showStartupPoster");
+        assertNull(poster.getDrawable());
+    }
+
+    @Test public void onlyVisibleQueueAndAdjacentArtworkBindUntilScrollOrRotation() throws Exception {
+        NativeContentItem[] items = new NativeContentItem[20];
+        for (int i = 0; i < items.length; i++) {
+            items[i] = new NativeContentItem("media", "Episode " + i,
+                    "https://example.test/" + i, "", "", "", "");
+        }
+        VideoDetailActivity activity = watch(items);
+        orient(activity, Configuration.ORIENTATION_PORTRAIT);
+        LinearLayout list = ReflectionHelpers.getField(activity, "relatedContainer");
+        LinearLayout rail = ReflectionHelpers.getField(activity, "showsLandscapeRail");
+        ScrollView scroll = ReflectionHelpers.getField(activity, "detailsScroll");
+        ImageView first = (ImageView) ((ViewGroup) list.getChildAt(0)).getChildAt(0);
+        ImageView last = (ImageView) ((ViewGroup) list.getChildAt(list.getChildCount() - 1)).getChildAt(0);
+        ImageView sideways = (ImageView) ((ViewGroup) rail.getChildAt(0)).getChildAt(0);
+        render(activity, 360, 800, "shows-watch-queue.png");
+        ReflectionHelpers.callInstanceMethod(activity, "bindShowsThumbnails");
+        assertNotNull(first.getDrawable());
+        assertNull(last.getDrawable());
+        assertNull(sideways.getDrawable());
+        Object fallback = first.getDrawable();
+        ReflectionHelpers.callInstanceMethod(activity, "bindShowsThumbnails");
+        assertSame(fallback, first.getDrawable());
+        scroll.scrollTo(0, scroll.getChildAt(0).getHeight());
+        ReflectionHelpers.callInstanceMethod(activity, "bindShowsThumbnails");
+        assertNotNull(last.getDrawable());
+        assertNull(sideways.getDrawable());
+        orient(activity, Configuration.ORIENTATION_LANDSCAPE);
+        render(activity, 800, 360, "shows-watch-queue-landscape.png");
+        ReflectionHelpers.callInstanceMethod(activity, "bindShowsThumbnails");
+        assertNotNull(sideways.getDrawable());
+    }
+
     @Test @Config(qualifiers = "w800dp-h360dp-land-mdpi")
     public void landscapeRailScalesFromReferenceAndVideoRemainsAboveIt() throws Exception {
         VideoDetailActivity activity = watch(item("1"), item("2"), item("3"));
@@ -373,8 +418,15 @@ public class ShowsWatchPageTest {
         ReflectionHelpers.setField(activity, "player", engine);
         ReflectionHelpers.setField(activity, "mediaUrl", "content://example.test/media/1");
         Object surface = ((PlayerView) ReflectionHelpers.getField(activity, "playerView")).getVideoSurfaceView();
+        ReflectionHelpers.setField(activity, "deferredShowsResolve", true);
+        ReflectionHelpers.setField(activity, "deferredShowsResolveGeneration", 5);
+        View retry = ReflectionHelpers.getField(activity, "showsRetry");
+        retry.setVisibility(View.VISIBLE);
         activity.acceptShowsResolved(item("2"), new CrazyShitRepository.StreamInfo(
                 "content://example.test/media/2", item("2").url, "Episode 2"));
+        assertFalse(ReflectionHelpers.<Boolean>getField(activity, "deferredShowsResolve"));
+        assertTrue(ReflectionHelpers.<Integer>getField(activity, "deferredShowsResolveGeneration") > 5);
+        assertEquals(View.GONE, retry.getVisibility());
         activity.acceptShowsResolved(item("3"), new CrazyShitRepository.StreamInfo(
                 "content://example.test/media/3", item("3").url, "Episode 3"));
         assertEquals(2, mediaSwaps.get());

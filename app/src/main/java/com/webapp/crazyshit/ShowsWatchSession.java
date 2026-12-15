@@ -49,7 +49,10 @@ final class ShowsWatchSession {
         intent.putExtra(VideoDetailActivity.EXTRA_SHOWS_ORIGIN, true);
         intent.putExtra(EXTRA_EPISODIC, episodic);
         intent.putExtra(EXTRA_LABEL, label == null ? "" : label);
-        JSONArray values = new JSONArray();
+        // Bound the complete array including separators. Re-encoding the entire growing
+        // array for every episode made taps on long collections quadratic on the UI thread.
+        StringBuilder values = new StringBuilder("[");
+        int count = 0;
         Set<String> seen = new LinkedHashSet<>();
         int selected = -1;
         String currentUrl = intent.getStringExtra(PlayerActivity.EXTRA_PAGE_URL);
@@ -63,12 +66,14 @@ final class ShowsWatchSession {
                 NativeContentItem compact = new NativeContentItem(item.kind, item.title, item.url,
                         item.imageUrl, item.views, item.uploader, item.comments);
                 String encoded = ContentItemCodec.encode(compact).toString();
-                if (values.toString().length() + encoded.length() > MAX_ENCODED_CHARS) break;
-                values.put(ContentItemCodec.encode(compact));
+                int separator = count == 0 ? 0 : 1;
+                if (encoded.length() > MAX_ENCODED_CHARS - values.length() - separator - 1) break;
+                if (count++ > 0) values.append(',');
+                values.append(encoded);
             } catch (JSONException ignored) { }
-            if (values.length() >= MAX_ITEMS) break;
+            if (count >= MAX_ITEMS) break;
         }
-        intent.putExtra(EXTRA_ITEMS, values.toString());
+        intent.putExtra(EXTRA_ITEMS, values.append(']').toString());
         return intent;
     }
 

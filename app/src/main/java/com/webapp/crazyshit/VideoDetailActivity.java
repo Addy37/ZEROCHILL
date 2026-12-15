@@ -145,6 +145,12 @@ public class VideoDetailActivity extends Activity {
     private ProgressBar loading;
     private ImageView startupPoster;
     private ProgressBar startupPosterLoading;
+    private TextView showsRetry;
+    private String startupPosterPage;
+    private String startupPosterModel;
+    private final Runnable dismissAfterHandoff = this::dismissStartupPoster;
+    private final Map<ImageView, NativeContentItem> showsThumbnails = new LinkedHashMap<>();
+    private final android.graphics.Rect thumbnailBounds = new android.graphics.Rect();
     private FrameLayout showsLaunchCurtain;
     private ShowsPlaybackSplashView showsLaunchLoader;
     private SeekBar portraitSeekBar;
@@ -549,8 +555,11 @@ public class VideoDetailActivity extends Activity {
         startupPoster = new ImageView(this);
         startupPoster.setBackgroundColor(Color.BLACK);
         startupPoster.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        if (motionHost && ShowsWatchLaunch.artwork(getIntent()) != null)
+        if (motionHost && ShowsWatchLaunch.artwork(getIntent()) != null) {
             startupPoster.setImageBitmap(ShowsWatchLaunch.artwork(getIntent()));
+            startupPosterPage = getIntent().getStringExtra(PlayerActivity.EXTRA_PAGE_URL);
+            startupPosterModel = posterUrl;
+        }
         startupPoster.setClickable(false);
         playerContainer.addView(startupPoster, new FrameLayout.LayoutParams(-1, -1));
 
@@ -564,8 +573,24 @@ public class VideoDetailActivity extends Activity {
         playerContainer.addView(startupPosterLoading, startupLoadingParams);
 
         if (showsOrigin) {
+            showsRetry = new TextView(this);
+            showsRetry.setText(R.string.shows_retry_video);
+            showsRetry.setTextColor(AppearanceTheme.primaryText(this));
+            showsRetry.setTextSize(15);
+            showsRetry.setGravity(Gravity.CENTER);
+            showsRetry.setMinHeight(dp(48));
+            showsRetry.setPadding(dp(16), dp(10), dp(16), dp(10));
+            showsRetry.setBackground(ZeroChillUi.rounded(this, AppearanceTheme.surface(this),
+                    AppearanceTheme.accent(this), R.dimen.zc_radius_medium));
+            showsRetry.setVisibility(View.GONE);
+            showsRetry.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            showsRetry.setOnClickListener(v -> resolveDeferredShowsPlayback());
+            ZeroChillMotion.installPressFeedback(showsRetry);
+            playerContainer.addView(showsRetry, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+
             showsNextOverlay = new FrameLayout(this);
-            showsNextOverlay.setBackground(BrowseUi.rounded(this, Color.rgb(22, 28, 34), 16));
+            showsNextOverlay.setBackground(ZeroChillUi.rounded(this, AppearanceTheme.surface(this),
+                    AppearanceTheme.outline(this), R.dimen.zc_radius_large));
             showsNextOverlay.setVisibility(View.GONE);
             showsNextOverlay.setClickable(true);
             LinearLayout nextContent = new LinearLayout(this);
@@ -576,6 +601,8 @@ public class VideoDetailActivity extends Activity {
             nextContent.addView(preview, new LinearLayout.LayoutParams(-1, -2));
             showsNextImage = new ImageView(this);
             showsNextImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            showsNextImage.setBackground(BrowseUi.rounded(this, AppearanceTheme.raised(this), 8));
+            showsNextImage.setClipToOutline(true);
             preview.addView(showsNextImage, new LinearLayout.LayoutParams(dp(104), dp(59)));
             LinearLayout copy = new LinearLayout(this);
             copy.setOrientation(LinearLayout.VERTICAL);
@@ -585,6 +612,7 @@ public class VideoDetailActivity extends Activity {
             nextLabel.setText(R.string.shows_watch_up_next);
             nextLabel.setTextColor(AppearanceTheme.accent(this));
             nextLabel.setTextSize(12);
+            nextLabel.setTypeface(null, android.graphics.Typeface.BOLD);
             copy.addView(nextLabel);
             showsNextTitle = new TextView(this);
             showsNextTitle.setTextColor(Color.WHITE);
@@ -594,7 +622,8 @@ public class VideoDetailActivity extends Activity {
             copy.addView(showsNextTitle);
             LinearLayout countdownActions = new LinearLayout(this);
             countdownActions.setGravity(Gravity.CENTER_VERTICAL);
-            nextContent.addView(countdownActions, new LinearLayout.LayoutParams(-1, dp(48)));
+            countdownActions.setMinimumHeight(dp(48));
+            nextContent.addView(countdownActions, new LinearLayout.LayoutParams(-1, -2));
             showsNextText = new TextView(this);
             showsNextText.setTextColor(Color.WHITE);
             showsNextText.setTextSize(14);
@@ -604,14 +633,17 @@ public class VideoDetailActivity extends Activity {
             cancelNext.setTextColor(AppearanceTheme.accent(this));
             cancelNext.setTextSize(14);
             cancelNext.setGravity(Gravity.CENTER);
-            cancelNext.setPadding(dp(10), dp(12), dp(12), dp(12));
+            cancelNext.setMinHeight(dp(48));
+            cancelNext.setTypeface(null, android.graphics.Typeface.BOLD);
+            cancelNext.setPadding(dp(10), dp(6), dp(12), dp(6));
+            ZeroChillMotion.installPressFeedback(cancelNext);
             cancelNext.setOnClickListener(v -> {
                 org.json.JSONObject queued = showsCountdownQueued;
                 showsCountdownCancelled = true;
                 cancelShowsCountdown();
                 if (queued != null) clearShowsNext(this, queued.toString());
             });
-            countdownActions.addView(cancelNext, new LinearLayout.LayoutParams(-2, -1));
+            countdownActions.addView(cancelNext, new LinearLayout.LayoutParams(-2, -2));
             showsNextOverlay.addView(nextContent, new FrameLayout.LayoutParams(-1, -2));
             showsNextOverlay.setOnClickListener(v -> {
                 NativeContentItem next = showsCountdownItem;
@@ -625,7 +657,7 @@ public class VideoDetailActivity extends Activity {
             FrameLayout.LayoutParams nextParams = new FrameLayout.LayoutParams(
                     Math.min(dp(480), getResources().getDisplayMetrics().widthPixels - dp(32)),
                     -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-            nextParams.bottomMargin = dp(24);
+            nextParams.bottomMargin = dp(12);
             playerContainer.addView(showsNextOverlay, nextParams);
         }
 
@@ -654,6 +686,7 @@ public class VideoDetailActivity extends Activity {
         }
         if (showsNextOverlay != null) showsNextOverlay.bringToFront();
         fullscreenControls = new ShowsFullscreenControls(fullscreenOverlay);
+        if (showsOrigin) fullscreenControls.styleForShows();
         fullscreenControls.suspend(true);
         fullscreenOverlay.setVisibility(View.GONE);
         ((TextView) fullscreenOverlay.findViewById(R.id.player_title)).setText(title);
@@ -684,6 +717,30 @@ public class VideoDetailActivity extends Activity {
         portraitFullscreenButton = playerView.findViewById(R.id.player_portrait_fullscreen);
         View playerMenu = playerView.findViewById(R.id.player_menu);
         playerTitleView.setText(title);
+        if (showsOrigin) {
+            // Keep the shared portrait player layout unchanged for other tabs.
+            for (View control : new View[]{playerBack, playerMenu, portraitFullscreenButton}) {
+                control.getLayoutParams().width = control.getLayoutParams().height = dp(48);
+                control.setPadding(dp(13), dp(13), dp(13), dp(13));
+            }
+            LinearLayout header = playerView.findViewById(R.id.player_top_controls);
+            header.setPaddingRelative(dp(6), dp(2), dp(6), dp(2));
+            FrameLayout.LayoutParams toggle = (FrameLayout.LayoutParams) portraitFullscreenButton.getLayoutParams();
+            toggle.bottomMargin = dp(4);
+            toggle.setMarginEnd(dp(4));
+            androidx.media3.ui.DefaultTimeBar seek = playerView.findViewById(androidx.media3.ui.R.id.exo_progress);
+            seek.setPlayedColor(AppearanceTheme.accent(this));
+            seek.setScrubberColor(AppearanceTheme.accent(this));
+            FrameLayout.LayoutParams track = (FrameLayout.LayoutParams) seek.getLayoutParams();
+            track.height = dp(36);
+            track.setMarginEnd(dp(54));
+            for (int id : new int[]{androidx.media3.ui.R.id.exo_position, androidx.media3.ui.R.id.exo_duration}) {
+                TextView time = playerView.findViewById(id);
+                time.setTextSize(12);
+                time.setIncludeFontPadding(false);
+                time.setShadowLayer(dp(3), 0f, dp(1), Color.BLACK);
+            }
+        }
         playerBack.setOnClickListener(v -> {
             haptic(v);
             handleBack();
@@ -719,14 +776,14 @@ public class VideoDetailActivity extends Activity {
 
         titleView = new TextView(this);
         titleView.setTextColor(Color.WHITE);
-        titleView.setTextSize(showsOrigin ? 23 : 21);
+        titleView.setTextSize(21);
         titleView.setTypeface(null, android.graphics.Typeface.BOLD);
         titleView.setLineSpacing(0f, 1.08f);
         detailsColumn.addView(titleView, new LinearLayout.LayoutParams(-1, -2));
 
         metaView = new TextView(this);
-        metaView.setTextColor(Color.rgb(165, 165, 174));
-        metaView.setTextSize(12);
+        metaView.setTextColor(showsOrigin ? AppearanceTheme.secondaryText(this) : Color.rgb(165, 165, 174));
+        metaView.setTextSize(showsOrigin ? 13 : 12);
         metaView.setPadding(0, dp(6), 0, dp(9));
         detailsColumn.addView(metaView, new LinearLayout.LayoutParams(-1, -2));
 
@@ -734,7 +791,10 @@ public class VideoDetailActivity extends Activity {
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL);
         actions.setPadding(0, dp(2), 0, dp(3));
-        detailsColumn.addView(actions, new LinearLayout.LayoutParams(-1, -2));
+        if (showsOrigin) {
+            actions.setBackground(BrowseUi.rounded(this, AppearanceTheme.surface(this), 16));
+            detailsColumn.addView(actions, marginParams(dp(10), 0));
+        } else detailsColumn.addView(actions, new LinearLayout.LayoutParams(-1, -2));
         videoLikeButton = actionIconButton(
                 R.drawable.ic_action_heart_outline,
                 this::toggleVideoLike,
@@ -757,11 +817,12 @@ public class VideoDetailActivity extends Activity {
                 showsOrigin ? "Save options" : "Save to Watch Later"
         );
         actions.addView(watchLaterButton, actionParams());
-        actions.addView(actionIconButton(
-                R.drawable.ic_action_share,
-                this::sharePage,
-                "Share video"
-        ), actionParams());
+        TextView share = actionIconButton(R.drawable.ic_action_share, this::sharePage, "Share video");
+        if (showsOrigin) {
+            share.setText(R.string.shows_share);
+            share.setTextColor(AppearanceTheme.secondaryText(this));
+        }
+        actions.addView(share, actionParams());
 
         onlyFapCreatorRow = new LinearLayout(this);
         onlyFapCreatorRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -786,6 +847,9 @@ public class VideoDetailActivity extends Activity {
         detailsColumn.addView(relatedContainer, new LinearLayout.LayoutParams(-1, -2));
 
         if (showsOrigin) {
+            // Keep both lists mounted across rotation, but only bind the active viewport.
+            root.getViewTreeObserver().addOnGlobalLayoutListener(this::bindShowsThumbnails);
+            root.getViewTreeObserver().addOnScrollChangedListener(this::bindShowsThumbnails);
             showsRailScroll = new HorizontalScrollView(this);
             showsRailScroll.setHorizontalScrollBarEnabled(false);
             showsRailScroll.setFillViewport(false);
@@ -837,6 +901,7 @@ public class VideoDetailActivity extends Activity {
     }
 
     private LinearLayout.LayoutParams actionParams() {
+        if (showsOrigin) return new LinearLayout.LayoutParams(0, -2, 1f);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(54), dp(60));
         params.setMargins(dp(2), 0, dp(2), 0);
         return params;
@@ -884,11 +949,15 @@ public class VideoDetailActivity extends Activity {
         startupPoster.animate().cancel();
         startupPoster.setAlpha(1f);
         startupPoster.setVisibility(View.VISIBLE);
-        boolean keepLaunchArt = ShowsWatchLaunch.isScoped(this) &&
-                pageUrl.equals(getIntent().getStringExtra(PlayerActivity.EXTRA_PAGE_URL)) &&
-                ShowsWatchLaunch.artwork(getIntent()) != null &&
-                startupPoster.getDrawable() != null;
-        if (!keepLaunchArt) {
+        // The deferred resolver and player preparation both enter here. Reuse the first
+        // request only for its actual page, even after the launch intent has been updated.
+        root.removeCallbacks(dismissAfterHandoff);
+        boolean keepBoundArt = showsOrigin && !TextUtils.isEmpty(pageUrl)
+                && pageUrl.equals(startupPosterPage) && TextUtils.equals(posterUrl, startupPosterModel)
+                && startupPoster.getDrawable() != null;
+        if (!keepBoundArt) {
+            startupPosterPage = pageUrl;
+            startupPosterModel = posterUrl;
             startupPoster.setScaleType(ImageView.ScaleType.CENTER_CROP);
             try {
                 Glide.with(startupPoster).clear(startupPoster);
@@ -903,7 +972,7 @@ public class VideoDetailActivity extends Activity {
             startupPosterLoading.setVisibility(View.VISIBLE);
         }
 
-        if (!keepLaunchArt && posterUrl != null && !posterUrl.isEmpty()) {
+        if (!keepBoundArt && posterUrl != null && !posterUrl.isEmpty()) {
             loadImage(startupPoster, posterUrl, pageUrl);
         }
     }
@@ -911,7 +980,7 @@ public class VideoDetailActivity extends Activity {
     private void dismissStartupPoster() {
         if (showsSavedOnExit || startupPosterDismissed || startupPoster == null) return;
         if (ShowsWatchLaunch.isRunning(root)) {
-            root.postDelayed(this::dismissStartupPoster, 32L);
+            root.postDelayed(dismissAfterHandoff, 32L);
             return;
         }
         startupPosterDismissed = true;
@@ -1106,7 +1175,7 @@ public class VideoDetailActivity extends Activity {
         TextView button = new TextView(this);
         button.setText(" ");
         button.setTextColor(Color.TRANSPARENT);
-        button.setTextSize(10);
+        button.setTextSize(showsOrigin ? 12 : 10);
         button.setGravity(Gravity.CENTER);
         button.setBackgroundColor(Color.TRANSPARENT);
         button.setPadding(dp(6), dp(5), dp(6), dp(5));
@@ -1136,6 +1205,7 @@ public class VideoDetailActivity extends Activity {
 
     private void resolveDeferredShowsPlayback() {
         if (showsSavedOnExit || !deferredShowsResolve || pageUrl == null || pageUrl.trim().isEmpty()) return;
+        if (showsRetry != null) showsRetry.setVisibility(View.GONE);
         final int requestGeneration = ++deferredShowsResolveGeneration;
         final NativeContentItem requested = currentContent();
         if (startupPosterLoading != null) startupPosterLoading.setVisibility(View.VISIBLE);
@@ -1162,13 +1232,12 @@ public class VideoDetailActivity extends Activity {
                         startupPoster.setClickable(true);
                         startupPoster.setOnClickListener(v -> resolveDeferredShowsPlayback());
                     }
-                    if (BunkrMaintenanceUi.showIfConfirmed(this, requested.url, failure,
-                            this::resolveDeferredShowsPlayback)) return;
-                    ZeroChillToast.makeText(
-                            this,
-                            "Couldn't resolve this video natively right now. Tap the player to retry.",
-                            ZeroChillToast.LENGTH_SHORT
-                    ).show();
+                    if (showsRetry != null) {
+                        showsRetry.bringToFront();
+                        showsRetry.setVisibility(View.VISIBLE);
+                    }
+                    BunkrMaintenanceUi.showIfConfirmed(this, requested.url, failure,
+                            this::resolveDeferredShowsPlayback);
                     return;
                 }
 
@@ -1566,6 +1635,7 @@ public class VideoDetailActivity extends Activity {
             if (!count.isEmpty()) parts.add(count);
             if (!uploader.isEmpty() && !OnlyFapVideoMetadata.applies(currentContent())) parts.add(uploader);
             metaView.setText(TextUtils.join("  •  ", parts));
+            if (showsOrigin) metaView.setVisibility(parts.isEmpty() ? View.GONE : View.VISIBLE);
         }
         updateFullscreenViewTitle(count);
     }
@@ -1993,8 +2063,9 @@ public class VideoDetailActivity extends Activity {
     }
 
     private View buildShowsRailCard(NativeContentItem item) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
+        FrameLayout card = new FrameLayout(this);
+        card.setBackground(BrowseUi.rounded(this, AppearanceTheme.surface(this), 10));
+        card.setClipToOutline(true);
         card.setClickable(true);
         card.setFocusable(true);
         card.setContentDescription("Play " + showsDisplayTitle(item));
@@ -2009,12 +2080,20 @@ public class VideoDetailActivity extends Activity {
         card.setOnClickListener(v -> { haptic(v); dispatchShowsSelection(item); });
         ImageView image = new ImageView(this);
         image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        image.setBackground(BrowseUi.rounded(this, Color.rgb(18, 22, 27), 10));
-        image.setClipToOutline(true);
-        card.addView(image, new LinearLayout.LayoutParams(-1, -1));
-        String thumbnail = resolvedRelatedThumbnails.get(item.url);
-        if (clean(thumbnail).isEmpty()) thumbnail = item.imageUrl;
-        if (!clean(thumbnail).isEmpty()) loadImage(image, thumbnail, item.url);
+        card.addView(image, new FrameLayout.LayoutParams(-1, -1));
+        showsThumbnails.put(image, item);
+        TextView label = new TextView(this);
+        label.setText(showsDisplayTitle(item));
+        label.setTextColor(Color.WHITE);
+        label.setTextSize(12);
+        label.setTypeface(null, android.graphics.Typeface.BOLD);
+        label.setSingleLine();
+        label.setEllipsize(TextUtils.TruncateAt.END);
+        label.setPadding(dp(9), dp(16), dp(9), dp(7));
+        label.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.TRANSPARENT, 0xC0000000, 0xEC000000}));
+        label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        card.addView(label, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         return card;
     }
 
@@ -2037,9 +2116,9 @@ public class VideoDetailActivity extends Activity {
         if (showsNextImage != null) {
             Glide.with(showsNextImage).clear(showsNextImage);
             showsNextImage.setImageDrawable(null);
+            if (showsCountdownItem.imageUrl.isEmpty()) showsNextImage.setImageDrawable(showsThumbnailFallback());
+            else loadImage(showsNextImage, showsCountdownItem.imageUrl, showsCountdownItem.url);
         }
-        if (showsNextImage != null && !clean(showsCountdownItem.imageUrl).isEmpty())
-            loadImage(showsNextImage, showsCountdownItem.imageUrl, showsCountdownItem.url);
         showsNextOverlay.setVisibility(View.VISIBLE);
         showsCountdownTick.run();
     }
@@ -2068,7 +2147,17 @@ public class VideoDetailActivity extends Activity {
             empty.setTextColor(Color.rgb(155, 155, 164));
             empty.setTextSize(13);
             empty.setPadding(dp(4), dp(10), dp(4), dp(18));
-            if (showsOrigin) empty.setOnClickListener(v -> loadRelated());
+            if (showsOrigin) {
+                empty.setMinHeight(dp(48));
+                empty.setGravity(Gravity.CENTER);
+                empty.setTextColor(AppearanceTheme.accent(this));
+                empty.setBackground(BrowseUi.rounded(this, AppearanceTheme.surface(this), 12));
+                if (isBunkrAlbumWatch()) empty.setText(R.string.shows_no_other_videos);
+                else {
+                    empty.setOnClickListener(v -> loadRelated());
+                    ZeroChillMotion.installPressFeedback(empty);
+                }
+            }
             relatedContainer.addView(empty);
             return;
         }
@@ -2084,29 +2173,30 @@ public class VideoDetailActivity extends Activity {
         column.setClickable(true);
         column.setFocusable(true);
         column.setContentDescription("Play " + showsDisplayTitle(item));
+        ZeroChillMotion.installPressFeedback(column);
         column.setOnClickListener(v -> { haptic(v); dispatchShowsSelection(item); });
         ImageView image = new ImageView(this);
         image.setScaleType(ImageView.ScaleType.CENTER_CROP);
         image.setBackground(BrowseUi.rounded(this, Color.rgb(18, 22, 27), 12));
         image.setClipToOutline(true);
-        int width = getResources().getDisplayMetrics().widthPixels - dp(36);
+        // The portrait list can be built while the device is in landscape.
+        android.util.DisplayMetrics display = getResources().getDisplayMetrics();
+        int width = Math.min(display.widthPixels, display.heightPixels) - dp(36);
         column.addView(image, new LinearLayout.LayoutParams(-1, Math.round(width * 9f / 16f)));
-        relatedImages.put(item.url, image);
-        String thumbnail = resolvedRelatedThumbnails.get(item.url);
-        if (clean(thumbnail).isEmpty()) thumbnail = item.imageUrl;
-        if (!clean(thumbnail).isEmpty()) loadImage(image, thumbnail, item.url);
+        showsThumbnails.put(image, item);
         TextView name = new TextView(this);
         name.setText(showsDisplayTitle(item));
-        name.setTextColor(Color.WHITE);
+        name.setTextColor(AppearanceTheme.primaryText(this));
         name.setTextSize(16);
-        name.setMaxLines(2);
+        name.setTypeface(null, android.graphics.Typeface.BOLD);
+        name.setMaxLines(3);
         name.setEllipsize(TextUtils.TruncateAt.END);
         name.setPadding(0, dp(6), 0, 0);
         column.addView(name);
         if (!clean(item.uploader).isEmpty()) {
             TextView channel = new TextView(this);
             channel.setText(item.uploader);
-            channel.setTextColor(Color.rgb(159, 169, 179));
+            channel.setTextColor(AppearanceTheme.secondaryText(this));
             channel.setTextSize(13);
             column.addView(channel);
         }
@@ -2211,7 +2301,49 @@ public class VideoDetailActivity extends Activity {
         loadImage(target, imageUrl, page);
     }
 
+    private void bindShowsThumbnails() {
+        if (showsThumbnails.isEmpty() || isFinishing() || isDestroyed() || showsSavedOnExit) return;
+        boolean rail = showsRailScroll.getVisibility() == View.VISIBLE;
+        ViewGroup viewport = rail ? showsRailScroll : detailsScroll;
+        if (viewport.getVisibility() != View.VISIBLE || viewport.getHeight() <= 0) return;
+        int start = rail ? viewport.getScrollX() : viewport.getScrollY();
+        int end = start + (rail ? viewport.getWidth() : viewport.getHeight());
+        for (Map.Entry<ImageView, NativeContentItem> entry : showsThumbnails.entrySet()) {
+            NativeContentItem item = entry.getValue();
+            ImageView image = entry.getKey();
+            if (item == null || image.getWidth() == 0 || image.getParent() == null
+                    || (image.getParent().getParent() == showsLandscapeRail) != rail) continue;
+            image.getDrawingRect(thumbnailBounds);
+            viewport.offsetDescendantRectToMyCoords(image, thumbnailBounds);
+            // Keep one adjacent thumbnail ready in either direction.
+            int buffer = rail ? image.getWidth() : image.getHeight();
+            if ((rail ? thumbnailBounds.right : thumbnailBounds.bottom) <= start - buffer
+                    || (rail ? thumbnailBounds.left : thumbnailBounds.top) >= end + buffer) continue;
+            entry.setValue(null); // A failure must not restart on every scroll event.
+            if (!item.imageUrl.isEmpty()) loadImage(image, item.imageUrl, item.url);
+            else image.setImageDrawable(showsThumbnailFallback());
+        }
+    }
+
+    private android.graphics.drawable.Drawable showsThumbnailFallback() {
+        android.graphics.drawable.LayerDrawable fallback = new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[]{
+                        new ColorDrawable(AppearanceTheme.raised(this)), getDrawable(R.drawable.ic_player_play)}) {
+            // The full-bleed layer fills the tile. Never center-crop the play glyph itself.
+            @Override public int getIntrinsicWidth() { return -1; }
+            @Override public int getIntrinsicHeight() { return -1; }
+        };
+        fallback.setLayerSize(1, dp(28), dp(28));
+        fallback.setLayerGravity(1, Gravity.CENTER);
+        return fallback;
+    }
+
     private void clearRelatedImageTargets() {
+        if (!showsThumbnails.isEmpty()) {
+            com.bumptech.glide.RequestManager manager = Glide.with(getApplicationContext());
+            for (ImageView image : showsThumbnails.keySet()) manager.clear(image);
+        }
+        showsThumbnails.clear();
         for (ImageView image : relatedImages.values()) {
             if (image == null) continue;
             try {
@@ -2234,7 +2366,8 @@ public class VideoDetailActivity extends Activity {
                             ? new com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions().dontTransition()
                             : ThumbnailFades.thumbnail())
                     .placeholder(new ColorDrawable(Color.rgb(18, 18, 21)))
-                    .error(new ColorDrawable(Color.rgb(18, 18, 21)))
+                    .error(showsOrigin && view != startupPoster ? showsThumbnailFallback()
+                            : new ColorDrawable(Color.rgb(18, 18, 21)))
                     .into(view);
         } catch (Exception ignored) {
         }
@@ -2312,6 +2445,16 @@ public class VideoDetailActivity extends Activity {
         if (!showsOrigin || item == null || resolved == null || resolved.mediaUrl == null ||
                 resolved.mediaUrl.isEmpty()) return;
         cancelShowsCountdown();
+        // A related selection may finish before the initial deferred source. The old
+        // callback must never replace this episode or expose its retry button.
+        deferredShowsResolveGeneration++;
+        deferredShowsResolve = false;
+        getIntent().putExtra(EXTRA_DEFERRED_SHOWS_RESOLVE, false);
+        if (showsRetry != null) showsRetry.setVisibility(View.GONE);
+        if (startupPoster != null) {
+            startupPoster.setOnClickListener(null);
+            startupPoster.setClickable(false);
+        }
         if (!showsCompleted) savePlaybackState(false);
         mediaUrl = resolved.mediaUrl;
         pageUrl = item.url;
@@ -2789,6 +2932,11 @@ public class VideoDetailActivity extends Activity {
         if (target.equals(pendingVideoLikeUrl)) return;
         if (!force && target.equals(videoLikePageUrl)) return;
 
+        if (showsOrigin && !target.equals(videoLikePageUrl)) {
+            videoLiked = false;
+            videoLikeCount = 0;
+            updateVideoLikeButton();
+        }
         videoLikePageUrl = target;
         int generation = ++videoLikeRequestGeneration;
         videoLikeLoader.load(this, target, (state, error) ->
@@ -2816,8 +2964,9 @@ public class VideoDetailActivity extends Activity {
                     videoLiked ? AppearanceTheme.accent(this) : Color.WHITE
             ));
             boolean showCount = videoLikeCount > 0;
-            videoLikeButton.setText(showCount ? String.valueOf(videoLikeCount) : " ");
-            videoLikeButton.setTextColor(showCount
+            videoLikeButton.setText(showCount ? String.valueOf(videoLikeCount)
+                    : showsOrigin ? getString(videoLiked ? R.string.shows_liked : R.string.shows_like) : " ");
+            videoLikeButton.setTextColor(showCount || showsOrigin
                     ? (videoLiked ? AppearanceTheme.accent(this) : Color.rgb(238, 238, 242))
                     : Color.TRANSPARENT);
             videoLikeButton.setEnabled(!pageUrl.equals(pendingVideoLikeUrl));
@@ -2860,7 +3009,11 @@ public class VideoDetailActivity extends Activity {
         if (!force && target.equals(commentCountPageUrl)) return;
 
         commentCountPageUrl = target;
-        commentButton.setText("");
+        if (showsOrigin) {
+            commentButton.setText(R.string.shows_comments);
+            commentButton.setTextColor(AppearanceTheme.secondaryText(this));
+            commentButton.setContentDescription("Open comments");
+        } else commentButton.setText("");
         commentButton.setEnabled(true);
         int generation = ++commentCountRequestGeneration;
         ZeroChillSocialRepository.loadCommentCount(this, target, (count, error) ->
@@ -2901,8 +3054,10 @@ public class VideoDetailActivity extends Activity {
         watchLaterButton.setCompoundDrawableTintList(ColorStateList.valueOf(
                 saved ? AppearanceTheme.accent(this) : Color.WHITE
         ));
-        watchLaterButton.setText(" ");
-        watchLaterButton.setTextColor(Color.TRANSPARENT);
+        watchLaterButton.setText(showsOrigin ? getString(saved ? R.string.shows_saved : R.string.shows_save) : " ");
+        watchLaterButton.setTextColor(showsOrigin
+                ? (saved ? AppearanceTheme.accent(this) : AppearanceTheme.secondaryText(this))
+                : Color.TRANSPARENT);
         watchLaterButton.setContentDescription(
                 showsOrigin ? (saved ? "Saved to Watch Later, save options" : "Save options")
                         : (saved ? "Remove from Watch Later" : "Save to Watch Later")
@@ -3299,7 +3454,7 @@ public class VideoDetailActivity extends Activity {
         if (forward != null) forward.setVisibility(landscape ? View.VISIBLE : View.GONE);
 
         if (playerTitleView != null) {
-            playerTitleView.setVisibility(landscape ? View.VISIBLE : View.GONE);
+            playerTitleView.setVisibility(landscape ? View.VISIBLE : showsOrigin ? View.INVISIBLE : View.GONE);
         }
 
         View centerControls = playerView.findViewById(androidx.media3.ui.R.id.exo_center_controls);
@@ -3526,6 +3681,7 @@ public class VideoDetailActivity extends Activity {
             showsSavedOnExit = true;
             showsExitSavePending = true;
             deferredShowsResolveGeneration++;
+            if (showsRetry != null) showsRetry.setVisibility(View.GONE);
             relatedPlayGeneration++;
             playbackRecovery.cancel();
             if (player != null) player.pause();
