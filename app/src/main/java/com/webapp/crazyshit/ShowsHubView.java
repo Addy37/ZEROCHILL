@@ -524,6 +524,7 @@ final class ShowsHubView extends FrameLayout {
 
     void setCrazyShit(List<NativeContentItem> items) {
         crazyItems = safe(items);
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.SHOWS, ZeroChillDiagnostics.Event.SHELF_RESULTS, SmartCacheDiagnostics.Provider.CRAZYSHIT, crazyItems.size());
         crazyShelf.adapter.replace(crazyItems);
         crazyShelf.container.setVisibility(crazyItems.isEmpty() ? View.GONE : View.VISIBLE);
         rebuildHeroCandidates();
@@ -531,6 +532,7 @@ final class ShowsHubView extends FrameLayout {
 
     void setEfukt(List<NativeContentItem> items) {
         efuktItems = safe(items);
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.SHOWS, ZeroChillDiagnostics.Event.SHELF_RESULTS, SmartCacheDiagnostics.Provider.EFUKT, efuktItems.size());
         efuktShelf.adapter.replace(efuktItems);
         efuktShelf.container.setVisibility(efuktItems.isEmpty() ? View.GONE : View.VISIBLE);
         rebuildHeroCandidates();
@@ -545,6 +547,7 @@ final class ShowsHubView extends FrameLayout {
 
     void setKaoticCategories(List<NativeContentItem> items) {
         kaoticCategoryItems = safe(items);
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.SHOWS, ZeroChillDiagnostics.Event.SHELF_RESULTS, SmartCacheDiagnostics.Provider.KAOTIC, kaoticCategoryItems.size());
         kaoticCategoryShelf.adapter.replace(kaoticCategoryItems);
         kaoticCategoryShelf.container.setVisibility(
                 kaoticCategoryItems.isEmpty() ? View.GONE : View.VISIBLE
@@ -554,6 +557,7 @@ final class ShowsHubView extends FrameLayout {
 
     void setBaddieHubCategories(List<NativeContentItem> items) {
         baddieHubCategoryItems = safe(items);
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.SHOWS, ZeroChillDiagnostics.Event.SHELF_RESULTS, SmartCacheDiagnostics.Provider.BADDIEHUB, baddieHubCategoryItems.size());
         baddieHubCategoryShelf.adapter.replace(baddieHubCategoryItems);
         baddieHubCategoryShelf.container.setVisibility(
                 baddieHubCategoryItems.isEmpty() ? View.GONE : View.VISIBLE
@@ -570,6 +574,7 @@ final class ShowsHubView extends FrameLayout {
                 }
             }
         }
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.SHOWS, ZeroChillDiagnostics.Event.SHELF_RESULTS, SmartCacheDiagnostics.Provider.XMEGADRIVE, xMegaDriveCategoryItems.size());
         xMegaDriveCategoryShelf.adapter.replace(xMegaDriveCategoryItems);
         xMegaDriveCategoryShelf.container.setVisibility(
                 xMegaDriveCategoryItems.isEmpty() ? View.GONE : View.VISIBLE
