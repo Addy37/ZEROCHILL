@@ -24,6 +24,19 @@ public class SeriesArtworkTest {
         assertEquals("A series description.", item.description);
     }
 
+    @Test public void adjacentInlineCountersKeepTheirTextBoundaries() {
+        Document doc = Jsoup.parse("<div><span><b>1,234</b><i>Episodes</i></span>"
+                + "<span><b>21.8M</b><i>Views</i></span></div>");
+        SeriesArtwork metadata = SeriesArtwork.fromCard(doc.selectFirst("div"));
+        assertEquals("1,234", metadata.episodes);
+        assertEquals("21.8M", metadata.views);
+
+        Document single = Jsoup.parse("<div><span>1 Episode</span><span>987 Views</span></div>");
+        SeriesArtwork singleMetadata = SeriesArtwork.fromCard(single.selectFirst("div"));
+        assertEquals("1", singleMetadata.episodes);
+        assertEquals("987", singleMetadata.views);
+    }
+
     @Test public void missingLogoFallsBackWithoutTreatingNavigationArtworkAsSeriesTitle() {
         Document doc = Jsoup.parse("<a href='/series/example_30/'>"
                 + "<img class='site-logo' src='/assets/logo.png'><h3>Example</h3>"
