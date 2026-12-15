@@ -178,7 +178,7 @@ final class FapzoneCreatorRepository {
     }
 
     void loadHaven(Context context, PopularSource source, ProgressListener publish) throws IOException {
-        SharedPreferences prefs = context.getSharedPreferences("onlyfap_haven_popular_v1", Context.MODE_PRIVATE);
+        SharedPreferences prefs = context.getSharedPreferences(DiscoveryMetadataRecovery.namespace(context, "onlyfap_haven_popular_v1"), Context.MODE_PRIVATE);
         List<NativeContentItem> cached = new ArrayList<>();
         try {
             JSONArray data = new JSONArray(prefs.getString("items", "[]"));
@@ -744,7 +744,7 @@ final class FapzoneCreatorRepository {
         ArrayList<NativeContentItem> result = new ArrayList<>();
         int limit = mode == MODE_TOP_50 || mode == MODE_HOT ? DISCOVER_CANDIDATES : LIVE_ITEMS;
         try {
-            SharedPreferences prefs = context.getSharedPreferences(cacheName(mode), Context.MODE_PRIVATE);
+            SharedPreferences prefs = context.getSharedPreferences(DiscoveryMetadataRecovery.namespace(context, cacheName(mode)), Context.MODE_PRIVATE);
             long updated = prefs.getLong("updated", 0L);
             if (!allowStale && (updated <= 0L ||
                     System.currentTimeMillis() - updated > CACHE_AGE_MS)) return result;
@@ -773,7 +773,7 @@ final class FapzoneCreatorRepository {
     private void writeCache(Context context, int mode, List<NativeContentItem> items) {
         try {
             JSONArray values = ContentItemCodec.encodeList(items, DISCOVER_CANDIDATES);
-            context.getSharedPreferences(cacheName(mode), Context.MODE_PRIVATE)
+            context.getSharedPreferences(DiscoveryMetadataRecovery.namespace(context, cacheName(mode)), Context.MODE_PRIVATE)
                     .edit()
                     .putLong("updated", System.currentTimeMillis())
                     .putString("items", values.toString())
