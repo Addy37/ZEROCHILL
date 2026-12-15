@@ -104,6 +104,7 @@ final class ShowsHubView extends FrameLayout {
     private final ImageView heroPrevious;
     private final TextView heroSource;
     private final TextView heroTitle;
+    private final ImageView heroTitleLogo;
     private final TextView heroHint;
     private final TextView heroAction;
     private final LinearLayout heroDots;
@@ -313,6 +314,11 @@ final class ShowsHubView extends FrameLayout {
         LinearLayout.LayoutParams heroTitleParams = new LinearLayout.LayoutParams(-1, -2);
         heroTitleParams.topMargin = dp(4);
         heroCopy.addView(heroTitle, heroTitleParams);
+        heroTitleLogo = new ImageView(context);
+        heroTitleLogo.setScaleType(ImageView.ScaleType.FIT_START);
+        heroTitleLogo.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        heroTitleLogo.setVisibility(View.GONE);
+        heroCopy.addView(heroTitleLogo, new LinearLayout.LayoutParams(-1, dp(52)));
 
         heroHint = text(
                 "CrazyShit, EFukt and Kaotic together in one media hub.",
@@ -411,7 +417,7 @@ final class ShowsHubView extends FrameLayout {
                 false
         );
         thisWeekShelf.rail.setId(R.id.shows_weekly_rail);
-        crazyShelf = addShelf("CrazyShit Shows", "Series and recurring collections", false);
+        crazyShelf = addShelf("CrazyShit Shows", "Series and recurring collections", true);
         efuktShelf = addShelf("EFukt Series", "Browse EFukt by series", false);
         categoryShelf = addShelf("CrazyShit Categories", "Jump into a type of content", false);
         kaoticCategoryShelf = addShelf("Kaotic Categories", "Browse Kaotic by category", false);
@@ -497,6 +503,7 @@ final class ShowsHubView extends FrameLayout {
         loadingLabel.setVisibility(View.VISIBLE);
         heroSource.setText("FEATURED");
         heroTitle.setText("Featured Shows");
+            SeriesArtwork.bindLogo(heroTitleLogo, heroTitle, "", "");
         heroHint.setText("CrazyShit, EFukt and Kaotic together in one media hub.");
         heroAction.setVisibility(View.GONE);
         EmbeddedBrowseArtwork.cancel(heroBackdrop);
@@ -725,6 +732,7 @@ final class ShowsHubView extends FrameLayout {
             heroDots.setVisibility(View.GONE);
             heroSource.setText("FEATURED");
             heroTitle.setText("Featured Shows");
+            SeriesArtwork.bindLogo(heroTitleLogo, heroTitle, "", "");
             heroAction.setVisibility(View.GONE);
             heroImage.setTag(R.id.shows_watch_source_page, null);
             Glide.with(heroImage).clear(heroImage);
@@ -764,6 +772,8 @@ final class ShowsHubView extends FrameLayout {
         heroSource.setText("FEATURED");
         heroSource.setTextColor(themeAccent());
         heroTitle.setText(next.title);
+        SeriesArtwork.bindLogo(heroTitleLogo, heroTitle,
+                next.seriesArtwork == null ? "" : next.seriesArtwork.logo, next.url);
         heroCard.setContentDescription(next.title);
         heroAction.setContentDescription("Open " + next.title);
         heroAction.setVisibility(View.VISIBLE);
@@ -1354,13 +1364,25 @@ final class ShowsHubView extends FrameLayout {
         if (hero && view == heroImage) request.fitCenter();
         else if (trimLetterbox) request.transform(continueWatchingFill());
         else request.centerCrop();
-        request.placeholder(artworkPlaceholder()).error(artworkPlaceholder()).into(view);
+        request.placeholder(artworkPlaceholder()).error(artworkPlaceholder());
+        if (SeriesArtwork.applies(item.url) && !item.imageUrl.trim().isEmpty()) {
+            byte[] embedded = EmbeddedBrowseArtwork.get(item.url);
+            if (embedded != null) {
+                RequestBuilder<Drawable> fallback = Glide.with(view).load(embedded)
+                        .diskCacheStrategy(DiskCacheStrategy.NONE).disallowHardwareConfig().dontAnimate();
+                if (hero && view == heroImage) fallback.fitCenter();
+                else if (trimLetterbox) fallback.transform(continueWatchingFill());
+                else fallback.centerCrop();
+                request.error(fallback.error(artworkPlaceholder()));
+            }
+        }
+        request.into(view);
     }
 
     // Warm and bound requests must agree on the model, headers, transform and decode options.
     private RequestBuilder<Drawable> artworkRequest(RequestManager manager, NativeContentItem item, boolean hero) {
         byte[] embedded = EmbeddedBrowseArtwork.get(item.url);
-        if (embedded != null) {
+        if (embedded != null && !(SeriesArtwork.applies(item.url) && !item.imageUrl.trim().isEmpty())) {
             return manager.load(embedded).diskCacheStrategy(DiskCacheStrategy.NONE)
                     .skipMemoryCache(false).disallowHardwareConfig().dontAnimate();
         }
