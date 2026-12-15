@@ -35,11 +35,28 @@ final class CreatorCatalog {
     }
 
     static List<NativeContentItem> all(Context context) {
-        return all(context, CreatorFavoriteStore.names(context));
+        return all(context, CreatorFavoriteStore.names(context), true);
+    }
+
+    static List<NativeContentItem> discovery(Context context) {
+        return all(context, CreatorFavoriteStore.names(context), false);
     }
 
     private static List<NativeContentItem> all(Context context, Set<String> favorites) {
+        return all(context, favorites, true);
+    }
+
+    private static List<NativeContentItem> all(Context context, Set<String> favorites, boolean retainArchive) {
         LinkedHashMap<String, NativeContentItem> result = read(context);
+        if (retainArchive && DiscoveryMetadataRecovery.active(context)) {
+            // Existing saved items can still resolve their original metadata. The archive
+            // is never fed back into discovery, search or the fresh learned catalog.
+            LinkedHashMap<String, NativeContentItem> archive = new LinkedHashMap<>();
+            for (String shelf : SHELVES) readInto(context, shelf, archive);
+            readInto(context, PREFS, archive);
+            for (Map.Entry<String, NativeContentItem> entry : archive.entrySet())
+                result.putIfAbsent(entry.getKey(), entry.getValue());
+        }
         // Older versions saved favorite names only. Keep every one usable after upgrading.
         Set<String> known = new java.util.HashSet<>();
         for (NativeContentItem item : result.values()) known.add(CreatorFavoriteStore.key(item));
@@ -76,7 +93,7 @@ final class CreatorCatalog {
                         OnlyFapCreatorResults.rank(member, query) != Integer.MAX_VALUE))
                     result.add(item);
             }
-        } else for (NativeContentItem item : all(context)) {
+        } else for (NativeContentItem item : discovery(context)) {
             if (!WikiFeetRepository.isRetiredItem(item) && !PawchiveRepository.isProfile(item.url)
                     && OnlyFapCreatorResults.rank(item, query) != Integer.MAX_VALUE) result.add(item);
         }
@@ -273,7 +290,7 @@ final class CreatorCatalog {
             if (!favorites.contains(CreatorFavoriteStore.key(iterator.next().getValue()))) iterator.remove();
         }
         try {
-            context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            context.getApplicationContext().getSharedPreferences(activePrefs(context), Context.MODE_PRIVATE).edit()
                     .putString("items", ContentItemCodec.encodeList(new ArrayList<>(records.values()), 5000).toString())
                     .apply();
         } catch (Exception ignored) { }
@@ -281,9 +298,19 @@ final class CreatorCatalog {
 
     private static LinkedHashMap<String, NativeContentItem> read(Context context) {
         LinkedHashMap<String, NativeContentItem> out = new LinkedHashMap<>();
-        for (String shelf : SHELVES) readInto(context, shelf, out);
-        readInto(context, PREFS, out);
+        if (DiscoveryMetadataRecovery.active(context)) {
+            for (int mode : new int[]{FapzoneCreatorRepository.MODE_TOP_50,
+                    FapzoneCreatorRepository.MODE_NEW, FapzoneCreatorRepository.MODE_HOT,
+                    FapzoneCreatorRepository.MODE_POPULAR})
+                readInto(context, DiscoveryMetadataRecovery.namespace(context,
+                        FapzoneCreatorRepository.cacheName(mode)), out);
+        } else for (String shelf : SHELVES) readInto(context, shelf, out);
+        readInto(context, activePrefs(context), out);
         return out;
+    }
+
+    static String activePrefs(Context context) {
+        return DiscoveryMetadataRecovery.namespace(context, PREFS);
     }
 
     private static void readInto(Context context, String prefs, Map<String, NativeContentItem> out) {
