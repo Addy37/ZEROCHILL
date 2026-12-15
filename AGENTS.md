@@ -27,6 +27,7 @@ Use existing scripts and targeted tests, filter long logs without concealing fai
 - Keep service-role, signing and private admin credentials out of the app and repository. Verify backend project/environment before changes; preserve auth, authorization, storage and traffic controls. No incidental backend deployment.
 - Smart Cache: preserve opt-in, durable progress, pause/cancel, connection, battery, charging, thermal/storage protections and rate limits; foreground playback wins.
 - No unnecessary dependencies, broad refactors, or unrelated cleanup.
+- Every new feature and bug fix must consider decision-level diagnostics, not only exceptions. Reuse ZeroChillDiagnostics: record bounded typed counts, timings, state transitions and failure classes at meaningful boundaries. Keep high-frequency detail opt-in, omit credentials, raw content identifiers and search text, and test privacy, coverage and resource limits. Do not add a separate logging system without a demonstrated need.
 
 ## Implement and validate
 
