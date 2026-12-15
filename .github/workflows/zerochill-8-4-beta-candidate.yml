@@ -1,9 +1,9 @@
-name: ZEROCHILL 8.4.0 Beta 14 Series Artwork candidate
+name: ZEROCHILL 8.4.0 Beta 15 Shows Title Pilot
 
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, labeled]
 
 permissions:
   contents: read
@@ -19,22 +19,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [Debug, Release]
+        variant: ${{ contains(github.event.pull_request.labels.*.name, 'full-validation') && fromJSON('["Debug","Release"]') || fromJSON('["Release"]') }}
     if: >-
       github.repository == 'Addy37/ZEROCHILL' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.head_ref == 'feature/zerochill-series-artwork'
+      github.head_ref == 'feature/zerochill-shows-title-pilot' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'full-validation')
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
-      APP_VERSION_NAME: '8.4.0-beta.14'
-      APP_VERSION_CODE: '8039015'
+      APP_VERSION_NAME: '8.4.0-beta.15'
+      APP_VERSION_CODE: '8039016'
       PREVIOUS_VERSION: '8.0.0'
       PREVIOUS_CODE: '8000000'
-      BETA_12_CODE: '8039013'
-      BETA_12_SHA: 'a365d57031b549a5612971628377ad0ccfca0a4b'
-      BETA_12_ARTIFACT: '16878881346'
-      BETA_12_ARCHIVE_SHA256: 'def4035718681c778b9b358ee39e731a768957a75a97f33d38d7f8c77a5ab686'
+      BETA_14_CODE: '8039015'
+      BETA_14_SHA: 'fed460177c1f49aee6d8a3dd1c59d7a886437e3c'
+      BETA_14_ARTIFACT: '16893281256'
+      BETA_14_ARCHIVE_SHA256: 'b20c7e5e7f274462a63e37a6bef3b12b3c00b93b6379d4636781481c8cbb252d'
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
       ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref }}
       ZEROCHILL_V7_TRAFFIC: 'true'
@@ -53,9 +54,9 @@ jobs:
           persist-credentials: false
       - name: Verify source includes current main
         run: bash tools/verify-android-build-lineage.sh "$RUNNER_TEMP/BUILD_LINEAGE.txt"
-      - name: Verify the Beta 12 baseline is included
+      - name: Verify the Beta 14 baseline is included
         run: |
-          git merge-base --is-ancestor "$BETA_12_SHA" "$ZEROCHILL_SOURCE_SHA"
+          git merge-base --is-ancestor "$BETA_14_SHA" "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 3da3263c07362a742b411a3334092733f2f9eeed "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 5537a33fcd55f16011cca2fc296a467de7525402 "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 4ebd78d2b9cf0845cc9d97e8e13aa16ff7688733 "$ZEROCHILL_SOURCE_SHA"
@@ -75,15 +76,24 @@ jobs:
         with:
           gradle-version: '8.11.1'
           cache-provider: basic
+      - name: Cache the required Robolectric runtimes
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: robolectric-4.16-i7-${{ contains(github.event.pull_request.labels.*.name, 'full-validation') && 'full' || 'api35' }}-v1
       - name: Preload Robolectric's existing Android runtimes
         run: |
           set -euo pipefail
           # Robolectric 4.16 downloads these on demand. Fetch them atomically with
           # retries so a transient Maven failure does not interrupt a test worker.
-          for revision in 8.0.0_r4-robolectric-r1-i7 8.1.0-robolectric-4611349-i7 \
-              9-robolectric-4913185-2-i7 10-robolectric-5803371-i7 11-robolectric-6757853-i7 \
-              12-robolectric-7732740-i7 12.1-robolectric-8229987-i7 13-robolectric-9030017-i7 \
-              14-robolectric-10818077-i7 15-robolectric-13954326-i7 16-robolectric-13921718-i7; do
+          revisions=(15-robolectric-13954326-i7)
+          if [ "${{ contains(github.event.pull_request.labels.*.name, 'full-validation') }}" = true ]; then
+            revisions=(8.0.0_r4-robolectric-r1-i7 8.1.0-robolectric-4611349-i7
+              9-robolectric-4913185-2-i7 10-robolectric-5803371-i7 11-robolectric-6757853-i7
+              12-robolectric-7732740-i7 12.1-robolectric-8229987-i7 13-robolectric-9030017-i7
+              14-robolectric-10818077-i7 15-robolectric-13954326-i7 16-robolectric-13921718-i7)
+          fi
+          for revision in "${revisions[@]}"; do
             coordinate="org/robolectric/android-all-instrumented/$revision"
             jar="android-all-instrumented-$revision.jar"
             dir="$HOME/.m2/repository/$coordinate"
@@ -123,12 +133,21 @@ jobs:
               }.items():
                   output.write(key + '=' + value + '\n')
           PY
-      - name: Run focused series artwork parser tests
+      - name: Run focused Shows regression tests and assemble
         run: >-
           gradle --no-daemon --console=plain --max-workers=3
           -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64
-          :app:test${{ matrix.variant }}UnitTest --tests 'com.webapp.crazyshit.SeriesArtworkTest'
-      - name: Run unit tests and assemble
+          :app:test${{ matrix.variant }}UnitTest
+          --tests 'com.webapp.crazyshit.SeriesArtworkTest'
+          --tests 'com.webapp.crazyshit.ShowsTitleArtTest'
+          --tests 'com.webapp.crazyshit.ShowsHeroDesignTest'
+          --tests 'com.webapp.crazyshit.PhoneContentGridLayoutTest'
+          --tests 'com.webapp.crazyshit.PrimaryTabWarmupTest'
+          --tests 'com.webapp.crazyshit.ShowsDetailOledTest'
+          --tests 'com.webapp.crazyshit.ShowsEpisodeListTest'
+          :app:assemble${{ matrix.variant }}
+      - name: Run complete unit test suites for full validation
+        if: contains(github.event.pull_request.labels.*.name, 'full-validation')
         run: >-
           gradle --no-daemon --console=plain --max-workers=3
           -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64
@@ -151,39 +170,39 @@ jobs:
             --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
             --source-sha "$ZEROCHILL_SOURCE_SHA" --source-branch "$ZEROCHILL_SOURCE_BRANCH" \
             --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" \
-            --previous-version "$PREVIOUS_VERSION" --previous-code "$PREVIOUS_CODE" --approved-code "$BETA_12_CODE" --output candidate/VALIDATION.json
+            --previous-version "$PREVIOUS_VERSION" --previous-code "$PREVIOUS_CODE" --approved-code "$BETA_14_CODE" --output candidate/VALIDATION.json
           cp "$RUNNER_TEMP/BUILD_LINEAGE.txt" candidate/
           (cd candidate && sha256sum *.apk | tee SHA256SUMS.txt)
           printf 'CANDIDATE_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$apk" >> "$GITHUB_ENV"
       - name: Remove runner-only signing key
         if: always() && matrix.variant == 'Release'
         run: rm -f "$RUNNER_TEMP/zerochill-8-4-beta.jks"
-      - name: Verify the exact distributed Beta 12 APK
-        if: matrix.variant == 'Release'
+      - name: Verify the exact distributed Beta 14 APK
+        if: matrix.variant == 'Release' && contains(github.event.pull_request.labels.*.name, 'full-validation')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          archive="$RUNNER_TEMP/beta12.zip"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BETA_12_ARTIFACT/zip" > "$archive"
-          printf '%s  %s\n' "$BETA_12_ARCHIVE_SHA256" "$archive" | sha256sum -c -
-          baseline="$RUNNER_TEMP/beta12"
+          archive="$RUNNER_TEMP/beta14.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BETA_14_ARTIFACT/zip" > "$archive"
+          printf '%s  %s\n' "$BETA_14_ARCHIVE_SHA256" "$archive" | sha256sum -c -
+          baseline="$RUNNER_TEMP/beta14"
           unzip -q "$archive" -d "$baseline"
-          grep -Fx "BUILD_SHA=$BETA_12_SHA" "$baseline/BUILD_LINEAGE.txt"
+          grep -Fx "BUILD_SHA=$BETA_14_SHA" "$baseline/BUILD_LINEAGE.txt"
           (cd "$baseline" && sha256sum -c SHA256SUMS.txt)
           mapfile -t apks < <(find "$baseline" -maxdepth 1 -type f -name '*.apk')
           test "${#apks[@]}" -eq 1
 
-          printf 'BETA_12_APK=%s\n' "${apks[0]}" >> "$GITHUB_ENV"
+          printf 'BETA_14_APK=%s\n' "${apks[0]}" >> "$GITHUB_ENV"
       - name: Enable Android emulator acceleration
-        if: matrix.variant == 'Release'
+        if: matrix.variant == 'Release' && contains(github.event.pull_request.labels.*.name, 'full-validation')
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
             sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Provision and check the emulator system image
-        if: matrix.variant == 'Release'
+        if: matrix.variant == 'Release' && contains(github.event.pull_request.labels.*.name, 'full-validation')
         run: |
           set -euo pipefail
           image="system-images;android-35;google_apis;x86_64"
@@ -195,8 +214,8 @@ jobs:
             if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 5))"; fi
           done
           exit 1
-      - name: Verify upgrades from stable and Beta 12
-        if: matrix.variant == 'Release'
+      - name: Verify upgrades from stable and Beta 14
+        if: matrix.variant == 'Release' && contains(github.event.pull_request.labels.*.name, 'full-validation')
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -208,12 +227,20 @@ jobs:
           script: |
             python3 tools/verify_release_upgrade.py --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$PREVIOUS_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/stable
             adb uninstall com.addy37.crazyshitunofficial
-            python3 tools/verify_release_upgrade.py --previous "$BETA_12_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$BETA_12_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/beta12
+            python3 tools/verify_release_upgrade.py --previous "$BETA_14_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$BETA_14_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/beta14
+      - name: Record validation level
+        if: matrix.variant == 'Release'
+        run: |
+          if [ "${{ contains(github.event.pull_request.labels.*.name, 'full-validation') }}" = true ]; then
+            echo "FULL: complete Debug/Release validation and stable/Beta 14 emulator upgrade tests required by workflow" > candidate/VALIDATION_LEVEL.txt
+          else
+            echo "FAST BETA: focused Shows tests, package/signer/version verification. Full suites and emulator upgrade tests deferred; NOT approved for stable publication." > candidate/VALIDATION_LEVEL.txt
+          fi
       - name: Upload verified signed APK
         if: matrix.variant == 'Release'
         uses: actions/upload-artifact@v4
         with:
-          name: ZeroChill-${{ env.APP_VERSION_NAME }}-signed-${{ env.ZEROCHILL_SOURCE_SHA }}
+          name: ZeroChill-${{ env.APP_VERSION_NAME }}-${{ contains(github.event.pull_request.labels.*.name, 'full-validation') && 'full' || 'fast' }}-signed-${{ env.ZEROCHILL_SOURCE_SHA }}
           path: candidate/
           if-no-files-found: error
           retention-days: 14
