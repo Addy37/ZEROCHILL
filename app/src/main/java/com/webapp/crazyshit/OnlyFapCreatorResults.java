@@ -64,7 +64,7 @@ final class OnlyFapCreatorResults {
                 boolean isolatedPawchive = PawchiveRepository.isProfile(item.url)
                         || PawchiveRepository.isProfile(result.get(i).url);
                 boolean mirroredAccount = compatibleSources(existingProfiles, itemProfiles)
-                        && sameUpstreamAccount(result.get(i), item, likelySameName(result.get(i).title, item.title));
+                        && sameUpstreamAccount(result.get(i), item, sameName);
                 if (overlaps(existingProfiles, itemProfiles) || mirroredAccount
                         || (!isolatedPawchive && (reviewed || placeholder))) {
                     match = i;
@@ -82,7 +82,7 @@ final class OnlyFapCreatorResults {
                 profiles.set(match, profileKeys(combined));
                 // A newly arrived record can bridge two previously separate rows.
                 // Collapse only explicitly overlapping profile sets, never a name
-                // resemblance alone. Keep the first row's position and launch route.
+                // resemblance alone. Keep the first row's position and existing route preference.
                 for (int i = match + 1; i < result.size();) {
                     if (!overlaps(profiles.get(match), profiles.get(i))) {
                         i++;
@@ -134,7 +134,8 @@ final class OnlyFapCreatorResults {
         a.add(first.url); b.add(second.url);
         for (String left : a) for (String right : b) {
             if (ReviewedCreatorProfiles.linked(left, right)
-                    || sameName && mirroredProfiles(left, right)) return true;
+                    || mirroredProfiles(left, right)
+                        && (sameName || likelySameName(first.title, second.title))) return true;
         }
         return false;
     }
