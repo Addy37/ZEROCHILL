@@ -60,6 +60,12 @@ public class ShowsEpisodeListTest {
                 watched("second", 5_000, 20, false)));
         assertSame(second, choice.item);
         assertEquals(5_000, choice.positionMs);
+        // Same timestamp picks the first episode in source order, even with older duplicate history.
+        choice = ShowsEpisodePlayback.select(Arrays.asList(first, second), Arrays.asList(
+                watched("second", 20_000, 30, false), watched("first", 14_000, 30, false),
+                watched("first", 5_000, 10, false)));
+        assertSame(first, choice.item);
+        assertEquals(14_000, choice.positionMs);
         choice = ShowsEpisodePlayback.select(Arrays.asList(first, second), Arrays.asList(
                 watched("first", 95_000, 100, false), watched("second", 4_999, 200, false),
                 watched("second", 30_000, 300, true)));
@@ -470,6 +476,29 @@ public class ShowsEpisodeListTest {
         }
     }
 
+    @Test public void repairedDirectCoverDoesNotRequestAnotherResolutionOnRebind() {
+        NativeFeedAdapter adapter = new NativeFeedAdapter(context, new NativeFeedAdapter.Listener() {
+            public void onOpen(NativeContentItem item) { }
+            public void onLongPress(NativeContentItem item, View anchor) { }
+            public void onComments(NativeContentItem item) { }
+        });
+        try {
+            adapter.setEpisodePresentation(true);
+            NativeContentItem item = new NativeContentItem(NativeContentItem.KIND_MEDIA,
+                    "Repaired episode", "https://example.test/video", "https://example.test/broken.jpg", "", "", "");
+            adapter.replace(Collections.singletonList(item));
+            java.util.Set<String> failed = ReflectionHelpers.getField(adapter, "failedDirectThumbnails");
+            failed.add(item.url);
+            adapter.setResolvedThumbnail(item.url, "file:///repaired.jpg");
+            ReflectionHelpers.callInstanceMethod(adapter, "requestThumbnail",
+                    ReflectionHelpers.ClassParameter.from(NativeContentItem.class, item));
+            java.util.Map<?, ?> jobs = ReflectionHelpers.getField(adapter, "thumbnailJobs");
+            assertTrue(jobs.isEmpty());
+        } finally {
+            adapter.close();
+        }
+    }
+
     @Test public void progressUsesExistingHistoryAndRecyclingClearsIt() {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         activity.setTheme(R.style.Theme_CrazyShit);
@@ -489,6 +518,8 @@ public class ShowsEpisodeListTest {
         TextView badge = ReflectionHelpers.getField(holder, "watchBadge");
         assertEquals(View.VISIBLE, track.getVisibility());
         assertEquals(0.25f, fill.getScaleX(), 0.001f);
+        assertEquals("Resume · 0:25 / 1:40", badge.getText().toString());
+        assertSame(holder.title.getParent(), badge.getParent());
         history.put(episode("one").url, watched("one", 100_000, 10, true));
         adapter.onBindViewHolder(holder, 0, Arrays.asList("thumbnail", "playback"));
         assertTrue(badge.getText().toString().contains("Watched"));

@@ -276,6 +276,7 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
         for (int i = last + 1; i < items.size() && i <= last + 2; i++) {
             NativeContentItem item = items.get(i);
             if (item.isSection() || item.imageUrl.trim().isEmpty()
+                    || (!seriesTitle.isEmpty() && SeriesArtwork.collectionAsset(item.imageUrl))
                     || failedDirectThumbnails.contains(item.url) || resolvedThumbnails.containsKey(item.url)) continue;
             String key = item.url + "\n" + item.imageUrl + "\n" + width + "x" + height;
             plan.add(new OnlyFapArtworkQueue.Artwork(key, () ->
@@ -333,6 +334,10 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
                 item.imageUrl != null && !item.imageUrl.trim().isEmpty() &&
                 !failedDirectThumbnails.contains(item.url)) return;
         String rejected = rejectedUrl == null ? "" : rejectedUrl;
+        // A failed direct cover stays in failedDirectThumbnails even after repair. Rebinding
+        // that row must not enqueue another lookup or cached callback for the same page.
+        if (episodePresentation && rejected.isEmpty()
+                && (resolvedThumbnails.containsKey(item.url) || thumbnailJobs.containsKey(item.url))) return;
         if (rejected.isEmpty() && failedDirectThumbnails.contains(item.url)) rejected = item.imageUrl;
         if (resolvedThumbnails.containsKey(item.url) && rejected.isEmpty()) return;
         RenderedThumbnailResolver resolver = thumbnailJobs.get(item.url);
@@ -369,7 +374,7 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
     }
 
     private Holder createEpisodeHolder(ViewGroup parent) {
-        MaterialCardView card = baseCard(parent, 14, 4, 10, -1);
+        MaterialCardView card = baseCard(parent, 14, 5, 14, -1);
         card.setCardBackgroundColor(AppearanceTheme.surface(parent.getContext()));
         card.setStrokeWidth(0);
         card.setCardElevation(0f);
@@ -383,7 +388,9 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
         int availableDp = parent.getWidth() > 0
                 ? Math.round(parent.getWidth() / parent.getResources().getDisplayMetrics().density)
                 : parent.getResources().getConfiguration().screenWidthDp;
-        int width = Math.min(176, Math.max(88, Math.round((availableDp - 48) * 0.46f)));
+        // At larger text sizes reserve room for the number and status beside the image.
+        float share = parent.getResources().getConfiguration().fontScale >= 1.25f ? .38f : .46f;
+        int width = Math.min(176, Math.max(88, Math.round((availableDp - 48) * share)));
         MediaViews media = addMedia(parent, row, Math.round(width * 9f / 16f), width);
         episodeWidthPx = media.frame.getLayoutParams().width;
         episodeHeightPx = media.frame.getLayoutParams().height;
@@ -402,14 +409,14 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
         copy.setPaddingRelative(dp(parent, 12), 0, 0, 0);
         row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1f));
         TextView number = new TextView(parent.getContext());
-        number.setTextSize(11);
-        number.setLetterSpacing(0.055f);
+        number.setTextSize(12);
+        number.setLetterSpacing(0.05f);
         number.setTypeface(null, android.graphics.Typeface.BOLD);
-        number.setSingleLine(true);
+        number.setMaxLines(2);
         number.setTextColor(AppearanceTheme.accent(parent.getContext()));
         copy.addView(number, new LinearLayout.LayoutParams(-1, -2));
         TextView title = new TextView(parent.getContext());
-        title.setTextSize(14.5f);
+        title.setTextSize(15f);
         title.setTextColor(AppearanceTheme.primaryText(parent.getContext()));
         title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         title.setMaxLines(3);
@@ -419,6 +426,15 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2);
         titleParams.topMargin = dp(parent, 5);
         copy.addView(title, titleParams);
+        // Never cover the thumbnail or maintenance badge with scaled watch-state text.
+        media.frame.removeView(media.watchBadge);
+        media.watchBadge.setGravity(Gravity.START);
+        media.watchBadge.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        media.watchBadge.setTextSize(12f);
+        media.watchBadge.setTextColor(AppearanceTheme.secondaryText(parent.getContext()));
+        media.watchBadge.setElevation(0f);
+        media.watchBadge.setPadding(0, dp(parent, 4), 0, 0);
+        copy.addView(media.watchBadge, new LinearLayout.LayoutParams(-1, -2));
         TextView unusedComments = new TextView(parent.getContext());
         TextView unusedDescription = new TextView(parent.getContext());
         return new Holder(card, media, new CopyViews(title, new TextView(parent.getContext()),
@@ -821,7 +837,7 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
                 holder.title.setText(visibleTitle);
                 holder.card.setContentDescription(null);
             }
-            holder.episodeNumber.setTextSize(repeated ? 15f : 11f);
+            holder.episodeNumber.setTextSize(repeated ? 15f : 12f);
             holder.title.setVisibility(repeated && item.views.isEmpty() ? View.GONE : View.VISIBLE);
             holder.title.setTextColor(repeated ? AppearanceTheme.secondaryText(context)
                     : AppearanceTheme.primaryText(context));
@@ -835,7 +851,7 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
         holder.description.setVisibility(showDescription ? View.VISIBLE : View.GONE);
         holder.description.setText(showDescription ? description : "");
         holder.play.setVisibility(meme || episodePresentation ? View.GONE : View.VISIBLE);
-        holder.image.setScaleType(meme ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
+        holder.image.setScaleType(fitArtwork(item) ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
         bindPlaybackState(holder, item);
 
         holder.comments.setVisibility(View.GONE);
@@ -909,11 +925,32 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
         holder.progressTrack.setVisibility(View.GONE);
         holder.progressFill.setScaleX(0f);
         holder.card.setStrokeWidth(0);
+        if (episodePresentation) androidx.core.view.ViewCompat.setStateDescription(holder.card, null);
         if (item == null || item.isMeme()) return;
 
         PlaybackHistoryStore.Item history = playbackByUrl.get(item.url);
         if (history == null) return;
 
+        if (episodePresentation) {
+            boolean resume = PlaybackHistoryStore.isShowsContinueCandidate(history);
+            String duration = history.durationMs > 0 ? formatTime(history.durationMs) : "";
+            if (resume) {
+                holder.watchBadge.setText("Resume · " + formatTime(history.positionMs)
+                        + (duration.isEmpty() ? "" : " / " + duration));
+            } else if (history.complete || history.positionMs >= MIN_FEED_PROGRESS_MS) {
+                holder.image.setAlpha(.75f);
+                holder.watchBadge.setText("Watched" + (duration.isEmpty() ? "" : " · " + duration));
+            } else return;
+            holder.watchBadge.setVisibility(View.VISIBLE);
+            if (holder.card.getContentDescription() != null) {
+                androidx.core.view.ViewCompat.setStateDescription(holder.card, holder.watchBadge.getText());
+            }
+            if (resume && history.durationMs > 0L) {
+                holder.progressFill.setScaleX(history.positionMs / (float) history.durationMs);
+                holder.progressTrack.setVisibility(View.VISIBLE);
+            }
+            return;
+        }
         if (history.complete) {
             holder.image.setAlpha(0.74f);
             holder.watchBadge.setText("✓ Watched");
@@ -960,13 +997,17 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
         return drawable;
     }
 
+    private boolean fitArtwork(NativeContentItem item) {
+        return item.isMeme() || (episodePresentation && item.aspectRatioHint > 0f && item.aspectRatioHint < 1f);
+    }
+
     private RequestBuilder<Drawable> thumbnailRequest(RequestManager manager, NativeContentItem item, String imageUrl) {
         Object source = imageUrl.startsWith("file://") ? imageUrl : withSiteHeaders(imageUrl, item.url);
         RequestBuilder<Drawable> request = manager.load(source)
                 .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC).dontAnimate();
         // The watch launch snapshot draws the same decoded resource on a software canvas.
         if (episodePresentation) request = request.disallowHardwareConfig();
-        return item.isMeme() ? request.fitCenter() : request.centerCrop();
+        return fitArtwork(item) ? request.fitCenter() : request.centerCrop();
     }
 
     private void loadThumbnail(Holder holder, NativeContentItem item) {

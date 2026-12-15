@@ -65,7 +65,14 @@ public class ShowsDetailOledTest {
             View toolbar = field(f.browser, "showsToolbar");
             assertEquals(0, topIn(f.root, hero));
             assertEquals(0, topIn(f.root, toolbar));
-            assertEquals(286, hero.getHeight());
+            int contentHeight = hero.getHeight();
+            assertTrue(contentHeight >= 252 && contentHeight <= 300);
+            ImageView artwork = field(hero, "artwork");
+            artwork.setImageBitmap(Bitmap.createBitmap(288, 1200, Bitmap.Config.ARGB_8888));
+            f.layout();
+            assertEquals(contentHeight, hero.getHeight());
+            assertTrue(((TextView) field(hero, "action")).getHeight() >= 48);
+            assertEquals("Share Sample collection", ((ViewGroup) toolbar).getChildAt(2).getContentDescription());
             assertEquals(64, toolbar.getHeight());
             assertEquals(Color.WHITE, findText(toolbar, "Shows").getCurrentTextColor());
             assertEquals(Color.WHITE, findText(toolbar, "‹").getCurrentTextColor());
@@ -152,6 +159,40 @@ public class ShowsDetailOledTest {
         }
     }
 
+    @Test public void partialFinalPageNamesActualRemainingEpisodes() {
+        try (Fixture f = new Fixture(null)) {
+            List<NativeContentItem> all = field(f.browser, "showEpisodes");
+            all.subList(13, all.size()).clear();
+            f.apply(false, -1);
+            TextView next = field(f.browser, "episodeNext");
+            assertEquals("Next 3 ›", next.getText().toString());
+            next.performClick();
+            TextView range = field(f.browser, "episodeRangeAction");
+            assertEquals("11–13", range.getText().toString());
+            assertEquals(View.INVISIBLE, next.getVisibility());
+        }
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void longSummaryOpensFullCopyWithoutMovingEpisodeList() {
+        try (Fixture f = new Fixture(null, true)) {
+            ShowDetailsHeader header = field(f.browser, "showDetailsHeader");
+            String description = String.join(" ", Collections.nCopies(20, "Full source text remains readable."));
+            header.setSeriesMetadata(new SeriesArtwork("", "", "", description));
+            f.layout();
+            TextView summary = field(header, "descriptionView");
+            assertTrue(summary.getLineCount() <= 3);
+            assertTrue(summary.isClickable());
+            int listTop = topIn(f.root, f.list);
+            summary.performClick();
+            android.app.AlertDialog dialog = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+            assertEquals(description, ((TextView) dialog.findViewById(android.R.id.message)).getText().toString());
+            dialog.dismiss();
+            f.layout();
+            assertEquals(listTop, topIn(f.root, f.list));
+        }
+    }
+
     @Test public void rangeChangesKeepPartialHeroCollapseAndAlignFirstEpisodeWithMotionOff() {
         try (Fixture f = new Fixture(null)) {
             Settings.Global.putFloat(f.browser.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 0f);
@@ -214,7 +255,7 @@ public class ShowsDetailOledTest {
             ReflectionHelpers.callInstanceMethod(f.browser, "restoreScrollPositions");
             f.layout();
             assertEquals(expected, f.behavior().getTopAndBottomOffset());
-            assertEquals(286 + expected, topIn(f.root, f.list));
+            assertEquals(f.appBar.getHeight() + expected, topIn(f.root, f.list));
             LinearLayoutManager lm = (LinearLayoutManager) f.list.getLayoutManager();
             assertEquals(4, lm.findFirstVisibleItemPosition());
             assertEquals(-22, decoratedTop(lm, 4));
@@ -306,7 +347,32 @@ public class ShowsDetailOledTest {
         }
     }
 
-    private static final class Fixture implements AutoCloseable {
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void narrowScaledDescriptionAndWideHeaderRespectToolbarAndListBounds() throws Exception {
+        for (int width : new int[]{320, 720}) {
+            org.robolectric.RuntimeEnvironment.setQualifiers(
+                    width == 320 ? "w320dp-h680dp-port-mdpi" : "w720dp-h920dp-port-mdpi");
+            org.robolectric.RuntimeEnvironment.setFontScale(width == 320 ? 1.5f : 1f);
+            try (Fixture f = new Fixture(null, true, width, width == 320 ? 680 : 920)) {
+                ShowDetailsHeader header = field(f.browser, "showDetailsHeader");
+                TextView heading = field(header, "heading");
+                TextView action = field(header, "action");
+                assertTrue(topIn(f.root, heading) >= 64);
+                assertTrue(heading.getWidth() <= 520);
+                assertTrue(action.getHeight() >= 48);
+                assertTrue(topIn(f.root, action) + action.getHeight() <= topIn(f.root, f.list));
+                NativeFeedAdapter.Holder first = (NativeFeedAdapter.Holder) f.list.findViewHolderForAdapterPosition(1);
+                assertNotNull(first);
+                assertEquals(1, first.episodeNumber.getLineCount());
+                f.render(width == 320 ? "narrow" : "tablet");
+            } finally {
+                org.robolectric.RuntimeEnvironment.setFontScale(1f);
+                org.robolectric.RuntimeEnvironment.setQualifiers("w360dp-h800dp-port-mdpi");
+            }
+        }
+    }
+
+    static final class Fixture implements AutoCloseable {
         final RecordingExecutor requests = new RecordingExecutor();
         final ActivityController<NativeFeedBrowserActivity> controller;
         final NativeFeedBrowserActivity browser;
@@ -314,8 +380,12 @@ public class ShowsDetailOledTest {
         final RecyclerView list;
         final NativeFeedAdapter episodes;
         final AppBarLayout appBar;
+        final int width, height;
         Fixture(Bundle state) { this(state, false); }
-        Fixture(Bundle state, boolean series) {
+        Fixture(Bundle state, boolean series) { this(state, series, 360, 800); }
+        Fixture(Bundle state, boolean series, int width, int height) {
+            this.width = width;
+            this.height = height;
             Intent intent = new Intent(Intent.ACTION_MAIN);
             intent.putExtra(NativeFeedBrowserActivity.EXTRA_SHOW_DETAILS, true);
             intent.putExtra(NativeFeedBrowserActivity.EXTRA_TITLE, "Sample collection");
@@ -368,9 +438,9 @@ public class ShowsDetailOledTest {
         void idleAndLayout() { shadowOf(Looper.getMainLooper()).idle(); layout(); }
         void layout() {
             for (int i = 0; i < 3; i++) {
-                root.measure(View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),
-                        View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY));
-                root.layout(0, 0, 360, 800);
+                root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+                root.layout(0, 0, width, height);
                 // A real frame dispatches CoordinatorLayout dependencies before drawing.
                 // Direct Behavior calls in this fixture bypass its nested-scroll dispatch.
                 root.getViewTreeObserver().dispatchOnPreDraw();
@@ -384,7 +454,7 @@ public class ShowsDetailOledTest {
         }
         void render(String state) throws Exception {
             layout();
-            Bitmap bitmap = Bitmap.createBitmap(360, 800, Bitmap.Config.ARGB_8888);
+            Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
             root.draw(new Canvas(bitmap));
             File output = new File("build/reports/visual-tests/shows-detail-oled-" + state + ".png");
             output.getParentFile().mkdirs();

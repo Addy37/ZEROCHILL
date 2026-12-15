@@ -95,7 +95,7 @@ final class ShowDetailsHeader extends FrameLayout {
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[] {
                         Color.argb(12, 0, 0, 0),
-                        Color.argb(58, 0, 0, 0),
+                        Color.argb(115, 0, 0, 0),
                         Color.argb(220, 0, 0, 0),
                         Color.BLACK
                 }
@@ -105,13 +105,15 @@ final class ShowDetailsHeader extends FrameLayout {
             // A catalogue poster belongs on the shelf. This surface is for the title graphic.
             artwork.setVisibility(GONE);
             shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[] {0xff101217, 0xff0b0c10, Color.BLACK}));
+                    new int[] {AppearanceTheme.raised(context), AppearanceTheme.surface(context), Color.BLACK}));
         }
 
         LinearLayout copy = new LinearLayout(context);
         copy.setOrientation(LinearLayout.VERTICAL);
         copy.setGravity(Gravity.BOTTOM);
-        copy.setPadding(dp(18), dp(official ? 68 : 18), dp(18), dp(official ? 8 : 18));
+        copy.setPadding(dp(18), dp(64), dp(18), dp(8));
+        // Leave the collapsed strip to the toolbar, even when scaled text needs a taller hero.
+        if (!official) copy.setMinimumHeight(dp(252));
         addView(copy, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
 
         identity = new LinearLayout(context);
@@ -137,7 +139,6 @@ final class ShowDetailsHeader extends FrameLayout {
         heading.setMaxLines(2);
         if (official) {
             heading.setIncludeFontPadding(false);
-            heading.setGravity(Gravity.CENTER);
             if ("always-be-prepared_30".equals(SeriesArtwork.key(this.collectionUrl))
                     && "Always Be Prepared".equalsIgnoreCase(title))
                 ((ShowsWordmark.Label) heading).design(R.drawable.show_prepared_wide);
@@ -150,55 +151,60 @@ final class ShowDetailsHeader extends FrameLayout {
         identity.addView(heading, headingParams);
         if (!official && (category || "EFUKT SERIES".equals(sourceLabel)))
             ShowsTitleArt.header(heading, clean(title, "Show"), true, 28f, this.collectionUrl, false);
+        heading.setGravity(Gravity.CENTER);
+        androidx.core.view.ViewCompat.setAccessibilityHeading(heading, true);
         titleLogo = new ImageView(context);
         titleLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         titleLogo.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
         titleLogo.setContentDescription(clean(title, "Show"));
         titleLogo.setVisibility(View.GONE);
-        identity.addView(titleLogo, new LinearLayout.LayoutParams(-1, dp(56)));
+        identity.addView(titleLogo, new LinearLayout.LayoutParams(-1, dp(60)));
 
         String cleanDescription = description == null ? "" : description.trim();
         if (cleanDescription.equalsIgnoreCase(title)) cleanDescription = "";
-        descriptionView = text(cleanDescription, 13f,
-                ZeroChillUi.color(context, R.color.zc_text_secondary));
-        descriptionView.setMaxLines(official ? 4 : 2);
-        if (official) {
-            descriptionView.setGravity(Gravity.CENTER);
-            descriptionView.setLineSpacing(dp(2), 1.08f);
-            descriptionView.setOnClickListener(v -> descriptionView.setMaxLines(
-                    descriptionView.getMaxLines() == 4 ? Integer.MAX_VALUE : 4));
-        }
+        descriptionView = new TextView(context) {
+            @Override protected void onMeasure(int width, int height) {
+                super.onMeasure(width, height);
+                android.text.Layout layout = getLayout();
+                boolean more = layout != null && layout.getLineCount() > 0
+                        && layout.getEllipsisCount(layout.getLineCount() - 1) > 0;
+                setClickable(more);
+                setFocusable(more);
+                if (more == (getCompoundDrawablesRelative()[2] != null)) return;
+                android.graphics.drawable.Drawable arrow = more
+                        ? context.getDrawable(R.drawable.ic_more_chevron).mutate() : null;
+                if (arrow != null) arrow.setTint(AppearanceTheme.accent(context));
+                setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, arrow, null);
+                setMinHeight(more ? dp(48) : 0);
+                setContentDescription(more ? "Read full description" : null);
+                super.onMeasure(width, height);
+            }
+        };
+        descriptionView.setTextSize(14f);
+        descriptionView.setTextColor(AppearanceTheme.secondaryText(context));
+        descriptionView.setText(cleanDescription);
+        descriptionView.setMaxLines(3);
+        descriptionView.setGravity(Gravity.CENTER);
+        descriptionView.setLineSpacing(dp(2), 1.05f);
         descriptionView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        if (!official) {
-            descriptionView.setLineSpacing(0f, 1.06f);
-            descriptionView.setGravity(Gravity.CENTER);
-        }
-        descriptionView.setVisibility(cleanDescription.isEmpty() || category ? View.GONE : View.VISIBLE);
+        descriptionView.setVisibility(cleanDescription.isEmpty() ? View.GONE : View.VISIBLE);
+        // Expand into a scrollable sheet: expanding the collapsing app bar itself can put
+        // Play off screen and fade long copy before it can be read.
+        descriptionView.setOnClickListener(v -> new ZeroChillDialog.Builder(context).bottom()
+                .setTitle(heading.getText()).setMessage(descriptionView.getText())
+                .setPositiveButton("Close", null).show());
         LinearLayout.LayoutParams descriptionParams = new LinearLayout.LayoutParams(-1, -2);
-        descriptionParams.topMargin = dp(5);
+        descriptionParams.topMargin = dp(4);
         identity.addView(descriptionView, descriptionParams);
 
-        LinearLayout metaRow = new LinearLayout(context);
-        metaRow.setOrientation(official ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-        metaRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(-1, -2);
-        metaParams.topMargin = dp(8);
-        copy.addView(metaRow, metaParams);
+        count = text("Loading episodes…", 13f, AppearanceTheme.primaryText(context));
+        count.setGravity(Gravity.CENTER);
+        count.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        LinearLayout.LayoutParams countParams = new LinearLayout.LayoutParams(-1, -2);
+        countParams.topMargin = dp(6);
+        copy.addView(count, countParams);
 
-        count = text(
-                "Loading episodes…",
-                12f,
-                ZeroChillUi.color(context, R.color.zc_text_secondary)
-        );
-        if (official) {
-            count.setGravity(Gravity.CENTER);
-            count.setTextColor(Color.WHITE);
-            count.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
-        }
-        metaRow.addView(count, official ? new LinearLayout.LayoutParams(-1, -2)
-                : new LinearLayout.LayoutParams(0, -2, 1f));
-
-        action = text("PLAY FIRST", 12f, AppearanceTheme.onAccent(context));
+        action = text("PLAY FIRST", 14f, AppearanceTheme.onAccent(context));
         action.setTypeface(null, android.graphics.Typeface.BOLD);
         action.setGravity(Gravity.CENTER);
         action.setContentDescription("Play first episode");
@@ -206,7 +212,7 @@ final class ShowDetailsHeader extends FrameLayout {
         action.setAlpha(.45f);
         GradientDrawable actionBackground = new GradientDrawable();
         actionBackground.setColor(AppearanceTheme.accent(context));
-        actionBackground.setCornerRadius(dp(official ? 23 : 19));
+        actionBackground.setCornerRadius(dp(16));
         action.setBackground(actionBackground);
         action.setClickable(true);
         action.setFocusable(true);
@@ -214,23 +220,29 @@ final class ShowDetailsHeader extends FrameLayout {
         action.setOnClickListener(v -> {
             if (listener != null) listener.onBrowseVideos();
         });
-        LinearLayout.LayoutParams button = new LinearLayout.LayoutParams(
-                official ? -1 : dp(132), dp(official ? 46 : 38));
-        if (official) {
-            action.setTextSize(14f);
-            action.setLetterSpacing(.065f);
-            button.topMargin = dp(14);
-        }
-        metaRow.addView(action, button);
-
+        action.setMinHeight(dp(48));
+        action.setMinWidth(dp(168));
+        action.setLetterSpacing(.045f);
+        action.setPadding(dp(14), dp(6), dp(20), dp(6));
+        android.graphics.drawable.Drawable play = context.getDrawable(R.drawable.ic_player_play).mutate();
+        play.setTint(AppearanceTheme.onAccent(context));
+        play.setBounds(0, 0, dp(24), dp(24));
+        action.setCompoundDrawablesRelative(play, null, null, null);
+        LinearLayout.LayoutParams button = new LinearLayout.LayoutParams(-2, -2);
+        button.gravity = Gravity.CENTER_HORIZONTAL;
+        button.topMargin = dp(10);
+        copy.addView(action, button);
     }
 
     @Override protected void onMeasure(int width, int height) {
-        if (official) {
-            // Keep long descriptions readable in landscape and on tablets.
-            int side = Math.max(dp(18), (MeasureSpec.getSize(width) - dp(520)) / 2);
-            View copy = (View) identity.getParent();
-            if (copy.getPaddingLeft() != side) copy.setPadding(side, dp(68), side, dp(8));
+        int side = Math.max(dp(18), (MeasureSpec.getSize(width) - dp(520)) / 2);
+        View copy = (View) identity.getParent();
+        if (copy.getPaddingLeft() != side) copy.setPadding(side, dp(64), side, dp(8));
+        // AppBarLayout measures wrap-content with an unbounded height. A late portrait
+        // bitmap must not expand the entire header to the drawable's intrinsic height.
+        if (MeasureSpec.getMode(height) != MeasureSpec.EXACTLY) {
+            copy.measure(width, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+            height = MeasureSpec.makeMeasureSpec(resolveSize(copy.getMeasuredHeight(), height), MeasureSpec.EXACTLY);
         }
         super.onMeasure(width, height);
     }
@@ -437,24 +449,29 @@ final class ShowDetailsHeader extends FrameLayout {
         if (!metadata.description.isEmpty() && !metadata.description.equalsIgnoreCase(heading.getText().toString())
                 && !metadata.description.contentEquals(descriptionView.getText())) {
             descriptionView.setText(metadata.description);
+            // The new copy can truncate even if three lines occupied the same height before.
+            descriptionView.requestLayout();
             descriptionView.setVisibility(View.VISIBLE);
         }
         if (!officialEpisodes.isEmpty()) setItemCount(0);
     }
 
     void setItemCount(int itemCount) {
+        setItemCount(itemCount, true, false);
+    }
+
+    void setItemCount(int itemCount, boolean allLoaded, boolean loading) {
         if (!officialEpisodes.isEmpty()) {
             count.setText(officialEpisodes + ("1".equals(officialEpisodes) ? " episode" : " episodes")
                     + (officialViews.isEmpty() ? "" : " · " + officialViews + " views"));
             return;
         }
         if (itemCount <= 0) {
-            count.setText(category ? "No videos loaded yet" : "No episodes loaded yet");
-        } else if (itemCount == 1) {
-            count.setText(category ? "1 video" : "1 episode");
-        } else {
-            count.setText(itemCount + (category ? " videos" : " episodes"));
+            count.setText(loading ? "Loading episodes…" : category ? "No videos loaded" : "No episodes loaded");
+            return;
         }
+        String noun = category ? "video" : "episode";
+        count.setText(itemCount + " " + noun + (itemCount == 1 ? "" : "s") + (allLoaded ? "" : " loaded"));
     }
 
     void setAlbumItemCount(int total, int videos, int images) {

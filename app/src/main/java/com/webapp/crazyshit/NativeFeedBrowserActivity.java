@@ -204,6 +204,7 @@ public class NativeFeedBrowserActivity extends Activity {
     private TextView episodeLoadMore;
     private LinearLayout showsEpisodeBar;
     private LinearLayout showsEpisodePager;
+    private LinearLayout episodeControls;
     private TextView episodeEnd;
     private View showsToolbar;
     private final ColorDrawable showsToolbarBlack = new ColorDrawable(Color.BLACK);
@@ -822,14 +823,21 @@ public class NativeFeedBrowserActivity extends Activity {
                         getIntent().getStringExtra(EXTRA_SERIES_POSTER)));
                 showDetailsHeader.setSeriesMetadata(SeriesArtwork.details(baseUrl));
             }
-            ShitTokShareSheet.attach(showDetailsHeader, () ->
-                    new NativeContentItem(NativeContentItem.KIND_SERIES, title, baseUrl,
-                            showImageUrl, "", albumUploader, "", showDescription));
+            NativeContentItem collection = new NativeContentItem(showKind, title, baseUrl,
+                    showImageUrl, "", albumUploader, "", showDescription);
+            ShitTokShareSheet.attach(showDetailsHeader, () -> collection);
+            ImageView share = new ImageView(this);
+            share.setImageResource(R.drawable.ic_action_share);
+            share.setPadding(dp(13), dp(13), dp(13), dp(13));
+            share.setContentDescription("Share " + title);
+            share.setOnClickListener(v -> ShitTokShareSheet.share(this, collection));
+            ZeroChillMotion.installPressFeedback(share);
+            ZeroChillMotion.installPressFeedback(back);
+            top.addView(share, new LinearLayout.LayoutParams(dp(48), dp(48)));
             // Retain a toolbar-height collapsed strip, with artwork beginning at y=0.
             showDetailsHeader.setMinimumHeight(dp(64));
             AppBarLayout.LayoutParams headerParams =
-                    new AppBarLayout.LayoutParams(-1, officialSeries
-                            ? ViewGroup.LayoutParams.WRAP_CONTENT : dp(286));
+                    new AppBarLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
             headerParams.setScrollFlags(
                     AppBarLayout.LayoutParams.SCROLL_FLAG_SCROLL |
                             AppBarLayout.LayoutParams.SCROLL_FLAG_EXIT_UNTIL_COLLAPSED
@@ -841,10 +849,12 @@ public class NativeFeedBrowserActivity extends Activity {
                         1f,
                         Math.abs(verticalOffset) / (float) Math.max(1, appBar.getTotalScrollRange())
                 );
-                if (officialSeries) {
-                    String label = progress >= .78f ? title : "Shows";
-                    if (!label.contentEquals(heading.getText())) heading.setText(label);
-                }
+                boolean collapsed = progress >= .78f;
+                String label = collapsed ? title : "Shows";
+                if (!label.contentEquals(heading.getText())) heading.setText(label);
+                showDetailsHeader.setImportantForAccessibility(collapsed
+                        ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                        : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
                 showDetailsHeader.setAlpha(1f - progress);
                 showsToolbarBlack.setAlpha(Math.round(255f * progress * progress));
             });
@@ -870,7 +880,8 @@ public class NativeFeedBrowserActivity extends Activity {
 
             TextView section = text("EPISODES", 12, AppearanceTheme.accent(this));
             section.setTypeface(null, android.graphics.Typeface.BOLD);
-            section.setLetterSpacing(0.12f);
+            section.setLetterSpacing(0.10f);
+            ViewCompat.setAccessibilityHeading(section, true);
             section.setGravity(Gravity.CENTER_VERTICAL);
             episodeBar.addView(section, new LinearLayout.LayoutParams(0, -1, 1f));
 
@@ -883,15 +894,16 @@ public class NativeFeedBrowserActivity extends Activity {
                 episodeBar.addView(albumImagesAction, new LinearLayout.LayoutParams(-2, dp(48)));
             }
 
-            episodeRangeAction = text("1–10 ▾", 12, Color.WHITE);
+            episodeRangeAction = text("1–10", 13, Color.WHITE);
             episodeRangeAction.setTypeface(null, android.graphics.Typeface.BOLD);
             episodeRangeAction.setGravity(Gravity.CENTER);
-            episodeRangeAction.setPadding(dp(13), 0, dp(13), 0);
             styleEpisodeControl(episodeRangeAction, false);
             episodeRangeAction.setContentDescription("Choose episode range");
             episodeRangeAction.setVisibility(View.GONE);
             episodeRangeAction.setOnClickListener(v -> showEpisodeRangePicker());
-            ZeroChillMotion.installPressFeedback(episodeRangeAction);
+            episodeRangeAction.setCompoundDrawablePadding(dp(6));
+            episodeRangeAction.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                    0, 0, R.drawable.ic_shittok_mix_chevron, 0);
             episodeBar.addView(episodeRangeAction, new LinearLayout.LayoutParams(-2, dp(48)));
             showsEpisodeBar = episodeBar;
             body.addView(refresh, new FrameLayout.LayoutParams(-1, -1));
@@ -899,27 +911,28 @@ public class NativeFeedBrowserActivity extends Activity {
             episodePager.setOrientation(LinearLayout.VERTICAL);
             episodePager.setGravity(Gravity.CENTER);
             episodePager.setBackgroundColor(Color.BLACK);
-            episodePager.setPadding(dp(16), dp(16), dp(16), dp(24));
+            episodePager.setPadding(dp(16), dp(12), dp(16), dp(16));
             View divider = new View(this);
             divider.setBackgroundColor(Color.argb(110, Color.red(AppearanceTheme.accent(this)),
                     Color.green(AppearanceTheme.accent(this)), Color.blue(AppearanceTheme.accent(this))));
             LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(-1, dp(1));
-            dividerParams.bottomMargin = dp(16);
+            dividerParams.bottomMargin = dp(10);
             episodePager.addView(divider, dividerParams);
             episodePrevious = episodePageButton("‹ Previous 10", -1);
-            episodePageSummary = text("", 12,
+            episodePageSummary = text("", 13,
                     ZeroChillUi.color(this, R.color.zc_text_secondary));
             episodePageSummary.setGravity(Gravity.CENTER);
             episodeNext = episodePageButton("Next 10 ›", 1);
-            episodePager.addView(episodePageSummary, new LinearLayout.LayoutParams(-1, dp(22)));
-            LinearLayout controls = new LinearLayout(this);
-            controls.setGravity(Gravity.CENTER_VERTICAL);
-            controls.setBackgroundColor(Color.TRANSPARENT);
-            controls.addView(episodePrevious, new LinearLayout.LayoutParams(0, dp(48), 1f));
+            episodePageSummary.setPadding(0, 0, 0, dp(10));
+            episodePager.addView(episodePageSummary, new LinearLayout.LayoutParams(-1, -2));
+            episodeControls = new LinearLayout(this);
+            episodeControls.setGravity(Gravity.CENTER_VERTICAL);
+            episodeControls.setBackgroundColor(Color.TRANSPARENT);
+            episodeControls.addView(episodePrevious, new LinearLayout.LayoutParams(0, -2, 1f));
             View gap = new View(this);
-            controls.addView(gap, new LinearLayout.LayoutParams(dp(8), 1));
-            controls.addView(episodeNext, new LinearLayout.LayoutParams(0, dp(48), 1f));
-            episodePager.addView(controls, new LinearLayout.LayoutParams(-1, dp(48)));
+            episodeControls.addView(gap, new LinearLayout.LayoutParams(dp(8), 1));
+            episodeControls.addView(episodeNext, new LinearLayout.LayoutParams(0, -2, 1f));
+            episodePager.addView(episodeControls, new LinearLayout.LayoutParams(-1, -2));
             episodeLoadMore = text("Load more videos", 12, AppearanceTheme.accent(this));
             episodeLoadMore.setGravity(Gravity.CENTER);
             styleEpisodeControl(episodeLoadMore, true);
@@ -928,7 +941,10 @@ public class NativeFeedBrowserActivity extends Activity {
                 load(true);
             });
             episodeLoadMore.setVisibility(View.GONE);
-            episodePager.addView(episodeLoadMore, new LinearLayout.LayoutParams(-1, dp(48)));
+            episodeLoadMore.setMinHeight(dp(48));
+            LinearLayout.LayoutParams moreParams = new LinearLayout.LayoutParams(-1, -2);
+            moreParams.topMargin = dp(8);
+            episodePager.addView(episodeLoadMore, moreParams);
             episodeEnd = text("End of episodes", 12,
                     ZeroChillUi.color(this, R.color.zc_text_secondary));
             episodeEnd.setGravity(Gravity.CENTER);
@@ -1059,7 +1075,17 @@ public class NativeFeedBrowserActivity extends Activity {
             else if (showDetailsMode) reload();
             else openWebsite(baseUrl);
         });
-        body.addView(empty, new FrameLayout.LayoutParams(-1, -1));
+        if (ownsShowsDetailChrome()) {
+            empty.setTextColor(AppearanceTheme.primaryText(this));
+            empty.setLineSpacing(dp(6), 1f);
+            empty.setBackground(BrowseUi.rounded(this, AppearanceTheme.surface(this), 16));
+            empty.setPadding(dp(22), dp(16), dp(22), dp(16));
+            empty.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            ZeroChillMotion.installPressFeedback(empty);
+            FrameLayout.LayoutParams retry = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
+            retry.setMargins(dp(16), 0, dp(16), 0);
+            body.addView(empty, retry);
+        } else body.addView(empty, new FrameLayout.LayoutParams(-1, -1));
 
         View root = isCreatorGallery() ? wrapCreatorGalleryChrome(shell, top)
                 : showDetailsMode && !isMixedMediaAlbum() ? wrapShowDetailsOled(shell, top) : shell;
@@ -1695,6 +1721,10 @@ public class NativeFeedBrowserActivity extends Activity {
 
     private boolean preparedOffline() {
         if (!isCreatorGallery() || !GalleryIndexWorker.hasRecord(this, creatorGallerySessionKey, bunkrGallerySessionId)) return false;
+        return noInternetConnection();
+    }
+
+    private boolean noInternetConnection() {
         android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
         android.net.Network network = cm == null ? null : cm.getActiveNetwork();
         android.net.NetworkCapabilities caps = network == null ? null : cm.getNetworkCapabilities(network);
@@ -1951,6 +1981,7 @@ public class NativeFeedBrowserActivity extends Activity {
         int requestGeneration = generation;
         String requestSession = bunkrGallerySessionId;
         if (!append && itemCount() == 0) {
+            if (showDetailsHeader != null) showDetailsHeader.setItemCount(0, false, true);
             progress.setVisibility(View.VISIBLE);
             if (gallerySkeleton != null) gallerySkeleton.setVisibility(View.VISIBLE);
         }
@@ -2041,6 +2072,8 @@ public class NativeFeedBrowserActivity extends Activity {
                         if (append) appendBunkrItems(result);
                         else replaceBunkrItems(result);
                     } else if (showDetailsMode) {
+                        ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.SHOWS, ZeroChillDiagnostics.Event.FEED_RESULTS,
+                                SmartCacheDiagnostics.provider(baseUrl), result == null ? 0 : result.size());
                         if (append) appendShowEpisodes(result);
                         else replaceShowEpisodes(result);
                         applyEpisodeRange(false, -1);
@@ -2096,7 +2129,7 @@ public class NativeFeedBrowserActivity extends Activity {
                                 ? "No supported pictures or videos were found.\nTap to try again."
                                 : isBunkr()
                                 ? "No supported pictures or videos were found.\nTap to try again."
-                                : showDetailsMode ? "Couldn't load episodes.\nTap to try again."
+                                : showDetailsMode ? "No episodes found.\nTap to try again."
                                 : "Couldn't render this feed natively.\nTap to open the website.");
                         empty.setVisibility(View.VISIBLE);
                     }
@@ -2108,6 +2141,11 @@ public class NativeFeedBrowserActivity extends Activity {
                     if (requestGeneration != generation || isFinishing() || isDestroyed()) return;
                     loading = false;
                     if (showDetailsMode && append) episodePrefetchFailedPage = requestPage;
+                    if (showDetailsHeader != null) {
+                        ZeroChillDiagnostics.failure(ZeroChillDiagnostics.Area.SHOWS,
+                                SmartCacheDiagnostics.provider(baseUrl), SmartCacheDiagnostics.Stage.PAGE, e);
+                        if (itemCount() == 0) showDetailsHeader.setItemCount(0);
+                    }
                     updateAlbumMore();
                     updateEpisodeRangeUi();
                     progress.setVisibility(View.GONE);
@@ -2143,6 +2181,7 @@ public class NativeFeedBrowserActivity extends Activity {
                             empty.setText(isCreatorGallery()
                                 ? "Couldn't build this creator gallery.\nTap to try again."
                                 : isMixedMediaAlbum() ? "Couldn't load this album.\nTap to try again."
+                                : showDetailsMode && noInternetConnection() ? "You're offline.\nReconnect and tap to try again."
                                 : showDetailsMode ? "Couldn't load episodes.\nTap to try again."
                                 : "Couldn't load this feed.\nTap to open the website.");
                         }
@@ -3380,6 +3419,8 @@ public class NativeFeedBrowserActivity extends Activity {
         button.setGravity(Gravity.CENTER);
         styleEpisodeControl(button, direction > 0);
         button.setMinHeight(dp(48));
+        button.setSingleLine(false);
+        button.setMaxLines(2);
         button.setOnClickListener(v -> {
             int next = episodeRangeStart + direction * ShowsEpisodeRanges.RANGE_SIZE;
             if (next < 0 || next >= showEpisodes.size()) return;
@@ -3634,19 +3675,23 @@ public class NativeFeedBrowserActivity extends Activity {
                 total > ShowsEpisodeRanges.RANGE_SIZE ? View.VISIBLE : View.GONE
         );
         if (total > 0) {
-            episodeRangeAction.setText(ShowsEpisodeRanges.label(episodeRangeStart, total) + " ▾");
+            episodeRangeAction.setText(ShowsEpisodeRanges.label(episodeRangeStart, total));
             episodeRangeAction.setContentDescription(
                     "Choose episode range, current " + ShowsEpisodeRanges.label(episodeRangeStart, total)
             );
         }
         if (episodePageSummary != null) {
             episodePageSummary.setText(total == 0 ? (isMixedMediaAlbum() ? "No videos loaded yet" : "") :
-                    ShowsEpisodeRanges.label(episodeRangeStart, total) + " of " + total);
+                    ShowsEpisodeRanges.label(episodeRangeStart, total) + " of " + total
+                            + (endReached ? "" : " loaded"));
             boolean previous = ShowsEpisodeRanges.hasPrevious(episodeRangeStart, total);
             episodePrevious.setEnabled(previous);
             episodePrevious.setVisibility(previous ? View.VISIBLE : View.INVISIBLE);
-            episodeNext.setVisibility(ShowsEpisodeRanges.hasNext(episodeRangeStart, total)
-                    ? View.VISIBLE : View.INVISIBLE);
+            int remaining = total - episodeRangeStart - ShowsEpisodeRanges.RANGE_SIZE;
+            episodeNext.setVisibility(remaining > 0 ? View.VISIBLE : View.INVISIBLE);
+            if (remaining > 0) episodeNext.setText("Next " + Math.min(remaining, ShowsEpisodeRanges.RANGE_SIZE) + " ›");
+            // Avoid an empty row above the end/loader when a collection fits one range.
+            episodeControls.setVisibility(previous || remaining > 0 ? View.VISIBLE : View.GONE);
             episodeLoadMore.setVisibility((total > 0 || (isMixedMediaAlbum() && !bunkrAlbumItems.isEmpty())) && !endReached &&
                     !ShowsEpisodeRanges.hasNext(episodeRangeStart, total)
                     ? View.VISIBLE : View.GONE);
@@ -3684,9 +3729,10 @@ public class NativeFeedBrowserActivity extends Activity {
 
     private void updateShowDetailsHeader() {
         if (showDetailsHeader == null || adapter == null) return;
-        List<NativeContentItem> items = showEpisodeSnapshot();
+        List<NativeContentItem> items = showEpisodes;
         if (SeriesArtwork.applies(baseUrl)) showDetailsHeader.setSeriesMetadata(SeriesArtwork.details(baseUrl));
-        showDetailsHeader.setItemCount((int) items.stream().filter(ShowsEpisodePlayback::playable).count());
+        showDetailsHeader.setItemCount((int) items.stream().filter(ShowsEpisodePlayback::playable).count(),
+                endReached, loading || restoringBrowser);
         if (isMixedMediaAlbum()) {
             int images = (int) bunkrAlbumItems.stream().filter(NativeContentItem::isImage).count();
             showDetailsHeader.setAlbumItemCount(bunkrAlbumItems.size(), items.size(), images);
@@ -3699,18 +3745,20 @@ public class NativeFeedBrowserActivity extends Activity {
             }
         }
         showDetailsHeader.setCategoryItems(items);
+        updateShowPlaybackAction();
+    }
+
+    private void updateShowPlaybackAction() {
+        if (showDetailsHeader == null) return;
         ShowsEpisodePlayback.Selection selection = ShowsEpisodePlayback.select(
-                items,
-                PlaybackHistoryStore.load(this)
-        );
+                showEpisodes, PlaybackHistoryStore.load(this));
         showDetailsHeader.setPlaybackAction(selection.positionMs > 0L, selection.item != null);
     }
 
     private void playSeries() {
         if (adapter == null) return;
         ShowsEpisodePlayback.Selection selection = ShowsEpisodePlayback.select(
-                showEpisodeSnapshot(),
-                PlaybackHistoryStore.load(this)
+                showEpisodes, PlaybackHistoryStore.load(this)
         );
         if (selection.item != null) openVideo(selection.item, selection.positionMs);
     }
@@ -3773,6 +3821,12 @@ public class NativeFeedBrowserActivity extends Activity {
                             ContentItemCodec.decodeList(feed.optJSONArray("items"), 2000);
                     if (showDetailsMode) {
                         replaceShowEpisodes(restoredItems);
+                        // A pause during initial loading or an error can save an empty feed.
+                        // Never restore that as a completed screen without a retry path.
+                        if (showEpisodes.isEmpty()) {
+                            reload();
+                            return;
+                        }
                         applyEpisodeRange(false, -1);
                     } else {
                         adapter.replace(restoredItems);
@@ -3922,7 +3976,8 @@ public class NativeFeedBrowserActivity extends Activity {
             updateCreatorEmptyState();
         } else if (adapter != null) {
             adapter.refreshPlaybackState();
-            updateShowDetailsHeader();
+            // Resume updates history only. The item list and hero candidates haven't changed.
+            updateShowPlaybackAction();
         }
         applyLayout();
         maybePrefetchShowEpisodes();
