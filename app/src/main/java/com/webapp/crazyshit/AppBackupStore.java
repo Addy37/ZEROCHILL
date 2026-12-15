@@ -51,7 +51,7 @@ final class AppBackupStore {
         BackupDocument.validate(document);
         Set<String> favorites = CreatorFavoriteStore.names(context);
         LinkedHashMap<String, NativeContentItem> creators = new LinkedHashMap<>();
-        for (NativeContentItem item : CreatorCatalog.all(context)) creators.put(CreatorCatalog.key(item), item);
+        for (NativeContentItem item : CreatorCatalog.discovery(context)) creators.put(CreatorCatalog.key(item), item);
         for (NativeContentItem incoming : ContentItemCodec.decodeList(document.getJSONArray("creators"), BackupDocument.MAX_ITEMS)) {
             NativeContentItem item = new NativeContentItem(NativeContentItem.KIND_CREATOR, incoming.title,
                     incoming.url, incoming.imageUrl, "", incoming.uploader, "", "", incoming.searchQuery)
@@ -83,7 +83,7 @@ final class AppBackupStore {
         ordered.sort((a, b) -> Long.compare(b.optLong("savedAt"), a.optLong("savedAt")));
         LinkedHashMap<String, Map<String, Object>> changes = new LinkedHashMap<>();
         changes.put("creator_favorites", single("creators", favorites));
-        changes.put(CreatorCatalog.PREFS, single("items", ContentItemCodec.encodeList(new ArrayList<>(creators.values()), 10000).toString()));
+        changes.put(CreatorCatalog.activePrefs(context), single("items", ContentItemCodec.encodeList(new ArrayList<>(creators.values()), 10000).toString()));
         Map<String, Object> savedMedia = single("items", new JSONArray(ordered).toString());
         Set<String> allowed = new HashSet<>();
         for (JSONObject item : ordered) if (item.optBoolean("mediaFavorite", false))
