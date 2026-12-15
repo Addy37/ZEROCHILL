@@ -235,6 +235,22 @@ final class CreatorAvatarFallback {
                 && !path.endsWith(".svg");
     }
 
+    static File cachedHomeSharedCover(Context context, NativeContentItem creator) {
+        String profile = homeProfile(creator);
+        if (profile.isEmpty()) return null;
+        File direct = favoriteCoverFile(context, favoriteSessionKeys(CreatorGallerySpec.from(creator)));
+        if (usableFile(direct)) return direct;
+        // The header may have been constructed from a different saved metadata
+        // revision. Mirror its exact-profile lookup, never a display-name match
+        // or a manually merged group's cover.
+        for (NativeContentItem saved : CreatorCatalog.all(context)) {
+            if (WikiFeetRepository.isRetiredItem(saved) || !profile.equals(homeProfile(saved))) continue;
+            File alternate = favoriteCoverFile(context, favoriteSessionKeys(CreatorGallerySpec.from(saved)));
+            return !direct.equals(alternate) && usableFile(alternate) ? alternate : null;
+        }
+        return null;
+    }
+
     static File resolveHomePortrait(Context app, NativeContentItem creator, boolean online)
             throws InterruptedException {
         String profile = homeProfile(creator);
@@ -244,6 +260,11 @@ final class CreatorAvatarFallback {
             AppPerformance.record("OnlyFap portrait recovery disk hit", 0);
             return cover;
         }
+        // The gallery header and Favorites already use the session-keyed cover
+        // cache. Reuse its exact single-profile cover before attempting recovery.
+        // This is a local file lookup, not a new artwork request.
+        File shared = cachedHomeSharedCover(app, creator);
+        if (shared != null) return shared;
         long deadline = SystemClock.elapsedRealtime() + (online ? 8_000L : 1_500L);
         OnlyFapHeroMemory.Entry hero = OnlyFapHeroMemory.read(app);
         if (hero != null && profile.equals(homeProfile(hero.creator)) && homePortraitUrl(hero.imageUrl)
