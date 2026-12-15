@@ -573,6 +573,12 @@ public final class GalleryIndexWorker extends Worker {
                             value.optBoolean("paginationIncomplete") || detail.contains("pagination"),
                             detail.contains("storage") || detail.contains("limit") || detail.contains("checkpoint"));
                 if (!prefs(context).edit().putString(key, value.toString()).commit()) return false;
+                if (!old.equals(status)) {
+                    ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.CACHE, ZeroChillDiagnostics.Event.JOB_STATE, switch (status) { case WAITING -> 0; case RUNNING -> 1; case PREPARING -> 2; case COMPLETE -> 3; case PARTIAL -> 4; case FAILED -> 5; case STOPPING -> 6; case CANCELLED -> 7; default -> 8; });
+                    ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.CACHE, ZeroChillDiagnostics.Event.JOB_ITEMS, items);
+                }
+                ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.CACHE, ZeroChillDiagnostics.Event.JOB_PREVIEWS, SmartCacheDiagnostics.Provider.UNKNOWN, value.optInt("ready"));
+                ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.CACHE, ZeroChillDiagnostics.Event.JOB_TOTAL, SmartCacheDiagnostics.Provider.UNKNOWN, value.optInt("total"));
                 if (SmartCacheDiagnostics.failed(value) && (!old.equals(status) || value.optBoolean("retriesExhausted")))
                     ZeroChillDiagnostics.cache(SmartCacheDiagnostics.persisted(value), value.optInt("retryCount"));
                 SmartCacheBatch.recordTerminal(context, value);
