@@ -274,6 +274,7 @@ final class VideoDownloadStore {
             }
 
             long id = manager.enqueue(request);
+            ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.DOWNLOAD, ZeroChillDiagnostics.Event.DOWNLOAD_QUEUED, 1);
             saveMetadata(context, new Entry(
                     id,
                     title,
@@ -805,6 +806,8 @@ final class VideoDownloadStore {
         if (current == null) return;
         try {
             saveMetadata(context, current.withState(status, downloaded, total, localUri, reason));
+            if (status == DownloadManager.STATUS_SUCCESSFUL || status == DownloadManager.STATUS_FAILED)
+                ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.DOWNLOAD, ZeroChillDiagnostics.Event.DOWNLOAD_STATE, status);
         } catch (Exception ignored) {
         }
     }
