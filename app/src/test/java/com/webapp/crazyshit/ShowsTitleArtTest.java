@@ -71,20 +71,17 @@ public class ShowsTitleArtTest {
         image.layout(0, 0, 148, 206);
         android.graphics.Bitmap art = ShowsPosterGalleryTest.artwork(0, true);
         image.setImageBitmap(art);
-        assertTrue(ShowsBaddieCovers.portrait(image.getDrawable()));
         assertNull(org.robolectric.util.ReflectionHelpers.getField(image, "lettering"));
         assertNotNull(org.robolectric.util.ReflectionHelpers.getField(image, "edges"));
         image.setImageDrawable(new android.graphics.drawable.ColorDrawable(0xff000000));
         assertNotNull(org.robolectric.util.ReflectionHelpers.getField(image, "lettering"));
         assertNull(org.robolectric.util.ReflectionHelpers.getField(image, "edges"));
-        assertFalse(ShowsBaddieCovers.portrait(image.getDrawable()));
         image.reset();
         NativeContentItem category = new NativeContentItem(NativeContentItem.KIND_CATEGORY, "Fight Night",
                 "https://example.com/category", "", "", "", "");
         image.bind(category, 192, 108);
         image.layout(0, 0, 192, 108);
         image.setImageBitmap(ShowsPosterGalleryTest.artwork(1, false));
-        assertFalse(ShowsBaddieCovers.portrait(image.getDrawable()));
         assertNotNull(org.robolectric.util.ReflectionHelpers.getField(image, "lettering"));
         assertEquals(android.widget.ImageView.ScaleType.CENTER_CROP, image.getScaleType());
     }

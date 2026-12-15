@@ -144,19 +144,24 @@ public class ShowsPosterGalleryTest {
     }
 
     @Test public void oneBoundedRasterPerDesignAcrossShelfSizes() {
-        ShowsWordmark mark = ShowsWordmark.forTitle("Technology");
-        mark.prepareShelf(1080);
-        Bitmap large = ReflectionHelpers.getField(mark, "shelf");
-        assertTrue(large.getAllocationByteCount() <= 480 * 160 * 4);
-        mark.prepareShelf(148);
-        assertSame(large, ReflectionHelpers.getField(ShowsWordmark.forTitle("TECHNOLOGY"), "shelf"));
-        assertNull(ShowsWordmark.forTitle("Technology news"));
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        String url = "https://crazyshit.com/category/technology";
+        int resource = ShowsArtCatalog.lookup(url, "Technology", false);
+        Bitmap large = ShowsWordmark.decode(activity.getResources(), resource);
+        assertNotNull(large);
+        assertTrue(large.getAllocationByteCount() <= 452 * 314 * 4);
+        assertSame(large, ShowsWordmark.decode(activity.getResources(),
+                ShowsArtCatalog.lookup(url, "TECHNOLOGY", false)));
+        assertEquals(0, ShowsArtCatalog.lookup(url, "Technology news", false));
+        ShowsWordmark.trim();
+        assertNotSame(large, ShowsWordmark.decode(activity.getResources(), resource));
+        activity.finish();
     }
 
     @Test public void recurringCategoryWordmarksWithAndWithoutArt() throws Exception {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         String[] names = {"Fights", "WTF", "Funny", "Technology", "Stories", "Accidents",
-                "Memes", "Bizarre", "Fail"};
+                "Gallery Dumps", "Bizarre", "Fail"};
         int w = 384, h = 216;
         ShowsPosterImage image = new ShowsPosterImage(activity);
         layout(image, w, h);
@@ -166,10 +171,13 @@ public class ShowsPosterGalleryTest {
             c.drawColor(Color.BLACK);
             for (int i = 0; i < names.length; i++) {
                 String name = names[i];
-                assertNotNull(ShowsWordmark.forTitle(name));
-                assertSame(ShowsWordmark.forTitle(name), ShowsWordmark.forTitle(name.toUpperCase(Locale.US)));
+                String url = "https://crazyshit.com/category/" + name.toLowerCase(Locale.US).replace(' ', '-');
+                int id = ShowsArtCatalog.lookup(url, name, false);
+                assertNotEquals(0, id);
+                assertEquals(id, ShowsArtCatalog.lookup(url, name.toUpperCase(Locale.US), false));
+                assertNotNull(ShowsWordmark.decode(activity.getResources(), id));
                 image.bind(new NativeContentItem(NativeContentItem.KIND_CATEGORY, name,
-                        "https://example.test/category/" + i, "", "", "", ""), w, h);
+                        url, "", "", "", ""), w, h);
                 if (missing) image.setImageDrawable(new android.graphics.drawable.ColorDrawable(Color.BLACK));
                 else image.setImageBitmap(artwork(i % 6, false));
                 c.save();

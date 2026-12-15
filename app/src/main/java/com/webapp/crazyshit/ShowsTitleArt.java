@@ -83,11 +83,33 @@ final class ShowsTitleArt {
     }
 
     static void header(TextView view, String title, boolean custom, float standardSp) {
+        header(view, title, custom, standardSp, "", false);
+    }
+
+    static void header(TextView view, String title, boolean custom, float standardSp, String url, boolean hero) {
         String value = title == null ? "" : title;
         ViewGroup.LayoutParams params = view.getLayoutParams();
         int style = style(value);
-        if (view instanceof ShowsWordmark.Label)
-            ((ShowsWordmark.Label) view).design(custom ? value : null, false);
+        int resource = custom ? ShowsArtCatalog.lookup(url, value, true) : 0;
+        if (!custom && "always-be-prepared_30".equals(SeriesArtwork.key(url))
+                && "Always Be Prepared".equalsIgnoreCase(value)) resource = R.drawable.show_prepared_wide;
+        if (view instanceof ShowsWordmark.Label) ((ShowsWordmark.Label) view).design(resource);
+        if (resource != 0 || hero) {
+            view.setGravity(Gravity.CENTER);
+            view.setMaxLines(3);
+            view.setIncludeFontPadding(false);
+            view.setLetterSpacing(0);
+            view.setTextColor(Color.WHITE);
+            view.setTypeface(Typeface.DEFAULT_BOLD);
+            view.setText(value);
+            if (params != null) {
+                params.height = Math.round((hero ? 84 : 80) * view.getResources().getDisplayMetrics().density);
+                view.setLayoutParams(params);
+            }
+            TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
+                    view, 12, hero ? 38 : 30, 1, TypedValue.COMPLEX_UNIT_SP);
+            return;
+        }
         view.setGravity(Gravity.BOTTOM | Gravity.START);
         view.setIncludeFontPadding(!custom);
         view.setTextScaleX(1f);
@@ -176,7 +198,6 @@ final class ShowsTitleArt {
 
     static final class Lettering {
         final int style, width, height;
-        final ShowsWordmark mark;
         private final int seed;
         private Paint backdrop;
         private Path motif;
@@ -194,8 +215,6 @@ final class ShowsTitleArt {
             width = w;
             height = h;
             style = style(title);
-            mark = ShowsWordmark.forTitle(title);
-            if (mark != null) mark.prepareShelf(w);
             seed = title.hashCode() & Integer.MAX_VALUE;
             boolean tall = h > w;
             unit = Math.min(w / 150f, h / 100f);
@@ -329,14 +348,15 @@ final class ShowsTitleArt {
             canvas.restore();
         }
 
-        void draw(Canvas canvas, Sample sample) {
+        void draw(Canvas canvas, Sample sample) { draw(canvas, sample, null); }
+
+        void draw(Canvas canvas, Sample sample, ShowsWordmark art) {
             boolean top = sample != null && sample.top;
             int ink = sample == null || sample.ink == 0 ? INKS[style] : sample.ink;
             shade.setShader(top ? topShade : bottomShade);
             canvas.drawRect(0, 0, width, height, shade);
-            if (mark != null) {
-                float box = Math.min(height * .46f, width * .31f);
-                mark.drawShelf(canvas, width, box, top ? unit * 5 : height - box - unit * 5);
+            if (art != null && art.ready()) {
+                art.draw(canvas, width, height, true, top);
                 return;
             }
             canvas.save();

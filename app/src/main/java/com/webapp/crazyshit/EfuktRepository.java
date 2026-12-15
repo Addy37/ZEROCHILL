@@ -168,12 +168,12 @@ public final class EfuktRepository {
                 lower.startsWith("http://efukt.com/") || lower.startsWith("http://www.efukt.com/");
     }
 
-    private List<NativeContentItem> parseSeries(Document doc) {
+    List<NativeContentItem> parseSeries(Document doc) {
         LinkedHashMap<String, Draft> items = new LinkedHashMap<>();
         for (Element link : doc.select("a[href*=/series/]")) {
             String url = absolute(link, "href", doc.location());
             if (!isSeriesPage(url)) continue;
-            Element scope = findCardScope(link);
+            Element scope = findCardScope(link, url);
             String title = firstUseful(
                     clean(link.attr("title")),
                     clean(link.ownText()),
@@ -251,11 +251,17 @@ public final class EfuktRepository {
     }
 
     private Element findCardScope(Element link) {
+        return findCardScope(link, null);
+    }
+
+    private Element findCardScope(Element link, String seriesUrl) {
         Element best = link;
         Element current = link;
         for (int i = 0; i < 6 && current != null; i++) {
             current = current.parent();
             if (current == null) break;
+            if (seriesUrl != null && current.selectStream("a[href*=/series/]").anyMatch(other ->
+                    other != link && !seriesUrl.equals(other.absUrl("href")))) break;
             String text = clean(current.text());
             boolean visual = !current.select("img,source,video[poster],[style*=url],[data-src]").isEmpty();
             boolean label = !current.select("h1,h2,h3,h4,h5,.title").isEmpty();

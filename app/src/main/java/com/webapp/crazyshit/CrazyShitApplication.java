@@ -18,6 +18,7 @@ public final class CrazyShitApplication extends Application implements androidx.
     }
     @Override public void onTrimMemory(int level) {
         super.onTrimMemory(level);
+        if (level >= TRIM_MEMORY_UI_HIDDEN) ShowsWordmark.trim();
         if (level == TRIM_MEMORY_UI_HIDDEN) ZeroChillDiagnostics.background();
     }
 

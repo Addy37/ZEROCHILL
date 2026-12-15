@@ -1,0 +1,128 @@
+# Each line is a lettering commission scoped to a catalog section.
+# compact / wide (| marks a line break, = retains the stack) : cut, face, inks, baseline angle, shear %, device
+[cs]
+CS|Productions / CS Productions : cinema slab fffeec ec292a ffc643 -3 8 sprockets
+Accidents / = : hazard block ffe632 f95819 fcf8eb 4 10 stripes
+Animals / = : claw book fff0b1 933415 fda216 -6 4 scratches
+Asians / = : sun serif fffbe8 e41c39 f9ae31 -1 0 rays
+Assholes / = : punk heavy fdff8a e81960 6bffff 4 -4 rip
+Bad Ass|Shit / Bad Ass Shit : impact block fffcca b51616 f8a431 -5 17 slashes
+BDSM-Fetish / = : metal narrow fff1ea b61336 d0e3f1 -2 0 studs
+Bizarre / = : acid book ceff36 7022bc ff3688 1 -5 bubbles
+Body|Modifications / Body Modifications : metal slab f0f8ff 3857bd 74f7ff -2 5 brackets
+Celebrities / = : glitter italic fffef3 ca3c9b ffd264 -5 0 stars
+Commercials / = : vhs heavy fffff5 e83544 4aebfc 1 12 bars
+Creative|Shit / Creative Shit : collage heavy ffecd5 26dfcf ff5896 -4 0 dots
+Drink &|Drugs / Drink & Drugs : acid heavy feff89 9533be 1effdf -3 0 bubbles
+Dumbasses / = : pop book e5fff9 e41347 fec72c -4 8 burst
+Extreme|Content / Extreme Content : impact block ffefe8 cf0f14 ffa834 3 19 scratches
+Fail / = : stamp block fff5d5 fa3329 fdc657 7 0 cross
+Fan Tits / = : glitter book fff495 e50969 55fff1 -4 7 stars
+Fatty|Fatty / Fatty Fatty : pop heavy fff29a f66e17 fd403b 4 -8 dots
+Fights / = : impact block fff0d7 960519 f2241c -6 15 slashes
+Funny / = : pop comic fff225 7b128a ff236d -6 7 burst
+Gallery|Dumps / Gallery Dumps : collage slab fff0cc ff6316 b2f921 -3 1 dots
+Midgets / = : ticket slab fff788 11699b ff5334 -3 0 stars
+Nature|Sucks / Nature Sucks : claw heavy ffe99c 15584d c6fd36 3 11 scratches
+Painful / = : punk block ffefea ce1636 ff7a33 -4 15 thorn
+Police / = : metal heavy fafbff 114eab f93239 -1 8 bars
+Random|Nudity / Random Nudity : collage narrow fffad6 ffcb1e 57e4fc 2 0 rip
+Riots / = : impact block efffd4 f43718 b0ff48 4 -5 rip
+Slutty / = : glitter italic fffae9 b11651 ff6aab -6 5 heart
+Stories / = : cinema serif fff2c4 84352d f2bc69 -2 6 diamond
+Technology / = : vhs mono d2fffb 226fc4 33faff 0 6 circuit
+Verified User|Submissions / = : stamp heavy f6fffe 068f92 52ffae -2 6 tick
+War / = : claw block efe5c7 595733 fe7923 -4 2 stripes
+Week in Crazy|[Archived] / = : ticket slab fff4d0 af3f19 ffb33a 2 0 sprockets
+WTF / = : punk fang fff6df ff1676 b1ff1c -4 12 thorn
+[efukt]
+Awkward Moments|In Porn / Awkward Moments|In Porn : ticket heavy fffcd4 fdb52f 6df7e7 -2 -4 dots
+Bang Bus|Chronicles / = : pop block fff052 d42724 58dcff -3 15 speed
+Camtastrophes / = : vhs block fbf7eb ed1466 3cffff -3 15 bars
+Caught|Compilations / Caught Compilations : vhs narrow fff7f1 b51324 ff5050 1 2 brackets
+Favorites / = : glitter book fff2ac 96237d fa3f67 -5 5 stars
+Incredible Acts,|DEPRAVED HUMANS / = : impact block fff8de c51824 ffc134 -2 9 rip
+Porn Scenes|Worthy of|an Oscar / Porn Scenes Worthy|of an Oscar : cinema slab fff7cf 9b5a10 f8c65c -2 0 stars
+Public|Degeneracy / Public Degeneracy : stamp slab fff9df cf3035 ffd02d 4 0 cross
+Ridiculous|Orgasms / Ridiculous Orgasms : pop book faff6c 3155b0 fe459a -3 4 burst
+Shit|Pornstars Say / Shit|Pornstars Say : collage narrow fff6cd ff7166 85f6ff 2 1 rip
+The Worst of|OnlyFanz / = : vhs heavy ffffff 087acc 55ffff -3 9 cross
+The Worst of|Pornhub / = : hazard heavy ffefcc e8650c ffa12c -2 3 cross
+Unacceptable|Devices / = : hazard block fff4de bd4011 ff7c18 -4 5 stripes
+[kaotic]
+Accident / = : stamp heavy fffad3 b31705 ff8526 -6 13 stripes
+Community / = : ticket slab fffde3 2067bf 6ffdd6 1 2 diamond
+Fans / = : pop book fffacb 1959c0 ff5353 -4 -6 burst
+Fight / = : impact block fff1ac b50d24 ff7e37 5 21 speed
+Funny / = : pop comic fffc4b 3729ad ec3c87 4 2 dots
+Justice / = : cinema serif fff9ca 244e7b f4b23e 0 0 diamond
+Medical / = : vhs heavy edfffe 03747e ff454d 0 4 pulse
+Other / = : acid slab caff33 7235cb 58ffcf -5 1 bubbles
+Picture|Dump / Picture Dump : collage heavy fff3c8 47e3ff f75039 4 0 rip
+Protests / = : stamp block fffbd9 f23d2c ffd733 -5 -5 stripes
+Reposts / = : vhs mono e5fff9 545cfd fc27bf -4 13 speed
+Robbery / = : punk heavy fffad2 1c8066 93ff44 4 8 rip
+Shooting / = : metal block fff7ea 414555 ff802b -4 14 speed
+War / = : hazard heavy ffe5b1 734d36 ff913e 3 4 stripes
+WTF / = : punk fang fffde9 9d28e2 b7ff1a 3 7 thorn
+[baddiehub]
+Anal / = : glitter italic ffffea bb075f ff627d -6 0 heart
+Arab / = : cinema serif fff5bd 006269 fdc948 0 0 diamond
+Asian / = : sun slab fff6de be143e ff7987 -4 6 rays
+BBW / = : pop heavy fffd7b 9822b4 fe5ba4 -6 2 dots
+Big|Ass / Big Ass : pop block ffe55f d12c47 72f3fe 4 13 burst
+Big|Boobs / Big Boobs : acid book fff8f4 d6158a ff91c0 -5 -3 bubbles
+Blonde / = : glitter book fffff4 b67914 fff14c -3 8 stars
+Blowjob / = : vhs heavy f5fffe b1086d 3ff4ff -4 16 speed
+Brunette / = : cinema book fff2cf 953725 ffad62 -5 2 stars
+Ebony / = : glitter serif fff4b6 612aaa ffcc51 0 2 diamond
+Footjob / = : stamp slab ffffcf 2c50c7 5efeea 5 3 tick
+Handjob / = : impact heavy fffbf2 a21a74 ff5151 -5 11 rip
+Interracial / = : collage heavy fff5ca f599fb 50efdf -3 1 dots
+JOI / = : vhs mono f3faff 703ae9 fd53a6 2 12 brackets
+Latina / = : sun book fffa89 df154b ff6b22 -5 9 rays
+Lesbian / = : glitter italic fff8ec e0207b ff9a33 -4 5 heart
+Muscle / = : metal block f6f9fd 215381 5ff2f4 -5 15 studs
+Only|Fans / Only Fans : pop heavy f6ffff 127dce 4ef5ff -5 10 stars
+Orgy / = : acid heavy fff978 8722de ff4886 5 -5 bubbles
+Outdoor / = : sun heavy ffffdf 00746b ffe052 0 8 rays
+POV / = : vhs block defffa 3061cf 2affcd -3 11 brackets
+Redhead / = : claw book fff6cf c91727 ff872a -5 13 scratches
+Solo / = : cinema italic fffff7 9e1d5a ff9dbf -6 0 diamond
+Tattoos / = : punk serif fff4ce 9a1b2d fc6055 -4 3 thorn
+Threesome / = : vhs heavy fffdec ab2ab7 58fdfa 4 12 bars
+Toys / = : pop book fff498 da2c75 41fff3 -6 1 burst
+[xmega]
+Anal|Fisting / Anal Fisting : hazard block ffeb93 b62227 ff6d19 -4 9 stripes
+Footjob / = : cinema book fff8ec 317385 ff958a -4 3 stars
+Hairy / = : claw heavy ffe1ae 823425 e99546 1 14 scratches
+Big|Dildos / Big Dildos : pop heavy fffe8b 2d56bb ff4c6d -4 8 burst
+Feet / = : glitter serif fff5d7 6524ba 93faff -3 3 diamond
+Smoking / = : impact narrow ffefd2 b42d18 ff8729 4 5 slashes
+Pussy|Fisting / Pussy Fisting : stamp heavy fff2dd d21563 ff8840 4 12 cross
+Old And|Young / Old And Young : ticket serif fffdde 1a5e7b f4ad42 0 0 sprockets
+Mature / = : cinema italic fff5b5 9d2950 fac763 -4 1 stars
+Lesbian / = : sun book fffce1 e8376b fb852d 3 7 rays
+Anal / = : stamp slab fffdcc e5353a ff9957 -5 1 tick
+Teens / = : ticket heavy fffbe9 244790 8ed7ff 0 0 diamond
+Latex / = : metal italic f5fcff 802993 ff5dcc -6 14 studs
+Pregnant / = : glitter book ffffee d04f75 ffb077 -4 0 stars
+Voyeur / = : vhs mono ebffed 11917d 8ff741 -1 3 brackets
+Shemales / = : pop slab fff8ec 9924cb 52f1fa 4 5 dots
+HandJob / = : acid heavy fbf983 3669da 55ffec -5 6 bubbles
+Compilation / = : ticket narrow fff5d1 b92240 ffab61 -3 9 sprockets
+Femdom / = : punk block fff6f8 bd1054 ff6590 -4 9 thorn
+Webcams / = : vhs heavy ffffff 186efa ff44b5 1 12 bars
+Bondage / = : metal slab fff4d0 8e1e35 fab541 3 1 studs
+MILF / = : glitter serif fffdae ab1762 ffb741 -5 7 stars
+Pissing / = : sun heavy ffef55 ab512a ffb011 -3 11 rays
+Hardcore / = : impact block fff6e8 b00a25 ff3c28 -6 16 slashes
+DP / = : pop block fff35b f32862 38d5fc 3 3 burst
+DAP / = : vhs heavy fff8fa 4238d6 f62677 -5 8 speed
+BDSM / = : metal block edfafb 556787 ff2929 -3 10 studs
+Bukkake / = : acid book fff4bc 2459b2 65fffa 4 -4 bubbles
+JAV / = : sun block fffcf8 ed183d ffb895 -4 6 rays
+Virtual|Reality / Virtual Reality : vhs mono e9fffc 7335c5 28fdf6 -2 14 circuit
+BBW / = : pop book fff9dc b21150 ff6d21 5 -1 burst
+Interracial / = : collage slab fff5e2 78f6ff ff944d 3 0 rip
+Tickling / = : pop book fbff7c 255ab2 5cfbf2 -4 4 dots

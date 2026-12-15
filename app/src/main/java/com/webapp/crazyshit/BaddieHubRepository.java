@@ -21,7 +21,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -157,7 +156,8 @@ final class BaddieHubRepository {
         return new ArrayList<>(found.values());
     }
 
-    // A category tap during cover selection joins the same page request. Both callers are workers.
+    // A category tap may still join an in-flight first page requested for navigation.
+    // Browsing the directory itself must never require this request.
     private static final ConcurrentHashMap<String, java.util.concurrent.FutureTask<List<NativeContentItem>>>
             FIRST_PAGES = new ConcurrentHashMap<>();
 
@@ -192,109 +192,7 @@ final class BaddieHubRepository {
         String url = categoryPageUrl(config, categoryUrl, safePage);
         Document document = fetch(context, url, config.baseUrl, config);
         List<Candidate> candidates = parseListing(document, config.cardLinksSelector, MAX_SHOWS_PAGE_ITEMS);
-        if (safePage == 1) {
-            // Never borrow art after a redirect, or change which videos the listing returns.
-            List<String> covers = slug.equalsIgnoreCase(categorySlug(document.location(), config))
-                    ? categoryCovers(document, config.cardLinksSelector) : Collections.emptyList();
-            synchronized (COVERS) {
-                COVERS.put(categoryUrl, covers);
-                if (COVERS.size() > 24) COVERS.remove(COVERS.keySet().iterator().next());
-            }
-        }
         return toShowsItems(candidates);
-    }
-
-    // Thumbnail dimensions are hints for the cover only. Never use them as video metadata.
-    private static final LinkedHashMap<String, List<String>> COVERS = new LinkedHashMap<>();
-
-    private static final int COVER_POOL_LIMIT = 24;
-    private static final int COVER_PROBE_LIMIT = 4;
-    private static final Pattern RENDITION = Pattern.compile(
-            "(?i)-(?:([0-9]{2,5})x([0-9]{2,5})|scaled)(?=\\.(?:jpe?g|webp|png|avif)(?:\\.webp)?$)");
-    private static final Pattern PRESENTATION_ARG = Pattern.compile(
-            "(?i)(?:w|h|width|height|resize|fit|quality|q|format|crop|expires|token|signature)=.*");
-
-    // Compare renditions without modifying the actual request URL, including any CDN signature.
-    static String coverKey(String url) {
-        String path = RENDITION.matcher(stripQueryAndFragment(url)).replaceFirst("");
-        int query = url.indexOf('?'), fragment = url.indexOf('#');
-        if (query < 0 || (fragment >= 0 && fragment < query)) return path;
-        StringBuilder key = new StringBuilder(path);
-        for (String part : url.substring(query + 1, fragment < 0 ? url.length() : fragment).split("&")) {
-            if (!part.isEmpty() && !PRESENTATION_ARG.matcher(part).matches())
-                key.append(key.length() == path.length() ? '?' : '&').append(part);
-        }
-        return key.toString();
-    }
-
-    static List<String> categoryCovers(Document page, String selector) {
-        LinkedHashMap<String, String> portrait = new LinkedHashMap<>();
-        LinkedHashMap<String, String> unknown = new LinkedHashMap<>();
-        Element main = page.selectFirst("main,[role=main],#primary");
-        org.jsoup.select.Evaluator unrelated = org.jsoup.select.Selector.evaluatorOf(
-                "aside,nav,footer,header,.sidebar,.widget,.related,.related-videos,.random,.random-videos");
-        for (Element link : (main == null ? page : main).select(selector)) {
-            if (link.closest(unrelated) != null || !isVideoPage(absolute(link, "href", page.location()))) continue;
-            Element image = coverImage(link);
-            if (image == null) continue;
-            String url = categoryArtwork(image, page.location());
-            if (url.isEmpty()) continue;
-            int w = integer(image.attr("width")), h = integer(image.attr("height"));
-            // A WordPress rendition can differ from the dimensions of the HTML slot.
-            Matcher size = RENDITION.matcher(stripQueryAndFragment(url));
-            if (size.find() && size.group(1) != null) {
-                w = integer(size.group(1));
-                h = integer(size.group(2));
-            }
-            String key = coverKey(url);
-            if (isPortraitDimensions(w, h, 0)) portrait.putIfAbsent(key, url);
-            else if (w <= 0 || h <= 0) unknown.putIfAbsent(key, url);
-            if (portrait.size() + unknown.size() >= MAX_SHOWS_PAGE_ITEMS) break;
-        }
-        unknown.keySet().removeAll(portrait.keySet());
-        // Overlapping categories often start with exactly the same recently added videos.
-        // Vary the starting point by category, retaining portrait priority and a stable order
-        // across rebinds, listing reorderings and signed query string refreshes.
-        Random order = new Random(categorySlug(page.location()).hashCode());
-        List<String> result = new ArrayList<>();
-        addCoverPool(result, portrait, order);
-        addCoverPool(result, unknown, order);
-        return result;
-    }
-
-    private static void addCoverPool(List<String> result, Map<String, String> pool, Random order) {
-        List<String> keys = new ArrayList<>(pool.keySet());
-        Collections.sort(keys);
-        Collections.shuffle(keys, order);
-        for (String key : keys) {
-            if (result.size() >= COVER_POOL_LIMIT) break;
-            result.add(pool.get(key));
-        }
-    }
-
-    static List<String> coverChoices(NativeContentItem category, boolean pageLoaded, Set<String> claimed) {
-        List<String> candidates;
-        synchronized (COVERS) {
-            candidates = COVERS.get(category.url);
-        }
-        return availableCovers(pageLoaded && candidates != null ? candidates : Collections.emptyList(),
-                category.imageUrl, claimed);
-    }
-
-    static List<String> availableCovers(List<String> candidates, String directory, Set<String> claimed) {
-        // Preserve the previous four-probe maximum. Already claimed images cost no requests.
-        LinkedHashMap<String, String> result = new LinkedHashMap<>();
-        String fallback = coverKey(directory);
-        boolean useDirectory = !fallback.isEmpty() && !claimed.contains(fallback);
-        for (String url : candidates) {
-            String key = coverKey(url);
-            if (claimed.contains(key)) continue;
-            result.putIfAbsent(key, url);
-            if (key.equals(fallback)) useDirectory = false;
-            if (result.size() >= COVER_PROBE_LIMIT - (useDirectory ? 1 : 0)) break;
-        }
-        if (useDirectory) result.put(fallback, directory);
-        return new ArrayList<>(result.values());
     }
 
     /**
@@ -744,26 +642,29 @@ final class BaddieHubRepository {
             String url = stripQueryAndFragment(absolute(anchor, "href", document.location()));
             String slug = categorySlug(url, config);
             if (slug.isEmpty()) continue;
-            Element image = coverImage(anchor);
+            // Text and image links can be separate. Merge their metadata by category URL.
+            NativeContentItem existing = found.get(url);
             String title = clean(anchor.text());
-            if (title.isEmpty() && image != null) title = clean(image.attr("alt"));
-            if (title.isEmpty()) title = slugTitle(url);
-            NativeContentItem candidate = new NativeContentItem(
+            if (title.isEmpty() && existing != null) title = existing.title;
+            String artwork = existing == null ? "" : existing.imageUrl;
+            if (artwork.isEmpty()) {
+                Element image = coverImage(anchor);
+                artwork = categoryArtwork(image, document.location());
+                if (title.isEmpty() && image != null) title = clean(image.attr("alt"));
+            }
+            if (title.isEmpty()) title = slugTitle(slug);
+            if (existing != null && existing.title.equals(title) && existing.imageUrl.equals(artwork)) continue;
+            found.put(url, new NativeContentItem(
                     NativeContentItem.KIND_CATEGORY,
                     title,
                     url,
-                    categoryArtwork(image, document.location()),
+                    artwork,
                     "",
                     LABEL,
                     "",
                     "BaddieHub category",
                     ""
-            );
-            NativeContentItem existing = found.get(url);
-            if (existing == null || (clean(existing.imageUrl).isEmpty()
-                    && !clean(candidate.imageUrl).isEmpty())) {
-                found.put(url, candidate);
-            }
+            ));
         }
     }
 

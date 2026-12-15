@@ -84,7 +84,7 @@ public final class BrowseRepository {
 
             // Restrict title and image discovery *before* looking for a generic thumbnail.
             // A directory-wide ancestor may contain other shows or the first episode grid.
-            Element scope = series ? seriesScope(link, key) : findBrowseScope(link);
+            Element scope = series ? seriesScope(link, key) : findBrowseScope(link, url);
             String title = findBrowseTitle(link, scope);
             String image;
             if (series) {
@@ -154,12 +154,15 @@ public final class BrowseRepository {
         return "";
     }
 
-    private Element findBrowseScope(Element link) {
+    private Element findBrowseScope(Element link, String url) {
         Element best = link;
         Element current = link;
         for (int i = 0; i < 5 && current != null; i++) {
             current = current.parent();
             if (current == null) break;
+            // A shared grid is never a category's source of artwork or title.
+            if (current.selectStream("a[href*=/category/]").anyMatch(other ->
+                    other != link && !url.equals(normalizeUrl(other.absUrl("href"))))) break;
             String text = clean(current.text());
             boolean hasImage = !current.select(
                     "img,source,video[poster],[data-src],[data-bg],[data-background],[style*=url]"

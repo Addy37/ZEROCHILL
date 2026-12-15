@@ -98,7 +98,7 @@ public class ShowsHeroDesignTest {
                 Math.round(activity.getResources().getDisplayMetrics().widthPixels * 9f / 16f),
                 artworkParams.height
         );
-        assertEquals(ImageView.ScaleType.FIT_CENTER, artwork.getScaleType());
+        assertEquals(ImageView.ScaleType.CENTER_CROP, artwork.getScaleType());
 
         Field previousField = ShowsHubView.class.getDeclaredField("heroPrevious");
         previousField.setAccessible(true);

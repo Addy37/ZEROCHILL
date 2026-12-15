@@ -123,7 +123,6 @@ final class ShowsHubView extends FrameLayout {
     private final Shelf categoryShelf;
     private final Shelf kaoticCategoryShelf;
     private final Shelf baddieHubCategoryShelf;
-    private final ShowsBaddieCovers baddieCovers;
     private final Shelf xMegaDriveCategoryShelf;
     private final List<Shelf> categoryRails;
     private View.OnScrollChangeListener navigationScroll;
@@ -240,13 +239,11 @@ final class ShowsHubView extends FrameLayout {
         heroFrame.addView(heroArtworkCard, heroArtworkParams);
 
         heroPrevious = new FeaturedImage(context);
-        heroPrevious.setScaleType(ImageView.ScaleType.FIT_CENTER);
         heroPrevious.setVisibility(View.GONE);
         heroPrevious.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         heroArtworkCard.addView(heroPrevious, new MaterialCardView.LayoutParams(-1, -1));
 
         heroImage = new FeaturedImage(context);
-        heroImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
 
         heroImage.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         heroArtworkCard.addView(heroImage, new MaterialCardView.LayoutParams(-1, -1));
@@ -261,7 +258,7 @@ final class ShowsHubView extends FrameLayout {
             @Override public Shader resize(int width, int height) {
                 return new android.graphics.LinearGradient(0, 0, 0, Math.max(1, height),
                         new int[] {
-                                Color.argb(100, 0, 0, 0), Color.TRANSPARENT, Color.TRANSPARENT,
+                                Color.argb(128, 0, 0, 0), Color.argb(88, 0, 0, 0), Color.TRANSPARENT,
                                 Color.argb(161, Color.red(heroBackground),
                                         Color.green(heroBackground), Color.blue(heroBackground)),
                                 heroBackground
@@ -310,16 +307,18 @@ final class ShowsHubView extends FrameLayout {
 
         heroCopy = new LinearLayout(context);
         heroCopy.setOrientation(LinearLayout.VERTICAL);
-        heroCopy.setGravity(Gravity.BOTTOM | Gravity.START);
+        heroCopy.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         heroCopy.setPadding(dp(20), 0, dp(20), dp(5));
         FrameLayout.LayoutParams heroCopyParams =
                 new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
         heroCopyParams.bottomMargin = dp(60);
         heroFrame.addView(heroCopy, heroCopyParams);
 
-        heroSource = text("FEATURED", 10f, themeAccent());
+        heroSource = text("FEATURED", 10f, Color.WHITE);
+        heroSource.setShadowLayer(dp(4), 0, dp(1), Color.BLACK);
         heroSource.setTypeface(null, android.graphics.Typeface.BOLD);
         heroSource.setLetterSpacing(0.2f);
+        heroSource.setGravity(Gravity.CENTER);
         heroCopy.addView(heroSource);
 
         heroTitle = new ShowsWordmark.Label(context);
@@ -328,7 +327,7 @@ final class ShowsHubView extends FrameLayout {
         heroTitle.setTextSize(24f);
         heroTitle.setTypeface(null, android.graphics.Typeface.BOLD);
         heroTitle.setGravity(Gravity.START);
-        heroTitle.setTextAlignment(TEXT_ALIGNMENT_VIEW_START);
+        heroTitle.setTextAlignment(TEXT_ALIGNMENT_GRAVITY);
         heroTitle.setShadowLayer(dp(8), 0f, dp(2), Color.argb(160, 0, 0, 0));
         heroTitle.setMaxLines(2);
         heroTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -336,7 +335,7 @@ final class ShowsHubView extends FrameLayout {
         heroTitleParams.topMargin = dp(4);
         heroCopy.addView(heroTitle, heroTitleParams);
         heroTitleLogo = new ImageView(context);
-        heroTitleLogo.setScaleType(ImageView.ScaleType.FIT_START);
+        heroTitleLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         heroTitleLogo.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         heroTitleLogo.setVisibility(View.GONE);
         heroCopy.addView(heroTitleLogo, new LinearLayout.LayoutParams(-1, dp(52)));
@@ -455,24 +454,8 @@ final class ShowsHubView extends FrameLayout {
                 true
         );
 
-        RailAdapter baddie = baddieHubCategoryShelf.adapter;
-        baddieCovers = new ShowsBaddieCovers(baddieHubCategoryShelf.rail, new ShowsBaddieCovers.Host() {
-            @Override public NativeContentItem category(int pos) { return baddie.items.get(pos); }
-            @Override public RequestBuilder<Drawable> request(NativeContentItem choice) {
-                return shelfRequest(Glide.with(ShowsHubView.this), choice, baddie.width, baddie.height, true);
-            }
-            @Override public void resolved(int pos) {
-                baddie.notifyItemChanged(pos);
-                rebuildHeroCandidates();
-            }
-        });
-        baddieHubCategoryShelf.rail.addOnScrollListener(new RecyclerView.OnScrollListener() {
-            @Override public void onScrollStateChanged(@NonNull RecyclerView view, int state) {
-                if (active && state == RecyclerView.SCROLL_STATE_IDLE) baddieCovers.schedule();
-            }
-        });
-        // BaddieHub has its own visible-only portrait selection, never preload unverified covers.
-        categoryRails = Arrays.asList(categoryShelf, kaoticCategoryShelf, xMegaDriveCategoryShelf);
+        categoryRails = Arrays.asList(categoryShelf, kaoticCategoryShelf,
+                baddieHubCategoryShelf, xMegaDriveCategoryShelf);
         for (Shelf shelf : categoryRails) {
             shelf.rail.addOnScrollListener(new RecyclerView.OnScrollListener() {
                 @Override public void onScrolled(@NonNull RecyclerView rail, int dx, int dy) {
@@ -514,7 +497,13 @@ final class ShowsHubView extends FrameLayout {
             heroArtworkCard.getLayoutParams().height = height;
             heroShade.getLayoutParams().height = height;
             heroSwipe.getLayoutParams().height = height + dp(60);
-            ((FeaturedImage) heroImage).position(w);
+            // Keep the wordmark below the app bar and above the controls in split screen too.
+            if (heroItem != null) {
+                int available = height - dp(78) - heroSource.getLineHeight();
+                int titleHeight = Math.min(dp(124), Math.max(dp(52), available));
+                heroTitle.getLayoutParams().height = titleHeight;
+                heroTitleLogo.getLayoutParams().height = titleHeight;
+            }
         }
         super.onMeasure(widthSpec, heightSpec);
     }
@@ -527,7 +516,6 @@ final class ShowsHubView extends FrameLayout {
         efuktItems = Collections.emptyList();
         categoryItems = Collections.emptyList();
         kaoticCategoryItems = Collections.emptyList();
-        baddieCovers.stop(true);
         baddieHubCategoryItems = Collections.emptyList();
         xMegaDriveCategoryItems = Collections.emptyList();
         heroHandler.removeCallbacksAndMessages(null);
@@ -630,11 +618,9 @@ final class ShowsHubView extends FrameLayout {
     }
 
     void setBaddieHubCategories(List<NativeContentItem> items) {
-        baddieCovers.stop(true);
         baddieHubCategoryItems = safe(items);
         ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.SHOWS, ZeroChillDiagnostics.Event.SHELF_RESULTS, SmartCacheDiagnostics.Provider.BADDIEHUB, baddieHubCategoryItems.size());
         baddieHubCategoryShelf.adapter.replace(baddieHubCategoryItems);
-        if (active) baddieCovers.schedule();
         baddieHubCategoryShelf.container.setVisibility(
                 baddieHubCategoryItems.isEmpty() ? View.GONE : View.VISIBLE
         );
@@ -776,12 +762,8 @@ final class ShowsHubView extends FrameLayout {
         ArrayList<NativeContentItem> crazy = new ArrayList<>(crazyItems);
         crazy.addAll(categoryItems);
         // V2's round-robin provider order. All collections are already loaded by Shows.
-        ArrayList<NativeContentItem> verified = new ArrayList<>();
-        for (NativeContentItem item : baddieHubCategoryItems) {
-            NativeContentItem cover = baddieCovers.verified(item);
-            if (cover != null) verified.add(cover);
-        }
-        return Arrays.asList(crazy, kaoticCategoryItems, efuktItems, xMegaDriveCategoryItems, verified);
+        return Arrays.asList(crazy, kaoticCategoryItems, efuktItems, xMegaDriveCategoryItems,
+                baddieHubCategoryItems);
     }
 
     private void rebuildHeroCandidates() {
@@ -835,6 +817,7 @@ final class ShowsHubView extends FrameLayout {
             heroImage.setImageDrawable(artworkPlaceholder());
             heroBackdrop.setImageDrawable(artworkPlaceholder());
         } else if (heroIndex < 0 || heroItem == null
+                || !heroItems.get(heroIndex).title.equals(heroItem.title)
                 || !heroItems.get(heroIndex).imageUrl.equals(heroItem.imageUrl)
                 || !seriesLogo(heroItems.get(heroIndex)).equals(seriesLogo(heroItem))) {
             showHero(Math.max(0, heroIndex), false);
@@ -870,8 +853,7 @@ final class ShowsHubView extends FrameLayout {
         heroIndex = index;
         heroItem = next;
         heroSource.setText("FEATURED");
-        heroSource.setTextColor(themeAccent());
-        ShowsTitleArt.header(heroTitle, next.title, ShowsTitleArt.custom(next), 24f);
+        ShowsTitleArt.header(heroTitle, next.title, ShowsTitleArt.custom(next), 24f, next.url, true);
         SeriesArtwork.bindLogo(heroTitleLogo, heroTitle,
                 next.seriesArtwork == null ? "" : next.seriesArtwork.logo, next.url);
         ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.SHOWS, ZeroChillDiagnostics.Event.ARTWORK_READY,
@@ -883,9 +865,9 @@ final class ShowsHubView extends FrameLayout {
         updateHeroDots();
         loadingLabel.setVisibility(View.GONE);
         prewarmNextHero();
-        if (reveal) {
-            heroTitle.setAlpha(0.3f);
-            heroTitle.animate().alpha(1f).setDuration(420L).start();
+        if (reveal && active && isAttachedToWindow()) {
+            heroTitle.setAlpha(.82f);
+            heroTitle.animate().alpha(1f).setDuration(220L).start();
         } else {
             heroTitle.setAlpha(1f);
         }
@@ -893,36 +875,72 @@ final class ShowsHubView extends FrameLayout {
 
     /** The two layers keep their own Glide requests until the reveal completes. */
     private final class FeaturedImage extends androidx.appcompat.widget.AppCompatImageView {
-        private boolean inset;
-        FeaturedImage(Context context) { super(context); }
+        private boolean titleLed;
+        private final android.graphics.Paint screen = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path pattern = new android.graphics.Path();
 
-        void position(int width) {
-            int start = inset ? width / 2 : 0;
-            int end = inset ? width - start : dp(20);
-            if (getPaddingStart() != start)
-                setPaddingRelative(start, inset ? dp(62) : 0, inset ? dp(16) : 0, inset ? dp(4) : 0);
-            if (heroCopy.getPaddingEnd() != end) heroCopy.setPaddingRelative(dp(20), 0, end, dp(5));
+        FeaturedImage(Context context) {
+            super(context);
+            setScaleType(ScaleType.CENTER_CROP);
         }
 
         @Override public void setImageDrawable(Drawable drawable) {
             super.setImageDrawable(drawable);
             if (this != heroImage) return;
-            boolean portrait = drawable != null && drawable.getIntrinsicWidth() > 0
-                    && drawable.getIntrinsicHeight() >= drawable.getIntrinsicWidth();
+            // A catalogue poster can have type anywhere. Use its color and light behind the
+            // separate wordmark. Ordinary directory photographs can fill the frame directly.
             boolean official = heroItem != null && SeriesArtwork.applies(heroItem.url);
-            inset = portrait || official;
-            setScaleType(inset ? ScaleType.FIT_END : ScaleType.CENTER_CROP);
-            position(getWidth() > 0 ? getWidth() : getResources().getDisplayMetrics().widthPixels);
-            heroShade.setAlpha(inset ? .22f : 1f);
-            Drawable.ConstantState state = inset && drawable != null ? drawable.getConstantState() : null;
+            titleLed = official || drawable == null || drawable.getIntrinsicWidth() <= 1;
+            Drawable.ConstantState state = official && drawable != null
+                    && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && isHardwareAccelerated()
+                    ? drawable.getConstantState() : null;
             heroBackdrop.setImageDrawable(state == null ? null : state.newDrawable(getResources()));
+            if (titleLed) {
+                int hue = heroItem == null ? 210 : Math.floorMod(heroItem.title.hashCode(), 360);
+                if (official && drawable instanceof android.graphics.drawable.BitmapDrawable) {
+                    ShowsTitleArt.Sample color = ShowsTitleArt.sample(
+                            ((android.graphics.drawable.BitmapDrawable) drawable).getBitmap());
+                    if (color != null && color.ink != 0) {
+                        float[] hsv = new float[3];
+                        Color.colorToHSV(color.ink, hsv);
+                        hue = (int) hsv[0];
+                    }
+                }
+                int light = Color.HSVToColor(new float[]{hue, .77f, .83f});
+                int shadow = Color.HSVToColor(new float[]{(hue + 44) % 360, .84f, .39f});
+                heroBackdrop.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                        new int[]{shadow, light, shadow}));
+            }
+        }
+
+        @Override protected void onSizeChanged(int w, int h, int oldWidth, int oldHeight) {
+            super.onSizeChanged(w, h, oldWidth, oldHeight);
+            // Taper the screen print toward the centre so the title stays clear.
+            pattern.rewind();
+            float pitch = Math.max(dp(6), w / 80f);
+            for (int i = 0; i < 12; i++) {
+                float x = i * pitch, radius = pitch * .31f * (1 - i / 12f);
+                for (float y = 0; y < h; y += pitch) {
+                    float offset = y * .19f;
+                    pattern.addCircle(x - offset, y, radius, android.graphics.Path.Direction.CW);
+                    pattern.addCircle(w - x + h * .19f - offset, y, radius, android.graphics.Path.Direction.CW);
+                }
+            }
+            screen.setColor(0x32ffffff);
+        }
+
+        @Override protected void onDraw(android.graphics.Canvas canvas) {
+            if (titleLed) canvas.drawPath(pattern, screen);
+            else super.onDraw(canvas);
         }
     }
 
     private void loadHeroArtwork(NativeContentItem item, boolean reveal) {
         int request = ++heroArtworkRequest;
         cancelHeroReveal();
-        boolean hasPrevious = reveal && heroImage.getVisibility() == VISIBLE
+        // The title-led backdrop is shared. Never leave a different show in front of it.
+        boolean hasPrevious = reveal && !SeriesArtwork.applies(item.url)
+                && !((FeaturedImage) heroImage).titleLed && heroImage.getVisibility() == VISIBLE
                 && heroImage.getDrawable() instanceof android.graphics.drawable.BitmapDrawable;
         if (hasPrevious) {
             ImageView outgoing = heroImage;
@@ -985,10 +1003,8 @@ final class ShowsHubView extends FrameLayout {
                     Target<android.graphics.drawable.Drawable> target,
                     DataSource dataSource, boolean firstResource
             ) {
-                if (remote && (!ShowsHeroPicks.usableArtworkSize(
-                        resource.getIntrinsicWidth(), resource.getIntrinsicHeight())
-                        || item.isCategory() && !BaddieHubRepository.categorySlug(item.url).isEmpty()
-                        && !ShowsBaddieCovers.portrait(resource))) {
+                if (remote && !ShowsHeroPicks.usableArtworkSize(
+                        resource.getIntrinsicWidth(), resource.getIntrinsicHeight())) {
                     heroImage.post(() -> rejectHeroArtwork(request, item));
                     // Do not briefly display a rejected low-resolution poster.
                     return true;
@@ -1341,13 +1357,24 @@ final class ShowsHubView extends FrameLayout {
         heading.setOrientation(LinearLayout.VERTICAL);
         heading.setPadding(0, 0, 0, dp(7));
 
-        TextView titleView = text(title, 19f, AppearanceTheme.primaryText(getContext()));
-        ZeroChillTypography.apply(titleView, ZeroChillTypography.Role.SECTION);
-        titleView.setTextSize(19f);
-        titleView.setTypeface(null, android.graphics.Typeface.BOLD);
-        titleView.setSingleLine(true);
-        titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        heading.addView(titleView);
+        if (showSource) {
+            // This Week is a rotating feed. Only its masthead is fixed, never the headlines.
+            ShowsWordmark.Label masthead = new ShowsWordmark.Label(getContext());
+            masthead.setText(title);
+            masthead.setTextColor(AppearanceTheme.primaryText(getContext()));
+            masthead.setTypeface(null, android.graphics.Typeface.BOLD);
+            masthead.setTextSize(19f);
+            masthead.design(R.drawable.show_weekly_wide);
+            heading.addView(masthead, new LinearLayout.LayoutParams(dp(126), dp(36)));
+        } else {
+            TextView titleView = text(title, 19f, AppearanceTheme.primaryText(getContext()));
+            ZeroChillTypography.apply(titleView, ZeroChillTypography.Role.SECTION);
+            titleView.setTextSize(19f);
+            titleView.setTypeface(null, android.graphics.Typeface.BOLD);
+            titleView.setSingleLine(true);
+            titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            heading.addView(titleView);
+        }
 
         if (showSource) {
             TextView subtitleView = text(subtitle, 11f, AppearanceTheme.secondaryText(getContext()));
@@ -1392,7 +1419,6 @@ final class ShowsHubView extends FrameLayout {
     }
 
     private void stopCategoryArtwork() {
-        baddieCovers.stop(false);
         removeCallbacks(artworkPlan);
         planPosted = false;
         plannedShelf = touchedShelf = null;
@@ -1404,7 +1430,6 @@ final class ShowsHubView extends FrameLayout {
     private void planCategoryArtwork() {
         planPosted = false;
         if (!active || !isAttachedToWindow()) return;
-        if (!baddieHubCategoryItems.isEmpty()) baddieCovers.schedule();
         int top = scroll.getScrollY() - body.getTop();
         int bottom = top + scroll.getHeight();
         int largest = 0;
@@ -1449,7 +1474,7 @@ final class ShowsHubView extends FrameLayout {
                     || !EmbeddedBrowseArtwork.has(item.url))) continue;
             String key = item.url + "\n" + item.imageUrl + "\n" + width;
             plan.add(new OnlyFapArtworkQueue.Artwork(key,
-                    () -> shelfRequest(manager, item, width, height, false)));
+                    () -> shelfRequest(manager, item, width, height)));
         }
         shelfQueue.prioritize(plan, 1);
     }
@@ -1466,18 +1491,21 @@ final class ShowsHubView extends FrameLayout {
                              RailHolder holder) {
         boolean shelf = !hero && !trimLetterbox;
         boolean official = item.isSeries() && SeriesArtwork.applies(item.url);
-        boolean portraitOnly = holder != null && holder.portraitOnly;
+        // BaddieHub already supplied the cover in its directory. Bind it immediately,
+        // even while the unrelated CrazyShit artwork index is still loading.
+        boolean directoryCover = holder != null && holder.getBindingAdapter() == baddieHubCategoryShelf.adapter;
         if (shelf) SharedArtworkReveal.finishNow(view);
-        if (official) EmbeddedBrowseArtwork.cancel(view);
-        if (!official && EmbeddedBrowseArtwork.deferUntilLoaded(view, artworkPlaceholder(),
+        if (official || directoryCover) EmbeddedBrowseArtwork.cancel(view);
+        else if (EmbeddedBrowseArtwork.deferUntilLoaded(view, artworkPlaceholder(),
                 () -> loadArtwork(view, item, hero, trimLetterbox, holder))) return;
         RequestBuilder<Drawable> request = holder != null
                 ? shelfRequest(Glide.with(view), item, holder.card.getLayoutParams().width,
                         holder.image instanceof ShowsPosterImage ? holder.card.getLayoutParams().height
-                                : holder.image.getLayoutParams().height, portraitOnly)
+                                : holder.image.getLayoutParams().height)
                 : artworkRequest(Glide.with(view), item, hero);
         if (request == null) {
             if (shelf) AppPerformance.record("Shows shelf missing artwork metadata", 0L);
+            if (directoryCover) traceDirectoryCover(false);
             Glide.with(view).clear(view);
             if (WebVideoSourceRepository.isKaoticUrl(item.url)) {
                 view.setImageDrawable(new GradientDrawable(
@@ -1502,12 +1530,13 @@ final class ShowsHubView extends FrameLayout {
                         @Override public boolean onLoadFailed(GlideException error, Object model,
                                 Target<Drawable> target, boolean first) {
                             AppPerformance.record("Shows shelf request failed", android.os.SystemClock.elapsedRealtime() - start);
+                            if (directoryCover) traceDirectoryCover(false);
                             return false;
                         }
                         @Override public boolean onResourceReady(Drawable resource, Object model,
                                 Target<Drawable> target, DataSource source, boolean first) {
                             AppPerformance.record("Shows shelf ready " + source.name(), android.os.SystemClock.elapsedRealtime() - start);
-                            if (portraitOnly && !ShowsBaddieCovers.portrait(resource)) return true;
+                            if (directoryCover) traceDirectoryCover(true);
                             if (holder != null && holder.bound == item
                                     && ShowsTitleArt.hidePosterCaption(item, resource.getIntrinsicWidth(), resource.getIntrinsicHeight())) {
                                 ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.SHOWS,
@@ -1525,13 +1554,16 @@ final class ShowsHubView extends FrameLayout {
         request.placeholder(placeholder).error(placeholder).into(view);
     }
 
-    private RequestBuilder<Drawable> shelfRequest(RequestManager manager, NativeContentItem item, int w, int h, boolean portraitOnly) {
+    private static void traceDirectoryCover(boolean ready) {
+        ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.SHOWS,
+                ready ? ZeroChillDiagnostics.Event.ARTWORK_READY : ZeroChillDiagnostics.Event.ARTWORK_OMITTED,
+                SmartCacheDiagnostics.Provider.BADDIEHUB, 1);
+    }
+
+    private RequestBuilder<Drawable> shelfRequest(RequestManager manager, NativeContentItem item, int w, int h) {
         RequestBuilder<Drawable> request = artworkRequest(manager, item, false);
         if (request == null) return null;
         request = request.override(w, h);
-        // Decode the uncropped source. Only a verified portrait may fill a BaddieHub slot.
-        if (portraitOnly)
-            return request.dontTransform().downsample(com.bumptech.glide.load.resource.bitmap.DownsampleStrategy.CENTER_INSIDE);
         return item.isSeries() && SeriesArtwork.applies(item.url) ? request.fitCenter() : request.centerCrop();
     }
 
@@ -1924,12 +1956,9 @@ final class ShowsHubView extends FrameLayout {
 
         @Override
         public void onBindViewHolder(@NonNull RailHolder holder, int position) {
-            NativeContentItem original = items.get(position);
-            NativeContentItem item = this == baddieHubCategoryShelf.adapter && original.isCategory()
-                    ? baddieCovers.display(original) : original;
+            NativeContentItem item = items.get(position);
             ShitTokShareSheet.attach(holder.card, () -> item);
             holder.bound = item;
-            holder.portraitOnly = this == baddieHubCategoryShelf.adapter;
             if (collection) {
                 ShowsPosterImage poster = (ShowsPosterImage) holder.image;
                 poster.bind(item, width, height);
@@ -2032,7 +2061,6 @@ final class ShowsHubView extends FrameLayout {
         final TextView source;
         final TextView title;
         NativeContentItem bound;
-        boolean portraitOnly;
 
         RailHolder(MaterialCardView card, ImageView image, TextView source, TextView title) {
             super(card);

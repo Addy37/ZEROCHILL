@@ -1,0 +1,1505 @@
+[
+  {
+    "provider": "cs_show",
+    "title": "Always Be Prepared",
+    "url": "https://crazyshit.com/series/always-be-prepared_30",
+    "evidence": "browse_artwork.json + SeriesArtworkTest.java + owner screenshot",
+    "status": "owner-confirmed",
+    "notes": "Owner wordmark fallback in SeriesArtwork.titleLogo.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Animals Fucking Hate Us",
+    "url": "https://crazyshit.com/series/animals-fucking-hate-us_18",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Baby Got Back",
+    "url": "https://crazyshit.com/series/baby-got-back_39",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Bitches Be Crazy",
+    "url": "https://crazyshit.com/series/bitches-be-crazy_6",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Brutal Edition Crazyshit",
+    "url": "https://crazyshit.com/series/brutal-edition-crazyshit_31",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Crazy Tech Shit",
+    "url": "https://crazyshit.com/series/crazy-tech-shit_37",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Cs Anatomy 101",
+    "url": "https://crazyshit.com/series/cs-anatomy-101_45",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Dead Inside",
+    "url": "https://crazyshit.com/series/dead-inside_42",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Death Express",
+    "url": "https://crazyshit.com/series/death-express_46",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Drive Safe",
+    "url": "https://crazyshit.com/series/drive-safe_41",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Dumb Ways To Die",
+    "url": "https://crazyshit.com/series/dumb-ways-to-die_32",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Equalizers",
+    "url": "https://crazyshit.com/series/equalizers_22",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Fight Night",
+    "url": "https://crazyshit.com/series/fight-night_36",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Fighting Fridays",
+    "url": "https://crazyshit.com/series/fighting-fridays_5",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Freaky Fatalities",
+    "url": "https://crazyshit.com/series/freaky-fatalities_44",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Freaky Fetish Fridays",
+    "url": "https://crazyshit.com/series/freaky-fetish-fridays_26",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Insatiable",
+    "url": "https://crazyshit.com/series/insatiable_40",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Justice Served",
+    "url": "https://crazyshit.com/series/justice-served_35",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Killer Karma",
+    "url": "https://crazyshit.com/series/killer-karma_12",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Mashup Madness",
+    "url": "https://crazyshit.com/series/mashup-madness_29",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Mental Mondays",
+    "url": "https://crazyshit.com/series/mental-mondays_19",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Misfit Memes",
+    "url": "https://crazyshit.com/series/misfit-memes_28",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Near Misses",
+    "url": "https://crazyshit.com/series/near-misses_34",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "No Chance",
+    "url": "https://crazyshit.com/series/no-chance_20",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Paranormal Cracktivities",
+    "url": "https://crazyshit.com/series/paranormal-cracktivities_15",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Pay Pigs",
+    "url": "https://crazyshit.com/series/pay-pigs_23",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Public Acts",
+    "url": "https://crazyshit.com/series/public-acts_8",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Pussy Passes Denied",
+    "url": "https://crazyshit.com/series/pussy-passes-denied_7",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Random Shits Of The Week",
+    "url": "https://crazyshit.com/series/random-shits-of-the-week_48",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Retarded Porn Plots",
+    "url": "https://crazyshit.com/series/retarded-porn-plots_17",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Scumbags",
+    "url": "https://crazyshit.com/series/scumbags_24",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Sex Moves You Didn T Know",
+    "url": "https://crazyshit.com/series/sex-moves-you-didn-t-know_9",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Shitty Days",
+    "url": "https://crazyshit.com/series/shitty-days_10",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Slum Fights",
+    "url": "https://crazyshit.com/series/slum-fights_33",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Sounds Of Love",
+    "url": "https://crazyshit.com/series/sounds-of-love_25",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Spycam Perverts",
+    "url": "https://crazyshit.com/series/spycam-perverts_49",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Stupid Human Shit",
+    "url": "https://crazyshit.com/series/stupid-human-shit_38",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "This Week In Brutality",
+    "url": "https://crazyshit.com/series/this-week-in-brutality_11",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Tuesday Specials",
+    "url": "https://crazyshit.com/series/tuesday-specials_27",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Unexpected",
+    "url": "https://crazyshit.com/series/unexpected_21",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Users Uploads Mashup",
+    "url": "https://crazyshit.com/series/users-uploads-mashup_43",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Warzone",
+    "url": "https://crazyshit.com/series/warzone_47",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "What The Fuck Was That",
+    "url": "https://crazyshit.com/series/what-the-fuck-was-that_13",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Would You Hit It",
+    "url": "https://crazyshit.com/series/would-you-hit-it_16",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs_show",
+    "title": "Wtf Is Wrong With Japan",
+    "url": "https://crazyshit.com/series/wtf-is-wrong-with-japan_14",
+    "evidence": "browse_artwork.json + BrowseRepository.titleFromUrl",
+    "status": "route-only",
+    "notes": "App URL fallback spelling only. Official poster retained. Confirm live heading, punctuation and case.",
+    "asset": "SeriesArtwork.poster / SeriesArtwork.titleLogo"
+  },
+  {
+    "provider": "cs",
+    "title": "CS Productions",
+    "url": "https://crazyshit.com/category/crazyshit-productions",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_cs_productions"
+  },
+  {
+    "provider": "cs",
+    "title": "Accidents",
+    "url": "https://crazyshit.com/category/accidents",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_accidents"
+  },
+  {
+    "provider": "cs",
+    "title": "Animals",
+    "url": "https://crazyshit.com/category/animals",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_animals"
+  },
+  {
+    "provider": "cs",
+    "title": "Asians",
+    "url": "https://crazyshit.com/category/asians",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_asians"
+  },
+  {
+    "provider": "cs",
+    "title": "Assholes",
+    "url": "https://crazyshit.com/category/assholes",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_assholes"
+  },
+  {
+    "provider": "cs",
+    "title": "Bad Ass Shit",
+    "url": "https://crazyshit.com/category/bad-ass-shit",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_bad_ass_shit"
+  },
+  {
+    "provider": "cs",
+    "title": "BDSM-Fetish",
+    "url": "https://crazyshit.com/category/bdsm-fetish",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_bdsm_fetish"
+  },
+  {
+    "provider": "cs",
+    "title": "Bizarre",
+    "url": "https://crazyshit.com/category/bizarre",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_bizarre"
+  },
+  {
+    "provider": "cs",
+    "title": "Body Modifications",
+    "url": "https://crazyshit.com/category/body-modifications",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_body_modifications"
+  },
+  {
+    "provider": "cs",
+    "title": "Celebrities",
+    "url": "https://crazyshit.com/category/celebrities",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_celebrities"
+  },
+  {
+    "provider": "cs",
+    "title": "Commercials",
+    "url": "https://crazyshit.com/category/commercials",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_commercials"
+  },
+  {
+    "provider": "cs",
+    "title": "Creative Shit",
+    "url": "https://crazyshit.com/category/creative-shit",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_creative_shit"
+  },
+  {
+    "provider": "cs",
+    "title": "Drink & Drugs",
+    "url": "https://crazyshit.com/category/drink-drugs",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_drink_drugs"
+  },
+  {
+    "provider": "cs",
+    "title": "Dumbasses",
+    "url": "https://crazyshit.com/category/dumbasses",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_dumbasses"
+  },
+  {
+    "provider": "cs",
+    "title": "Extreme Content",
+    "url": "https://crazyshit.com/category/extreme-content",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_extreme_content"
+  },
+  {
+    "provider": "cs",
+    "title": "Fail",
+    "url": "https://crazyshit.com/category/fail",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_fail"
+  },
+  {
+    "provider": "cs",
+    "title": "Fan Tits",
+    "url": "https://crazyshit.com/category/fan-tits",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_fan_tits"
+  },
+  {
+    "provider": "cs",
+    "title": "Fatty Fatty",
+    "url": "https://crazyshit.com/category/fatty-fatty",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_fatty_fatty"
+  },
+  {
+    "provider": "cs",
+    "title": "Fights",
+    "url": "https://crazyshit.com/category/fights",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_fights"
+  },
+  {
+    "provider": "cs",
+    "title": "Funny",
+    "url": "https://crazyshit.com/category/funny",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_funny"
+  },
+  {
+    "provider": "cs",
+    "title": "Gallery Dumps",
+    "url": "https://crazyshit.com/category/gallery-dumps",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_gallery_dumps"
+  },
+  {
+    "provider": "cs",
+    "title": "Midgets",
+    "url": "https://crazyshit.com/category/midgets",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_midgets"
+  },
+  {
+    "provider": "cs",
+    "title": "Nature Sucks",
+    "url": "https://crazyshit.com/category/nature_sucks",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_nature_sucks"
+  },
+  {
+    "provider": "cs",
+    "title": "Painful",
+    "url": "https://crazyshit.com/category/painful",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_painful"
+  },
+  {
+    "provider": "cs",
+    "title": "Police",
+    "url": "https://crazyshit.com/category/police",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_police"
+  },
+  {
+    "provider": "cs",
+    "title": "Random Nudity",
+    "url": "https://crazyshit.com/category/random-nudity",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_random_nudity"
+  },
+  {
+    "provider": "cs",
+    "title": "Riots",
+    "url": "https://crazyshit.com/category/riots",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_riots"
+  },
+  {
+    "provider": "cs",
+    "title": "Slutty",
+    "url": "https://crazyshit.com/category/slutty",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_slutty"
+  },
+  {
+    "provider": "cs",
+    "title": "Stories",
+    "url": "https://crazyshit.com/category/stories",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_stories"
+  },
+  {
+    "provider": "cs",
+    "title": "Technology",
+    "url": "https://crazyshit.com/category/technology",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_technology"
+  },
+  {
+    "provider": "cs",
+    "title": "Verified User Submissions",
+    "url": "https://crazyshit.com/category/verified-user-submissions",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_verified_user_submissions"
+  },
+  {
+    "provider": "cs",
+    "title": "War",
+    "url": "https://crazyshit.com/category/war",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_war"
+  },
+  {
+    "provider": "cs",
+    "title": "Week in Crazy [Archived]",
+    "url": "https://crazyshit.com/category/week-in-crazy-archived",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_week_in_crazy_archived"
+  },
+  {
+    "provider": "cs",
+    "title": "WTF",
+    "url": "https://crazyshit.com/category/wtf",
+    "evidence": "Recorded checklist + browse_artwork.json",
+    "status": "recorded-route",
+    "notes": "App artwork key confirmed. Live heading unavailable.",
+    "asset": "show_cs_wtf"
+  },
+  {
+    "provider": "efukt",
+    "title": "Awkward Moments In Porn",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_efukt_awkward_moments_in_porn"
+  },
+  {
+    "provider": "efukt",
+    "title": "Bang Bus Chronicles",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_efukt_bang_bus_chronicles"
+  },
+  {
+    "provider": "efukt",
+    "title": "Camtastrophes",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_efukt_camtastrophes"
+  },
+  {
+    "provider": "efukt",
+    "title": "Caught Compilations",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_efukt_caught_compilations"
+  },
+  {
+    "provider": "efukt",
+    "title": "Favorites",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed URL. EfuktRepository.parseSeries accepts EFukt /series/ links only. Distinct from local favorites. Verify actual link.",
+    "asset": "show_efukt_favorites"
+  },
+  {
+    "provider": "efukt",
+    "title": "Incredible Acts, DEPRAVED HUMANS",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_efukt_incredible_acts_depraved_humans"
+  },
+  {
+    "provider": "efukt",
+    "title": "Porn Scenes Worthy of an Oscar",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_efukt_porn_scenes_worthy_of_an_oscar"
+  },
+  {
+    "provider": "efukt",
+    "title": "Public Degeneracy",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_efukt_public_degeneracy"
+  },
+  {
+    "provider": "efukt",
+    "title": "Ridiculous Orgasms",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_efukt_ridiculous_orgasms"
+  },
+  {
+    "provider": "efukt",
+    "title": "Shit Pornstars Say",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_efukt_shit_pornstars_say"
+  },
+  {
+    "provider": "efukt",
+    "title": "The Worst of OnlyFanz",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_efukt_the_worst_of_onlyfanz"
+  },
+  {
+    "provider": "efukt",
+    "title": "The Worst of Pornhub",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_efukt_the_worst_of_pornhub"
+  },
+  {
+    "provider": "efukt",
+    "title": "Unacceptable Devices",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_efukt_unacceptable_devices"
+  },
+  {
+    "provider": "kaotic",
+    "title": "Accident",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_kaotic_accident"
+  },
+  {
+    "provider": "kaotic",
+    "title": "Community",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_kaotic_community"
+  },
+  {
+    "provider": "kaotic",
+    "title": "Fans",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_kaotic_fans"
+  },
+  {
+    "provider": "kaotic",
+    "title": "Fight",
+    "url": "https://kaotic.com/category/fight/",
+    "evidence": "Recorded checklist + WebVideoSourceRepositoryTest.java",
+    "status": "recorded-fixture",
+    "notes": "Fixture route only. Live spelling and route unconfirmed.",
+    "asset": "show_kaotic_fight"
+  },
+  {
+    "provider": "kaotic",
+    "title": "Funny",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_kaotic_funny"
+  },
+  {
+    "provider": "kaotic",
+    "title": "Justice",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_kaotic_justice"
+  },
+  {
+    "provider": "kaotic",
+    "title": "Medical",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_kaotic_medical"
+  },
+  {
+    "provider": "kaotic",
+    "title": "Other",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_kaotic_other"
+  },
+  {
+    "provider": "kaotic",
+    "title": "Picture Dump",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_kaotic_picture_dump"
+  },
+  {
+    "provider": "kaotic",
+    "title": "Protests",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_kaotic_protests"
+  },
+  {
+    "provider": "kaotic",
+    "title": "Reposts",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_kaotic_reposts"
+  },
+  {
+    "provider": "kaotic",
+    "title": "Robbery",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_kaotic_robbery"
+  },
+  {
+    "provider": "kaotic",
+    "title": "Shooting",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_kaotic_shooting"
+  },
+  {
+    "provider": "kaotic",
+    "title": "War",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_kaotic_war"
+  },
+  {
+    "provider": "kaotic",
+    "title": "WTF",
+    "url": "https://kaotic.com/category/wtf/",
+    "evidence": "Recorded checklist + WebVideoSourceRepositoryTest.java",
+    "status": "recorded-fixture",
+    "notes": "Fixture route only. Live spelling and route unconfirmed.",
+    "asset": "show_kaotic_wtf"
+  },
+  {
+    "provider": "baddiehub",
+    "title": "Anal",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_baddiehub_anal"
+  },
+  {
+    "provider": "baddiehub",
+    "title": "Arab",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_baddiehub_arab"
+  },
+  {
+    "provider": "baddiehub",
+    "title": "Asian",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_baddiehub_asian"
+  },
+  {
+    "provider": "baddiehub",
+    "title": "BBW",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_baddiehub_bbw"
+  },
+  {
+    "provider": "baddiehub",
+    "title": "Big Ass",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_baddiehub_big_ass"
+  },
+  {
+    "provider": "baddiehub",
+    "title": "Big Boobs",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_baddiehub_big_boobs"
+  },
+  {
+    "provider": "baddiehub",
+    "title": "Blonde",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_baddiehub_blonde"
+  },
+  {
+    "provider": "baddiehub",
+    "title": "Blowjob",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_baddiehub_blowjob"
+  },
+  {
+    "provider": "baddiehub",
+    "title": "Brunette",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_baddiehub_brunette"
+  },
+  {
+    "provider": "baddiehub",
+    "title": "Ebony",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_baddiehub_ebony"
+  },
+  {
+    "provider": "baddiehub",
+    "title": "Footjob",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_baddiehub_footjob"
+  },
+  {
+    "provider": "baddiehub",
+    "title": "Handjob",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_baddiehub_handjob"
+  },
+  {
+    "provider": "baddiehub",
+    "title": "Interracial",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_baddiehub_interracial"
+  },
+  {
+    "provider": "baddiehub",
+    "title": "JOI",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_baddiehub_joi"
+  },
+  {
+    "provider": "baddiehub",
+    "title": "Latina",
+    "url": "https://baddiehub.com/category/latina/",
+    "evidence": "Recorded checklist + BaddieHubRepositoryTest.java",
+    "status": "recorded-fixture",
+    "notes": "Fixture route only. Live spelling and route unconfirmed.",
+    "asset": "show_baddiehub_latina"
+  },
+  {
+    "provider": "baddiehub",
+    "title": "Lesbian",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_baddiehub_lesbian"
+  },
+  {
+    "provider": "baddiehub",
+    "title": "Muscle",
+    "url": "https://baddiehub.com/category/muscle/",
+    "evidence": "Recorded checklist + BaddieHubRepositoryTest.java",
+    "status": "recorded-fixture",
+    "notes": "Fixture route only. Live spelling and route unconfirmed.",
+    "asset": "show_baddiehub_muscle"
+  },
+  {
+    "provider": "baddiehub",
+    "title": "Only Fans",
+    "url": "https://baddiehub.com/category/only-fans/",
+    "evidence": "Recorded checklist + BaddieHubRepositoryTest.java",
+    "status": "recorded-fixture",
+    "notes": "Fixture confirms only-fans slug. Anchor or alt text wins over slug fallback. Only Fans vs OnlyFans not live verified.",
+    "asset": "show_baddiehub_only_fans"
+  },
+  {
+    "provider": "baddiehub",
+    "title": "Orgy",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_baddiehub_orgy"
+  },
+  {
+    "provider": "baddiehub",
+    "title": "Outdoor",
+    "url": "https://baddiehub.com/category/outdoor/",
+    "evidence": "Recorded checklist + BaddieHubRepositoryTest.java",
+    "status": "recorded-fixture",
+    "notes": "Fixture route only. Live spelling and route unconfirmed.",
+    "asset": "show_baddiehub_outdoor"
+  },
+  {
+    "provider": "baddiehub",
+    "title": "POV",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_baddiehub_pov"
+  },
+  {
+    "provider": "baddiehub",
+    "title": "Redhead",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_baddiehub_redhead"
+  },
+  {
+    "provider": "baddiehub",
+    "title": "Solo",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_baddiehub_solo"
+  },
+  {
+    "provider": "baddiehub",
+    "title": "Tattoos",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_baddiehub_tattoos"
+  },
+  {
+    "provider": "baddiehub",
+    "title": "Threesome",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_baddiehub_threesome"
+  },
+  {
+    "provider": "baddiehub",
+    "title": "Toys",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_baddiehub_toys"
+  },
+  {
+    "provider": "xmega",
+    "title": "Anal Fisting",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_xmega_anal_fisting"
+  },
+  {
+    "provider": "xmega",
+    "title": "Footjob",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_xmega_footjob"
+  },
+  {
+    "provider": "xmega",
+    "title": "Hairy",
+    "url": "https://www.xmegadrive.com/categories/hairy/",
+    "evidence": "Recorded checklist + XMegaDriveRepositoryTest.java",
+    "status": "recorded-fixture",
+    "notes": "Fixture route only. Live spelling and route unconfirmed.",
+    "asset": "show_xmega_hairy"
+  },
+  {
+    "provider": "xmega",
+    "title": "Big Dildos",
+    "url": "https://www.xmegadrive.com/categories/big-dildos/",
+    "evidence": "Recorded checklist + XMegaDriveRepositoryTest.java",
+    "status": "recorded-fixture",
+    "notes": "Fixture route only. Live spelling and route unconfirmed.",
+    "asset": "show_xmega_big_dildos"
+  },
+  {
+    "provider": "xmega",
+    "title": "Feet",
+    "url": "https://www.xmegadrive.com/categories/feet/",
+    "evidence": "Recorded checklist + XMegaDriveRepositoryTest.java",
+    "status": "recorded-fixture",
+    "notes": "Fixture route only. Live spelling and route unconfirmed.",
+    "asset": "show_xmega_feet"
+  },
+  {
+    "provider": "xmega",
+    "title": "Smoking",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_xmega_smoking"
+  },
+  {
+    "provider": "xmega",
+    "title": "Pussy Fisting",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_xmega_pussy_fisting"
+  },
+  {
+    "provider": "xmega",
+    "title": "Old And Young",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_xmega_old_and_young"
+  },
+  {
+    "provider": "xmega",
+    "title": "Mature",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_xmega_mature"
+  },
+  {
+    "provider": "xmega",
+    "title": "Lesbian",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_xmega_lesbian"
+  },
+  {
+    "provider": "xmega",
+    "title": "Anal",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_xmega_anal"
+  },
+  {
+    "provider": "xmega",
+    "title": "Teens",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_xmega_teens"
+  },
+  {
+    "provider": "xmega",
+    "title": "Latex",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_xmega_latex"
+  },
+  {
+    "provider": "xmega",
+    "title": "Pregnant",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_xmega_pregnant"
+  },
+  {
+    "provider": "xmega",
+    "title": "Voyeur",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_xmega_voyeur"
+  },
+  {
+    "provider": "xmega",
+    "title": "Shemales",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_xmega_shemales"
+  },
+  {
+    "provider": "xmega",
+    "title": "HandJob",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_xmega_handjob"
+  },
+  {
+    "provider": "xmega",
+    "title": "Compilation",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_xmega_compilation"
+  },
+  {
+    "provider": "xmega",
+    "title": "Femdom",
+    "url": "https://www.xmegadrive.com/categories/femdom/",
+    "evidence": "Recorded checklist + XMegaDriveRepositoryTest.java",
+    "status": "recorded-fixture",
+    "notes": "Directory fixture uses FemDom, other fixture and recording use Femdom. Both are the same normalized URL. Confirm case live.",
+    "asset": "show_xmega_femdom"
+  },
+  {
+    "provider": "xmega",
+    "title": "Webcams",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_xmega_webcams"
+  },
+  {
+    "provider": "xmega",
+    "title": "Bondage",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_xmega_bondage"
+  },
+  {
+    "provider": "xmega",
+    "title": "MILF",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_xmega_milf"
+  },
+  {
+    "provider": "xmega",
+    "title": "Pissing",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_xmega_pissing"
+  },
+  {
+    "provider": "xmega",
+    "title": "Hardcore",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_xmega_hardcore"
+  },
+  {
+    "provider": "xmega",
+    "title": "DP",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_xmega_dp"
+  },
+  {
+    "provider": "xmega",
+    "title": "DAP",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_xmega_dap"
+  },
+  {
+    "provider": "xmega",
+    "title": "BDSM",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_xmega_bdsm"
+  },
+  {
+    "provider": "xmega",
+    "title": "Bukkake",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_xmega_bukkake"
+  },
+  {
+    "provider": "xmega",
+    "title": "JAV",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_xmega_jav"
+  },
+  {
+    "provider": "xmega",
+    "title": "Virtual Reality",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_xmega_virtual_reality"
+  },
+  {
+    "provider": "xmega",
+    "title": "BBW",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_xmega_bbw"
+  },
+  {
+    "provider": "xmega",
+    "title": "Interracial",
+    "url": "",
+    "evidence": "Recorded checklist",
+    "status": "recorded-only",
+    "notes": "No observed per-entry URL. Verify against provider directory.",
+    "asset": "show_xmega_interracial"
+  },
+  {
+    "provider": "xmega",
+    "title": "Tickling",
+    "url": "https://www.xmegadrive.com/categories/tickling/",
+    "evidence": "XMegaDriveRepositoryTest.categoryDiscoveryUsesRealCategoryCardsAndArtwork",
+    "status": "fixture-only",
+    "notes": "Outside recording. Directory fixture asserts category URL, title and empty image. Live presence unconfirmed.",
+    "asset": "show_xmega_tickling"
+  },
+  {
+    "provider": "cs",
+    "title": "Memes",
+    "url": "https://crazyshit.com/category/memes",
+    "evidence": "browse_artwork.json + BrowseRepository.looksLikeNavigation",
+    "status": "excluded",
+    "notes": "Outside recording. Recorded artwork URL, but Memes is filtered as navigation by Shows provider.",
+    "asset": null
+  }
+]

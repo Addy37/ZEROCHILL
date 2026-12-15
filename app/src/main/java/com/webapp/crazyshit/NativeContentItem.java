@@ -161,13 +161,6 @@ public final class NativeContentItem {
                 creatorProfileUrls, mediaUrl, pageUrl, galleryDetail, seriesArtwork);
     }
 
-    NativeContentItem withCategoryCover(String image) {
-        if (!isCategory() || imageUrl.equals(image)) return this;
-        return new NativeContentItem(kind, title, url, image, views, uploader, comments,
-                description, searchQuery, publishedAtMillis, aspectRatioHint, creatorAliases,
-                creatorProfileUrls, sourceMediaUrl, sourcePageUrl, galleryDetail, seriesArtwork);
-    }
-
     NativeContentItem withRefreshedArtwork(NativeContentItem item) {
         if (!kind.equals(item.kind)) return this;
         String artwork = item.imageUrl.isEmpty() ? imageUrl : item.imageUrl;

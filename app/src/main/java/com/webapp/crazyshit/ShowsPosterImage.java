@@ -13,6 +13,7 @@ import androidx.appcompat.widget.AppCompatImageView;
 
 /** A fixed-size surface for both loading and final artwork. Glide owns the bitmap. */
 final class ShowsPosterImage extends AppCompatImageView {
+    private final ShowsWordmark art = new ShowsWordmark(this);
     private NativeContentItem item;
     private ShowsTitleArt.Lettering lettering;
     private ShowsTitleArt.Sample sample;
@@ -26,6 +27,7 @@ final class ShowsPosterImage extends AppCompatImageView {
 
     void bind(NativeContentItem next, int width, int height) {
         item = next;
+        art.bind(ShowsArtCatalog.lookup(next.url, next.title, false));
         official = next.isSeries() && SeriesArtwork.applies(next.url);
         setScaleType(official ? ScaleType.FIT_CENTER : ScaleType.CENTER_CROP);
         lettering = ShowsTitleArt.lettering(next.title, width, height, getResources().getConfiguration().fontScale);
@@ -36,6 +38,7 @@ final class ShowsPosterImage extends AppCompatImageView {
 
     void reset() {
         item = null;
+        art.bind(0);
         lettering = null;
         sample = null;
         edges = null;
@@ -90,6 +93,6 @@ final class ShowsPosterImage extends AppCompatImageView {
         else if (lettering != null && (getDrawable() == null || getDrawable().getIntrinsicWidth() <= 1))
             lettering.drawFallback(canvas);
         else super.onDraw(canvas);
-        if (lettering != null) lettering.draw(canvas, sample);
+        if (lettering != null) lettering.draw(canvas, sample, art);
     }
 }

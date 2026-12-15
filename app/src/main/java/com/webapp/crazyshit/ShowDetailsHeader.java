@@ -117,13 +117,15 @@ final class ShowDetailsHeader extends FrameLayout {
         identity = new LinearLayout(context);
         identity.setOrientation(LinearLayout.VERTICAL);
         copy.addView(identity, new LinearLayout.LayoutParams(-1, -2));
-        if (official) identity.setGravity(Gravity.CENTER_HORIZONTAL);
+        identity.setGravity(Gravity.CENTER_HORIZONTAL);
         if (!official) {
             TextView source = text(clean(sourceLabel, "SHOW")
                     .replace(" CATEGORY", "").replace(" SERIES", "").replace(" SHOW", ""),
                     11f, AppearanceTheme.accent(context));
             source.setTypeface(null, android.graphics.Typeface.BOLD);
-            source.setLetterSpacing(0.10f);
+            source.setLetterSpacing(0.14f);
+            source.setGravity(Gravity.CENTER);
+            source.setShadowLayer(dp(3), 0, dp(1), Color.BLACK);
             identity.addView(source);
         }
 
@@ -136,7 +138,9 @@ final class ShowDetailsHeader extends FrameLayout {
         if (official) {
             heading.setIncludeFontPadding(false);
             heading.setGravity(Gravity.CENTER);
-            ((ShowsWordmark.Label) heading).design(title, true);
+            if ("always-be-prepared_30".equals(SeriesArtwork.key(this.collectionUrl))
+                    && "Always Be Prepared".equalsIgnoreCase(title))
+                ((ShowsWordmark.Label) heading).design(R.drawable.show_prepared_wide);
             androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
                     heading, 12, 28, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
         }
@@ -145,7 +149,7 @@ final class ShowDetailsHeader extends FrameLayout {
         headingParams.topMargin = dp(4);
         identity.addView(heading, headingParams);
         if (!official && (category || "EFUKT SERIES".equals(sourceLabel)))
-            ShowsTitleArt.header(heading, clean(title, "Show"), true, 28f);
+            ShowsTitleArt.header(heading, clean(title, "Show"), true, 28f, this.collectionUrl, false);
         titleLogo = new ImageView(context);
         titleLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         titleLogo.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
@@ -154,7 +158,7 @@ final class ShowDetailsHeader extends FrameLayout {
         identity.addView(titleLogo, new LinearLayout.LayoutParams(-1, dp(56)));
 
         String cleanDescription = description == null ? "" : description.trim();
-        if (official && cleanDescription.equalsIgnoreCase(title)) cleanDescription = "";
+        if (cleanDescription.equalsIgnoreCase(title)) cleanDescription = "";
         descriptionView = text(cleanDescription, 13f,
                 ZeroChillUi.color(context, R.color.zc_text_secondary));
         descriptionView.setMaxLines(official ? 4 : 2);
@@ -165,7 +169,10 @@ final class ShowDetailsHeader extends FrameLayout {
                     descriptionView.getMaxLines() == 4 ? Integer.MAX_VALUE : 4));
         }
         descriptionView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        if (!official) descriptionView.setLineSpacing(0f, 1.06f);
+        if (!official) {
+            descriptionView.setLineSpacing(0f, 1.06f);
+            descriptionView.setGravity(Gravity.CENTER);
+        }
         descriptionView.setVisibility(cleanDescription.isEmpty() || category ? View.GONE : View.VISIBLE);
         LinearLayout.LayoutParams descriptionParams = new LinearLayout.LayoutParams(-1, -2);
         descriptionParams.topMargin = dp(5);

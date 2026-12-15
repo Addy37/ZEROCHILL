@@ -25,6 +25,7 @@ public final class BaddieHubRepositoryTest {
         assertEquals("https://cdn.example.org/latina.webp?size=card", rows.get(0).imageUrl);
         assertEquals("https://baddiehub.com/muscle.jpg", rows.get(1).imageUrl);
         assertEquals("https://baddiehub.com/outdoor.jpg", rows.get(2).imageUrl);
+        assertEquals("Outdoor", rows.get(2).title);
     }
 
     @Test public void realCategoryImageReplacesPlaceholderWithoutBorrowingFromNeighbor() {
@@ -40,67 +41,37 @@ public final class BaddieHubRepositoryTest {
         assertEquals("https://baddiehub.com/four.jpg", rows.get(3).imageUrl);
     }
 
-    @Test public void categoryCoverPrefersItsPortraitAndNeverFiltersTheActualVideos() {
-        String url = "https://baddiehub.com/category/sample/";
-        String html = "<main><a href='/wide/'><img width='640' height='360' src='/wide.jpg'></a>"
-                + "<a href='/uncertain/'><img src='/unknown.jpg'></a>"
-                + "<a href='/square/'><img width='320' height='320' src='/square.jpg'></a>"
-                + "<a href='/tall/'><img width='320' height='480' data-src='/tall.jpg' src='/blank.gif'></a></main>"
-                + "<aside><a href='/neighbor/'><img width='320' height='480' src='/other.jpg'></a></aside>";
-        assertEquals(java.util.List.of("https://baddiehub.com/tall.jpg", "https://baddiehub.com/unknown.jpg"),
-                BaddieHubRepository.categoryCovers(org.jsoup.Jsoup.parse(html, url), SourceConfig.defaultBaddieHub().cardLinksSelector));
-        var items = BaddieHubRepository.parseShowsListing(html, url, "main a[href]");
-        assertEquals(4, items.size());
-        assertTrue(items.get(0).url.endsWith("/wide/"));
-        assertTrue(items.get(2).url.endsWith("/square/"));
-    }
-
-    @Test public void overlappingCategoriesCanChooseDistinctArtBeyondTheFirstThreeWithoutMoreProbes() {
-        var markup = new java.util.ArrayList<String>();
-        for (int i = 0; i < 36; i++) {
-            markup.add("<a href='/clip-" + i + "/'><img data-src='/art-" + i + ".jpg'></a>");
+    @Test public void separateDirectoryLinksMergeExplicitTitleAndImageInEitherOrder() {
+        String text = "<a href='/category/only-fans/'>Only Fans</a>";
+        for (String alt : new String[]{"", "Latest uploads"}) {
+            String photo = "<a href='/category/only-fans/?ref=cover'><img alt='" + alt
+                    + "' data-src='/cover.jpg?token=abc'></a>";
+            for (String markup : new String[]{text + photo, photo + text}) {
+                var rows = directory(markup);
+                assertEquals(1, rows.size());
+                assertEquals("Only Fans", rows.get(0).title);
+                assertEquals("https://baddiehub.com/category/only-fans/", rows.get(0).url);
+                assertEquals("https://baddiehub.com/cover.jpg?token=abc", rows.get(0).imageUrl);
+            }
         }
-        String base = "https://baddiehub.com/category/";
-        String selector = SourceConfig.defaultBaddieHub().cardLinksSelector;
-        var first = BaddieHubRepository.categoryCovers(
-                org.jsoup.Jsoup.parse(String.join("", markup), base + "one/"), selector);
-        assertEquals(24, first.size());
-        java.util.Collections.reverse(markup);
-        var reordered = BaddieHubRepository.categoryCovers(
-                org.jsoup.Jsoup.parse(String.join("", markup), base + "one/"), selector);
-        assertEquals(first, reordered);
-        var other = BaddieHubRepository.categoryCovers(
-                org.jsoup.Jsoup.parse(String.join("", markup), base + "two/"), selector);
-        assertFalse(first.equals(other));
-        var occupied = new java.util.HashSet<>(first.subList(0, 12));
-        var choices = BaddieHubRepository.availableCovers(first, "https://example.org/directory", occupied);
-        assertEquals(first.subList(12, 15), choices.subList(0, 3));
-        assertEquals("https://example.org/directory", choices.get(3));
-        assertEquals(4, choices.size());
     }
 
-    @Test public void coverSelectionSkipsClaimedSizesButPreservesActualUrlsAndDifferentImages() {
-        String base = "https://cdn.example.org/";
-        String resized = base + "card-420x630.jpg?w=420";
-        String original = base + "card.jpg";
-        String other = base + "image?id=23&width=900";
-        var claimed = java.util.Set.of(original, BaddieHubRepository.coverKey(base + "image?id=24"));
-        var candidates = java.util.List.of(resized, original, other, base + "image?id=24&resize=small");
-        assertEquals(java.util.List.of(other), BaddieHubRepository.availableCovers(candidates, resized, claimed));
-        assertEquals(java.util.List.of(resized, other, base + "image?id=24&resize=small"),
-                BaddieHubRepository.availableCovers(candidates, original, java.util.Set.of()));
-    }
-
-    @Test public void coverPoolUnderstandsPortraitFileDimensionsAndOnlyUnambiguousSiblingImages() {
+    @Test public void directoryRetainsEachSignedCoverRegardlessOfShapeOrSharedRendition() {
         String base = "https://baddiehub.com/";
-        String html = "<main><article><img width='400' height='250' data-src='/real-360x560.jpg?signature=abc'>"
-                + "<a href='/real/'>Clip</a></article>"
-                + "<article><a href='/wide/'><img src='/wide-720x480.jpg'></a></article>"
-                + "<div><a href='/a/'>A</a><a href='/b/'>B</a><img src='/unrelated.jpg'></div></main>";
-        var choices = BaddieHubRepository.categoryCovers(org.jsoup.Jsoup.parse(html, base + "category/example/"),
-                SourceConfig.defaultBaddieHub().cardLinksSelector);
-        assertEquals(java.util.List.of(base + "real-360x560.jpg?signature=abc"), choices);
-        assertEquals(base + "real.jpg", BaddieHubRepository.coverKey(choices.get(0)));
+        var rows = directory("<article><img width='480' height='240' data-src='/wide-480x240.jpg?signature=abc'>"
+                + "<a href='/category/only-fans/'>Only Fans</a></article>"
+                + "<a href='/category/latina/'><img src='/wide-480x240.jpg?signature=def'>Latina</a>"
+                + "<a href='/category/tattoos/'><img src='/tall.jpg'>Tattoos</a>"
+                + "<div><a href='/category/muscle/'>Muscle</a><a href='/category/toys/'>Toys</a>"
+                + "<img src='/unrelated.jpg'></div>");
+        assertEquals(5, rows.size());
+        assertEquals("Only Fans", rows.get(0).title);
+        assertEquals(base + "category/only-fans/", rows.get(0).url);
+        assertEquals(base + "wide-480x240.jpg?signature=abc", rows.get(0).imageUrl);
+        assertEquals(base + "wide-480x240.jpg?signature=def", rows.get(1).imageUrl);
+        assertEquals(base + "tall.jpg", rows.get(2).imageUrl);
+        assertEquals("", rows.get(3).imageUrl);
+        assertEquals("", rows.get(4).imageUrl);
     }
 
     @Test public void acceptsOnlyBaddieHubPageHosts() {
@@ -133,8 +104,9 @@ public final class BaddieHubRepositoryTest {
 
     @Test public void showsListingKeepsAllNormalVideoCardsWithoutPortraitFiltering() {
         String html = "<main>" +
-                "<a href='/portrait-clip/'><img src='/portrait.jpg' alt='Portrait clip'></a>" +
-                "<a href='/landscape-clip/'><img src='/landscape.jpg' alt='Landscape clip'></a>" +
+                "<a href='/portrait-clip/'><img width='320' height='480' src='/portrait.jpg' alt='Portrait clip'></a>" +
+                "<a href='/landscape-clip/'><img width='640' height='360' src='/landscape.jpg' alt='Landscape clip'></a>" +
+                "<a href='/square-clip/'><img width='320' height='320' src='/square.jpg' alt='Square clip'></a>" +
                 "</main>";
         java.util.List<NativeContentItem> items = BaddieHubRepository.parseShowsListing(
                 html,
@@ -142,9 +114,10 @@ public final class BaddieHubRepositoryTest {
                 "a[href]"
         );
 
-        assertEquals(2, items.size());
+        assertEquals(3, items.size());
         assertEquals("https://baddiehub.com/portrait-clip/", items.get(0).url);
         assertEquals("https://baddiehub.com/landscape-clip/", items.get(1).url);
+        assertEquals("https://baddiehub.com/square-clip/", items.get(2).url);
     }
 
     @Test public void showsListingDoesNotUseShitTokEighteenItemCandidateCap() {

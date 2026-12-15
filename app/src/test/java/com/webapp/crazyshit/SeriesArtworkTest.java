@@ -7,6 +7,24 @@ import org.junit.Test;
 import java.util.List;
 
 public class SeriesArtworkTest {
+    @Test public void noCoverIsBorrowedFromAnotherDirectoryEntry() {
+        String grid = "<div><h2><a href='/category/fights'>Fights</a></h2>"
+                + "<div><a href='/category/funny'>Funny</a><img src='/only-for-funny.jpg'></div></div>";
+        List<NativeContentItem> cs = new BrowseRepository().parseBrowse(
+                Jsoup.parse(grid, BrowseRepository.CATEGORIES), "/category/", NativeContentItem.KIND_CATEGORY);
+        assertEquals(2, cs.size());
+        assertEquals("", cs.get(0).imageUrl);
+        assertTrue(cs.get(1).imageUrl.endsWith("/only-for-funny.jpg"));
+
+        String series = "<div><a href='/series/fixture-1/'>Favorites</a>"
+                + "<a href='/series/fixture-2/'><img src='/second.jpg'>Camtastrophes</a></div>";
+        List<NativeContentItem> efukt = new EfuktRepository().parseSeries(Jsoup.parse(series, EfuktRepository.SERIES));
+        assertEquals(2, efukt.size());
+        assertEquals("Favorites", efukt.get(0).title);
+        assertEquals("", efukt.get(0).imageUrl);
+        assertTrue(efukt.get(1).imageUrl.endsWith("/second.jpg"));
+    }
+
     @Test public void separatesPortraitFromTitleAndPreservesOfficialTotals() throws Exception {
         Document doc = Jsoup.parse("<a href='/series/example_30/'>"
                 + "<img class='series-logo' src='/assets/title.png' alt='Example' width='650' height='80'>"
