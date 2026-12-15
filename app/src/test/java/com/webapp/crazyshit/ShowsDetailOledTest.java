@@ -119,6 +119,34 @@ public class ShowsDetailOledTest {
         }
     }
 
+    @Test public void pickerSearchKeepsAllMatchesAndSingleSelectionDuringDismiss() {
+        try (Fixture f = new Fixture(null)) {
+            java.util.ArrayList<NativeContentItem> items = new java.util.ArrayList<>();
+            for (int i = 1; i <= 124; i++) items.add(new NativeContentItem(
+                    "media", "Archive " + i, "https://example.invalid/" + i, "", "", "", ""));
+            java.util.ArrayList<Integer> selections = new java.util.ArrayList<>();
+            ShowsEpisodeRangeSheet.show(f.browser, items, 90, selections::add);
+            android.app.Dialog dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).idle();
+            ViewGroup body = (ViewGroup) findText(dialog.getWindow().getDecorView(), "Jump to episodes").getParent();
+            android.widget.EditText input = (android.widget.EditText) body.getChildAt(2);
+            RecyclerView ranges = (RecyclerView) body.getChildAt(3);
+            assertTrue(findText(ranges, "Episodes 91–100").isSelected());
+            input.setText("nonexistent");
+            org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertFalse(findText(ranges, "No matching episode titles").isEnabled());
+            input.setText("archive");
+            assertEquals(124, ranges.getAdapter().getItemCount());
+            ranges.scrollToPosition(123);
+            org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).idle();
+            View last = findText(ranges, "#124  Archive 124");
+            View preceding = findText(ranges, "#123  Archive 123");
+            last.performClick();
+            preceding.performClick();
+            assertEquals(Collections.singletonList(123), selections);
+        }
+    }
+
     @Test public void firstMiddleFinalAndSourceRetryStatesRemainCompact() {
         try (Fixture f = new Fixture(null)) {
             TextView previous = field(f.browser, "episodePrevious");
