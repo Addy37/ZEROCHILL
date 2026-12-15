@@ -48,12 +48,16 @@ final class CreatorCatalog {
 
     private static List<NativeContentItem> all(Context context, Set<String> favorites, boolean retainArchive) {
         LinkedHashMap<String, NativeContentItem> result = read(context);
-        if (retainArchive && DiscoveryMetadataRecovery.active(context)) {
-            // Existing saved items can still resolve their original metadata. The archive
-            // is never fed back into discovery, search or the fresh learned catalog.
+        if (retainArchive) {
+            // Saved items can resolve metadata learned in either mode. Neither archive
+            // is fed back into discovery, search or the active learned catalog.
             LinkedHashMap<String, NativeContentItem> archive = new LinkedHashMap<>();
-            for (String shelf : SHELVES) readInto(context, shelf, archive);
-            readInto(context, PREFS, archive);
+            if (DiscoveryMetadataRecovery.active(context)) {
+                for (String shelf : SHELVES) readInto(context, shelf, archive);
+                readInto(context, PREFS, archive);
+            } else {
+                readInto(context, DiscoveryMetadataRecovery.recoveryName(PREFS), archive);
+            }
             for (Map.Entry<String, NativeContentItem> entry : archive.entrySet())
                 result.putIfAbsent(entry.getKey(), entry.getValue());
         }
