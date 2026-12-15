@@ -1827,12 +1827,20 @@ final class ShowsHubView extends FrameLayout {
             holder.image.setScaleType(item.isSeries() || item.isCategory()
                     ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
             if (prewarmCollections && ShowsTitleArt.custom(item)) {
-                ShowsTitleArt.caption(holder.title, item.title);
+                ShowsTitleArt.caption(holder.title, item.title, portrait);
             } else {
+                androidx.core.widget.TextViewCompat.setAutoSizeTextTypeWithDefaults(holder.title,
+                        androidx.core.widget.TextViewCompat.AUTO_SIZE_TEXT_TYPE_NONE);
+                holder.title.setMaxLines(2);
                 holder.title.setTextScaleX(1f);
                 holder.title.setLetterSpacing(0f);
-                if (portrait) holder.title.setTypeface(null, android.graphics.Typeface.BOLD);
-                else styleThumbnailCaption(holder.title);
+                if (portrait) {
+                    holder.title.setTypeface(null, android.graphics.Typeface.BOLD);
+                    holder.title.setTextSize(14.5f);
+                    android.view.ViewGroup.LayoutParams params = holder.title.getLayoutParams();
+                    params.height = -2;
+                    holder.title.setLayoutParams(params);
+                } else styleThumbnailCaption(holder.title);
                 holder.title.setText(item.title);
             }
             String provider = showSource ? WeeklyShowsFeed.sourceLabel(item) : "";
