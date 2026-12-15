@@ -357,6 +357,8 @@ final class BunkrCreatorGalleryRepository {
         State state = state(context, sessionId, query);
         synchronized (state) {
             seedKnownProfiles(state, sourceProfileUrl, creatorName, seedNames, seedUrls, seedImages, aliases);
+            ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.IDENTITY_ALIASES,
+                    Provider.BUNKR, state.discoveryQueries.size());
             Batch batch = paw.isEmpty() ? fetchNextLocked(context, state, listener)
                     : fetchGroupedPawchive(context, state, paw, listener);
             batch.indexIncomplete = state.indexIncomplete;
@@ -681,6 +683,14 @@ final class BunkrCreatorGalleryRepository {
             for (IOException error : catalogErrors.values()) failure.addSuppressed(error);
             throw failure;
         }
+        ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.GALLERY_BATCH,
+                Provider.BUNKR, batch.bunkrItems.size());
+        ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.GALLERY_BATCH,
+                Provider.FAPELLO, batch.fapelloItems.size());
+        ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.GALLERY_BATCH,
+                Provider.ONLYHAVEN, batch.onlyHavenItems.size());
+        ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.GALLERY_BATCH,
+                Provider.WIKIFEET_X, batch.wikiFeetItems.size());
         return new Batch(result, state.finished(), visibleFailure(state));
     }
 
