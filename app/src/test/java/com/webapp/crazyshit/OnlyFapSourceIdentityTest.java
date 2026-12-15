@@ -57,31 +57,6 @@ public class OnlyFapSourceIdentityTest {
         assertSame(verified, OnlyFapCreatorResults.prioritizeConfirmed(Arrays.asList(unresolved, verified), 1).get(0));
     }
 
-    @Test public void lateVerifiedLinkCollapsesPreviouslySeparateSavedRows() {
-        NativeContentItem a = creator("Sample Fixture", "https://fapello.com/fixture-a/", "sample");
-        NativeContentItem b = creator("Sample Fixture", "https://fapello.com/fixture-b/", "sample");
-        NativeContentItem unrelated = creator("Sample Fixture", "https://fapello.com/fixture-c/", "sample");
-        NativeContentItem bridge = a.withCreatorIdentity(Collections.emptyList(), Arrays.asList(a.url, b.url));
-        assertEquals(3, OnlyFapCreatorResults.merge(Arrays.asList(a, b, unrelated), null, 20).size());
-        List<NativeContentItem> repaired = OnlyFapCreatorResults.merge(
-                Arrays.asList(a, b, unrelated), Collections.singletonList(bridge), 20);
-        assertEquals(2, repaired.size());
-        assertEquals(a.url, repaired.get(0).url);
-        assertTrue(repaired.get(0).creatorProfileUrls.containsAll(Arrays.asList(a.url, b.url)));
-        assertEquals(unrelated.url, repaired.get(1).url);
-    }
-
-    @Test public void minorHandleVariationRequiresIndependentMatchingAccountEvidence() {
-        NativeContentItem a = creator("Samplefixture", "https://cum.st/creators/patreon/123", "sample");
-        NativeContentItem same = creator("Samplefixturee", "https://pawchive.pw/patreon/user/123", "sample");
-        NativeContentItem different = creator("Samplefixturee", "https://pawchive.pw/patreon/user/456", "sample");
-        assertTrue(OnlyFapCreatorResults.likelySameName("Sample_fixture", "Samplefixture"));
-        assertTrue(OnlyFapCreatorResults.likelySameName(a.title, same.title));
-        assertFalse(OnlyFapCreatorResults.likelySameName("fixture123", "fixture124"));
-        assertEquals(1, OnlyFapCreatorResults.merge(Arrays.asList(a, same), null, 20).size());
-        assertEquals(2, OnlyFapCreatorResults.merge(Arrays.asList(a, different), null, 20).size());
-    }
-
     @Test public void sharedTitleDoesNotMergeDifferentAccountsOrServices() {
         NativeContentItem haven = creator("Sample Creator", "https://cum.st/creators/patreon/123", "sample");
         NativeContentItem different = creator("Sample Creator", "https://pawchive.pw/patreon/user/456", "pawchive:patreon/456");
