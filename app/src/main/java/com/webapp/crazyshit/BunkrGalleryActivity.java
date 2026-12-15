@@ -1348,6 +1348,7 @@ public final class BunkrGalleryActivity extends Activity {
             @Override
             public void onPlaybackStateChanged(int playbackState) {
                 if (player != startedPlayer || returningToGallery || isFinishing()) return;
+                ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.PLAYBACK_STATE, SmartCacheDiagnostics.Provider.UNKNOWN, playbackState);
                 adapter.onVideoBuffering(item.url, startedPlayer,
                         playbackState == Player.STATE_BUFFERING && startedPlayer.getPlayWhenReady());
                 if (playbackState == Player.STATE_READY) {
