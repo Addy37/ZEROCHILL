@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">ZeroChill</string>
+    <string name="shows_episode_number">EPISODE %1$02d</string>
     <string name="edition_name">ZeroChill</string>
     <string name="media_preview_unavailable">Preview unavailable</string>
     <string name="bunkr_maintenance_title">Temporarily unavailable</string>

@@ -465,7 +465,7 @@ final class ShowDetailsHeader extends FrameLayout {
                 .transition(ThumbnailFades.hero())
                 .placeholder(new ColorDrawable(Color.rgb(14, 16, 19)))
                 .error(new ColorDrawable(Color.rgb(14, 16, 19)));
-        if (official) remote.fitCenter().placeholder(artwork.getBackground()).error(new ColorDrawable(Color.TRANSPARENT));
+        if (official) remote = remote.fitCenter().placeholder(artwork.getBackground()).error(new ColorDrawable(Color.TRANSPARENT));
         remote.into(artwork);
     }
 

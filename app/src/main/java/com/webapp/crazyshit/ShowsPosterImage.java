@@ -9,10 +9,10 @@ import android.graphics.Paint;
 import android.graphics.Shader;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
-import android.widget.ImageView;
+import androidx.appcompat.widget.AppCompatImageView;
 
 /** A fixed-size surface for both loading and final artwork. Glide owns the bitmap. */
-final class ShowsPosterImage extends ImageView {
+final class ShowsPosterImage extends AppCompatImageView {
     private NativeContentItem item;
     private ShowsTitleArt.Lettering lettering;
     private ShowsTitleArt.Sample sample;

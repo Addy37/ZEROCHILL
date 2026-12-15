@@ -889,7 +889,7 @@ final class ShowsHubView extends FrameLayout {
     }
 
     /** The two layers keep their own Glide requests until the reveal completes. */
-    private final class FeaturedImage extends ImageView {
+    private final class FeaturedImage extends androidx.appcompat.widget.AppCompatImageView {
         private boolean inset;
         FeaturedImage(Context context) { super(context); }
 
@@ -1492,7 +1492,7 @@ final class ShowsHubView extends FrameLayout {
         }
 
         if (shelf) {
-            request.priority(com.bumptech.glide.Priority.HIGH)
+            request = request.priority(com.bumptech.glide.Priority.HIGH)
                     .transition(SharedArtworkReveal.showsShelfArtwork(item.url, () -> !active))
                     .listener(new RequestListener<Drawable>() {
                         private final long start = android.os.SystemClock.elapsedRealtime();
@@ -1514,19 +1514,18 @@ final class ShowsHubView extends FrameLayout {
                         }
                     });
         } else {
-            request.transition(SharedArtworkReveal.artwork(hero ? "shows-hero" : "shows-shelf", item.url, false));
+            request = request.transition(SharedArtworkReveal.artwork(hero ? "shows-hero" : "shows-shelf", item.url, false));
         }
-        if (trimLetterbox) request.transform(continueWatchingFill());
-        else if (holder == null) request.centerCrop();
+        if (trimLetterbox) request = request.transform(continueWatchingFill());
+        else if (holder == null) request = request.centerCrop();
         Drawable placeholder = artworkPlaceholder();
-        request.placeholder(placeholder).error(placeholder);
-        request.into(view);
+        request.placeholder(placeholder).error(placeholder).into(view);
     }
 
     private RequestBuilder<Drawable> shelfRequest(RequestManager manager, NativeContentItem item, int w, int h, boolean portraitOnly) {
         RequestBuilder<Drawable> request = artworkRequest(manager, item, false);
         if (request == null) return null;
-        request.override(w, h);
+        request = request.override(w, h);
         // Decode the uncropped source. Only a verified portrait may fill a BaddieHub slot.
         if (portraitOnly)
             return request.dontTransform().downsample(com.bumptech.glide.load.resource.bitmap.DownsampleStrategy.CENTER_INSIDE);
@@ -1655,7 +1654,7 @@ final class ShowsHubView extends FrameLayout {
 
     private void styleThumbnailCaption(TextView title) {
         title.setTextSize(12f);
-        title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
+        title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         title.setIncludeFontPadding(false);
         androidx.core.widget.TextViewCompat.setLineHeight(title, Math.round(
                 16f * getResources().getDisplayMetrics().scaledDensity));

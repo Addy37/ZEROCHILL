@@ -802,7 +802,7 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
         holder.title.setText(visibleTitle);
         if (holder.episodeNumber != null) {
             int number = episodeNumberOffset + position + 1;
-            holder.episodeNumber.setText((number < 10 ? "EPISODE 0" : "EPISODE ") + number);
+            holder.episodeNumber.setText(context.getString(R.string.shows_episode_number, number));
             holder.episodeNumber.setTextColor(AppearanceTheme.accent(context));
         } else holder.info.setText(buildInfo(item));
         String description = episodePresentation ? "" : BunkrRepository.albumDisplayDescription(item);
@@ -941,7 +941,7 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
         RequestBuilder<Drawable> request = manager.load(source)
                 .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC).dontAnimate();
         // The watch launch snapshot draws the same decoded resource on a software canvas.
-        if (episodePresentation) request.disallowHardwareConfig();
+        if (episodePresentation) request = request.disallowHardwareConfig();
         return item.isMeme() ? request.fitCenter() : request.centerCrop();
     }
 
@@ -974,7 +974,7 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
                         holder.image.getContext(), R.color.zc_surface_glass_strong)));
         if (episodePresentation) {
             ViewGroup.LayoutParams slot = ((View) holder.image.getParent()).getLayoutParams();
-            request.override(slot.width, slot.height);
+            request = request.override(slot.width, slot.height);
         }
         final String attemptedUrl = imageUrl;
         request.listener(new RequestListener<Drawable>() {
@@ -1008,8 +1008,7 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
             ) {
                 return false;
             }
-        });
-        request.into(holder.image);
+        }).into(holder.image);
     }
 
     private void notifyThumbnailChanged(String pageUrl) {

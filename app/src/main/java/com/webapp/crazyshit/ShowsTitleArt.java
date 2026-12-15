@@ -256,6 +256,8 @@ final class ShowsTitleArt {
             return Math.min(cap, cap * maxWidth / Math.max(1, paint.measureText(text)));
         }
 
+        // LineBreaker names the same inline constant as Layout.BREAK_STRATEGY_BALANCED (API 23).
+        @android.annotation.SuppressLint("InlinedApi")
         private StaticLayout fitParagraph(String text, int width, float height, float cap) {
             int lo = 1, hi = Math.round(cap);
             StaticLayout best = null;
@@ -264,7 +266,7 @@ final class ShowsTitleArt {
                 paint.setTextSize(size);
                 StaticLayout candidate = StaticLayout.Builder.obtain(text, 0, text.length(), paint, width)
                         .setAlignment(centered ? Layout.Alignment.ALIGN_CENTER : Layout.Alignment.ALIGN_NORMAL)
-                        .setBreakStrategy(Layout.BREAK_STRATEGY_BALANCED)
+                        .setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED)
                         .setIncludePad(false).build();
                 if (candidate.getHeight() <= height || size == 1) {
                     best = candidate;
