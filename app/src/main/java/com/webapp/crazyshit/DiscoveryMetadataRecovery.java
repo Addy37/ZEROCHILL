@@ -26,6 +26,10 @@ final class DiscoveryMetadataRecovery {
     }
 
     static String namespace(Context context, String original) {
-        return active(context) ? original + "_recovery_v1" : original;
+        return active(context) ? recoveryName(original) : original;
+    }
+
+    static String recoveryName(String original) {
+        return original + "_recovery_v1";
     }
 }
