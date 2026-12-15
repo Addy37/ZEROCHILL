@@ -195,6 +195,7 @@ final class ShowsTitleArt {
             height = h;
             style = style(title);
             mark = ShowsWordmark.forTitle(title);
+            if (mark != null) mark.prepareShelf(w);
             seed = title.hashCode() & Integer.MAX_VALUE;
             boolean tall = h > w;
             unit = Math.min(w / 150f, h / 100f);
@@ -335,8 +336,7 @@ final class ShowsTitleArt {
             canvas.drawRect(0, 0, width, height, shade);
             if (mark != null) {
                 float box = Math.min(height * .46f, width * .31f);
-                mark.draw(canvas, width * .045f, top ? unit * 5 : height - box - unit * 5,
-                        width * .91f, box, true);
+                mark.drawShelf(canvas, width, box, top ? unit * 5 : height - box - unit * 5);
                 return;
             }
             canvas.save();

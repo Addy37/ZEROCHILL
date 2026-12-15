@@ -143,6 +143,16 @@ public class ShowsPosterGalleryTest {
         assertEquals(items.get(1).url, hero.getTag(R.id.shows_watch_source_page));
     }
 
+    @Test public void oneBoundedRasterPerDesignAcrossShelfSizes() {
+        ShowsWordmark mark = ShowsWordmark.forTitle("Technology");
+        mark.prepareShelf(1080);
+        Bitmap large = ReflectionHelpers.getField(mark, "shelf");
+        assertTrue(large.getAllocationByteCount() <= 480 * 160 * 4);
+        mark.prepareShelf(148);
+        assertSame(large, ReflectionHelpers.getField(ShowsWordmark.forTitle("TECHNOLOGY"), "shelf"));
+        assertNull(ShowsWordmark.forTitle("Technology news"));
+    }
+
     @Test public void recurringCategoryWordmarksWithAndWithoutArt() throws Exception {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         String[] names = {"Fights", "WTF", "Funny", "Technology", "Stories", "Accidents",

@@ -1,6 +1,7 @@
 package com.webapp.crazyshit;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
@@ -133,6 +134,30 @@ final class ShowsWordmark {
     private void slash(float x, float y, float width, float height) {
         ornament.moveTo(x, y); ornament.rLineTo(width, 0); ornament.rLineTo(-7, height);
         ornament.rLineTo(-width, 0); ornament.close();
+    }
+
+    // Each recurring design owns at most one small transparent texture, shared between
+    // all shelf sizes. Keep the full paths for wide headers. UI thread, no Glide pixels.
+    private static final Paint FILTER = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private Bitmap shelf;
+
+    void prepareShelf(int width) {
+        int w = Math.max(1, Math.min(width, 480));
+        if (shelf != null && shelf.getWidth() >= w) return;
+        int h = (w + 2) / 3;
+        shelf = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        shelf.setDensity(Bitmap.DENSITY_NONE);
+        draw(new Canvas(shelf), 0, 0, w, h, true);
+    }
+
+    void drawShelf(Canvas canvas, float width, float box, float y) {
+        float scale = Math.min(width * .91f / shelf.getWidth(),
+                box / (narrow ? shelf.getHeight() * .68f : shelf.getHeight()));
+        canvas.save();
+        canvas.translate((width - shelf.getWidth() * scale) / 2, y + (box - shelf.getHeight() * scale) / 2);
+        canvas.scale(scale, scale);
+        canvas.drawBitmap(shelf, 0, 0, FILTER);
+        canvas.restore();
     }
 
     void draw(Canvas c, float x, float y, float width, float height, boolean centered) {
