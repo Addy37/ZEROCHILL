@@ -50,6 +50,7 @@ public final class CrazyShitRepository {
     public List<NativeContentItem> fetchFeed(Context context, String baseUrl, int page)
             throws IOException {
         Document doc = fetchDocument(context, pageUrl(baseUrl, page));
+        if (page == 1 && SeriesArtwork.applies(baseUrl)) SeriesArtwork.remember(baseUrl, doc);
         if (isHomeFeed(baseUrl)) return parseHomeFeed(doc, page);
         return parsePlainFeed(doc);
     }
