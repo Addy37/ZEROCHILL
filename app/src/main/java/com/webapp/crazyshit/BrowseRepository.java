@@ -10,6 +10,7 @@ import org.jsoup.nodes.Element;
 import org.jsoup.select.Elements;
 
 import java.io.IOException;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,6 +30,7 @@ public final class BrowseRepository {
             "(KHTML, like Gecko) Chrome/139.0 Mobile Safari/537.36";
 
     private static final Pattern STATS = Pattern.compile("(?i)\\b(?:episodes?|views?)\\b");
+    private static final Pattern CATEGORY_PATH = Pattern.compile("/category/([^/]+)/?");
     private static final Pattern CSS_URL = Pattern.compile(
             "(?i)url\\(\\s*['\\\"]?([^'\\\")]+)['\\\"]?\\s*\\)"
     );
@@ -71,10 +73,12 @@ public final class BrowseRepository {
         boolean series = NativeContentItem.KIND_SERIES.equals(kind);
 
         for (Element link : doc.select(selector)) {
+            if (!series && link.closest("nav,[role=navigation],body > header,body > footer,"
+                    + "[role=banner],[role=contentinfo]") != null) continue;
             String url = normalizeUrl(link.absUrl("href"));
             if (url.isEmpty()) url = normalizeUrl(link.attr("href"));
-            String key = series ? SeriesArtwork.key(url) : url;
-            if (key.isEmpty() || (!series && !isCollectionUrl(url, pathMarker))) continue;
+            String key = series ? SeriesArtwork.key(url) : categoryKey(url);
+            if (key.isEmpty()) continue;
 
             Draft draft = drafts.get(key);
             if (draft == null) {
@@ -109,7 +113,7 @@ public final class BrowseRepository {
         for (Map.Entry<String, Draft> entry : drafts.entrySet()) {
             Draft draft = entry.getValue();
             String title = draft.title;
-            if (title.isEmpty()) title = titleFromUrl(draft.url, pathMarker);
+            if (title.isEmpty()) title = titleFromUrl(series ? draft.url : entry.getKey(), pathMarker);
             if (title.length() < 2 || looksLikeNavigation(title)) continue;
 
             if (series && draft.metadata.logo.isEmpty()) {
@@ -281,11 +285,24 @@ public final class BrowseRepository {
         return "";
     }
 
-    private boolean isCollectionUrl(String url, String pathMarker) {
-        if (url == null || url.isEmpty() || !url.contains("crazyshit.com" + pathMarker)) return false;
-        String normalized = ensureTrailingSlash(url);
-        String root = ensureTrailingSlash(BASE.substring(0, BASE.length() - 1) + pathMarker);
-        return !normalized.equals(root);
+    // The directory also links to other site sections under /category/. Use the slug only
+    // for selection and merging split cards, retaining the first source URL for navigation.
+    private static String categoryKey(String url) {
+        try {
+            URI uri = URI.create(url);
+            String host = uri.getHost();
+            if (!("crazyshit.com".equalsIgnoreCase(host) || "www.crazyshit.com".equalsIgnoreCase(host))
+                    || !("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
+                    || uri.getRawUserInfo() != null || uri.getPort() != -1) return "";
+            Matcher path = CATEGORY_PATH.matcher(uri.getPath());
+            if (!path.matches()) return "";
+            String slug = path.group(1).toLowerCase(Locale.ROOT);
+            if (slug.equals("crazyshit-productions") || slug.equals("memes")
+                    || slug.equals(".") || slug.equals("..")) return "";
+            return slug;
+        } catch (IllegalArgumentException invalid) {
+            return "";
+        }
     }
 
     private String titleFromUrl(String url, String pathMarker) {
@@ -331,10 +348,6 @@ public final class BrowseRepository {
         if (url.startsWith("//")) return "https:" + url;
         if (url.startsWith("/")) return BASE.substring(0, BASE.length() - 1) + url;
         return url;
-    }
-
-    private String ensureTrailingSlash(String value) {
-        return value.endsWith("/") ? value : value + "/";
     }
 
     private String clean(String value) {
