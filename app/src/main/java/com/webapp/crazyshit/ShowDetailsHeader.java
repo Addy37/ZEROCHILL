@@ -118,6 +118,8 @@ final class ShowDetailsHeader extends FrameLayout {
         LinearLayout.LayoutParams headingParams = new LinearLayout.LayoutParams(-1, -2);
         headingParams.topMargin = dp(4);
         copy.addView(heading, headingParams);
+        if (!SeriesArtwork.applies(this.collectionUrl) && (category || "EFUKT SERIES".equals(sourceLabel)))
+            ShowsTitleArt.header(heading, clean(title, "Show"), true, 28f);
         titleLogo = new ImageView(context);
         titleLogo.setScaleType(ImageView.ScaleType.FIT_START);
         titleLogo.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
