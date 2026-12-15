@@ -99,7 +99,22 @@ public class SettingsCompactSwitchTest {
         for (SettingsComposeScreen.Section section : sections)
             for (SettingsComposeScreen.Item item : section.getItems())
                 if (item.getChecked() != null) switches.add(item);
-        assertEquals(2, switches.size());
+        assertEquals(3, switches.size());
+        SettingsComposeScreen.Item detailed = switches.stream()
+                .filter(item -> item.getTitle().equals("Detailed troubleshooting")).findFirst().get();
+        boolean previousDetailed = ZeroChillDiagnostics.detailed();
+        try {
+            detailed.toggle(true);
+            assertTrue(ZeroChillDiagnostics.detailed());
+            assertTrue(app.getSharedPreferences("zerochill_diagnostics_settings", 0)
+                    .getBoolean("detailed", false));
+            detailed.toggle(false);
+            assertFalse(ZeroChillDiagnostics.detailed());
+            assertFalse(app.getSharedPreferences("zerochill_diagnostics_settings", 0)
+                    .getBoolean("detailed", true));
+        } finally {
+            ZeroChillDiagnostics.setDetailed(app, previousDetailed);
+        }
         SettingsComposeScreen.Section appearance = sections.stream()
                 .filter(section -> section.getTitle().equals("Appearance")).findFirst().get();
         assertNotNull(appearance.getDirectAction());
