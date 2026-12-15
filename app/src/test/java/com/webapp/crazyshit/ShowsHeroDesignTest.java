@@ -124,7 +124,6 @@ public class ShowsHeroDesignTest {
 
         String[] browseShelfFields = new String[] {
                 "thisWeekShelf",
-                "crazyShelf",
                 "efuktShelf",
                 "categoryShelf",
                 "kaoticCategoryShelf"
@@ -140,6 +139,12 @@ public class ShowsHeroDesignTest {
             assertEquals(RecyclerView.HORIZONTAL, manager.getOrientation());
             assertTrue(!manager.canScrollVertically());
         }
+
+        RecyclerView series = shelfRail(hub, "crazyShelf");
+        RecyclerView.ViewHolder seriesHolder = series.getAdapter().createViewHolder(series, 0);
+        assertEquals(dp(activity, 128), seriesHolder.itemView.getLayoutParams().width);
+        assertEquals(dp(activity, 178), seriesHolder.itemView.getLayoutParams().height);
+        assertEquals(2, ((androidx.recyclerview.widget.GridLayoutManager) series.getLayoutManager()).getSpanCount());
 
         RecyclerView baddie = shelfRail(hub, "baddieHubCategoryShelf");
         RecyclerView.ViewHolder baddieHolder = baddie.getAdapter().createViewHolder(baddie, 0);
@@ -260,7 +265,7 @@ public class ShowsHeroDesignTest {
     public void landscapeCaptionsHaveNoCardSurfaceAndStayBelowTheImage() throws Exception {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         ShowsHubView hub = new ShowsHubView(activity, item -> { }, item -> { }, item -> { });
-        for (String fieldName : new String[]{"continueShelf", "thisWeekShelf", "crazyShelf"}) {
+        for (String fieldName : new String[]{"continueShelf", "thisWeekShelf", "efuktShelf"}) {
             RecyclerView rail = shelfRail(hub, fieldName);
             RecyclerView.ViewHolder holder = rail.getAdapter().createViewHolder(rail, 0);
             MaterialCardView card = (MaterialCardView) holder.itemView;
