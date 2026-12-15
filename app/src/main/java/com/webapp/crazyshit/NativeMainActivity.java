@@ -133,6 +133,9 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.LIFECYCLE, ZeroChillDiagnostics.Event.APP_CREATED, state == null ? 0 : 1);
+        SourceConfig activeConfig = RemoteSourceConfigManager.snapshotOrNull();
+        if (activeConfig != null) ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.CONFIG, ZeroChillDiagnostics.Event.CONFIG_VERSION, (int) Math.min(Integer.MAX_VALUE, activeConfig.configVersion));
         whatsNewPending = WhatsNewPolicy.pending(this);
         appliedAppearanceColors = AppearanceTheme.colorSignature(this);
         long activityStartedAt = android.os.SystemClock.elapsedRealtime();
@@ -1686,6 +1689,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
 
     @Override
     protected void onPause() {
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.LIFECYCLE, ZeroChillDiagnostics.Event.APP_PAUSED, 1);
         if (bottomNavigation != null) bottomNavigation.endSquareDrag(true);
         if (tabReveal != null) tabReveal.cancel();
         foregroundForGuidance = false;
@@ -1700,6 +1704,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
     @Override
     protected void onResume() {
         super.onResume();
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.LIFECYCLE, ZeroChillDiagnostics.Event.APP_RESUMED, 1);
         setShitTokSourceSelectorVisible(shitTokSourceSelectorVisible);
         if (shitTokCategoryStrip != null) shitTokCategoryStrip.refresh(false);
         // Rebuild native colors once after returning from Appearance, never per glass slider tick.
