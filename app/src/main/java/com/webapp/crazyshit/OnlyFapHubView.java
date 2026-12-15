@@ -846,6 +846,8 @@ final class OnlyFapHubView extends FrameLayout {
         if (observed.containsValue(CreatorProfileAvailability.Status.MISSING))
             visible.removeIf(item -> CreatorProfileAvailability.hidden(observed, item));
         if (visible.equals(shelf.presented)) return;
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.SHELF_RESULTS, visible.size());
+        ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.SHELF_HIDDEN, SmartCacheDiagnostics.Provider.UNKNOWN, source.size() - visible.size());
         shelf.presented = visible;
         shelf.adapter.replace(visible);
         scroll.setSectionVisibility(shelf.container, visible.isEmpty() ? GONE : VISIBLE);
@@ -2443,6 +2445,7 @@ final class OnlyFapHubView extends FrameLayout {
     private boolean commitHeroArtwork(int requestId, ImageView targetView, DataSource source,
             boolean startupCrossfade) {
         if (!ownsPendingArtwork(requestId, targetView)) return false;
+        ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.ARTWORK_READY, SmartCacheDiagnostics.Provider.UNKNOWN, 1);
         ImageView outgoing = heroImage;
         // Normal replacement previously kept the same view/background. Preserve those
         // background roles when swapping the two live targets (preference rifts still swap normally).
