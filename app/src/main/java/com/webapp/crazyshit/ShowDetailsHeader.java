@@ -49,7 +49,7 @@ final class ShowDetailsHeader extends FrameLayout {
     private final TextView heading;
     private final ImageView titleLogo;
     private final TextView descriptionView;
-    private String officialEpisodes = "", officialViews = "";
+    private String officialEpisodes = "", officialViews = "", officialLogo = "";
     private final TextView action;
     private final String collectionUrl;
     private final String fallbackImageUrl;
@@ -350,7 +350,10 @@ final class ShowDetailsHeader extends FrameLayout {
 
     void setSeriesMetadata(SeriesArtwork metadata) {
         if (metadata == null || !SeriesArtwork.applies(collectionUrl)) return;
-        if (!metadata.logo.isEmpty()) SeriesArtwork.bindLogo(titleLogo, heading, metadata.logo, collectionUrl);
+        if (!metadata.logo.isEmpty()) {
+            officialLogo = metadata.logo;
+            SeriesArtwork.bindLogo(titleLogo, heading, officialLogo, collectionUrl);
+        }
         if (!metadata.episodes.isEmpty()) officialEpisodes = metadata.episodes;
         if (!metadata.views.isEmpty()) officialViews = metadata.views;
         if (!metadata.description.isEmpty()) {
@@ -441,12 +444,14 @@ final class ShowDetailsHeader extends FrameLayout {
         }
         showing = -1;
         Glide.with(artwork).clear(artwork);
+        SeriesArtwork.bindLogo(titleLogo, heading, "", "");
         super.onDetachedFromWindow();
     }
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         loadArtwork(fallbackImageUrl);
+        if (!officialLogo.isEmpty()) SeriesArtwork.bindLogo(titleLogo, heading, officialLogo, collectionUrl);
         if (active && candidates.size() >= 2) showNext();
     }
 
