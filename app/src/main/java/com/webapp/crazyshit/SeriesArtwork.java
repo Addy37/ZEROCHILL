@@ -1,0 +1,106 @@
+package com.webapp.crazyshit;
+
+import java.net.URI;
+import java.util.Locale;
+import java.util.LinkedHashMap;
+import java.util.regex.Pattern;
+import java.util.regex.Matcher;
+import org.jsoup.nodes.Document;
+import org.jsoup.nodes.Element;
+
+/** Optional series presentation metadata; no media fetching or route changes. */
+final class SeriesArtwork {
+    private static final Pattern EPISODES = Pattern.compile("(?i)\\b([0-9][0-9,.]*\\s*[kmb]?)\\s+episodes?\\b");
+    private static final Pattern VIEWS = Pattern.compile("(?i)\\b([0-9][0-9,.]*\\s*[kmb]?)\\s+views?\\b");
+    private static final LinkedHashMap<String, SeriesArtwork> DETAILS = new LinkedHashMap<>();
+    final String logo, episodes, views, description;
+
+    SeriesArtwork(String logo, String episodes, String views, String description) {
+        this.logo = clean(logo);
+        this.episodes = clean(episodes);
+        this.views = clean(views);
+        this.description = clean(description);
+    }
+
+    static boolean applies(String url) {
+        try {
+            URI uri = URI.create(url);
+            String host = uri.getHost();
+            return host != null && (host.equalsIgnoreCase("crazyshit.com") || host.equalsIgnoreCase("www.crazyshit.com"))
+                    && uri.getPath() != null && uri.getPath().matches("/series/[^/]+/?");
+        } catch (RuntimeException invalid) { return false; }
+    }
+
+    static String clean(String value) {
+        return value == null ? "" : value.replace('\u00a0', ' ').replaceAll("\\s+", " ").trim();
+    }
+
+    private static String number(Pattern pattern, String text) {
+        Matcher matcher = pattern.matcher(text);
+        return matcher.find() ? matcher.group(1).trim().toUpperCase(Locale.US) : "";
+    }
+
+    static SeriesArtwork fromCard(Element card) {
+        String text = clean(card.text());
+        Element description = card.selectFirst(".series-description,.series-desc,[data-series-description],p");
+        return new SeriesArtwork(logo(card), number(EPISODES, text), number(VIEWS, text),
+                description == null ? "" : clean(description.text()));
+    }
+
+    /** Only explicit title/series logo roles, never the site's navigation logo or episode images. */
+    static String logo(Element scope) {
+        for (Element img : scope.select("img")) {
+            String role = (img.className() + " " + img.id() + " " + img.attr("data-role")
+                    + " " + img.attr("alt")).toLowerCase(Locale.US);
+            Element parent = img.parent();
+            if (parent != null) role += " " + parent.className().toLowerCase(Locale.US);
+            if (!(role.contains("series-logo") || role.contains("series-title") || role.contains("series-header")
+                    || role.contains("title-logo") || role.contains("title-artwork") || role.contains("series logo"))) continue;
+            String url = image(img);
+            if (!url.isEmpty()) return url;
+        }
+        return "";
+    }
+
+    static String image(Element img) {
+        for (String attr : new String[]{"data-src", "data-original", "data-lazy-src", "src"}) {
+            String value = img.absUrl(attr);
+            if (value.startsWith("https://") || value.startsWith("http://")) return value;
+        }
+        return "";
+    }
+
+    static String poster(Element scope) {
+        for (Element img : scope.select("img")) {
+            String role = (img.className() + " " + img.id() + " " + img.attr("data-role")).toLowerCase(Locale.US);
+            String url = image(img);
+            if (url.isEmpty() || role.contains("logo") || role.contains("title") || url.equals(logo(scope))) continue;
+            double width = dimension(img.attr("width")), height = dimension(img.attr("height"));
+            if (role.contains("poster") || role.contains("portrait") || (width > 0 && height > width)) return url;
+        }
+        return "";
+    }
+
+    private static double dimension(String value) {
+        try { return Double.parseDouble(value); } catch (RuntimeException invalid) { return 0; }
+    }
+
+    static synchronized void remember(String url, Document doc) {
+        if (!applies(url)) return;
+        String logo = logo(doc);
+        Element header = doc.selectFirst(".series-header,.series-detail,.series-info,.series-meta");
+        SeriesArtwork metadata = header == null ? new SeriesArtwork(logo, "", "", "") : fromCard(header);
+        if (metadata.logo.isEmpty() && !logo.isEmpty())
+            metadata = new SeriesArtwork(logo, metadata.episodes, metadata.views, metadata.description);
+        DETAILS.put(key(url), metadata);
+        while (DETAILS.size() > 64) DETAILS.remove(DETAILS.keySet().iterator().next());
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.SHOWS, ZeroChillDiagnostics.Event.ARTWORK_READY,
+                SmartCacheDiagnostics.Provider.CRAZYSHIT, metadata.logo.isEmpty() ? 0 : 1);
+    }
+
+    static synchronized SeriesArtwork details(String url) { return DETAILS.get(key(url)); }
+
+    private static String key(String url) {
+        return url == null ? "" : url.replaceAll("/+$", "");
+    }
+}
