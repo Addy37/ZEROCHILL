@@ -84,7 +84,11 @@ grep -q 'Jump to episodes' "$output/mcp-hierarchy.json"
   > "$output/mcp-screenshot.json"
 test -s "$output/screens/mcp-picker.jpg"
 
-"${device[@]}" shell am start -W -n "$pkg/com.webapp.crazyshit.ShowsToolkitActivity" --ez journey true
+# Starting the same top activity otherwise only delivers onNewIntent to the picker.
+"${device[@]}" shell am start -S -W -n "$pkg/com.webapp.crazyshit.ShowsToolkitActivity" --ez journey true
+app_pid=$("${device[@]}" shell pidof -s "$pkg")
+"${device[@]}" shell dumpsys gfxinfo "$pkg" reset > /dev/null
+"${device[@]}" exec-out screencap -p > "$output/screens/hub-start.png"
 trace_pid=$("${device[@]}" shell perfetto --background-wait --txt -c - -o "$device_trace" \
   < "$toolkit/perfetto/shows.pbtxt" 2> "$output/perfetto-start.log")
 [[ $trace_pid =~ ^[0-9]+$ ]]

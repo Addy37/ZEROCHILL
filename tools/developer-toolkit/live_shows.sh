@@ -48,4 +48,8 @@ fi
 sleep 12
 "${mcp[@]}" inspect_screen "$device" > "$EVIDENCE/hierarchy.json" || echo 'Check MCP hierarchy'
 "${mcp[@]}" take_screenshot "$device" --image "$EVIDENCE/home.jpg" > "$EVIDENCE/capture.json"
-python3 tools/developer-toolkit/live_shelves.py "$EVIDENCE"
+if [[ ${LIVE_MODE:-shelves} == interactions ]]; then
+  python3 tools/developer-toolkit/live_interactions.py
+else
+  python3 tools/developer-toolkit/live_shelves.py "$EVIDENCE"
+fi

@@ -6,7 +6,7 @@ on:
       suite:
         description: Checks to run
         type: choice
-        options: [all, visual, device]
+        options: [all, visual, device, compare-device, live-shelves, live-interactions]
         default: all
       visual_mode:
         description: Roborazzi mode (record uploads proposed reference images)
@@ -22,13 +22,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: developer-toolkit-${{ github.event.pull_request.head.ref || github.ref }}
+  group: developer-toolkit-${{ inputs.suite || 'review' }}-${{ github.event.pull_request.head.ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
   visual:
     if: >-
-      (github.event_name == 'workflow_dispatch' && inputs.suite != 'device') ||
+      (github.event_name == 'workflow_dispatch' && contains(fromJSON('["visual","all"]'), inputs.suite)) ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
       contains(fromJSON('["feature/zerochill-developer-toolkit","feature/shows-polish"]'), github.head_ref))
     runs-on: ubuntu-24.04
@@ -93,13 +93,13 @@ jobs:
 
   device:
     if: >-
-      (github.event_name == 'workflow_dispatch' && inputs.suite != 'visual') ||
+      (github.event_name == 'workflow_dispatch' && contains(fromJSON('["device","compare-device","all"]'), inputs.suite)) ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
       contains(fromJSON('["feature/zerochill-developer-toolkit","feature/shows-polish"]'), github.head_ref))
     strategy:
       fail-fast: false
       matrix:
-        build: ${{ github.head_ref == 'feature/shows-polish' && fromJSON('["beta18","candidate"]') || fromJSON('["candidate"]') }}
+        build: ${{ (github.head_ref == 'feature/shows-polish' || inputs.suite == 'compare-device') && fromJSON('["beta18","candidate"]') || fromJSON('["candidate"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
@@ -188,14 +188,17 @@ jobs:
           retention-days: 7
 
   live:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feature/shows-polish'
+    if: >-
+      (github.event_name == 'workflow_dispatch' && startsWith(inputs.suite, 'live-')) ||
+      (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feature/shows-polish')
     strategy:
       fail-fast: false
       matrix:
-        build: ${{ github.head_ref == 'feature/shows-polish' && fromJSON('["beta18","candidate"]') || fromJSON('["candidate"]') }}
+        build: ${{ inputs.suite == 'live-shelves' && fromJSON('["beta18","candidate"]') || fromJSON('["candidate"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
+      LIVE_MODE: ${{ inputs.suite == 'live-shelves' && 'shelves' || 'interactions' }}
       ANALYTICS_ENDPOINT: ""
       ANALYTICS_V2_ENDPOINT: ""
     steps:

@@ -9,11 +9,17 @@ Use the **Android Developer Toolkit** workflow from GitHub Actions for targeted 
 | Detect unexpected changes to a stable UI state | Roborazzi | Reference pixels, current image, comparison image and JSON when pixels differ |
 | Find frames with jank, inspect CPU scheduling or track memory | Perfetto | Raw trace, frame-duration percentiles, jank counts, process memory counters, CPU time and picker trace sections |
 
-## Run the Shows pilot
+## Run the Shows checks
 
-Once GitHub has registered the workflow on the default branch, choose **Actions → Android Developer Toolkit → Run workflow**, select the branch, and choose `all`, `visual` or `device`. While the workflow is in its first draft PR, the PR runs both jobs on open and on new commits. Download the evidence from that exact run. Artifacts expire after seven days.
+Once the workflow is registered on the default branch, choose **Actions → Android Developer Toolkit → Run workflow** and select the branch. The default `all` runs only `visual` and `device`. Use the evidence from the exact run under review. Offline evidence expires after seven days. Fast Beta uses its separate workflow.
 
-The pilot renders the real `ShowsEpisodeRangeSheet` with 124 synthetic episodes. The device suite opens the picker, scrolls to the final range, selects it, reopens the picker, swipes, and verifies Back returns to the same selection. MCP then opens the picker using inline Maestro YAML, reads its hierarchy and takes a screenshot. The test APK uses `com.addy37.crazyshitunofficial.dev.toolkit`, drops the Internet permission and uses a plain Android application. The runner checks the package and permission before installation and targets a disposable emulator. The regular Debug and Release APKs exclude the fixture and Roborazzi.
+- **visual** verifies the compact and featured title treatments, both shelf shapes, loading, retry, search, sharing, a real collection and two picker selections. The fixture supplies sample episodes and backgrounds to the production views.
+- **device** installs the separate `com.addy37.crazyshitunofficial.dev.toolkit` package on a disposable AVD. The runner checks that it has no Internet permission. Maestro exercises a 124-episode picker, then MCP reopens it, reads the hierarchy and captures the sheet. The second flow retries the production hub, browses a category via the existing warm cache, searches and selects a range, opens the watch activity with the local Debug video, checks Back and scrolls the shelf. Playback evidence comes from the Media3 player position. The plain application, activity, local data and test dependencies are kept out of Release.
+- **compare-device** builds the same offline harness on both the Beta 18 production tree and the selected revision. The workflow uses separate disposable checkouts and the same emulator profile. Compare completed journeys only. See the trace and device artifacts for each matrix entry.
+- **live-shelves** uses the ordinary Internet-enabled Debug build and real source configuration for both revisions. The runner uses the existing fresh-emulator startup setup, declines optional access setup, opens Shows via Maestro MCP and walks exposed cards by accessibility bounds. Consult the index and screenshots to check coverage. An unavailable directory cannot be verified by counting the reachable entries.
+- **live-interactions** uses Maestro MCP for a signed-out search, menu, category, share sheet, range, playback and return. Opening the share sheet sends nothing. Review the resulting captures and hierarchy even when a command succeeded. A visible player alone does not prove a working stream.
+
+Live jobs are separate from offline checks and may contain sensitive source imagery. Keep their captures in the scoped one-day Actions artifacts. Do not commit them as references. Both network and offline jobs require an accelerated disposable emulator. During the Shows PR the toolkit runs directly on the same-repository PR head.
 
 ## Roborazzi from Cloud Codex
 
@@ -74,5 +80,5 @@ bash tools/developer-toolkit/trace_report.sh path/to/shows.pftrace /tmp/shows-re
 
 - `frames.csv` groups Shows surface frames and summarizes recorded durations and jank classifications.
 - `memory.csv` summarizes sampled process memory counters. `meminfo.txt` adds an end-of-run memory breakdown.
-- `scheduling.csv` shows CPU time by thread. `sections.csv` reports the picker construction sections for correlation with frame timing.
+- `scheduling.csv` shows CPU time by thread. `sections.csv` reports the toolkit markers for correlation with frame timing.
 - Keep full traces and screenshots in scoped development artifacts. The pilot collects synthetic fixture activity and uses no backend credentials.

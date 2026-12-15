@@ -28,9 +28,8 @@ name: Shows offline collection and return
 - pressKey: Back
 - assertVisible: "Open Funny"
 - swipe:
-    from:
-      text: "Open Funny"
-    direction: LEFT
+    start: 82%, 46%
+    end: 16%, 46%
     duration: 400
-- assertVisible: "Open Gallery Dumps|Open WTF|Open Fights|Open Verified User Submissions"
+- assertVisible: "Open Verified User Submissions"
 - takeScreenshot: shows-shelf
