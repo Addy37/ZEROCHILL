@@ -73,7 +73,26 @@ final class ShowsJourney implements Application.ActivityLifecycleCallbacks {
             a.getIntent().putExtra(PlayerActivity.EXTRA_MEDIA_URL, "file:///android_asset/glass-probe.mp4");
         }
     }
-    @Override public void onActivityCreated(Activity a, Bundle state) {}
+    @Override public void onActivityCreated(Activity a, Bundle state) {
+        if (!(a instanceof ShowsWatchActivity)) return;
+        // Observe Media3 itself. Entering the activity alone does not prove playback.
+        a.getWindow().getDecorView().post(new Runnable() {
+            int polls;
+            @Override public void run() {
+                if (a.isFinishing() || a.isDestroyed()) return;
+                try {
+                    Field field = VideoDetailActivity.class.getDeclaredField("player");
+                    field.setAccessible(true);
+                    androidx.media3.common.Player player = (androidx.media3.common.Player) field.get(a);
+                    if (player != null && player.isPlaying() && player.getCurrentPosition() > 0) {
+                        android.util.Log.i("ShowsToolkit", "Media3 playback advanced");
+                        return;
+                    }
+                } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+                if (++polls < 100) a.getWindow().getDecorView().postDelayed(this, 125L);
+            }
+        });
+    }
     @Override public void onActivityStarted(Activity a) {}
     @Override public void onActivityResumed(Activity a) { if (a == host) hub.setActive(true); }
     @Override public void onActivityPaused(Activity a) { if (a == host) hub.setActive(false); }

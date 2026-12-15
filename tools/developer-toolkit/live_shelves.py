@@ -22,7 +22,13 @@ def tree():
     for attempt in range(3):
         data = shell('uiautomator', 'dump', '/sdcard/shows.xml')
         if 'dumped' in data:
-            return list(ET.fromstring(shell('cat', '/sdcard/shows.xml')).iter('node'))
+            nodes = list(ET.fromstring(shell('cat', '/sdcard/shows.xml')).iter('node'))
+            wait = next((n for n in nodes if n.get('resource-id') == 'android:id/aerr_wait'), None)
+            if wait is None:
+                return nodes
+            snap(f'anr-{int(time.time())}')
+            tap(wait)
+            time.sleep(4)
         time.sleep(1)
     raise RuntimeError('Accessibility tree unavailable')
 
@@ -60,6 +66,11 @@ def rail(nodes, name):
 width, height = map(int, re.findall(r'(\d+)x(\d+)', shell('wm', 'size'))[-1])
 nodes = tree()
 if not any(label(n) == 'Search Shows' for n in nodes):
+    cancel = next((n for n in nodes if label(n) == 'NOT NOW'), None)
+    if cancel is not None:
+        tap(cancel)
+        time.sleep(10)
+        nodes = tree()
     tab = next((n for n in nodes if label(n) in ('Shows', 'Shows tab')), None)
     if tab is not None:
         tap(tab)
@@ -67,6 +78,7 @@ if not any(label(n) == 'Search Shows' for n in nodes):
         nodes = tree()
 snap('top')
 if not any(label(n) in ('Search Shows', 'This Week', *headings) for n in nodes):
+    (out / 'missed.xml').write_text(''.join(ET.tostring(n, encoding='unicode') for n in nodes[:1]))
     raise RuntimeError('Could not reach Shows')
 seen = set()
 # Advance by less than the viewport. Repeated headings are harmless after a Back.

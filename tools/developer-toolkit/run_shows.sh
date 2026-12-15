@@ -97,4 +97,13 @@ journey_status=0
 "${device[@]}" shell pkill -INT screenrecord || true
 wait "$recorder" || true
 "${device[@]}" pull /sdcard/shows.mp4 "$output/shows.mp4" || true
+if (( journey_status == 0 )); then
+  "${device[@]}" logcat -d -s ShowsToolkit:I > "$output/playback.log"
+  grep -q "Media3 playback advanced" "$output/playback.log"
+  "${device[@]}" shell input keyevent HOME
+  sleep 2
+  "${device[@]}" shell am start -W --activity-reorder-to-front -n "$pkg/com.webapp.crazyshit.ShowsToolkitActivity"
+  "${mcp[@]}" inspect_screen "$device_arg" > "$output/mcp-return.json"
+  grep -q 'CrazyShit Categories' "$output/mcp-return.json"
+fi
 exit "$journey_status"

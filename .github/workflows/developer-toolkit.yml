@@ -42,6 +42,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - run: bash tools/developer-toolkit/central.sh
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -67,11 +68,11 @@ jobs:
             coordinate="org/robolectric/android-all-instrumented/$revision"
             jar="android-all-instrumented-$revision.jar"
             dir="$HOME/.m2/repository/$coordinate"
-            url="https://repo.maven.apache.org/maven2/$coordinate/$jar"
+            url="$SHOWS_CENTRAL/$coordinate/$jar"
             mkdir -p "$dir"
-            digest="$(curl -fsSL --retry 5 --retry-all-errors --max-time 30 "$url.sha512")"
+            digest="$(curl -fsSL --retry 3 --retry-max-time 210 --retry-all-errors --max-time 30 "$url.sha512")"
             if printf '%s  %s\n' "$digest" "$dir/$jar" | sha512sum --status -c -; then continue; fi
-            curl -fsSL --retry 5 --retry-all-errors --max-time 180 "$url" -o "$dir/$jar.part"
+            curl -fsSL --retry 3 --retry-max-time 210 --retry-all-errors --max-time 180 "$url" -o "$dir/$jar.part"
             printf '%s  %s\n' "$digest" "$dir/$jar.part" | sha512sum -c -
             mv "$dir/$jar.part" "$dir/$jar"
           done
@@ -95,6 +96,10 @@ jobs:
       (github.event_name == 'workflow_dispatch' && inputs.suite != 'visual') ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
       contains(fromJSON('["feature/zerochill-developer-toolkit","feature/shows-polish"]'), github.head_ref))
+    strategy:
+      fail-fast: false
+      matrix:
+        build: ${{ github.head_ref == 'feature/shows-polish' && fromJSON('["beta18","candidate"]') || fromJSON('["candidate"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
@@ -104,7 +109,12 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
+      - name: Pair the same harness with the distributed Beta 18 production sources
+        if: matrix.build == 'beta18'
+        run: git restore --source=6eecbfc95ef74f3546abc0ac2ffc0d969183198c -- app/src/main
+      - run: bash tools/developer-toolkit/central.sh
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -136,7 +146,7 @@ jobs:
           api-level: 35
           arch: x86_64
           profile: pixel_6
-          ram-size: 2048M
+          ram-size: 4096M
           disk-size: 4096M
           disable-animations: false
           script: bash tools/developer-toolkit/run_shows.sh app/build/outputs/apk/debug/app-debug.apk "$EVIDENCE"
@@ -165,13 +175,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: shows-trace-${{ github.run_attempt }}
+          name: shows-trace-${{ matrix.build }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/shows-toolkit/shows.pftrace
           retention-days: 7
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: shows-device-evidence-${{ github.run_attempt }}
+          name: shows-device-evidence-${{ matrix.build }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/shows-toolkit/
             !${{ runner.temp }}/shows-toolkit/*.pftrace
@@ -179,6 +189,10 @@ jobs:
 
   live:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feature/shows-polish'
+    strategy:
+      fail-fast: false
+      matrix:
+        build: ${{ github.head_ref == 'feature/shows-polish' && fromJSON('["beta18","candidate"]') || fromJSON('["candidate"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -188,7 +202,12 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
+      - name: Pair the same harness with the distributed Beta 18 production sources
+        if: matrix.build == 'beta18'
+        run: git restore --source=6eecbfc95ef74f3546abc0ac2ffc0d969183198c -- app/src/main
+      - run: bash tools/developer-toolkit/central.sh
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -221,13 +240,13 @@ jobs:
           api-level: 35
           arch: x86_64
           profile: pixel_6
-          ram-size: 2048M
+          ram-size: 4096M
           disk-size: 4096M
           disable-animations: false
           script: bash tools/developer-toolkit/live_shows.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: shows-live-review-${{ github.run_attempt }}
+          name: shows-live-review-${{ matrix.build }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/shows-toolkit/
           retention-days: 1

@@ -8,6 +8,8 @@ apk=app/build/outputs/apk/debug/app-debug.apk
 apkanalyzer manifest permissions "$apk" | grep android.permission.INTERNET
 mkdir -p "$EVIDENCE"
 export MAESTRO_CLI_NO_ANALYTICS=true MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true
+# Preserve only non-content diagnostics from this unsigned-in AVD.
+trap 'adb logcat -b events -d -s am_anr am_crash > "$EVIDENCE/app-events.txt" || true' EXIT
 adb install "$apk"
 # Same fresh-emulator onboarding setup as measure_shittok_cold_start.sh.
 adb shell run-as "$pkg" mkdir -p shared_prefs
@@ -25,6 +27,11 @@ print(json.dumps(dict(device_id=sys.argv[1], yaml=f"""appId: {sys.argv[2]}
 - tapOn:
     text: "NOT NOW"
     optional: true
+- runFlow:
+    when:
+      visible: "Wait"
+    commands:
+      - tapOn: "Wait"
 - extendedWaitUntil:
     visible: "Shows tab|Shows"
     timeout: 30000
@@ -35,6 +42,9 @@ PY
 )
 device="{\"device_id\":\"$ANDROID_SERIAL\"}"
 "${mcp[@]}" run "$flow" > "$EVIDENCE/navigation.json" || echo 'Check MCP navigation'
+if grep -q '"isError": true' "$EVIDENCE/navigation.json"; then
+  "${mcp[@]}" run "$flow" > "$EVIDENCE/navigation-retry.json" || echo 'Check MCP retry'
+fi
 sleep 12
 "${mcp[@]}" inspect_screen "$device" > "$EVIDENCE/hierarchy.json" || echo 'Check MCP hierarchy'
 "${mcp[@]}" take_screenshot "$device" --image "$EVIDENCE/home.jpg" > "$EVIDENCE/capture.json"
