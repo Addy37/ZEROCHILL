@@ -82,6 +82,9 @@ public class NativeFeedBrowserActivity extends Activity {
     public static final String EXTRA_SHOW_IMAGE_URL = "browser_show_image_url";
     public static final String EXTRA_SHOW_DESCRIPTION = "browser_show_description";
     public static final String EXTRA_SHOW_KIND = "browser_show_kind";
+    private static final String EXTRA_SERIES_LOGO = "browser_series_logo";
+    private static final String EXTRA_SERIES_EPISODES = "browser_series_episodes";
+    private static final String EXTRA_SERIES_VIEWS = "browser_series_views";
     public static final String SOURCE_CRAZYSHIT = "crazyshit";
     public static final String SOURCE_EFUKT = "efukt";
     public static final String SOURCE_KAOTIC = "kaotic";
@@ -272,6 +275,11 @@ public class NativeFeedBrowserActivity extends Activity {
         intent.putExtra(EXTRA_SHOW_DESCRIPTION, item.description);
         intent.putExtra("album_uploader", item.uploader);
         intent.putExtra(EXTRA_SHOW_KIND, item.kind);
+        if (item.seriesArtwork != null) {
+            intent.putExtra(EXTRA_SERIES_LOGO, item.seriesArtwork.logo);
+            intent.putExtra(EXTRA_SERIES_EPISODES, item.seriesArtwork.episodes);
+            intent.putExtra(EXTRA_SERIES_VIEWS, item.seriesArtwork.views);
+        }
         return intent;
     }
 
@@ -803,6 +811,13 @@ public class NativeFeedBrowserActivity extends Activity {
                     showImageUrl,
                     this::playSeries
             );
+            if (SeriesArtwork.applies(baseUrl)) {
+                showDetailsHeader.setSeriesMetadata(new SeriesArtwork(
+                        getIntent().getStringExtra(EXTRA_SERIES_LOGO),
+                        getIntent().getStringExtra(EXTRA_SERIES_EPISODES),
+                        getIntent().getStringExtra(EXTRA_SERIES_VIEWS), showDescription));
+                showDetailsHeader.setSeriesMetadata(SeriesArtwork.details(baseUrl));
+            }
             ShitTokShareSheet.attach(showDetailsHeader, () ->
                     new NativeContentItem(NativeContentItem.KIND_SERIES, title, baseUrl,
                             showImageUrl, "", albumUploader, "", showDescription));
@@ -3658,6 +3673,7 @@ public class NativeFeedBrowserActivity extends Activity {
     private void updateShowDetailsHeader() {
         if (showDetailsHeader == null || adapter == null) return;
         List<NativeContentItem> items = showEpisodeSnapshot();
+        if (SeriesArtwork.applies(baseUrl)) showDetailsHeader.setSeriesMetadata(SeriesArtwork.details(baseUrl));
         showDetailsHeader.setItemCount((int) items.stream().filter(ShowsEpisodePlayback::playable).count());
         if (isMixedMediaAlbum()) {
             int images = (int) bunkrAlbumItems.stream().filter(NativeContentItem::isImage).count();
