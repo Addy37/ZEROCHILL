@@ -46,14 +46,17 @@ final class GalleryDiagnostics {
     }
 
     static void blackImage(NativeContentItem item) {
+        ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.ARTWORK_OMITTED, SmartCacheDiagnostics.provider(item == null ? null : item.url), 1);
         record("grid_original_black", item, "result=omitted_for_gallery");
     }
 
     static void unavailableImage(NativeContentItem item) {
+        ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.ARTWORK_OMITTED, SmartCacheDiagnostics.provider(item == null ? null : item.url), 2);
         record("grid_original_unavailable", item, "result=omitted_after_retry");
     }
 
     static void missingImage(NativeContentItem item) {
+        ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.ARTWORK_OMITTED, SmartCacheDiagnostics.provider(item == null ? null : item.url), 3);
         record("viewer_empty", item, "result=no_image_url");
     }
 
