@@ -66,9 +66,6 @@ app_pid=$("${device[@]}" shell pidof -s "$pkg")
 "${device[@]}" shell dumpsys gfxinfo "$pkg" reset > /dev/null
 "${device[@]}" shell getprop ro.build.fingerprint > "$output/android-build.txt"
 
-trace_pid=$("${device[@]}" shell perfetto --background-wait --txt -c - -o "$device_trace" \
-  < "$toolkit/perfetto/shows.pbtxt" 2> "$output/perfetto-start.log")
-[[ $trace_pid =~ ^[0-9]+$ ]]
 "${MAESTRO:-maestro}" --device "$serial" test --format junit --output "$output/maestro.xml" \
   --debug-output "$output/maestro-debug" --test-output-dir "$output/screens" "$flow" |
   tee "$output/maestro.log"
@@ -86,3 +83,18 @@ grep -q 'Jump to episodes' "$output/mcp-hierarchy.json"
 "${mcp[@]}" take_screenshot "$device_arg" --image "$output/screens/mcp-picker.jpg" \
   > "$output/mcp-screenshot.json"
 test -s "$output/screens/mcp-picker.jpg"
+
+"${device[@]}" shell am start -W -n "$pkg/com.webapp.crazyshit.ShowsToolkitActivity" --ez journey true
+trace_pid=$("${device[@]}" shell perfetto --background-wait --txt -c - -o "$device_trace" \
+  < "$toolkit/perfetto/shows.pbtxt" 2> "$output/perfetto-start.log")
+[[ $trace_pid =~ ^[0-9]+$ ]]
+"${device[@]}" shell screenrecord --size 540x960 --bit-rate 1800000 --time-limit 60 /sdcard/shows.mp4 &
+recorder=$!
+journey_status=0
+"${MAESTRO:-maestro}" --device "$serial" test --format junit --output "$output/journey.xml" \
+  --debug-output "$output/maestro-debug" --test-output-dir "$output/screens" \
+  "$toolkit/maestro/shows-journey.yaml" | tee "$output/journey.log" || journey_status=$?
+"${device[@]}" shell pkill -INT screenrecord || true
+wait "$recorder" || true
+"${device[@]}" pull /sdcard/shows.mp4 "$output/shows.mp4" || true
+exit "$journey_status"

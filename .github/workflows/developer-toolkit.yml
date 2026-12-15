@@ -30,7 +30,7 @@ jobs:
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.suite != 'device') ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
-      github.head_ref == 'feature/zerochill-developer-toolkit')
+      contains(fromJSON('["feature/zerochill-developer-toolkit","feature/shows-polish"]'), github.head_ref))
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -71,7 +71,7 @@ jobs:
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.suite != 'visual') ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
-      github.head_ref == 'feature/zerochill-developer-toolkit')
+      contains(fromJSON('["feature/zerochill-developer-toolkit","feature/shows-polish"]'), github.head_ref))
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:

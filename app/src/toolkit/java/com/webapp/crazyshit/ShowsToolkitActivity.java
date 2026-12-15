@@ -19,6 +19,10 @@ public final class ShowsToolkitActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (getIntent().getBooleanExtra("journey", false)) {
+            new ShowsJourney(this);
+            return;
+        }
         for (int number = 1; number <= 124; number++) {
             episodes.add(new NativeContentItem(
                     NativeContentItem.KIND_MEDIA, "Sample episode " + number, "", "", "", "", ""));
