@@ -76,65 +76,24 @@ final class OnlyFapCreatorResults {
                 profiles.add(itemProfiles);
                 names.add(name);
             } else {
-                boolean expandsProfiles = !profiles.get(match).containsAll(itemProfiles);
                 NativeContentItem previous = result.get(match);
                 NativeContentItem combined = combine(previous, item);
                 result.set(match, combined);
                 profiles.set(match, profileKeys(combined));
-                // A newly arrived record can bridge two previously separate rows.
-                // Collapse only explicitly overlapping profile sets, never a name
-                // resemblance alone. Keep the first row's position and existing route preference.
-                for (int i = match + 1; expandsProfiles && i < result.size();) {
-                    if (!overlaps(profiles.get(match), profiles.get(i))) {
-                        i++;
-                        continue;
-                    }
-                    combined = combine(result.get(match), result.get(i));
-                    result.set(match, combined);
-                    profiles.set(match, profileKeys(combined));
-                    result.remove(i);
-                    profiles.remove(i);
-                    names.remove(i);
-                }
             }
         }
         return result.size() > limit ? new ArrayList<>(result.subList(0, limit)) : result;
     }
 
-    // Candidate names are intentionally separate from the identity decision.
-    // Require independent account evidence before linking two profiles.
-    static boolean likelySameName(String first, String second) {
-        String a = CreatorIdentity.key(first).replace(" ", "");
-        String b = CreatorIdentity.key(second).replace(" ", "");
-        if (a.isEmpty() || b.isEmpty()) return false;
-        if (a.equals(b)) return true;
-        // Only longer handles receive one-edit tolerance. Short/common handles
-        // and different numeric account suffixes must not be blurred together.
-        if (Math.min(a.length(), b.length()) < 8 || Math.abs(a.length() - b.length()) > 1
-                || !a.replaceAll("[^0-9]", "").equals(b.replaceAll("[^0-9]", ""))) return false;
-        if (a.length() > b.length()) { String swap = a; a = b; b = swap; }
-        int left = 0, right = 0, edits = 0;
-        while (left < a.length() && right < b.length()) {
-            if (a.charAt(left) == b.charAt(right)) { left++; right++; }
-            else {
-                if (++edits > 1) return false;
-                if (a.length() == b.length()) left++;
-                right++;
-            }
-        }
-        return edits + (b.length() - right) <= 1;
-    }
-
     // The two mirrors expose an upstream service and account ID in their profile routes.
-    // Require independent account evidence and a compatible name, or a reviewed link.
+    // Require a matching name as corroboration. Never infer identity from the name alone.
     private static boolean sameUpstreamAccount(NativeContentItem first, NativeContentItem second, boolean sameName) {
         ArrayList<String> a = new ArrayList<>(first.creatorProfileUrls);
         ArrayList<String> b = new ArrayList<>(second.creatorProfileUrls);
         a.add(first.url); b.add(second.url);
         for (String left : a) for (String right : b) {
             if (ReviewedCreatorProfiles.linked(left, right)
-                    || mirroredProfiles(left, right)
-                        && (sameName || likelySameName(first.title, second.title))) return true;
+                    || sameName && mirroredProfiles(left, right)) return true;
         }
         return false;
     }
