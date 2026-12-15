@@ -272,6 +272,20 @@ public class SettingsActivity extends ComponentActivity {
                 this::confirmClearSiteData
         );
 
+        system.group("Local metadata recovery");
+        addAction(system, "Repair local discovery data",
+                "Use a fresh discovery catalog without clearing saved data. Restart required.", "",
+                () -> {
+                    boolean enabled = DiscoveryMetadataRecovery.requested(this);
+                    confirmDestructive(enabled ? "Return to original discovery data?" : "Repair local discovery data?",
+                            "This changes only the discovery metadata used after a full app restart. Your original catalog, saved items and prepared data stay on the device. Force stop and reopen ZEROCHILL after confirming.",
+                            () -> new Thread(() -> {
+                                boolean saved = DiscoveryMetadataRecovery.request(this, !enabled);
+                                runOnUiThread(() -> diagnosticsToast(saved
+                                        ? "Setting saved. Force stop and reopen ZEROCHILL."
+                                        : "Could not save the recovery setting. Nothing changed."));
+                            }, "metadata-recovery").start());
+                });
         system.group("Diagnostics");
         addAction(system, "ZEROCHILL Diagnostics", "Review the last 64 local events. Bug reports let you preview or exclude this information.", "",
                 this::showDiagnostics);
