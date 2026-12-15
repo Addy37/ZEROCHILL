@@ -122,6 +122,7 @@ public final class NativeMiniPlayer {
                 @Override
                 public void onPlaybackStateChanged(int playbackState) {
                     if (player != current) return;
+                    ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.PLAYBACK, ZeroChillDiagnostics.Event.PLAYBACK_STATE, SmartCacheDiagnostics.Provider.UNKNOWN, playbackState);
                     if (playbackState == Player.STATE_READY) {
                         RatingFeedbackPrompt.recordSuccessfulPlayback(activity, url);
                     } else if (playbackState == Player.STATE_ENDED) {
