@@ -64,7 +64,7 @@ public final class BrowseRepository {
         }
     }
 
-    private List<NativeContentItem> parseBrowse(Document doc, String pathMarker, String kind) {
+    List<NativeContentItem> parseBrowse(Document doc, String pathMarker, String kind) {
         LinkedHashMap<String, Draft> drafts = new LinkedHashMap<>();
         String selector = "a[href*=" + pathMarker + "]";
 
@@ -82,6 +82,27 @@ public final class BrowseRepository {
             Element scope = findBrowseScope(link);
             String title = findBrowseTitle(link, scope);
             String image = findImage(link, scope);
+            if (NativeContentItem.KIND_SERIES.equals(kind)) {
+                // Listing links can contain the synopsis and stats as well as the title.
+                // Use a single-card scope and prefer labeled/portrait artwork when available.
+                Element card = link;
+                final String cardUrl = draft.url;
+                if (link.select("img").isEmpty() && scope != null
+                        && scope.select("a[href*=/series/]").stream().allMatch(
+                                candidate -> normalizeUrl(candidate.absUrl("href")).equals(cardUrl))) card = scope;
+                Element heading = card.selectFirst(".series-title,h1,h2,h3,h4,h5,.title,.name");
+                if (heading != null && goodBrowseTitle(heading.text())) title = clean(heading.text());
+                if (heading != null && heading.text().trim().isEmpty()) {
+                    Element label = heading.selectFirst("img[alt]");
+                    if (label != null && goodBrowseTitle(label.attr("alt"))) title = clean(label.attr("alt"));
+                }
+                if (title.matches("(?is).*\\b(?:episodes?|views?)\\b.*")) title = titleFromUrl(url, pathMarker);
+                SeriesArtwork metadata = SeriesArtwork.fromCard(card);
+                if (draft.metadata == null || !metadata.episodes.isEmpty() || !metadata.logo.isEmpty())
+                    draft.metadata = metadata;
+                String poster = SeriesArtwork.poster(card);
+                if (!poster.isEmpty()) { draft.image = poster; image = poster; }
+            }
             draft.absorb(title, image);
         }
 
@@ -97,10 +118,11 @@ public final class BrowseRepository {
                     title,
                     draft.url,
                     draft.image,
+                    draft.metadata == null ? "" : draft.metadata.views,
                     "",
                     "",
-                    ""
-            ));
+                    draft.metadata == null ? "" : draft.metadata.description
+            ).withSeriesArtwork(draft.metadata));
         }
         return result;
     }
@@ -311,6 +333,7 @@ public final class BrowseRepository {
         final String url;
         String title = "";
         String image = "";
+        SeriesArtwork metadata;
 
         Draft(String url) {
             this.url = url;
