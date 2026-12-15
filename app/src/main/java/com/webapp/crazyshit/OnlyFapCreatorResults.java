@@ -76,6 +76,7 @@ final class OnlyFapCreatorResults {
                 profiles.add(itemProfiles);
                 names.add(name);
             } else {
+                boolean expandsProfiles = !profiles.get(match).containsAll(itemProfiles);
                 NativeContentItem previous = result.get(match);
                 NativeContentItem combined = combine(previous, item);
                 result.set(match, combined);
@@ -83,7 +84,7 @@ final class OnlyFapCreatorResults {
                 // A newly arrived record can bridge two previously separate rows.
                 // Collapse only explicitly overlapping profile sets, never a name
                 // resemblance alone. Keep the first row's position and existing route preference.
-                for (int i = match + 1; i < result.size();) {
+                for (int i = match + 1; expandsProfiles && i < result.size();) {
                     if (!overlaps(profiles.get(match), profiles.get(i))) {
                         i++;
                         continue;
@@ -94,8 +95,6 @@ final class OnlyFapCreatorResults {
                     result.remove(i);
                     profiles.remove(i);
                     names.remove(i);
-                    // New evidence may connect an earlier skipped row.
-                    i = match + 1;
                 }
             }
         }
