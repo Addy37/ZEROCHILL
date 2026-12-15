@@ -121,8 +121,15 @@ public final class BunkrRepository {
         if (query == null || query.trim().isEmpty()) throw balbumsBrowserOnly();
         // Balbums has repeatedly denied native requests. Do not issue a second
         // network request when Index fails; preserve the manual browser action.
-        BunkrIndexSearch.Page parsed = BunkrIndexSearch.searchPage(query, page);
-        return new AlbumSearch(parsed.albums, parsed.hasNext());
+        try {
+            BunkrIndexSearch.Page parsed = BunkrIndexSearch.searchPage(query, page);
+            ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.PROVIDER, ZeroChillDiagnostics.Event.ALBUMS_RETURNED, SmartCacheDiagnostics.Provider.BUNKR, parsed.albums.size());
+            return new AlbumSearch(parsed.albums, parsed.hasNext());
+        } catch (IOException failure) {
+            ZeroChillDiagnostics.failure(ZeroChillDiagnostics.Area.PROVIDER, SmartCacheDiagnostics.Provider.BUNKR,
+                    SmartCacheDiagnostics.Stage.DISCOVERY, failure);
+            throw failure;
+        }
     }
 
     public List<NativeContentItem> searchAlbums(Context context, String query, int page)
