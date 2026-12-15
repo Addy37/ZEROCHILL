@@ -90,6 +90,7 @@ final class ZeroChillSessionStore {
                 .putString(IV, Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP))
                 .apply();
         if (accountChanged) videoViewAccountChanged();
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.BACKEND, ZeroChillDiagnostics.Event.AUTH_STATE, accountChanged ? 1 : 2);
         return saved;
     }
 
@@ -189,6 +190,7 @@ final class ZeroChillSessionStore {
         editor.apply();
         AccountProfileCache.clear(context);
         videoViewAccountChanged();
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.BACKEND, ZeroChillDiagnostics.Event.AUTH_STATE, 0);
         return cleared;
     }
 
