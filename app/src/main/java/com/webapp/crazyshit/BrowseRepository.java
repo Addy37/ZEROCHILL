@@ -98,8 +98,7 @@ public final class BrowseRepository {
                 }
                 if (title.matches("(?is).*\\b(?:episodes?|views?)\\b.*")) title = titleFromUrl(url, pathMarker);
                 SeriesArtwork metadata = SeriesArtwork.fromCard(card);
-                if (draft.metadata == null || !metadata.episodes.isEmpty() || !metadata.logo.isEmpty())
-                    draft.metadata = metadata;
+                draft.metadata = draft.metadata == null ? metadata : draft.metadata.merge(metadata);
                 String poster = SeriesArtwork.poster(card);
                 if (!poster.isEmpty()) { draft.image = poster; image = poster; }
             }
