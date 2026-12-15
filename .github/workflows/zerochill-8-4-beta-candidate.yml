@@ -1,4 +1,4 @@
-name: ZEROCHILL 8.4.0 Beta 13 Series Artwork candidate
+name: ZEROCHILL 8.4.0 Beta 14 Series Artwork candidate
 
 on:
   pull_request:
@@ -27,8 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
-      APP_VERSION_NAME: '8.4.0-beta.13'
-      APP_VERSION_CODE: '8039014'
+      APP_VERSION_NAME: '8.4.0-beta.14'
+      APP_VERSION_CODE: '8039015'
       PREVIOUS_VERSION: '8.0.0'
       PREVIOUS_CODE: '8000000'
       BETA_12_CODE: '8039013'
@@ -123,6 +123,11 @@ jobs:
               }.items():
                   output.write(key + '=' + value + '\n')
           PY
+      - name: Run focused series artwork parser tests
+        run: >-
+          gradle --no-daemon --console=plain --max-workers=3
+          -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64
+          :app:test${{ matrix.variant }}UnitTest --tests 'com.webapp.crazyshit.SeriesArtworkTest'
       - name: Run unit tests and assemble
         run: >-
           gradle --no-daemon --console=plain --max-workers=3
