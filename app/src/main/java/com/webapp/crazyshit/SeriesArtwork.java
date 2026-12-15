@@ -54,7 +54,7 @@ final class SeriesArtwork {
                     + " " + img.attr("alt")).toLowerCase(Locale.US);
             Element parent = img.parent();
             if (parent != null) role += " " + parent.className().toLowerCase(Locale.US);
-            if (!(role.contains("series-logo") || role.contains("series-title") || role.contains("series-header")
+            if (!(role.contains("series-logo") || role.contains("series-title")
                     || role.contains("title-logo") || role.contains("title-artwork") || role.contains("series logo"))) continue;
             String url = image(img);
             if (!url.isEmpty()) return url;
@@ -62,19 +62,29 @@ final class SeriesArtwork {
         return "";
     }
 
+    SeriesArtwork merge(SeriesArtwork newer) {
+        if (newer == null) return this;
+        return new SeriesArtwork(newer.logo.isEmpty() ? logo : newer.logo,
+                newer.episodes.isEmpty() ? episodes : newer.episodes,
+                newer.views.isEmpty() ? views : newer.views,
+                newer.description.isEmpty() ? description : newer.description);
+    }
+
     static String image(Element img) {
         for (String attr : new String[]{"data-src", "data-original", "data-lazy-src", "src"}) {
             String value = img.absUrl(attr);
-            if (value.startsWith("https://") || value.startsWith("http://")) return value;
+            if ((value.startsWith("https://") || value.startsWith("http://"))
+                    && !value.toLowerCase(Locale.US).contains("placeholder")) return value;
         }
         return "";
     }
 
     static String poster(Element scope) {
+        String logo = logo(scope);
         for (Element img : scope.select("img")) {
             String role = (img.className() + " " + img.id() + " " + img.attr("data-role")).toLowerCase(Locale.US);
             String url = image(img);
-            if (url.isEmpty() || role.contains("logo") || role.contains("title") || url.equals(logo(scope))) continue;
+            if (url.isEmpty() || role.contains("logo") || role.contains("title") || url.equals(logo)) continue;
             double width = dimension(img.attr("width")), height = dimension(img.attr("height"));
             if (role.contains("poster") || role.contains("portrait") || (width > 0 && height > width)) return url;
         }
@@ -124,11 +134,8 @@ final class SeriesArtwork {
 
     static synchronized void remember(String url, Document doc) {
         if (!applies(url)) return;
-        String logo = logo(doc);
         Element header = doc.selectFirst(".series-header,.series-detail,.series-info,.series-meta");
-        SeriesArtwork metadata = header == null ? new SeriesArtwork(logo, "", "", "") : fromCard(header);
-        if (metadata.logo.isEmpty() && !logo.isEmpty())
-            metadata = new SeriesArtwork(logo, metadata.episodes, metadata.views, metadata.description);
+        SeriesArtwork metadata = header == null ? new SeriesArtwork(logo(doc), "", "", "") : fromCard(header);
         DETAILS.put(key(url), metadata);
         while (DETAILS.size() > 64) DETAILS.remove(DETAILS.keySet().iterator().next());
         ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.SHOWS, ZeroChillDiagnostics.Event.ARTWORK_READY,
