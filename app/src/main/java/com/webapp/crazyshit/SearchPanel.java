@@ -1388,6 +1388,7 @@ final class SearchPanel {
                 pendingSources = Math.max(0, pendingSources - 1);
                 searchSourceTimings.put(title, 0L);
                 searchCacheHits.add(title);
+                ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.SEARCH, ZeroChillDiagnostics.Event.SEARCH_CACHE_HIT, SmartCacheDiagnostics.Provider.UNKNOWN, cached.size());
                 accept(requested, id, cached);
                 renderResults();
                 if (pendingSources == 0) saveSnapshot();
@@ -1407,8 +1408,12 @@ final class SearchPanel {
                 if (!delivers(token, requested, query)) return;
                 searchSourceTimings.put(title, elapsed);
                 pendingSources = Math.max(0, pendingSources - 1);
-                if (result == null) errors.put(id, title);
-                else {
+                if (result == null) {
+                    ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.SEARCH, ZeroChillDiagnostics.Event.SEARCH_FAILURE, id);
+                    errors.put(id, title);
+                } else {
+                    ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.SEARCH, ZeroChillDiagnostics.Event.LIVE_RESULTS, SmartCacheDiagnostics.Provider.UNKNOWN, result.size());
+                    ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.SEARCH, ZeroChillDiagnostics.Event.SOURCE_ELAPSED, SmartCacheDiagnostics.Provider.UNKNOWN, (int) Math.min(Integer.MAX_VALUE, elapsed));
                     accept(requested, id, result);
                     if (requested != Scope.LIBRARY) resultCache.put(cacheKey, query, result);
                 }
