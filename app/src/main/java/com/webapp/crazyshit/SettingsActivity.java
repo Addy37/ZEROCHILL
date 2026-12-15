@@ -287,8 +287,13 @@ public class SettingsActivity extends ComponentActivity {
                             }, "metadata-recovery").start());
                 });
         system.group("Diagnostics");
-        addAction(system, "ZEROCHILL Diagnostics", "Review the last 64 local events. Bug reports let you preview or exclude this information.", "",
+        addAction(system, "ZEROCHILL Advanced Diagnostics", "Review bounded local reports for each subsystem.", "",
                 this::showDiagnostics);
+        system.addSwitch("Detailed troubleshooting", "Record extra decision checkpoints locally. No content URLs, search text or credentials.",
+                ZeroChillDiagnostics.detailed(), checked -> {
+                    ZeroChillDiagnostics.setDetailed(this, checked);
+                    haptic(getWindow().getDecorView());
+                });
         addAction(system, "Copy diagnostics", "Copy the redacted report to the clipboard.", "",
                 () -> copyDiagnostics(ZeroChillDiagnostics.report()));
         addAction(system, "Export diagnostics", "Save a text report to a location you choose.", "", this::exportDiagnostics);
@@ -478,7 +483,17 @@ public class SettingsActivity extends ComponentActivity {
     }
 
     private void showDiagnostics() {
-        String report = ZeroChillDiagnostics.report();
+        ZeroChillDiagnostics.Area[] areas = ZeroChillDiagnostics.Area.values();
+        String[] choices = new String[areas.length + 1];
+        choices[0] = "All subsystems";
+        for (int i = 0; i < areas.length; i++) choices[i + 1] = areas[i].label;
+        new ZeroChillDialog.Builder(this).setTitle("ZEROCHILL Advanced Diagnostics")
+                .setItems(choices, (dialog, which) -> showDiagnosticReport(choices[which],
+                        which == 0 ? ZeroChillDiagnostics.report() : ZeroChillDiagnostics.report(areas[which - 1])))
+                .setNegativeButton("Close", null).show();
+    }
+
+    private void showDiagnosticReport(String title, String report) {
         TextView details = new TextView(this);
         details.setText(report);
         details.setTextColor(AppearanceTheme.primaryText(this));
@@ -487,7 +502,7 @@ public class SettingsActivity extends ComponentActivity {
         details.setPadding(dp(20), dp(12), dp(20), dp(12));
         ScrollView scroll = new ScrollView(this);
         scroll.addView(details);
-        new ZeroChillDialog.Builder(this).setTitle("ZEROCHILL Diagnostics").setView(scroll)
+        new ZeroChillDialog.Builder(this).setTitle(title).setView(scroll)
                 .setNeutralButton("Copy", (dialog, which) -> copyDiagnostics(report))
                 .setPositiveButton("Close", null).show();
     }
