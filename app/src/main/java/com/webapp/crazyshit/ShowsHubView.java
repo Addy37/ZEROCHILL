@@ -502,7 +502,7 @@ final class ShowsHubView extends FrameLayout {
         loadingLabel.setText("Loading Shows…");
         loadingLabel.setVisibility(View.VISIBLE);
         heroSource.setText("FEATURED");
-        heroTitle.setText("Featured Shows");
+        ShowsTitleArt.header(heroTitle, "Featured Shows", false, 24f);
             SeriesArtwork.bindLogo(heroTitleLogo, heroTitle, "", "");
         heroHint.setText("CrazyShit, EFukt and Kaotic together in one media hub.");
         heroAction.setVisibility(View.GONE);
@@ -731,7 +731,7 @@ final class ShowsHubView extends FrameLayout {
             heroCard.setContentDescription(null);
             heroDots.setVisibility(View.GONE);
             heroSource.setText("FEATURED");
-            heroTitle.setText("Featured Shows");
+            ShowsTitleArt.header(heroTitle, "Featured Shows", false, 24f);
             SeriesArtwork.bindLogo(heroTitleLogo, heroTitle, "", "");
             heroAction.setVisibility(View.GONE);
             heroImage.setTag(R.id.shows_watch_source_page, null);
@@ -776,9 +776,11 @@ final class ShowsHubView extends FrameLayout {
         heroItem = next;
         heroSource.setText("FEATURED");
         heroSource.setTextColor(themeAccent());
-        heroTitle.setText(next.title);
+        ShowsTitleArt.header(heroTitle, next.title, ShowsTitleArt.custom(next), 24f);
         SeriesArtwork.bindLogo(heroTitleLogo, heroTitle,
                 next.seriesArtwork == null ? "" : next.seriesArtwork.logo, next.url);
+        ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.SHOWS, ZeroChillDiagnostics.Event.ARTWORK_READY,
+                SmartCacheDiagnostics.Provider.UNKNOWN, ShowsTitleArt.custom(next) ? 1 : 0);
         heroCard.setContentDescription(next.title);
         heroAction.setContentDescription("Open " + next.title);
         heroAction.setVisibility(View.VISIBLE);
@@ -1316,7 +1318,7 @@ final class ShowsHubView extends FrameLayout {
             if (!EmbeddedBrowseArtwork.has(item.url) && item.imageUrl.trim().isEmpty()) continue;
             String key = item.url + "\n" + item.imageUrl + "\n" + width;
             plan.add(new OnlyFapArtworkQueue.Artwork(key,
-                    () -> artworkRequest(manager, item, false).centerCrop().override(width, height)));
+                    () -> artworkRequest(manager, item, false).fitCenter().override(width, height)));
         }
         shelfQueue.prioritize(plan, 1);
     }
@@ -1326,10 +1328,16 @@ final class ShowsHubView extends FrameLayout {
     }
 
     private void loadArtwork(ImageView view, NativeContentItem item, boolean hero, boolean trimLetterbox) {
+        loadArtwork(view, item, hero, trimLetterbox, null);
+    }
+
+    private void loadArtwork(ImageView view, NativeContentItem item, boolean hero, boolean trimLetterbox,
+                             RailHolder holder) {
         boolean shelf = !hero && !trimLetterbox;
+        boolean fitCollection = shelf && (item.isCategory() || item.isSeries());
         if (shelf) SharedArtworkReveal.finishNow(view);
         if (EmbeddedBrowseArtwork.deferUntilLoaded(view, artworkPlaceholder(),
-                () -> loadArtwork(view, item, hero, trimLetterbox))) return;
+                () -> loadArtwork(view, item, hero, trimLetterbox, holder))) return;
         RequestBuilder<Drawable> request = artworkRequest(Glide.with(view), item, hero);
         if (request == null) {
             if (shelf) AppPerformance.record("Shows shelf missing artwork metadata", 0L);
@@ -1362,13 +1370,20 @@ final class ShowsHubView extends FrameLayout {
                         @Override public boolean onResourceReady(Drawable resource, Object model,
                                 Target<Drawable> target, DataSource source, boolean first) {
                             AppPerformance.record("Shows shelf ready " + source.name(), android.os.SystemClock.elapsedRealtime() - start);
+                            if (holder != null && holder.bound == item
+                                    && ShowsTitleArt.hidePosterCaption(item, resource.getIntrinsicWidth(), resource.getIntrinsicHeight())) {
+                                holder.title.setVisibility(View.GONE);
+                                holder.shade.setVisibility(View.GONE);
+                                ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.SHOWS,
+                                        ZeroChillDiagnostics.Event.ARTWORK_READY, SmartCacheDiagnostics.Provider.CRAZYSHIT, 1);
+                            }
                             return false;
                         }
                     });
         } else {
             request.transition(SharedArtworkReveal.artwork(hero ? "shows-hero" : "shows-shelf", item.url, false));
         }
-        if (hero && view == heroImage) request.fitCenter();
+        if ((hero && view == heroImage) || fitCollection) request.fitCenter();
         else if (trimLetterbox) request.transform(continueWatchingFill());
         else request.centerCrop();
         request.placeholder(artworkPlaceholder()).error(artworkPlaceholder());
@@ -1377,7 +1392,7 @@ final class ShowsHubView extends FrameLayout {
             if (embedded != null) {
                 RequestBuilder<Drawable> fallback = Glide.with(view).load(embedded)
                         .diskCacheStrategy(DiskCacheStrategy.NONE).disallowHardwareConfig().dontAnimate();
-                if (hero && view == heroImage) fallback.fitCenter();
+                if ((hero && view == heroImage) || fitCollection) fallback.fitCenter();
                 else if (trimLetterbox) fallback.transform(continueWatchingFill());
                 else fallback.centerCrop();
                 request.error(fallback.error(artworkPlaceholder()));
@@ -1730,7 +1745,7 @@ final class ShowsHubView extends FrameLayout {
         public RailHolder onCreateViewHolder(@NonNull android.view.ViewGroup parent, int viewType) {
             MaterialCardView card = new MaterialCardView(getContext());
             ZeroChillUi.styleMediaCard(card, R.dimen.zc_radius_medium);
-            card.setRadius(dp(portrait ? 17 : 0));
+            card.setRadius(dp(portrait ? 6 : 0));
             if (!portrait) card.setCardBackgroundColor(Color.TRANSPARENT);
             card.setCardElevation(0f);
             card.setClickable(true);
@@ -1754,7 +1769,7 @@ final class ShowsHubView extends FrameLayout {
             if (!portrait) {
                 GradientDrawable corners = new GradientDrawable();
                 corners.setColor(Color.rgb(17, 26, 34));
-                corners.setCornerRadius(dp(17));
+                corners.setCornerRadius(dp(6));
                 image.setBackground(corners);
                 image.setClipToOutline(true);
             }
@@ -1798,7 +1813,7 @@ final class ShowsHubView extends FrameLayout {
             frame.addView(title, new FrameLayout.LayoutParams(
                     -1, portrait ? -2 : shelfTitleHeight, Gravity.BOTTOM));
 
-            return new RailHolder(card, image, source, title);
+            return new RailHolder(card, image, source, title, shade);
         }
 
         @Override
@@ -1806,7 +1821,20 @@ final class ShowsHubView extends FrameLayout {
             NativeContentItem item = items.get(position);
             ShitTokShareSheet.attach(holder.card, () -> item);
             holder.image.setTag(R.id.shows_watch_source_page, item.url);
-            holder.title.setText(item.title);
+            holder.bound = item;
+            holder.title.setVisibility(View.VISIBLE);
+            holder.shade.setVisibility(portrait ? View.VISIBLE : View.GONE);
+            holder.image.setScaleType(item.isSeries() || item.isCategory()
+                    ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
+            if (prewarmCollections && ShowsTitleArt.custom(item)) {
+                ShowsTitleArt.caption(holder.title, item.title);
+            } else {
+                holder.title.setTextScaleX(1f);
+                holder.title.setLetterSpacing(0f);
+                if (portrait) holder.title.setTypeface(null, android.graphics.Typeface.BOLD);
+                else styleThumbnailCaption(holder.title);
+                holder.title.setText(item.title);
+            }
             String provider = showSource ? WeeklyShowsFeed.sourceLabel(item) : "";
             holder.source.setText(sourceMark(provider));
             holder.source.setContentDescription(provider.isEmpty() ? null : provider + " source");
@@ -1816,7 +1844,7 @@ final class ShowsHubView extends FrameLayout {
                 if (clickListener != null) clickListener.onOpen(item, holder.image);
             });
             holder.image.setTag(R.id.shows_watch_source_page, item.url);
-            loadArtwork(holder.image, item, false);
+            loadArtwork(holder.image, item, false, false, holder);
         }
 
         @Override
@@ -1825,6 +1853,7 @@ final class ShowsHubView extends FrameLayout {
             EmbeddedBrowseArtwork.cancel(holder.image);
             Glide.with(holder.image).clear(holder.image);
             holder.image.setTag(R.id.shows_watch_source_page, null);
+            holder.bound = null;
             holder.card.setOnClickListener(null);
             holder.card.setOnLongClickListener(null);
             super.onViewRecycled(holder);
@@ -1901,13 +1930,16 @@ final class ShowsHubView extends FrameLayout {
         final ImageView image;
         final TextView source;
         final TextView title;
+        final View shade;
+        NativeContentItem bound;
 
-        RailHolder(MaterialCardView card, ImageView image, TextView source, TextView title) {
+        RailHolder(MaterialCardView card, ImageView image, TextView source, TextView title, View shade) {
             super(card);
             this.card = card;
             this.image = image;
             this.source = source;
             this.title = title;
+            this.shade = shade;
         }
     }
 }
