@@ -89,7 +89,11 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
     private final List<String> sectionOrder = new ArrayList<>();
     private final Map<String, List<String>> itemOrder = new java.util.LinkedHashMap<>();
     void resetOrder() { sectionOrder.clear(); itemOrder.clear(); }
-    void resetEntrance() { fades.reset(); resetOrder(); }
+    void resetEntrance() {
+        fades.reset();
+        resetOrder();
+        if (showsResults) failedDirectThumbnails.clear();
+    }
 
     void setStyle(SearchCardStyle next) {
         SearchCardStyle value = next == null ? SearchCardStyle.LIST : next;
@@ -170,10 +174,14 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         replace(next, false);
     }
 
-    void replace(List<Entry> next, boolean keepRank) {
+    private boolean showsResults;
+
+    void replace(List<Entry> next, boolean shows) {
+        boolean presentationChanged = showsResults != shows;
+        showsResults = shows;
         List<Entry> old = new ArrayList<>(entries);
         List<Entry> incoming = next == null ? new ArrayList<>() : next;
-        List<Entry> ordered = keepRank ? incoming : stableOrder(incoming);
+        List<Entry> ordered = shows ? incoming : stableOrder(incoming);
         androidx.recyclerview.widget.DiffUtil.DiffResult diff = androidx.recyclerview.widget.DiffUtil.calculateDiff(
                 new androidx.recyclerview.widget.DiffUtil.Callback() {
                     public int getOldListSize() { return old.size(); }
@@ -185,6 +193,7 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
                         return itemKey(x).equals(itemKey(y));
                     }
                     public boolean areContentsTheSame(int a, int b) {
+                        if (presentationChanged) return false;
                         Entry x = old.get(a), y = ordered.get(b);
                         if (x.section) return x.sectionTitle.equals(y.sectionTitle);
                         return x.provider.equals(y.provider) && x.item.url.equals(y.item.url) && x.item.searchQuery.equals(y.item.searchQuery)
@@ -242,7 +251,8 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
             title.setTypeface(null, android.graphics.Typeface.BOLD);
             title.setGravity(Gravity.CENTER_VERTICAL);
             title.setPadding(dp(parent, 12), dp(parent, 5), dp(parent, 12), dp(parent, 3));
-            title.setLayoutParams(new RecyclerView.LayoutParams(-1, dp(parent, 28)));
+            title.setMinimumHeight(dp(parent, 28));
+            title.setLayoutParams(new RecyclerView.LayoutParams(-1, -2));
             SearchTextContrast.apply(title);
             return new SectionHolder(title);
         }
@@ -471,8 +481,15 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         fades.bind(result.card, result.entranceKey);
         boolean album = entry.source == SOURCE_ALBUM && item.isSeries();
         LinearLayout.LayoutParams imageSize = (LinearLayout.LayoutParams) result.image.getLayoutParams();
-        imageSize.width = dp(result.image, album ? 104 : item.isCreator() ? 72 : 116);
-        imageSize.height = dp(result.image, album ? 120 : item.isCreator() ? 72 : 76);
+        Configuration config = result.image.getResources().getConfiguration();
+        int thumb = showsResults && (config.screenWidthDp < 360 || config.fontScale > 1.25f) ? 92 : 116;
+        imageSize.width = dp(result.image, album ? 104 : item.isCreator() ? 72 : thumb);
+        imageSize.height = dp(result.image, album ? 120 : item.isCreator() ? 72 :
+                showsResults ? Math.round(thumb * 9f / 16) : 76);
+        result.title.setTextSize(showsResults ? 15f : 17f);
+        result.title.setMaxLines(showsResults ? 3 : 2);
+        result.meta.setTextSize(showsResults ? 12f : 13.5f);
+        result.provider.setTextSize(showsResults ? 12f : 10.5f);
         result.image.setLayoutParams(imageSize);
         result.image.setScaleType(album ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
         int rowHeight = dp(result.card, album ? ALBUM_ROW_HEIGHT_DP : 104);
@@ -582,7 +599,7 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
                 !failedDirectThumbnails.contains(item.url)) return;
         String rejected = rejectedUrl == null ? "" : rejectedUrl;
         if (rejected.isEmpty() && failedDirectThumbnails.contains(item.url)) rejected = item.imageUrl;
-        if (resolvedThumbnails.containsKey(item.url) && rejected.isEmpty()) return;
+        if (thumbnailJobs.containsKey(item.url) || resolvedThumbnails.containsKey(item.url)) return;
         ensureResolvers();
         if (thumbnailResolvers == null || thumbnailResolvers.length == 0) {
             requestedThumbnails.remove(item.url);
@@ -620,6 +637,7 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
     }
 
     private void loadImage(ImageView image, NativeContentItem item) {
+        image.setTag(R.id.shows_watch_source_page, item.url);
         EmbeddedBrowseArtwork.cancel(image);
         ColorDrawable placeholder = new ColorDrawable(Color.rgb(31, 31, 36));
         boolean bundled = item.isSeries() || item.isCategory();
@@ -672,6 +690,7 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
                 String alternate = resolvedThumbnails.get(item.url);
                 if (sameUrl(alternate, attemptedUrl)) resolvedThumbnails.remove(item.url);
                 image.post(() -> {
+                    if (appContext == null || !item.url.equals(image.getTag(R.id.shows_watch_source_page))) return;
                     requestRenderedThumbnail(item, attemptedUrl);
                     notifyThumbnailChanged(item.url);
                 });
@@ -732,7 +751,9 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
     }
 
     private void preloadDirectThumbnails() {
-        if (appContext == null) return;
+        // Shows publishes progressive batches. Bind at the actual row size once, instead
+        // of re-submitting eighteen differently sized Glide requests with every batch.
+        if (showsResults || appContext == null) return;
         int loaded = 0;
         for (Entry entry : entries) {
             if (entry.section || entry.item == null) continue;
@@ -806,6 +827,7 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
             result.boundUrl = "";
             result.entranceKey = "";
             SearchResultFades.recycle(result.card);
+            result.image.setTag(R.id.shows_watch_source_page, null);
             EmbeddedBrowseArtwork.cancel(result.image);
             Glide.with(result.image).clear(result.image);
             result.card.setOnClickListener(null);
@@ -816,6 +838,7 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
             card.boundUrl = "";
             card.entranceKey = "";
             SearchResultFades.recycle(card.card);
+            card.image.setTag(R.id.shows_watch_source_page, null);
             EmbeddedBrowseArtwork.cancel(card.image);
             Glide.with(card.image).clear(card.image);
             card.card.setOnClickListener(null);

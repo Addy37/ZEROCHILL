@@ -937,6 +937,10 @@ final class SearchPanel {
 
     private void updateHints() {
         if (input == null) return;
+        searchState.setTextSize(scope == Scope.SHOWS ? 13f : 11f);
+        searchState.setMinHeight(scope == Scope.SHOWS ? dp(48) : 0);
+        searchState.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        searchState.setTextColor(BrowseUi.MUTED);
         String hint;
         String description;
         switch (scope) {
@@ -1584,6 +1588,10 @@ final class SearchPanel {
         progress.setVisibility(pendingSources > 0 ? View.VISIBLE : View.GONE);
         String unavailable = unavailableNow();
         searchState.setVisibility(View.VISIBLE);
+        if (scope == Scope.SHOWS) {
+            searchState.setTextColor(pendingSources == 0 && !unavailable.isEmpty()
+                    ? AppearanceTheme.accent(activity) : AppearanceTheme.secondaryText(activity));
+        }
         searchState.setText(pendingSources > 0
                 ? ((scope == Scope.EROME && eromePage > 1) || (scope == Scope.BUNKR_ALBUMS && bunkrPage > 1)
                     ? "Loading more…"

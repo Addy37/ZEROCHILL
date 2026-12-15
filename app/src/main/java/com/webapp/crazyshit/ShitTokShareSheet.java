@@ -34,6 +34,7 @@ final class ShitTokShareSheet extends BottomSheetDialog {
     private final NativeContentItem item;
     private final CrazyShitRepository.StreamInfo stream;
     private final SharedContentReference reference;
+    private final boolean showCollection;
     private final LinearLayout content, shareContent;
     private final TextView progressText, cancel, recipientBack, linkFallback;
     private final ImageView recipientSearch;
@@ -99,6 +100,7 @@ final class ShitTokShareSheet extends BottomSheetDialog {
         super(activity);
         this.activity = activity;
         this.reference = reference;
+        showCollection = reference != null && reference.kind == SharedContentReference.Kind.SHOW;
         this.actions = actions;
         this.item = item;
         this.stream = stream;
@@ -206,6 +208,14 @@ final class ShitTokShareSheet extends BottomSheetDialog {
             LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(0, -2, 1f);
             right.setMarginStart(dp(12));
             top.addView(shareContent, right);
+        }
+        if (showCollection && !android.text.TextUtils.isEmpty(reference.title)) {
+            TextView subject = text(reference.title, 16, AppearanceTheme.accent(activity));
+            subject.setMaxLines(2);
+            subject.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            subject.setPadding(dp(4), dp(6), dp(4), dp(6));
+            subject.setTypeface(null, Typeface.BOLD);
+            shareContent.addView(subject, new LinearLayout.LayoutParams(-1, -2));
         }
         root.addView(content, new LinearLayout.LayoutParams(-1, -2));
         if (fileShare || reference != null) section(shareContent, "SHARE");
@@ -544,7 +554,7 @@ final class ShitTokShareSheet extends BottomSheetDialog {
             dismiss();
             action.run();
         });
-        addTile(row, tile, 60);
+        addTile(row, tile, showCollection ? 76 : 60);
         return tile;
     }
     private void addTile(LinearLayout row, LinearLayout tile, int width) {
@@ -562,8 +572,9 @@ final class ShitTokShareSheet extends BottomSheetDialog {
         image.setPadding(dp(8), dp(8), dp(8), dp(8));
         image.setBackground(round(0xFF17171B, 24));
         image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        tile.addView(image, new LinearLayout.LayoutParams(dp(36), dp(36)));
-        TextView text = text(label.replace(" · ", "\n"), 10, Color.WHITE);
+        int size = dp(showCollection ? 42 : 36);
+        tile.addView(image, new LinearLayout.LayoutParams(size, size));
+        TextView text = text(label.replace(" · ", "\n"), showCollection ? 12 : 10, Color.WHITE);
         text.setGravity(Gravity.CENTER);
 
         text.setPadding(0, dp(3), 0, 0);
