@@ -223,6 +223,38 @@ public class ShowsEpisodeListTest {
         assertNotNull(VideoDetailActivity.pendingShowsNext(context, "current"));
         assertNotNull(VideoDetailActivity.pendingShowsNext(context, "current"));
     }
+    @Test public void repeatedSeriesNameAndMissingArtResetWhenNextEpisodeHasOwnTitle() {
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        activity.setTheme(R.style.Theme_CrazyShit);
+        NativeFeedAdapter adapter = new NativeFeedAdapter(activity, new NativeFeedAdapter.Listener() {
+            public void onOpen(NativeContentItem item) { }
+            public void onLongPress(NativeContentItem item, View anchor) { }
+            public void onComments(NativeContentItem item) { }
+        });
+        adapter.setEpisodePresentation(true);
+        adapter.setSeriesTitle("A Series");
+        NativeContentItem same = new NativeContentItem(NativeContentItem.KIND_MEDIA, "A SERIES",
+                "https://example.test/episode/1", "", "", "", "");
+        adapter.replace(java.util.Arrays.asList(same, episode("two")));
+        NativeFeedAdapter.Holder h = adapter.onCreateViewHolder(new FrameLayout(activity), NativeFeedAdapter.VIEW_LIST);
+        adapter.onBindViewHolder(h, 0);
+        assertEquals(View.GONE, h.title.getVisibility());
+        assertTrue(h.card.getContentDescription().toString().contains("A Series"));
+        assertEquals("A SERIES", adapter.snapshot().get(0).title);
+        adapter.setResolvedThumbnail(same.url, "https://media.crazyshit.com/content/collections/logo.png");
+        java.util.Map<?,?> resolved = ReflectionHelpers.getField(adapter, "resolvedThumbnails");
+        assertFalse(resolved.containsKey(same.url));
+        adapter.onViewRecycled(h);
+        assertNull(h.card.getContentDescription());
+        adapter.onBindViewHolder(h, 1);
+        assertEquals(View.VISIBLE, h.title.getVisibility());
+        assertEquals("Episode two", h.title.getText().toString());
+        assertEquals("EPISODE 02", h.episodeNumber.getText().toString());
+        assertTrue(h.episodeNumber.getTextSize() < h.title.getTextSize());
+        adapter.close();
+        activity.finish();
+    }
+
     @Test public void oldStylesCannotChangeEpisodeRowsAndDescriptionsStayHidden() {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         activity.setTheme(R.style.Theme_CrazyShit);

@@ -5,6 +5,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Shader;
 import android.graphics.RadialGradient;
 import android.graphics.Typeface;
@@ -85,6 +86,8 @@ final class ShowsTitleArt {
         String value = title == null ? "" : title;
         ViewGroup.LayoutParams params = view.getLayoutParams();
         int style = style(value);
+        if (view instanceof ShowsWordmark.Label)
+            ((ShowsWordmark.Label) view).design(custom ? value : null, false);
         view.setGravity(Gravity.BOTTOM | Gravity.START);
         view.setIncludeFontPadding(!custom);
         view.setTextScaleX(1f);
@@ -173,6 +176,10 @@ final class ShowsTitleArt {
 
     static final class Lettering {
         final int style, width, height;
+        final ShowsWordmark mark;
+        private final int seed;
+        private Paint backdrop;
+        private Path motif;
         final float unit, blockHeight;
         final Paint shade = new Paint();
         final TextPaint paint = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
@@ -187,6 +194,8 @@ final class ShowsTitleArt {
             width = w;
             height = h;
             style = style(title);
+            mark = ShowsWordmark.forTitle(title);
+            seed = title.hashCode() & Integer.MAX_VALUE;
             boolean tall = h > w;
             unit = Math.min(w / 150f, h / 100f);
             float maxWidth = w - 20 * unit;
@@ -277,11 +286,59 @@ final class ShowsTitleArt {
             return best;
         }
 
+        // Missing art still has an identity, without downloading a substitute or retaining a bitmap.
+        void drawFallback(Canvas canvas) {
+            if (backdrop == null) {
+                int color = Color.HSVToColor(new float[]{seed % 360, .78f, .76f});
+                backdrop = new Paint(Paint.ANTI_ALIAS_FLAG);
+                backdrop.setShader(new RadialGradient(width * .72f, height * .12f,
+                        Math.max(width, height) * .83f, color, 0xff101020, Shader.TileMode.CLAMP));
+                motif = new Path();
+                float x = width * ((seed & 1) == 0 ? .32f : .72f);
+                float y = height * .26f;
+                if (seed % 3 == 0) {
+                    motif.setFillType(Path.FillType.EVEN_ODD);
+                    for (int n = 1; n <= 10; n++)
+                        motif.addCircle(x, y, (n * 9 + 5) * unit, Path.Direction.CW);
+                } else if (seed % 3 == 1) {
+                    for (int i = -6; i < 8; i++) {
+                        float left = x + i * 26 * unit;
+                        motif.moveTo(left, 0);
+                        motif.rLineTo(17 * unit, 0);
+                        motif.lineTo(left - height * .65f, height);
+                        motif.close();
+                    }
+                } else {
+                    float r = unit * 36;
+                    motif.addCircle(x, y, r, Path.Direction.CW);
+                    for (int i = 0; i < 7; i++) {
+                        float line = y + r + (3 + i * 6) * unit;
+                        motif.addRect(x - r - i * unit * 3, line, x + r + i * unit * 3,
+                                line + (4 - .46f * i) * unit, Path.Direction.CW);
+                    }
+                }
+            }
+            canvas.save();
+            canvas.clipRect(0, 0, width, height);
+            canvas.drawRect(0, 0, width, height, backdrop);
+            shade.setShader(null);
+            shade.setColor(0x30ffffff);
+            canvas.drawPath(motif, shade);
+            shade.setColor(Color.BLACK);
+            canvas.restore();
+        }
+
         void draw(Canvas canvas, Sample sample) {
             boolean top = sample != null && sample.top;
             int ink = sample == null || sample.ink == 0 ? INKS[style] : sample.ink;
             shade.setShader(top ? topShade : bottomShade);
             canvas.drawRect(0, 0, width, height, shade);
+            if (mark != null) {
+                float box = Math.min(height * .46f, width * .31f);
+                mark.draw(canvas, width * .045f, top ? unit * 5 : height - box - unit * 5,
+                        width * .91f, box, true);
+                return;
+            }
             canvas.save();
             canvas.translate(0, top ? unit * 10 : height - blockHeight - unit * 9);
             if (paragraph != null) {

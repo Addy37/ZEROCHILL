@@ -95,6 +95,11 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
     private boolean episodeActive = true;
     private final Set<String> deferredEpisodeArtwork = new HashSet<>();
     private int episodeNumberOffset;
+    private String seriesTitle = "";
+
+    void setSeriesTitle(String title) {
+        seriesTitle = title == null ? "" : title.trim();
+    }
     private RequestManager episodeGlide;
     private OnlyFapArtworkQueue episodeQueue;
     private int episodeWidthPx, episodeHeightPx;
@@ -292,7 +297,8 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
     public void setResolvedThumbnail(String pageUrl, String thumbnailUrl) {
         if (closed || pageUrl == null || pageUrl.isEmpty()) return;
         thumbnailJobs.remove(pageUrl);
-        if (thumbnailUrl == null || thumbnailUrl.isEmpty() || (episodePresentation && !itemUrls.contains(pageUrl))) {
+        if (thumbnailUrl == null || thumbnailUrl.isEmpty() || (episodePresentation && !itemUrls.contains(pageUrl))
+                || (!seriesTitle.isEmpty() && SeriesArtwork.collectionAsset(thumbnailUrl))) {
             requestedThumbnails.remove(pageUrl);
             return;
         }
@@ -799,12 +805,30 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
         boolean meme = item.isMeme();
         holder.image.setTag(R.id.shows_watch_source_page, item.url);
         String visibleTitle = displayTitle(item);
-        holder.title.setText(visibleTitle);
         if (holder.episodeNumber != null) {
             int number = episodeNumberOffset + position + 1;
-            holder.episodeNumber.setText(context.getString(R.string.shows_episode_number, number));
+            // Many series repeat the same parent title on every row. Lead with the episode
+            // number there, retaining the source title for playback, sharing and accessibility.
+            boolean repeated = !seriesTitle.isEmpty() && seriesTitle.equalsIgnoreCase(visibleTitle.trim());
+            String label = context.getString(R.string.shows_episode_number, number);
+            holder.episodeNumber.setText(label);
             holder.episodeNumber.setTextColor(AppearanceTheme.accent(context));
-        } else holder.info.setText(buildInfo(item));
+            if (repeated) {
+                String details = item.views.isEmpty() ? "" : context.getString(R.string.shows_view_count, item.views);
+                holder.title.setText(details);
+                holder.card.setContentDescription(seriesTitle + ", " + label + ", " + details);
+            } else {
+                holder.title.setText(visibleTitle);
+                holder.card.setContentDescription(null);
+            }
+            holder.episodeNumber.setTextSize(repeated ? 15f : 11f);
+            holder.title.setVisibility(repeated && item.views.isEmpty() ? View.GONE : View.VISIBLE);
+            holder.title.setTextColor(repeated ? AppearanceTheme.secondaryText(context)
+                    : AppearanceTheme.primaryText(context));
+        } else {
+            holder.title.setText(visibleTitle);
+            holder.info.setText(buildInfo(item));
+        }
         String description = episodePresentation ? "" : BunkrRepository.albumDisplayDescription(item);
         boolean showDescription = !episodePresentation && viewMode != VIEW_CARDS
                 && viewMode != VIEW_POSTERS && !description.isEmpty();
@@ -953,6 +977,10 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
                 item.imageUrl != null && !item.imageUrl.isEmpty() &&
                 !failedDirectThumbnails.contains(item.url);
         String imageUrl = usingDirect ? item.imageUrl : resolved;
+        if (!seriesTitle.isEmpty() && SeriesArtwork.collectionAsset(imageUrl)) {
+            failedDirectThumbnails.add(item.url);
+            imageUrl = null;
+        }
 
         if (episodePresentation) {
             holder.play.setVisibility(item.isVideo() && TextUtils.isEmpty(imageUrl) ? View.VISIBLE : View.GONE);
@@ -1054,6 +1082,7 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
                 holder.image.setTag(R.id.shows_watch_source_page, null);
                 holder.card.setOnClickListener(null);
                 holder.card.setOnLongClickListener(null);
+                holder.card.setContentDescription(null);
                 holder.progressFill.setScaleX(0f);
                 holder.play.setVisibility(View.GONE);
                 holder.maintenance.bind(null);

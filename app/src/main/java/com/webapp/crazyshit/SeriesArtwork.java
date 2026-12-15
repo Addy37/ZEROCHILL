@@ -20,6 +20,15 @@ final class SeriesArtwork {
     private static final LinkedHashMap<String, SeriesArtwork> DETAILS = new LinkedHashMap<>();
     private static final Pattern SERIES_PATH = Pattern.compile("/series/([^/]+)/?");
     private static final Pattern VIDEO_THUMB = Pattern.compile("(?i)/thumbs/[0-9]{4}/[0-9]{1,2}/");
+    private static final Pattern PLAY_LATEST = Pattern.compile(
+            "(?i)^play\\s+latest(?:\\s+episode)?(?:\\s+(?:from|of)\\b|$)");
+    private static final Pattern COLLECTION = Pattern.compile(
+            "(?i)^https?://(?:(?:media|www)\\.)?crazyshit\\.com/content/collections/");
+    private static final Pattern PNG = Pattern.compile("(?i)\\.png(?:[?#]|$)");
+    private static final String DETAIL_HEADER = ".series-header,.series-hero,.series-detail,.series-info,.series-meta,"
+            + ".collection-header,.collection-hero,.collection-info";
+    private static final String PREPARED_LOGO =
+            "https://media.crazyshit.com/content/collections/59/86/a7/5986a796616e67f2c8749bd4bd916fe6.png";
     final String logo, episodes, views, description, poster;
 
     SeriesArtwork(String logo, String episodes, String views, String description) {
@@ -97,19 +106,56 @@ final class SeriesArtwork {
                 description == null ? "" : description.text(), poster(card, logo, detailKey));
     }
 
-    /** Only explicit title/series logo roles, never the site's navigation logo or episode images. */
+    /** Owner-supplied wordmark for older pages without a usable heading. Live art always wins. */
+    static String titleLogo(String url, String parsedLogo) {
+        if (parsedLogo != null && !parsedLogo.isEmpty()) return parsedLogo;
+        return "always-be-prepared_30".equals(key(url)) ? PREPARED_LOGO : "";
+    }
+
+    static boolean playLatest(String title) {
+        return title != null && PLAY_LATEST.matcher(title.trim()).find();
+    }
+
+    static boolean playControl(Element link) {
+        if (playLatest(link.attr("title")) || playLatest(link.attr("aria-label"))
+                || link.hasClass("play-latest")) return true;
+        String text = link.text();
+        return playLatest(text) || ("play".equalsIgnoreCase(text) && link.closest(DETAIL_HEADER) != null);
+    }
+
+    static boolean collectionAsset(String url) {
+        return url != null && !url.isEmpty() && COLLECTION.matcher(url).find();
+    }
+
+    /** Artwork roles, heading images and collection wordmarks are separate from the poster. */
     private static String logo(Element scope, String detailKey) {
-        for (Element img : scope.select("img")) {
+        String collectionTitle = "";
+        for (Element img : scope.select("img,source,[data-bg],[data-background],[style*=url]")) {
             String role = (img.className() + " " + img.id() + " " + img.attr("data-role")
                     + " " + img.attr("alt")).toLowerCase(Locale.US);
             Element parent = img.parent();
             if (parent != null) role += " " + parent.className().toLowerCase(Locale.US);
-            if (!(role.contains("series-logo") || role.contains("series-title")
-                    || role.contains("title-logo") || role.contains("title-artwork") || role.contains("series logo"))) continue;
+            if (role.contains("poster") || role.contains("portrait") || img.hasAttr("data-poster")) continue;
+            boolean explicit = role.contains("series-logo") || role.contains("series-title")
+                    || role.contains("title-logo") || role.contains("title-artwork") || role.contains("series logo")
+                    || role.contains("collection-logo") || role.contains("collection-title");
+            // A directory card may have a plain PNG as its only poster. Never infer a
+            // wordmark from format alone outside the series detail page.
+            if (!explicit && detailKey == null) continue;
             String url = image(img);
-            if (!url.isEmpty() && !unrelated(img, url, detailKey)) return url;
+            if (url.isEmpty() || (!explicit && !collectionAsset(url))) continue;
+            if (unrelated(img, url, detailKey, true)) continue;
+            if (explicit) return url;
+            double w = dimension(img.attr("width")), h = dimension(img.attr("height"));
+            if (w > 0 && h > w) continue;
+            if (img.closest("h1,h2") != null || (h > 0 && w >= 2 * h)) return url;
+            if (collectionTitle.isEmpty() && PNG.matcher(url).find())
+                collectionTitle = url;
         }
-        return "";
+        // A title-less Play control may carry a different promo graphic from the wordmark.
+        if (detailKey != null && "always-be-prepared_30".equals(detailKey)
+                && !collectionTitle.isEmpty()) return PREPARED_LOGO;
+        return collectionTitle;
     }
 
     SeriesArtwork merge(SeriesArtwork newer) {
@@ -127,18 +173,26 @@ final class SeriesArtwork {
             if ((value.startsWith("https://") || value.startsWith("http://"))
                     && !value.toLowerCase(Locale.US).contains("placeholder")) return value;
         }
-        return "";
+        return BrowseRepository.imageFromElement(img);
     }
 
     static boolean unrelated(Element element, String url, String detailKey) {
+        return unrelated(element, url, detailKey, false);
+    }
+
+    private static boolean unrelated(Element element, String url, String detailKey, boolean title) {
         if (VIDEO_THUMB.matcher(url).find()) return true;
         for (Element e = element; e != null; e = e.parent()) {
             String role = (e.className() + " " + e.attr("data-role")).toLowerCase(Locale.US);
             if (role.contains("episode-") || role.contains("video-thumb") || role.contains("video-poster")
-                    || e.hasClass("episode") || e.attr("href").contains("/cnt/medias/")) return true;
+                    || e.hasClass("episode")) return true;
+            if (title && detailKey != null && (e.normalName().equals("nav") || e.normalName().equals("aside")
+                    || e.normalName().equals("footer") || e.hasClass("related"))) return true;
             if (e.normalName().equals("a")) {
-                return detailKey != null && e.attr("href").contains("/series/")
-                        && !detailKey.equals(key(e.absUrl("href")));
+                if (e.attr("href").contains("/cnt/medias/"))
+                    return !(title && detailKey != null && collectionAsset(url) && playControl(e));
+                if (detailKey == null) return false;
+                if (e.attr("href").contains("/series/") && !detailKey.equals(key(e.absUrl("href")))) return true;
             }
         }
         return false;
@@ -178,8 +232,10 @@ final class SeriesArtwork {
         fallback.setVisibility(android.view.View.VISIBLE);
         if (!(safe.startsWith("https://") || safe.startsWith("http://"))) return;
         com.bumptech.glide.load.model.LazyHeaders headers = new com.bumptech.glide.load.model.LazyHeaders.Builder()
+                .setHeader("User-Agent", CrazyShitRepository.USER_AGENT)
                 .addHeader("Referer", page).build();
-        int width = Math.round(320 * image.getResources().getDisplayMetrics().density);
+        int width = Math.round(Math.min(520, image.getResources().getConfiguration().screenWidthDp)
+                * image.getResources().getDisplayMetrics().density);
         int height = Math.round(64 * image.getResources().getDisplayMetrics().density);
         com.bumptech.glide.Glide.with(image).load(new com.bumptech.glide.load.model.GlideUrl(safe, headers))
                 .fitCenter().override(width, height).dontAnimate()
@@ -195,7 +251,7 @@ final class SeriesArtwork {
                             com.bumptech.glide.request.target.Target<android.graphics.drawable.Drawable> target,
                             com.bumptech.glide.load.DataSource source, boolean first) {
                         image.post(() -> {
-                            if (safe.equals(image.getTag())) {
+                            if (safe.equals(image.getTag()) && image.getDrawable() == resource) {
                                 image.setVisibility(android.view.View.VISIBLE);
                                 fallback.setVisibility(android.view.View.GONE);
                             }
@@ -208,13 +264,21 @@ final class SeriesArtwork {
     static void remember(String url, Document doc) {
         String id = key(url);
         if (id.isEmpty()) return;
-        Element header = doc.selectFirst(".series-header,.series-hero,.series-detail,.series-info,.series-meta");
+        String actual = key(doc.location());
+        if (!actual.isEmpty() && !actual.equals(id)) return;
+        Element header = doc.selectFirst(DETAIL_HEADER);
         SeriesArtwork metadata;
         if (header == null) {
             String logo = logo(doc, id);
             metadata = new SeriesArtwork(logo, "", "", "", poster(doc, logo, id));
         } else {
             metadata = fromCard(header, id);
+            if (metadata.logo.isEmpty()) {
+                // Some pages place the heading immediately above the metadata block.
+                String title = logo(doc, id);
+                if (!title.isEmpty() && !title.equals(metadata.poster))
+                    metadata = metadata.merge(new SeriesArtwork(title, "", "", ""));
+            }
         }
         // DOM parsing runs on a fetch worker. Hold the lock only for publication to UI readers.
         synchronized (DETAILS) {

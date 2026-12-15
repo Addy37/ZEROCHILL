@@ -813,7 +813,8 @@ public class NativeFeedBrowserActivity extends Activity {
                     showImageUrl,
                     this::playSeries
             );
-            if (SeriesArtwork.applies(baseUrl)) {
+            boolean officialSeries = SeriesArtwork.applies(baseUrl);
+            if (officialSeries) {
                 showDetailsHeader.setSeriesMetadata(new SeriesArtwork(
                         getIntent().getStringExtra(EXTRA_SERIES_LOGO),
                         getIntent().getStringExtra(EXTRA_SERIES_EPISODES),
@@ -827,7 +828,8 @@ public class NativeFeedBrowserActivity extends Activity {
             // Retain a toolbar-height collapsed strip, with artwork beginning at y=0.
             showDetailsHeader.setMinimumHeight(dp(64));
             AppBarLayout.LayoutParams headerParams =
-                    new AppBarLayout.LayoutParams(-1, dp(286));
+                    new AppBarLayout.LayoutParams(-1, officialSeries
+                            ? ViewGroup.LayoutParams.WRAP_CONTENT : dp(286));
             headerParams.setScrollFlags(
                     AppBarLayout.LayoutParams.SCROLL_FLAG_SCROLL |
                             AppBarLayout.LayoutParams.SCROLL_FLAG_EXIT_UNTIL_COLLAPSED
@@ -839,6 +841,10 @@ public class NativeFeedBrowserActivity extends Activity {
                         1f,
                         Math.abs(verticalOffset) / (float) Math.max(1, appBar.getTotalScrollRange())
                 );
+                if (officialSeries) {
+                    String label = progress >= .78f ? title : "Shows";
+                    if (!label.contentEquals(heading.getText())) heading.setText(label);
+                }
                 showDetailsHeader.setAlpha(1f - progress);
                 showsToolbarBlack.setAlpha(Math.round(255f * progress * progress));
             });
@@ -1008,6 +1014,7 @@ public class NativeFeedBrowserActivity extends Activity {
                 }
             });
             adapter.setEpisodePresentation(showDetailsMode);
+            if (showDetailsMode && SeriesArtwork.applies(baseUrl)) adapter.setSeriesTitle(title);
             if (showDetailsMode) {
                 recycler.setPadding(0, 0, 0, dp(18));
                 ConcatAdapter.Config config = new ConcatAdapter.Config.Builder()
@@ -3427,8 +3434,10 @@ public class NativeFeedBrowserActivity extends Activity {
                 seen.add(existing.url);
             }
         }
+        boolean series = SeriesArtwork.applies(baseUrl);
         for (NativeContentItem item : items) {
             if (item == null || item.isSection() || item.url == null || item.url.isEmpty()
+                    || (series && SeriesArtwork.playLatest(item.title))
                     || (isMixedMediaAlbum() && !ShowsEpisodePlayback.playable(item))) continue;
             if (seen.add(item.url)) showEpisodes.add(item);
         }

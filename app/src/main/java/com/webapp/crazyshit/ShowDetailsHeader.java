@@ -102,39 +102,41 @@ final class ShowDetailsHeader extends FrameLayout {
         ));
         addView(shade, new FrameLayout.LayoutParams(-1, -1));
         if (official) {
-            // Reserve the toolbar above and playback row below. Never put text over a supplied poster.
-            artwork.bringToFront();
-            artwork.setBackground(null);
-            FrameLayout.LayoutParams cover = new FrameLayout.LayoutParams(dp(102), -1,
-                    Gravity.END | Gravity.CENTER_VERTICAL);
-            cover.setMargins(0, dp(66), 0, dp(70));
-            cover.setMarginEnd(dp(18));
-            artwork.setLayoutParams(cover);
+            // A catalogue poster belongs on the shelf. This surface is for the title graphic.
+            artwork.setVisibility(GONE);
+            shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[] {0xff101217, 0xff0b0c10, Color.BLACK}));
         }
 
         LinearLayout copy = new LinearLayout(context);
         copy.setOrientation(LinearLayout.VERTICAL);
         copy.setGravity(Gravity.BOTTOM);
-        copy.setPadding(dp(18), dp(18), dp(18), dp(18));
+        copy.setPadding(dp(18), dp(official ? 68 : 18), dp(18), dp(official ? 8 : 18));
         addView(copy, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
 
         identity = new LinearLayout(context);
         identity.setOrientation(LinearLayout.VERTICAL);
         copy.addView(identity, new LinearLayout.LayoutParams(-1, -2));
-        if (official && !fallbackImageUrl.isEmpty()) identity.setPaddingRelative(0, 0, dp(114), 0);
-        TextView source = text(clean(sourceLabel, "SHOW")
-                .replace(" CATEGORY", "").replace(" SERIES", "").replace(" SHOW", ""),
-                11f, AppearanceTheme.accent(context));
-        source.setTypeface(null, android.graphics.Typeface.BOLD);
-        source.setLetterSpacing(0.10f);
-        identity.addView(source);
+        if (official) identity.setGravity(Gravity.CENTER_HORIZONTAL);
+        if (!official) {
+            TextView source = text(clean(sourceLabel, "SHOW")
+                    .replace(" CATEGORY", "").replace(" SERIES", "").replace(" SHOW", ""),
+                    11f, AppearanceTheme.accent(context));
+            source.setTypeface(null, android.graphics.Typeface.BOLD);
+            source.setLetterSpacing(0.10f);
+            identity.addView(source);
+        }
 
-        heading = text(clean(title, "Show"), 28f, Color.WHITE);
+        heading = new ShowsWordmark.Label(context);
+        heading.setText(clean(title, "Show"));
+        heading.setTextSize(28f);
+        heading.setTextColor(Color.WHITE);
         heading.setTypeface(null, android.graphics.Typeface.BOLD);
         heading.setMaxLines(2);
         if (official) {
             heading.setIncludeFontPadding(false);
-            heading.setGravity(Gravity.BOTTOM);
+            heading.setGravity(Gravity.CENTER);
+            ((ShowsWordmark.Label) heading).design(title, true);
             androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
                     heading, 12, 28, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
         }
@@ -142,28 +144,35 @@ final class ShowDetailsHeader extends FrameLayout {
         LinearLayout.LayoutParams headingParams = new LinearLayout.LayoutParams(-1, official ? dp(56) : -2);
         headingParams.topMargin = dp(4);
         identity.addView(heading, headingParams);
-        if (!SeriesArtwork.applies(this.collectionUrl) && (category || "EFUKT SERIES".equals(sourceLabel)))
+        if (!official && (category || "EFUKT SERIES".equals(sourceLabel)))
             ShowsTitleArt.header(heading, clean(title, "Show"), true, 28f);
         titleLogo = new ImageView(context);
-        titleLogo.setScaleType(ImageView.ScaleType.FIT_START);
+        titleLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         titleLogo.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
         titleLogo.setContentDescription(clean(title, "Show"));
         titleLogo.setVisibility(View.GONE);
-        identity.addView(titleLogo, new LinearLayout.LayoutParams(-1, dp(52)));
+        identity.addView(titleLogo, new LinearLayout.LayoutParams(-1, dp(56)));
 
         String cleanDescription = description == null ? "" : description.trim();
+        if (official && cleanDescription.equalsIgnoreCase(title)) cleanDescription = "";
         descriptionView = text(cleanDescription, 13f,
                 ZeroChillUi.color(context, R.color.zc_text_secondary));
-        descriptionView.setMaxLines(2);
+        descriptionView.setMaxLines(official ? 4 : 2);
+        if (official) {
+            descriptionView.setGravity(Gravity.CENTER);
+            descriptionView.setLineSpacing(dp(2), 1.08f);
+            descriptionView.setOnClickListener(v -> descriptionView.setMaxLines(
+                    descriptionView.getMaxLines() == 4 ? Integer.MAX_VALUE : 4));
+        }
         descriptionView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        descriptionView.setLineSpacing(0f, 1.06f);
+        if (!official) descriptionView.setLineSpacing(0f, 1.06f);
         descriptionView.setVisibility(cleanDescription.isEmpty() || category ? View.GONE : View.VISIBLE);
         LinearLayout.LayoutParams descriptionParams = new LinearLayout.LayoutParams(-1, -2);
         descriptionParams.topMargin = dp(5);
         identity.addView(descriptionView, descriptionParams);
 
         LinearLayout metaRow = new LinearLayout(context);
-        metaRow.setOrientation(LinearLayout.HORIZONTAL);
+        metaRow.setOrientation(official ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         metaRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(-1, -2);
         metaParams.topMargin = dp(8);
@@ -174,7 +183,13 @@ final class ShowDetailsHeader extends FrameLayout {
                 12f,
                 ZeroChillUi.color(context, R.color.zc_text_secondary)
         );
-        metaRow.addView(count, new LinearLayout.LayoutParams(0, -2, 1f));
+        if (official) {
+            count.setGravity(Gravity.CENTER);
+            count.setTextColor(Color.WHITE);
+            count.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        }
+        metaRow.addView(count, official ? new LinearLayout.LayoutParams(-1, -2)
+                : new LinearLayout.LayoutParams(0, -2, 1f));
 
         action = text("PLAY FIRST", 12f, AppearanceTheme.onAccent(context));
         action.setTypeface(null, android.graphics.Typeface.BOLD);
@@ -184,7 +199,7 @@ final class ShowDetailsHeader extends FrameLayout {
         action.setAlpha(.45f);
         GradientDrawable actionBackground = new GradientDrawable();
         actionBackground.setColor(AppearanceTheme.accent(context));
-        actionBackground.setCornerRadius(dp(19));
+        actionBackground.setCornerRadius(dp(official ? 23 : 19));
         action.setBackground(actionBackground);
         action.setClickable(true);
         action.setFocusable(true);
@@ -192,8 +207,25 @@ final class ShowDetailsHeader extends FrameLayout {
         action.setOnClickListener(v -> {
             if (listener != null) listener.onBrowseVideos();
         });
-        metaRow.addView(action, new LinearLayout.LayoutParams(dp(132), dp(38)));
+        LinearLayout.LayoutParams button = new LinearLayout.LayoutParams(
+                official ? -1 : dp(132), dp(official ? 46 : 38));
+        if (official) {
+            action.setTextSize(14f);
+            action.setLetterSpacing(.065f);
+            button.topMargin = dp(14);
+        }
+        metaRow.addView(action, button);
 
+    }
+
+    @Override protected void onMeasure(int width, int height) {
+        if (official) {
+            // Keep long descriptions readable in landscape and on tablets.
+            int side = Math.max(dp(18), (MeasureSpec.getSize(width) - dp(520)) / 2);
+            View copy = (View) identity.getParent();
+            if (copy.getPaddingLeft() != side) copy.setPadding(side, dp(68), side, dp(8));
+        }
+        super.onMeasure(width, height);
     }
 
     void setCategoryItems(java.util.List<NativeContentItem> items) {
@@ -384,19 +416,19 @@ final class ShowDetailsHeader extends FrameLayout {
     }
 
     void setSeriesMetadata(SeriesArtwork metadata) {
-        if (metadata == null || !SeriesArtwork.applies(collectionUrl)) return;
+        if (metadata == null || !official) return;
         if (!metadata.poster.isEmpty() && !metadata.poster.equals(fallbackImageUrl)) {
             fallbackImageUrl = metadata.poster;
-            identity.setPaddingRelative(0, 0, dp(114), 0);
-            if (isAttachedToWindow()) loadArtwork(fallbackImageUrl);
         }
-        if (!metadata.logo.isEmpty() && !metadata.logo.equals(officialLogo)) {
-            officialLogo = metadata.logo;
+        String logo = officialLogo.isEmpty() ? SeriesArtwork.titleLogo(collectionUrl, metadata.logo) : metadata.logo;
+        if (!logo.isEmpty() && !logo.equals(officialLogo)) {
+            officialLogo = logo;
             if (isAttachedToWindow()) SeriesArtwork.bindLogo(titleLogo, heading, officialLogo, collectionUrl);
         }
         if (!metadata.episodes.isEmpty()) officialEpisodes = metadata.episodes;
         if (!metadata.views.isEmpty()) officialViews = metadata.views;
-        if (!metadata.description.isEmpty()) {
+        if (!metadata.description.isEmpty() && !metadata.description.equalsIgnoreCase(heading.getText().toString())
+                && !metadata.description.contentEquals(descriptionView.getText())) {
             descriptionView.setText(metadata.description);
             descriptionView.setVisibility(View.VISIBLE);
         }
@@ -431,9 +463,10 @@ final class ShowDetailsHeader extends FrameLayout {
     }
 
     private void loadArtwork(String imageUrl) {
-        if (!official && EmbeddedBrowseArtwork.deferUntilLoaded(artwork, new ColorDrawable(Color.rgb(14, 16, 19)),
+        if (official) return;
+        if (EmbeddedBrowseArtwork.deferUntilLoaded(artwork, new ColorDrawable(Color.rgb(14, 16, 19)),
                 () -> loadArtwork(imageUrl))) return;
-        byte[] embedded = official ? null : EmbeddedBrowseArtwork.get(collectionUrl);
+        byte[] embedded = EmbeddedBrowseArtwork.get(collectionUrl);
         if (embedded != null && embedded.length >= 512) {
             Glide.with(artwork)
                     .load(embedded)
@@ -465,7 +498,6 @@ final class ShowDetailsHeader extends FrameLayout {
                 .transition(ThumbnailFades.hero())
                 .placeholder(new ColorDrawable(Color.rgb(14, 16, 19)))
                 .error(new ColorDrawable(Color.rgb(14, 16, 19)));
-        if (official) remote = remote.fitCenter().placeholder(artwork.getBackground()).error(new ColorDrawable(Color.TRANSPARENT));
         remote.into(artwork);
     }
 
@@ -489,7 +521,7 @@ final class ShowDetailsHeader extends FrameLayout {
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        loadArtwork(fallbackImageUrl);
+        if (!official) loadArtwork(fallbackImageUrl);
         if (!officialLogo.isEmpty()) SeriesArtwork.bindLogo(titleLogo, heading, officialLogo, collectionUrl);
         if (active && candidates.size() >= 2) showNext();
     }

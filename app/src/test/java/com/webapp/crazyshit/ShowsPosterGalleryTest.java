@@ -143,6 +143,41 @@ public class ShowsPosterGalleryTest {
         assertEquals(items.get(1).url, hero.getTag(R.id.shows_watch_source_page));
     }
 
+    @Test public void recurringCategoryWordmarksWithAndWithoutArt() throws Exception {
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        String[] names = {"Fights", "WTF", "Funny", "Technology", "Stories", "Accidents",
+                "Memes", "Bizarre", "Fail"};
+        int w = 384, h = 216;
+        ShowsPosterImage image = new ShowsPosterImage(activity);
+        layout(image, w, h);
+        for (boolean missing : new boolean[]{false, true}) {
+            Bitmap sheet = Bitmap.createBitmap((w + 12) * 3 + 12, (h + 12) * 3 + 12, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(sheet);
+            c.drawColor(Color.BLACK);
+            for (int i = 0; i < names.length; i++) {
+                String name = names[i];
+                assertNotNull(ShowsWordmark.forTitle(name));
+                assertSame(ShowsWordmark.forTitle(name), ShowsWordmark.forTitle(name.toUpperCase(Locale.US)));
+                image.bind(new NativeContentItem(NativeContentItem.KIND_CATEGORY, name,
+                        "https://example.test/category/" + i, "", "", "", ""), w, h);
+                if (missing) image.setImageDrawable(new android.graphics.drawable.ColorDrawable(Color.BLACK));
+                else image.setImageBitmap(artwork(i % 6, false));
+                c.save();
+                c.translate(12 + i % 3 * (w + 12), 12 + i / 3 * (h + 12));
+                image.draw(c);
+                c.restore();
+                if (missing) assertNotEquals(Color.BLACK, sheet.getPixel(24 + i % 3 * (w + 12), 24 + i / 3 * (h + 12)));
+                image.reset();
+            }
+            File output = new File("build/reports/visual-tests/shows-marks-" + (missing ? "missing" : "loaded") + ".png");
+            output.getParentFile().mkdirs();
+            try (FileOutputStream out = new FileOutputStream(output)) {
+                assertTrue(sheet.compress(Bitmap.CompressFormat.PNG, 100, out));
+            }
+        }
+        activity.finish();
+    }
+
     private static void layout(View view, int width, int height) {
         view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));

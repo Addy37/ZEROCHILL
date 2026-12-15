@@ -322,7 +322,10 @@ final class ShowsHubView extends FrameLayout {
         heroSource.setLetterSpacing(0.2f);
         heroCopy.addView(heroSource);
 
-        heroTitle = text("Featured Shows", 24f, Color.WHITE);
+        heroTitle = new ShowsWordmark.Label(context);
+        heroTitle.setText(R.string.shows_featured);
+        heroTitle.setTextColor(Color.WHITE);
+        heroTitle.setTextSize(24f);
         heroTitle.setTypeface(null, android.graphics.Typeface.BOLD);
         heroTitle.setGravity(Gravity.START);
         heroTitle.setTextAlignment(TEXT_ALIGNMENT_VIEW_START);

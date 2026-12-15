@@ -112,6 +112,10 @@ public final class BrowseRepository {
             if (title.isEmpty()) title = titleFromUrl(draft.url, pathMarker);
             if (title.length() < 2 || looksLikeNavigation(title)) continue;
 
+            if (series && draft.metadata.logo.isEmpty()) {
+                String titleLogo = SeriesArtwork.titleLogo(draft.url, "");
+                if (!titleLogo.isEmpty()) draft.metadata = draft.metadata.merge(new SeriesArtwork(titleLogo, "", "", ""));
+            }
             result.add(new NativeContentItem(
                     kind,
                     title,

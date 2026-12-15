@@ -139,4 +139,82 @@ public class SeriesArtworkTest {
         assertNull(SeriesArtwork.details("https://example.net/series/identity_3"));
         assertNull(SeriesArtwork.details("https://crazyshit.com/series/identity_4"));
     }
+
+    private static final String PREPARED =
+            "https://media.crazyshit.com/content/collections/59/86/a7/5986a796616e67f2c8749bd4bd916fe6.png";
+
+    @Test public void seriesPlayIsAnActionAndNeverTakesTheFirstEpisodeOrItsThumbnail() {
+        String url = "https://crazyshit.com/series/always-be-prepared_30/";
+        Document page = Jsoup.parse("<div class='collection-header'>"
+                + "<h1><img alt='ALWAYS BE PREPARED' src='" + PREPARED + "'></h1>"
+                + "<span>182 Episodes</span><span>21.8M Views</span>"
+                + "<a title='Play latest from ALWAYS BE PREPARED' href='/cnt/medias/120'>Play</a></div>"
+                + "<article><a href='/cnt/medias/120'><img src='/first.jpg'></a>"
+                + "<h2><a href='/cnt/medias/120'>The first episode</a></h2></article>"
+                + "<article><a href='/cnt/medias/119' title='The second episode'></a></article>", url);
+        List<NativeContentItem> episodes = new CrazyShitRepository().parseFeed(page, url, 1);
+        assertEquals(2, episodes.size());
+        assertEquals("The first episode", episodes.get(0).title);
+        assertEquals("https://crazyshit.com/first.jpg", episodes.get(0).imageUrl);
+        assertEquals("", episodes.get(1).imageUrl);
+        SeriesArtwork metadata = SeriesArtwork.details(url);
+        assertEquals(PREPARED, metadata.logo);
+        assertEquals("", metadata.poster);
+        assertEquals("182", metadata.episodes);
+        assertEquals("21.8M", metadata.views);
+    }
+
+    @Test public void collectionWordmarkSurvivesLazyAndCssHeadersWithoutLeakingOtherCollections() {
+        String url = "https://crazyshit.com/series/fixture_41/";
+        Document page = Jsoup.parse("<nav><img src='/content/collections/nav.png'></nav>"
+                + "<a href='/series/other_3/'><img class='series-logo' src='/content/collections/other.png'></a>"
+                + "<img class='poster' width='300' height='420' src='/content/collections/portrait.png'>"
+                + "<a href='/cnt/medias/12' aria-label='Play latest episode of Sample'>"
+                + "<img data-src='" + PREPARED + "' src='/loading.gif'></a>"
+                + "<div class='series-info'>50 Episodes</div>"
+                + "<a href='/cnt/medias/11'><img src='/content/collections/wrong.png'>Episode 11</a>", url);
+        List<NativeContentItem> episodes = new CrazyShitRepository().parseFeed(page, url, 1);
+        assertEquals(1, episodes.size());
+        assertEquals("Episode 11", episodes.get(0).title);
+        assertEquals("", episodes.get(0).imageUrl);
+        assertEquals(PREPARED, SeriesArtwork.details(url).logo);
+        assertEquals("50", SeriesArtwork.details(url).episodes);
+        SeriesArtwork.remember(url, Jsoup.parse("<h1 style='background:url(/content/collections/fresh.webp)'></h1>", url));
+        assertEquals("https://crazyshit.com/content/collections/fresh.webp", SeriesArtwork.details(url).logo);
+    }
+
+    @Test public void aRedirectCannotReplaceTheSelectedSeriesLogoAndPlainPlayDoesNotBecomeAnEpisode() {
+        String url = "https://crazyshit.com/series/selected_55/";
+        Document page = Jsoup.parse("<div class='series-header'><img class='series-logo' src='/selected.png'>"
+                + "<a href='/cnt/medias/93'>PLAY</a></div><a href='/cnt/medias/77'>Episode</a>", url);
+        List<NativeContentItem> episodes = new CrazyShitRepository().parseFeed(page, url, 1);
+        assertEquals(1, episodes.size());
+        assertEquals("Episode", episodes.get(0).title);
+        SeriesArtwork.remember(url, Jsoup.parse("<img class='series-logo' src='/other.png'>",
+                "https://crazyshit.com/series/other_56/"));
+        assertEquals("https://crazyshit.com/selected.png", SeriesArtwork.details(url).logo);
+    }
+
+    @Test public void ownerWordmarkOnlyFillsTheExactMissingTitleAndNeverReplacesAPoster() {
+        List<NativeContentItem> items = listing("<a href='/series/always-be-prepared_30/'>"
+                + "<img src='/content/collections/portrait.png'>Always Be Prepared</a>"
+                + "<a href='/series/always-be-prepared_28/'>Always Be Prepared</a>");
+        assertEquals(PREPARED, items.get(0).seriesArtwork.logo);
+        assertEquals("https://crazyshit.com/content/collections/portrait.png", items.get(0).imageUrl);
+        assertEquals("", items.get(1).seriesArtwork.logo);
+        NativeContentItem live = listing("<a href='/series/always-be-prepared_30/'>"
+                + "<img class='collection-logo' src='/new.png'>Always Be Prepared</a>").get(0);
+        assertEquals("https://crazyshit.com/new.png", live.seriesArtwork.logo);
+        assertEquals("", live.imageUrl);
+    }
+
+    @Test public void controlFilterAppliesOnlyToSeriesAndIncludesFollowingPages() {
+        String url = "https://crazyshit.com/series/test_12/";
+        Document page = Jsoup.parse("<a href='/cnt/medias/45' title='Play latest from Test'>Play</a>"
+                + "<a href='/cnt/medias/42'>Actual episode</a>", url);
+        CrazyShitRepository repository = new CrazyShitRepository();
+        assertEquals(1, repository.parseFeed(page, url, 2).size());
+        assertEquals(2, repository.parseFeed(page, "https://crazyshit.com/category/test/", 1).size());
+        assertFalse(SeriesArtwork.playLatest("A new way to play latest from Test"));
+    }
 }

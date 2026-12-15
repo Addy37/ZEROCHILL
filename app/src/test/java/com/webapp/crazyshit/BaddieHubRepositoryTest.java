@@ -55,6 +55,54 @@ public final class BaddieHubRepositoryTest {
         assertTrue(items.get(2).url.endsWith("/square/"));
     }
 
+    @Test public void overlappingCategoriesCanChooseDistinctArtBeyondTheFirstThreeWithoutMoreProbes() {
+        var markup = new java.util.ArrayList<String>();
+        for (int i = 0; i < 36; i++) {
+            markup.add("<a href='/clip-" + i + "/'><img data-src='/art-" + i + ".jpg'></a>");
+        }
+        String base = "https://baddiehub.com/category/";
+        String selector = SourceConfig.defaultBaddieHub().cardLinksSelector;
+        var first = BaddieHubRepository.categoryCovers(
+                org.jsoup.Jsoup.parse(String.join("", markup), base + "one/"), selector);
+        assertEquals(24, first.size());
+        java.util.Collections.reverse(markup);
+        var reordered = BaddieHubRepository.categoryCovers(
+                org.jsoup.Jsoup.parse(String.join("", markup), base + "one/"), selector);
+        assertEquals(first, reordered);
+        var other = BaddieHubRepository.categoryCovers(
+                org.jsoup.Jsoup.parse(String.join("", markup), base + "two/"), selector);
+        assertFalse(first.equals(other));
+        var occupied = new java.util.HashSet<>(first.subList(0, 12));
+        var choices = BaddieHubRepository.availableCovers(first, "https://example.org/directory", occupied);
+        assertEquals(first.subList(12, 15), choices.subList(0, 3));
+        assertEquals("https://example.org/directory", choices.get(3));
+        assertEquals(4, choices.size());
+    }
+
+    @Test public void coverSelectionSkipsClaimedSizesButPreservesActualUrlsAndDifferentImages() {
+        String base = "https://cdn.example.org/";
+        String resized = base + "card-420x630.jpg?w=420";
+        String original = base + "card.jpg";
+        String other = base + "image?id=23&width=900";
+        var claimed = java.util.Set.of(original, BaddieHubRepository.coverKey(base + "image?id=24"));
+        var candidates = java.util.List.of(resized, original, other, base + "image?id=24&resize=small");
+        assertEquals(java.util.List.of(other), BaddieHubRepository.availableCovers(candidates, resized, claimed));
+        assertEquals(java.util.List.of(resized, other, base + "image?id=24&resize=small"),
+                BaddieHubRepository.availableCovers(candidates, original, java.util.Set.of()));
+    }
+
+    @Test public void coverPoolUnderstandsPortraitFileDimensionsAndOnlyUnambiguousSiblingImages() {
+        String base = "https://baddiehub.com/";
+        String html = "<main><article><img width='400' height='250' data-src='/real-360x560.jpg?signature=abc'>"
+                + "<a href='/real/'>Clip</a></article>"
+                + "<article><a href='/wide/'><img src='/wide-720x480.jpg'></a></article>"
+                + "<div><a href='/a/'>A</a><a href='/b/'>B</a><img src='/unrelated.jpg'></div></main>";
+        var choices = BaddieHubRepository.categoryCovers(org.jsoup.Jsoup.parse(html, base + "category/example/"),
+                SourceConfig.defaultBaddieHub().cardLinksSelector);
+        assertEquals(java.util.List.of(base + "real-360x560.jpg?signature=abc"), choices);
+        assertEquals(base + "real.jpg", BaddieHubRepository.coverKey(choices.get(0)));
+    }
+
     @Test public void acceptsOnlyBaddieHubPageHosts() {
         assertTrue(BaddieHubRepository.isBaddieHubUrl("https://baddiehub.com/lala-koi-54/"));
         assertTrue(BaddieHubRepository.isBaddieHubUrl("https://www.baddiehub.com/lala-koi-54/"));

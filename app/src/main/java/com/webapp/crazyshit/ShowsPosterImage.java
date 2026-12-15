@@ -87,6 +87,8 @@ final class ShowsPosterImage extends AppCompatImageView {
 
     @Override protected void onDraw(Canvas canvas) {
         if (edges != null) canvas.drawRect(0, 0, getWidth(), getHeight(), edges);
+        else if (lettering != null && (getDrawable() == null || getDrawable().getIntrinsicWidth() <= 1))
+            lettering.drawFallback(canvas);
         else super.onDraw(canvas);
         if (lettering != null) lettering.draw(canvas, sample);
     }

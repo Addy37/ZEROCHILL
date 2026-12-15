@@ -273,6 +273,39 @@ public class ShowsDetailOledTest {
         }
     }
 
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void seriesIdentityAndEpisodeNumberingSurviveCollapse() throws Exception {
+        try (Fixture f = new Fixture(null, true)) {
+            ShowDetailsHeader header = field(f.browser, "showDetailsHeader");
+            header.setSeriesMetadata(new SeriesArtwork("", "182", "21.8M", ""));
+            f.layout();
+            TextView heading = field(header, "heading");
+            TextView count = field(header, "count");
+            TextView action = field(header, "action");
+            TextView description = field(header, "descriptionView");
+            assertEquals("182 episodes · 21.8M views", count.getText().toString());
+            assertTrue(heading.getWidth() >= 320);
+            assertTrue(topIn(f.root, heading) >= 64);
+            assertTrue(topIn(f.root, action) + action.getHeight() <= topIn(f.root, f.list));
+            assertEquals(0, description.getLayout().getEllipsisCount(description.getLineCount() - 1));
+            for (int i = 1; i < 7; i++) {
+                RecyclerView.ViewHolder row = f.list.findViewHolderForAdapterPosition(i);
+                if (!(row instanceof NativeFeedAdapter.Holder)) continue;
+                NativeFeedAdapter.Holder h = (NativeFeedAdapter.Holder) row;
+                assertFalse(h.title.getText().toString().equalsIgnoreCase("Always Be Prepared"));
+                assertTrue(h.card.getContentDescription().toString().contains("Always Be Prepared"));
+                if (i != 4) {
+                    h.image.setImageBitmap(ShowsPosterGalleryTest.artwork(i % 6, false));
+                    h.play.setVisibility(View.GONE);
+                }
+            }
+            f.render("series");
+            f.collapse(f.appBar.getTotalScrollRange());
+            assertEquals(64, topIn(f.root, f.list));
+            assertNotNull(findText(field(f.browser, "showsToolbar"), "Always Be Prepared"));
+        }
+    }
+
     private static final class Fixture implements AutoCloseable {
         final RecordingExecutor requests = new RecordingExecutor();
         final ActivityController<NativeFeedBrowserActivity> controller;
@@ -281,13 +314,22 @@ public class ShowsDetailOledTest {
         final RecyclerView list;
         final NativeFeedAdapter episodes;
         final AppBarLayout appBar;
-        Fixture(Bundle state) {
+        Fixture(Bundle state) { this(state, false); }
+        Fixture(Bundle state, boolean series) {
             Intent intent = new Intent(Intent.ACTION_MAIN);
             intent.putExtra(NativeFeedBrowserActivity.EXTRA_SHOW_DETAILS, true);
             intent.putExtra(NativeFeedBrowserActivity.EXTRA_TITLE, "Sample collection");
             intent.putExtra(NativeFeedBrowserActivity.EXTRA_BASE_URL, "https://example.test/category");
             intent.putExtra(NativeFeedBrowserActivity.EXTRA_SOURCE, NativeFeedBrowserActivity.SOURCE_XMEGADRIVE);
             intent.putExtra(NativeFeedBrowserActivity.EXTRA_SHOW_KIND, NativeContentItem.KIND_CATEGORY);
+            if (series) {
+                intent.putExtra(NativeFeedBrowserActivity.EXTRA_SHOW_KIND, NativeContentItem.KIND_SERIES);
+                intent.putExtra(NativeFeedBrowserActivity.EXTRA_SOURCE, NativeFeedBrowserActivity.SOURCE_CRAZYSHIT);
+                intent.putExtra(NativeFeedBrowserActivity.EXTRA_BASE_URL, "https://crazyshit.com/series/fixture_321/");
+                intent.putExtra(NativeFeedBrowserActivity.EXTRA_TITLE, "Always Be Prepared");
+                intent.putExtra(NativeFeedBrowserActivity.EXTRA_SHOW_DESCRIPTION,
+                        "A collection of unexpected stories from around the world, where the smallest detail can change the ending.");
+            }
             controller = Robolectric.buildActivity(NativeFeedBrowserActivity.class, intent);
             browser = controller.get();
             ReflectionHelpers.setField(browser, "io", requests);
@@ -302,8 +344,8 @@ public class ShowsDetailOledTest {
             ReflectionHelpers.setField(browser, "endReached", true);
             List<NativeContentItem> all = ReflectionHelpers.getField(browser, "showEpisodes");
             for (int i = 0; i < 40; i++) all.add(new NativeContentItem(NativeContentItem.KIND_MEDIA,
-                    "Original source title for episode " + (i + 1), "https://example.test/" + i,
-                    "", "", "", ""));
+                    series ? "ALWAYS BE PREPARED" : "Original source title for episode " + (i + 1),
+                    "https://example.test/" + i, "", series ? String.format(java.util.Locale.US, "%,d", 89100 - i * 292) : "", "", ""));
             apply(false, -1);
             ReflectionHelpers.callInstanceMethod(browser, "updateShowDetailsHeader");
             ((View) field(browser, "progress")).setVisibility(View.GONE);
