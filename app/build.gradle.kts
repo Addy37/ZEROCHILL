@@ -166,6 +166,8 @@ if (developerToolkit) {
     val visualMode = providers.gradleProperty("zerochillVisualMode").orElse("verify").get()
     require(visualMode in setOf("record", "compare", "verify")) { "Invalid zerochillVisualMode: $visualMode" }
     tasks.withType<org.gradle.api.tasks.testing.Test>().matching { it.name == "testDebugUnitTest" }.configureEach {
+        // Filter before Gradle creates workers so the focused suite retains per-class isolation.
+        include("**/*ScreenshotTest.class", "**/ShowsEpisodeRangesTest.class")
         val baselines = file("src/toolkitTest/screenshots")
         if (visualMode != "record") inputs.dir(baselines)
         val visualEvidence = layout.buildDirectory.dir("outputs/developer-toolkit/visual").get().asFile

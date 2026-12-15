@@ -27,7 +27,7 @@ gradle --no-daemon -PzerochillDeveloperToolkit=true -PzerochillVisualMode=verify
 - Use `verify` to fail on a visual change or a missing reference image. Review the checked-in PNGs in `app/src/toolkitTest/screenshots/` and generated evidence in `app/build/outputs/developer-toolkit/visual/`.
 - Use `compare` to inspect changed pixels without making the difference itself fail the task.
 - Use `record` to generate proposed reference images for an intentional design change. Review the image diff before committing PNGs and rerun `verify`. Actions uploads the proposed references as an artifact.
-- Add fixed synthetic data and stable theme, density, locale and dimensions when extending the suite. Capture distinct UI states separately and keep reference images free of personal data and live artwork.
+- Add new visual tests as `*ScreenshotTest` classes in the toolkit test source set. Use fixed synthetic data and stable theme, density, locale and dimensions. Capture distinct UI states separately and keep reference images free of personal data and live artwork.
 
 ## Maestro and Maestro MCP from Cloud Codex
 
@@ -35,6 +35,7 @@ Install the pinned CLI in the workspace and use the stdio client directly from t
 
 ```bash
 export MAESTRO="$(bash tools/developer-toolkit/install.sh maestro "$PWD/.gradle/developer-toolkit")"
+export MAESTRO_OPTS="-Duser.home=\"$PWD/.gradle/developer-toolkit\""
 timeout 90s python3 tools/developer-toolkit/maestro_mcp.py
 timeout 90s python3 tools/developer-toolkit/maestro_mcp.py list_devices
 ```
@@ -50,7 +51,15 @@ timeout 90s python3 tools/developer-toolkit/maestro_mcp.py take_screenshot \
   '{"device_id":"emulator-5554"}' --image /tmp/shows-picker.jpg
 ```
 
-If the executor supports user-managed Codex CLI MCP servers, register Maestro with `codex mcp add maestro --env MAESTRO_CLI_NO_ANALYTICS=true --env MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true -- "$MAESTRO" mcp --no-viewer --working-dir "$PWD"` before a new CLI session. Hosted Codex sessions can use the stdio client even when they cannot add native MCP tools to the current session. A Cloud machine without Android or KVM can run the host tools and analyze downloaded evidence. Use Actions for device interaction when the Cloud machine has no usable emulator. GitHub’s emulator is reachable only inside its running job.
+If the executor supports user-managed Codex CLI MCP servers, register Maestro before starting a new CLI session:
+
+```bash
+codex mcp add maestro --env "MAESTRO_OPTS=$MAESTRO_OPTS" \
+  --env MAESTRO_CLI_NO_ANALYTICS=true --env MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true \
+  -- "$MAESTRO" mcp --no-viewer --working-dir "$PWD"
+```
+
+Hosted Codex sessions can use the stdio client even when they cannot add native MCP tools to the current session. A Cloud machine without Android or KVM can run the host tools and analyze downloaded evidence. Use Actions for device interaction when the Cloud machine has no usable emulator. GitHub’s emulator is reachable only inside its running job.
 
 ## Perfetto
 
