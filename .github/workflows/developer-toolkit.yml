@@ -128,7 +128,9 @@ jobs:
           with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as summary:
               print("## Shows emulator trace", file=summary)
               for path in sorted(reports.glob("*.csv")):
-                  print(f"\n**{path.stem}**\n\n```csv\n{path.read_text()}```", file=summary)
+                  report = path.read_text()
+                  print(f"{path.stem}\n{report}")
+                  print(f"\n**{path.stem}**\n\n```csv\n{report}```", file=summary)
           def rows(name):
               with (reports / f"{name}.csv").open() as report:
                   return list(csv.DictReader(report))
