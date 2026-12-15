@@ -77,7 +77,6 @@ jobs:
     env:
       ANALYTICS_ENDPOINT: ""
       ANALYTICS_V2_ENDPOINT: ""
-      EVIDENCE: ${{ runner.temp }}/shows-toolkit
     steps:
       - uses: actions/checkout@v6
         with:
@@ -97,7 +96,8 @@ jobs:
         run: |
           maestro=$(bash tools/developer-toolkit/install.sh maestro "$RUNNER_TEMP/android-toolkit")
           trace_processor=$(bash tools/developer-toolkit/install.sh perfetto "$RUNNER_TEMP/android-toolkit")
-          printf 'MAESTRO=%s\nTRACE_PROCESSOR=%s\n' "$maestro" "$trace_processor" >> "$GITHUB_ENV"
+          printf 'MAESTRO=%s\nTRACE_PROCESSOR=%s\nEVIDENCE=%s/shows-toolkit\n' \
+            "$maestro" "$trace_processor" "$RUNNER_TEMP" >> "$GITHUB_ENV"
           MAESTRO_CLI_NO_ANALYTICS=true MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true "$maestro" --version
           "$trace_processor" --version
       - name: Build the isolated offline toolkit APK
@@ -141,5 +141,5 @@ jobs:
         if: always()
         with:
           name: shows-device-evidence-${{ github.run_attempt }}
-          path: ${{ env.EVIDENCE }}/
+          path: ${{ runner.temp }}/shows-toolkit/
           retention-days: 7
