@@ -741,7 +741,8 @@ final class ShowsHubView extends FrameLayout {
             heroImage.setImageDrawable(artworkPlaceholder());
             heroBackdrop.setImageDrawable(artworkPlaceholder());
         } else if (heroIndex < 0 || heroItem == null
-                || !heroItems.get(heroIndex).imageUrl.equals(heroItem.imageUrl)) {
+                || !heroItems.get(heroIndex).imageUrl.equals(heroItem.imageUrl)
+                || !seriesLogo(heroItems.get(heroIndex)).equals(seriesLogo(heroItem))) {
             showHero(Math.max(0, heroIndex), false);
         } else {
             updateHeroDots();
@@ -749,6 +750,10 @@ final class ShowsHubView extends FrameLayout {
         }
         if (itemCount() > 0) loadingLabel.setVisibility(View.GONE);
         scheduleHeroRotation();
+    }
+
+    private static String seriesLogo(NativeContentItem item) {
+        return item.seriesArtwork == null ? "" : item.seriesArtwork.logo;
     }
 
     private int indexOfUrl(List<NativeContentItem> items, String url) {
@@ -1070,6 +1075,7 @@ final class ShowsHubView extends FrameLayout {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        if (heroItem != null) SeriesArtwork.bindLogo(heroTitleLogo, heroTitle, seriesLogo(heroItem), heroItem.url);
         if (categoryLoader != null) categoryLoader.setActive(active);
         ShowsContinueFrameStore.addListener(continueFrameListener);
         requestCategoryArtwork();
@@ -1089,6 +1095,7 @@ final class ShowsHubView extends FrameLayout {
         heroImage.setVisibility(View.VISIBLE);
         heroPrevious.setVisibility(View.GONE);
         heroPrevious.setImageDrawable(null);
+        SeriesArtwork.bindLogo(heroTitleLogo, heroTitle, "", "");
         super.onDetachedFromWindow();
     }
 
