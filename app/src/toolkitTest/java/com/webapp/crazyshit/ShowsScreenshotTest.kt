@@ -1,6 +1,9 @@
 package com.webapp.crazyshit
 
 import android.os.Looper
+import android.widget.ImageView
+import androidx.recyclerview.widget.RecyclerView
+import org.robolectric.util.ReflectionHelpers
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -25,12 +28,125 @@ class ShowsScreenshotTest {
     @Test
     fun nextRangeSelected() = capturePicker("shows-episode-picker-next-range", "Episodes 11–20")
 
+    private fun capture(view: View, name: String, w: Int, h: Int, exact: Boolean = true) {
+        view.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(h, if (exact) View.MeasureSpec.EXACTLY else View.MeasureSpec.AT_MOST))
+        view.layout(0, 0, w, view.measuredHeight)
+        val golden = File(System.getProperty("zerochill.visual.baselines"), "$name.png")
+        if (System.getProperty("roborazzi.test.verify") == "true") check(golden.isFile) { "Missing $name" }
+        val bitmap = android.graphics.Bitmap.createBitmap(w, view.height, android.graphics.Bitmap.Config.ARGB_8888)
+        view.draw(android.graphics.Canvas(bitmap))
+        bitmap.captureRoboImage(golden)
+    }
+
+    @Test fun searchResults() {
+        Robolectric.buildActivity(SearchActivity::class.java).setup().use { controller ->
+            val panel = controller.get().panel
+            val input = ReflectionHelpers.getField<android.widget.EditText>(panel, "input")
+            input.setText("Archive")
+            ReflectionHelpers.callInstanceMethod<Unit>(panel, "cancelSearchWork")
+            input.isCursorVisible = false
+            ReflectionHelpers.setField(panel, "activeQuery", "Archive")
+            val rows = listOf("Archive", "The lost archive of a long winter in the mountains",
+                "Archive stories from the coast").mapIndexed { index, name ->
+                NativeContentItem("media", name, "https://crazyshit.com/cnt/medias/$index/archive",
+                    "", "", "", "")
+            }
+            ReflectionHelpers.setField(panel, "crazyVideos", rows)
+            ReflectionHelpers.getField<MutableMap<Int, String>>(panel, "errors")[1] = "EFukt"
+            ReflectionHelpers.callInstanceMethod<Unit>(panel, "renderResults")
+            val recycler = ReflectionHelpers.getField<RecyclerView>(panel, "recycler")
+            check(recycler.adapter!!.itemCount >= 3)
+            shadowOf(Looper.getMainLooper()).idleFor(700, java.util.concurrent.TimeUnit.MILLISECONDS)
+            for (i in 0 until recycler.childCount) {
+                val holder = recycler.getChildViewHolder(recycler.getChildAt(i))
+                if (holder is GlobalSearchAdapter.ResultHolder)
+                    holder.image.setImageBitmap(ShowsPosterGalleryTest.artwork(i % 6, false))
+            }
+            capture(panel.view, "shows-search", 393, 852)
+        }
+    }
+
+    @Test fun sharing() {
+        Robolectric.buildActivity(ShowsToolkitActivity::class.java).setup().use { controller ->
+            val item = NativeContentItem("category", "Funny", "https://crazyshit.com/cnt/funny",
+                "", "", "", "")
+            val ref = checkNotNull(SharedContentReference.fromItem(item))
+            val sheet = ShitTokShareSheet(controller.get(), ref)
+            sheet.show()
+            val body = ReflectionHelpers.getField<View>(sheet, "content")
+            capture(body.parent.parent.parent as View, "shows-share", 393, 750, false)
+            sheet.dismiss()
+        }
+    }
+
+    @Test fun collection() {
+        ShowsDetailOledTest.Fixture(null, true).use { fixture ->
+            for (i in 1..6) {
+                val row = fixture.list.findViewHolderForAdapterPosition(i)
+                if (row is NativeFeedAdapter.Holder && i != 4) {
+                    row.image.setImageBitmap(ShowsPosterGalleryTest.artwork(i % 6, false))
+                    row.play.visibility = View.GONE
+                }
+            }
+            capture(fixture.root, "shows-series", 360, 800)
+        }
+    }
+
+    @Test fun home() {
+        Robolectric.buildActivity(ShowsToolkitActivity::class.java).setup().use { controller ->
+            val host = controller.get()
+            val hub = ShowsHubView(host, {}, {}, {})
+            hub.setRetry {}
+            capture(hub, "shows-loading", 393, 852)
+            hub.finishLoading()
+            capture(hub, "shows-retry", 393, 852)
+            fun category(title: String, hostName: String) = NativeContentItem("category", title,
+                "https://$hostName/category/" + title.lowercase().replace(" ", "-"), "", "", "", "")
+            val wide = listOf("Funny", "Gallery Dumps", "WTF", "Verified User Submissions")
+                .map { category(it, "crazyshit.com") }
+            val portrait = listOf("Outdoor", "Only Fans", "Muscle")
+                .map { category(it, "baddiehub.com") }
+            (wide + portrait).forEach {
+                for (banner in if (it == wide[1]) listOf(false, true) else listOf(false)) {
+                    val id = ShowsArtCatalog.lookup(it.url, it.title, banner)
+                    check(id != 0)
+                    ShowsWordmark.decode(host.resources, id)
+                }
+            }
+            hub.setCategories(wide)
+            hub.setBaddieHubCategories(portrait)
+            hub.finishLoading()
+            ReflectionHelpers.setField(hub, "heroItems", wide)
+            ReflectionHelpers.callInstanceMethod<Unit>(hub, "showHero",
+                ReflectionHelpers.ClassParameter.from(Int::class.javaPrimitiveType, 1),
+                ReflectionHelpers.ClassParameter.from(Boolean::class.javaPrimitiveType, false))
+            ReflectionHelpers.getField<ImageView>(hub, "heroImage")
+                .setImageBitmap(ShowsPosterGalleryTest.artwork(1, false))
+            hub.measure(View.MeasureSpec.makeMeasureSpec(393, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1130, View.MeasureSpec.EXACTLY))
+            hub.layout(0, 0, 393, 1130)
+            for ((field, tall) in listOf("categoryShelf" to false, "baddieHubCategoryShelf" to true)) {
+                val shelf = ReflectionHelpers.getField<Any>(hub, field)
+                val rail = ReflectionHelpers.getField<RecyclerView>(shelf, "rail")
+                check(rail.childCount >= 3)
+                for (i in 0 until rail.childCount) {
+                    val holder = rail.getChildViewHolder(rail.getChildAt(i))
+                    ReflectionHelpers.getField<ImageView>(holder, "image")
+                        .setImageBitmap(ShowsPosterGalleryTest.artwork(i % 6, tall))
+                }
+            }
+            capture(hub, "shows-shelves", 393, 1130)
+        }
+    }
+
     private fun capturePicker(name: String, selectRange: String? = null) {
         Robolectric.buildActivity(ShowsToolkitActivity::class.java).setup().use { controller ->
             val activity = controller.get()
             activity.openPicker()
             var dialog = ShadowDialog.getLatestDialog()
             if (selectRange != null) {
+                shadowOf(Looper.getMainLooper()).idle()
                 val row = checkNotNull(findText(dialog.window!!.decorView, selectRange))
                 row.performClick()
                 shadowOf(Looper.getMainLooper()).idle()
@@ -41,16 +157,9 @@ class ShowsScreenshotTest {
             try {
                 val title = checkNotNull(findText(dialog.window!!.decorView, "Jump to episodes"))
                 val sheet = title.parent as View
-                val width = View.MeasureSpec.makeMeasureSpec(393, View.MeasureSpec.EXACTLY)
-                val height = View.MeasureSpec.makeMeasureSpec(700, View.MeasureSpec.AT_MOST)
-                sheet.measure(width, height)
-                sheet.layout(0, 0, sheet.measuredWidth, sheet.measuredHeight)
-
-                val golden = File(System.getProperty("zerochill.visual.baselines"), "$name.png")
-                if (System.getProperty("roborazzi.test.record") != "true") {
-                    check(golden.isFile) { "Missing reference image: $golden" }
-                }
-                sheet.captureRoboImage(golden)
+                // Capture at the target viewport, independent of the dialog parent’s wrap measurement.
+                (sheet.parent as ViewGroup).removeView(sheet)
+                capture(sheet, name, 393, 700, false)
             } finally {
                 dialog.dismiss()
             }
