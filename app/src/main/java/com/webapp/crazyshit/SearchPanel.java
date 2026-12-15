@@ -454,6 +454,7 @@ final class SearchPanel {
     }
 
     private void beginSearchTrace() {
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.SEARCH, ZeroChillDiagnostics.Event.SEARCH_STARTED, scope.ordinal());
         searchSourceTimings.clear();
         searchCacheHits.clear();
         searchStarted = android.os.SystemClock.elapsedRealtime();
@@ -1014,6 +1015,9 @@ final class SearchPanel {
     }
 
     private void openCreator(NativeContentItem item) {
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.SEARCH, ZeroChillDiagnostics.Event.CREATOR_SELECTED, SmartCacheDiagnostics.provider(item.url), item.creatorAliases.size());
+        ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.SEARCH, ZeroChillDiagnostics.Event.IDENTITY_SEEDS, SmartCacheDiagnostics.provider(item.url), item.creatorProfileUrls.size());
+        ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.SEARCH, ZeroChillDiagnostics.Event.QUERY_MATCHES_TITLE, SmartCacheDiagnostics.Provider.UNKNOWN, CreatorGalleryMatch.exactName(activeQuery, item.title) ? 1 : 0);
         RecentSearchStore.remember(activity, input.getText().toString());
         BrowseUi.hideKeyboard(activity, input);
         activity.startActivity(NativeFeedBrowserActivity.createCreatorGallery(activity, item));
@@ -1022,6 +1026,7 @@ final class SearchPanel {
     private void publishCreators(OnlyFapResultSnapshot snapshot) {
         creatorSnapshot = snapshot.refresh(CreatorProfileAvailability.snapshot(activity));
         List<NativeContentItem> visible = visibleCreators();
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.SEARCH, ZeroChillDiagnostics.Event.VISIBLE_RESULTS, visible.size());
         if (!visible.isEmpty() && !firstResultsRecorded && searchStarted > 0L) {
             firstResultsRecorded = true;
             searchFirstResultMs = android.os.SystemClock.elapsedRealtime() - searchStarted;
@@ -1064,6 +1069,7 @@ final class SearchPanel {
                     .thenComparing(item -> CreatorNameMatcher.normalized(item.title)));
             final java.util.Map<String, CreatorProfileAvailability.Status> availability =
                     CreatorProfileAvailability.snapshot(activity.getApplicationContext());
+            ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.SEARCH, ZeroChillDiagnostics.Event.LOCAL_RESULTS, local.size());
             final OnlyFapResultSnapshot initial = OnlyFapResultSnapshot.EMPTY.append(local)
                     .annotate(availability, java.util.Collections.emptySet());
             final OnlyFapResultSnapshot[] accumulated = {initial};
@@ -1098,6 +1104,8 @@ final class SearchPanel {
                     .annotate(CreatorProfileAvailability.snapshot(activity.getApplicationContext()),
                             creatorSearch.currentProfiles());
             boolean sourcesComplete = creatorSearch.wasComplete();
+            ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.SEARCH, ZeroChillDiagnostics.Event.LIVE_RESULTS, creators == null ? 0 : creators.size());
+            ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.SEARCH, ZeroChillDiagnostics.Event.SOURCES_COMPLETE, sourcesComplete ? 1 : 0);
             // Catalog decoding and serialization can be costly on large saved catalogs.
             if (creators != null && !Thread.currentThread().isInterrupted())
                 CreatorCatalog.remember(activity.getApplicationContext(), creators);
