@@ -333,8 +333,10 @@ final class ShitTokCategoryStrip extends LinearLayout {
                 emphasis = option == slot(dragFrom) ? 1f - dragProgress
                         : option == slot(dragTo) ? dragProgress : 0f;
             }
-            labels.get(option).setTextColor(androidx.core.graphics.ColorUtils.blendARGB(
-                    INACTIVE_TEXT, Color.WHITE, Math.max(0f, Math.min(1f, emphasis))));
+            int color = androidx.core.graphics.ColorUtils.blendARGB(
+                    INACTIVE_TEXT, Color.WHITE, Math.max(0f, Math.min(1f, emphasis)));
+            TextView label = labels.get(option);
+            if (label.getCurrentTextColor() != color) label.setTextColor(color);
         }
     }
 

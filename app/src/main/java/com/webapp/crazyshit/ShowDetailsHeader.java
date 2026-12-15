@@ -366,7 +366,9 @@ final class ShowDetailsHeader extends FrameLayout {
     }
 
     private void loadArtwork(String imageUrl) {
-        byte[] embedded = EmbeddedBrowseArtwork.get(getContext(), collectionUrl);
+        if (EmbeddedBrowseArtwork.deferUntilLoaded(artwork, new ColorDrawable(Color.rgb(14, 16, 19)),
+                () -> loadArtwork(imageUrl))) return;
+        byte[] embedded = EmbeddedBrowseArtwork.get(collectionUrl);
         if (embedded != null && embedded.length >= 512) {
             Glide.with(artwork)
                     .load(embedded)

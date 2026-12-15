@@ -26,6 +26,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * BaddieHub source shared by ShitTok and Shows.
@@ -610,7 +612,7 @@ final class BaddieHubRepository {
         return clean(textOnly.text());
     }
 
-    private void parseCategories(
+    static void parseCategories(
             Document document,
             SourceConfig.BaddieHub config,
             Map<String, NativeContentItem> found
@@ -621,7 +623,13 @@ final class BaddieHubRepository {
             String slug = categorySlug(url, config);
             if (slug.isEmpty()) continue;
             Element image = anchor.selectFirst("img");
-            if (image == null && anchor.parent() != null) image = anchor.parent().selectFirst("img");
+            // Some cards use a sibling image. Never borrow the first image in a shared grid.
+            Element parent = anchor.parent();
+            if (image == null && parent != null && parent.childrenSize() <= 8
+                    && parent.select("a[href]").size() == 1) {
+                org.jsoup.select.Elements images = parent.select("img");
+                if (images.size() == 1) image = images.first();
+            }
             String title = clean(anchor.text());
             if (title.isEmpty() && image != null) title = clean(image.attr("alt"));
             if (title.isEmpty()) title = slugTitle(url);
@@ -629,7 +637,7 @@ final class BaddieHubRepository {
                     NativeContentItem.KIND_CATEGORY,
                     title,
                     url,
-                    imageUrl(image, document.location()),
+                    categoryArtwork(image, document.location()),
                     "",
                     LABEL,
                     "",
@@ -641,6 +649,53 @@ final class BaddieHubRepository {
                     && !clean(candidate.imageUrl).isEmpty())) {
                 found.put(url, candidate);
             }
+        }
+    }
+
+    // Directory markup is separate from the video listing used for playback.
+    private static final Pattern CATEGORY_SRCSET = Pattern.compile(
+            "(?i)(?:^|,)\\s*(data:\\S+|[^\\s,]+)(?:\\s+([0-9]{1,5})w|\\s+[0-9.]+x)?\\s*(?=,|$)");
+
+    private static String categoryArtwork(Element image, String base) {
+        if (image == null) return "";
+        for (String attr : new String[]{"data-src", "data-lazy-src", "data-original", "src"}) {
+            String url = categoryImageUrl(base, image.attr(attr).trim());
+            if (!url.isEmpty()) return url;
+        }
+        for (String attr : new String[]{"data-srcset", "srcset"}) {
+            String set = image.attr(attr).trim();
+            if (set.isEmpty()) continue;
+            // Pick a card-sized rendition when available, otherwise keep the largest smaller one.
+            String best = "";
+            int width = 0;
+            Matcher match = CATEGORY_SRCSET.matcher(set);
+            while (match.find()) {
+                String url = categoryImageUrl(base, match.group(1));
+                if (url.isEmpty()) continue;
+                int size = match.group(2) == null ? 1 : Integer.parseInt(match.group(2));
+                if (best.isEmpty() || (width < 480 ? size > width : size >= 480 && size < width)) {
+                    best = url;
+                    width = size;
+                }
+            }
+            if (!best.isEmpty()) return best;
+        }
+        return "";
+    }
+
+    private static String categoryImageUrl(String base, String value) {
+        if (value.isEmpty() || value.startsWith("#") || value.startsWith("?")) return "";
+        try {
+            URI uri = URI.create(base).resolve(value);
+            if (!("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
+                    || uri.getHost() == null || uri.getUserInfo() != null) return "";
+            String path = uri.getPath().toLowerCase(Locale.ROOT);
+            if (path.isEmpty() || path.endsWith("/") || path.contains("placeholder")
+                    || path.endsWith("/blank.gif") || path.endsWith("/spacer.gif")
+                    || path.endsWith("/transparent.gif") || isDirectVideo(uri.toString())) return "";
+            return uri.toString();
+        } catch (IllegalArgumentException ignored) {
+            return "";
         }
     }
 

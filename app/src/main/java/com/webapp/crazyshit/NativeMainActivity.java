@@ -86,6 +86,8 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
     private View progress;
     private TextView emptyView;
     private ZeroChillBottomNavigationView bottomNavigation;
+    private DownloadProgressStrip downloadProgressStrip;
+    private LiveDock liveDock;
     private NativeFeedAdapter feedAdapter;
     private NativeMiniPlayer miniPlayer;
     private FrameLayout legacyContent;
@@ -330,6 +332,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
                 // during pinch so transparent controls cannot steal video touches.
                 updateShitTokCategoryStrip();
                 if (bottomNavigation != null) bottomNavigation.setAlpha(pinching ? 0f : 1f);
+                if (downloadProgressStrip != null) downloadProgressStrip.syncChrome();
             }
 
             @Override
@@ -548,8 +551,23 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
             }
         });
 
-        miniPlayer = new NativeMiniPlayer(this, overlayRoot, this);
+        downloadProgressStrip = new DownloadProgressStrip(this, bottomNavigation,
+                () -> !shitTokStripPinched && searchPanel == null);
+        liveDock = new LiveDock(this, bottomNavigation, downloadProgressStrip,
+                () -> { if (appUpdater != null) appUpdater.offerDockUpdate(); });
+        downloadProgressStrip.attach(liveDock);
+        miniPlayer = new NativeMiniPlayer(this, this);
+        miniPlayer.setCompetingPlayback(currentPrimaryPage() == MainPagerAdapter.PAGE_CHAOS);
         setContentView(overlayRoot);
+        headerSearchControl.setContentDescription("Global Search");
+    }
+
+    boolean canPresentDownloadDock() {
+        return downloadProgressStrip != null && downloadProgressStrip.canPresent();
+    }
+
+    boolean isPresentingDownloadDock() {
+        return downloadProgressStrip != null && downloadProgressStrip.isPresenting();
     }
 
     private ShitTokSourceControl shitTokSourceSelector;
@@ -694,7 +712,12 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         openContextualSearch((Bundle) null);
     }
 
+    boolean ownsHeaderSearch() {
+        return headerSearchControl != null;
+    }
+
     private void openContextualSearchFrom(View anchor) {
+        if (searchPanel != null) return;
         searchOrigin = anchor;
         openContextualSearch((Bundle) null);
     }
@@ -729,6 +752,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         searchPanel.create(restored);
         searchPanel.setEmptyBackdrop(((FrostedNavigationLayout) shell).pageBackdropForOverlay());
         overlayRoot.addView(searchPanel.view, new FrameLayout.LayoutParams(-1, -1));
+        if (downloadProgressStrip != null) downloadProgressStrip.syncChrome();
         shell.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         topBar.setAlpha(0f);
         searchOriginBar.setAlpha(0f);
@@ -745,6 +769,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
             closing.close();
             searchPanel = null;
             searchClosing = false;
+            if (downloadProgressStrip != null) downloadProgressStrip.syncChrome();
             topBar.setAlpha(1f);
             searchOriginBar.setAlpha(1f);
             searchOrigin = null;
@@ -806,6 +831,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
             syncRetiredShitTokHeader();
             return;
         }
+        if (renderedPrimaryPage >= 0 && renderedPrimaryPage != position) ZeroChillDiagnostics.navigation();
         renderedPrimaryPage = position;
         // Library already presents the current account in its profile header.
         if (headerProfileAvatar != null) headerProfileAvatar.setProfileInContent(
@@ -861,6 +887,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         }
 
         if (position != MainPagerAdapter.PAGE_CHAOS) chaosClearDisplay = false;
+        if (miniPlayer != null) miniPlayer.setCompetingPlayback(position == MainPagerAdapter.PAGE_CHAOS);
         if (primaryPagerAdapter != null) primaryPagerAdapter.setPrimaryActive(position);
         if (headerTitle != null) {
             if (position == MainPagerAdapter.PAGE_HOME) {
@@ -973,6 +1000,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         if (bottomNavigation != null) {
             bottomNavigation.setVisibility(fullscreen ? View.GONE : View.VISIBLE);
         }
+        if (downloadProgressStrip != null) downloadProgressStrip.syncChrome();
         updateShitTokCategoryStrip();
 
         if (Build.VERSION.SDK_INT >= 30) {
@@ -1416,13 +1444,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
     }
 
     private void toggleWatchLater(NativeContentItem item) {
-        if (FavoriteStore.contains(this, item.url)) {
-            FavoriteStore.remove(this, item.url);
-            ZeroChillToast.makeText(this, "Removed from Watch Later.", ZeroChillToast.LENGTH_SHORT).show();
-        } else {
-            FavoriteStore.add(this, item.title, item.url);
-            ZeroChillToast.makeText(this, "Saved to Watch Later.", ZeroChillToast.LENGTH_SHORT).show();
-        }
+        LibrarySaveActions.toggleWatchLater(this, item, null);
     }
 
     private void showSearchDialog() {
@@ -1606,6 +1628,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
             if (resultCode == RESULT_OK && data != null &&
                     data.getBooleanExtra(PlayerActivity.EXTRA_MINIMIZED, false)) {
                 miniPlayer.start(data);
+                if (downloadProgressStrip != null) downloadProgressStrip.syncChrome();
                 return;
             }
             if (data != null) {
@@ -1642,6 +1665,8 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         }
     }
 
+    @Override public void onMiniDock(DockItem item) { liveDock.player(item); }
+
     @Override
     public void reopenMiniPlayer(Intent intent) {
         startActivityForResult(intent, PLAYER_REQUEST);
@@ -1664,6 +1689,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         if (bottomNavigation != null) bottomNavigation.endSquareDrag(true);
         if (tabReveal != null) tabReveal.cancel();
         foregroundForGuidance = false;
+        if (liveDock != null) liveDock.pause();
         super.onPause();
         if (headerProfileAvatar != null) headerProfileAvatar.pause();
         if (overlayRoot != null) overlayRoot.removeCallbacks(ratingPromptCheck);
@@ -1683,6 +1709,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
             return;
         }
         if (headerProfileAvatar != null) headerProfileAvatar.resume();
+        if (liveDock != null) liveDock.resume();
         if (miniPlayer != null) miniPlayer.onResume();
         if (searchPanel != null) searchPanel.resume();
         if (primaryPagerAdapter != null) primaryPagerAdapter.onHostResume();
@@ -1701,6 +1728,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
 
     @Override
     protected void onDestroy() {
+        if (liveDock != null) liveDock.close();
         if (searchPanel != null) searchPanel.close();
         if (headerProfileAvatar != null) headerProfileAvatar.close();
         if (miniPlayer != null) miniPlayer.stop();
@@ -1730,6 +1758,14 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
                         activeContent.getVisibility() == View.VISIBLE &&
                         activeContent.getGlobalVisibleRect(contentBounds) &&
                         contentBounds.contains((int) event.getRawX(), (int) event.getRawY());
+                if (contentTouchCandidate && bottomNavigation != null
+                        && bottomNavigation.downloadExtensionHeight() > 0
+                        && bottomNavigation.isShown() && bottomNavigation.getAlpha() > .01f) {
+                    Rect dockBounds = new Rect();
+                    if (bottomNavigation.getGlobalVisibleRect(dockBounds)
+                            && dockBounds.contains((int) event.getRawX(), (int) event.getRawY()))
+                        contentTouchCandidate = false;
+                }
                 contentTouchPage = activeContent == primaryPager
                         ? currentPrimaryPage() : MainPagerAdapter.PAGE_HOME;
                 contentDownX = event.getRawX();

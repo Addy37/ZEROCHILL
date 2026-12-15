@@ -222,8 +222,9 @@ public final class ContentUpdateWorker extends Worker {
     private void checkForAppUpdate(Context context) throws Exception {
         boolean beta = context.getPackageName().endsWith(".dev");
         Release release = beta ? fetchLatestBeta() : fetchStable();
-        if (release == null) return;
         String current = currentVersion(context);
+        AppUpdater.recordDockRelease(context, release == null ? null : release.version, current);
+        if (release == null) return;
         if (compareVersions(release.version, current) > 0) {
             UpdateInboxStore.recordAppUpdate(
                     context,

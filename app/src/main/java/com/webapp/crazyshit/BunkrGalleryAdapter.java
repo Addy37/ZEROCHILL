@@ -77,6 +77,143 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
     private boolean batchEnabled, batchActive = true;
     private boolean usedContinuousPreparation;
     private int firstVisible, lastVisible;
+    private boolean viewportAcceleration, lowRam;
+    private long memoryPressureUntil;
+    private int scrollDirection = 1;
+    private float scrollScreensPerSecond;
+    private boolean preparationUpdatePosted;
+    private int plannedFirst = -1, plannedLast = -1, plannedDirection, plannedAhead;
+    private int plannedItemCount = -1, plannedPendingCount = -1;
+    private long sampleBudgetNs = 16_666_667L;
+    private long nextGallerySample;
+    private int cachedArtworkDeliveries, remoteArtworkDeliveries;
+    private long longestReadyToRevealMs;
+    private boolean lastFrameConstrained;
+    private final LinkedHashSet<String> recentViewport = new LinkedHashSet<>();
+    private final Runnable prepareViewport = this::prepareViewportArtwork;
+
+    void setViewportAcceleration(boolean enabled) {
+        viewportAcceleration = enabled;
+        if (!enabled) return;
+        android.app.ActivityManager memory = context.getSystemService(android.app.ActivityManager.class);
+        lowRam = memory != null && memory.isLowRamDevice();
+    }
+
+    boolean usesViewportAcceleration() { return viewportAcceleration; }
+
+    private boolean preparationConstrained() {
+        return constrained() || lowRam || android.os.SystemClock.uptimeMillis() < memoryPressureUntil;
+    }
+
+    void onGalleryMemoryPressure() {
+        if (!viewportAcceleration) return;
+        memoryPressureUntil = android.os.SystemClock.uptimeMillis() + 15_000L;
+        recentViewport.clear();
+        plannedFirst = -1;
+        updatePreparationBudget();
+        scheduleViewportPreparation();
+    }
+
+    private long batchPublishDelay() {
+        return viewportAcceleration && !constrained() ? 12L : BATCH_PUBLISH_MS;
+    }
+
+    private void scheduleViewportPreparation() {
+        if (!viewportAcceleration || previewViewport == null || !batchActive || !previewsActive
+                || thumbnailPipeline == null || preparationUpdatePosted) return;
+        preparationUpdatePosted = true;
+        previewViewport.postOnAnimation(prepareViewport);
+    }
+
+    private void resetViewportPreparation() {
+        if (!viewportAcceleration) return;
+        if (previewViewport != null) previewViewport.removeCallbacks(prepareViewport);
+        preparationUpdatePosted = false;
+        plannedFirst = plannedLast = -1;
+        if (thumbnailPipeline != null) thumbnailPipeline.clearViewport(this);
+    }
+
+    private void prepareViewportArtwork() {
+        preparationUpdatePosted = false;
+        if (previewViewport == null || !batchActive || !previewsActive || thumbnailPipeline == null) return;
+        updatePreparationBudget();
+        int visible = Math.min(40, estimatedVisibleTiles());
+        int ahead = GalleryWorkload.lookAhead(gridColumns, visible, scrollScreensPerSecond,
+                thumbnailPipeline.preparationMs(), preparationConstrained());
+        boolean changed = plannedFirst != firstVisible || plannedLast != lastVisible || plannedAhead != ahead
+                || plannedDirection != scrollDirection || plannedItemCount != items.size()
+                || plannedPendingCount != pendingTiles.size();
+        int behind = Math.min(visible, 12);
+        int from = Math.max(0, firstVisible - (scrollDirection < 0 ? ahead : behind));
+        int end = Math.min(items.size(), lastVisible + 1 + (scrollDirection > 0 ? ahead : behind));
+        if (changed) {
+            plannedFirst = firstVisible;
+            plannedLast = lastVisible;
+            plannedAhead = ahead;
+            plannedDirection = scrollDirection;
+            plannedItemCount = items.size();
+            plannedPendingCount = pendingTiles.size();
+            Map<String, Integer> priorities = new java.util.LinkedHashMap<>();
+            // A tall staggered tile can span many adapter positions. Only rank the
+            // attached viewport and bounded ranges outside it, never the entire gap.
+            for (Holder holder : previewHolders) {
+                NativeContentItem bound = holder.boundItem;
+                if (bound == null || !previewVisible(holder)) continue;
+                priorities.put(bound.url, 0);
+                recentViewport.remove(bound.url);
+                recentViewport.add(bound.url);
+                if (recentViewport.size() > 60) recentViewport.remove(recentViewport.iterator().next());
+            }
+            for (int i = from; i < Math.min(items.size(), firstVisible); i++)
+                addLookAheadPriority(priorities, i, ahead, behind);
+            for (int i = lastVisible + 1; i < end; i++)
+                addLookAheadPriority(priorities, i, ahead, behind);
+            int position = items.size();
+            for (NativeContentItem item : pendingTiles.values()) {
+                if (position > lastVisible + ahead + behind) break;
+                priorities.put(item.url, GalleryWorkload.viewportPriority(position++, firstVisible,
+                        lastVisible, scrollDirection, ahead, behind));
+            }
+            thumbnailPipeline.setViewport(this, priorities, this::scheduleViewportPreparation);
+        }
+
+        // Submit nearest upcoming artwork first. Bound tiles already have their display request.
+        if (scrollDirection > 0) {
+            for (int i = lastVisible + 1; i < end; i++) enqueueViewportArtwork(items.get(i));
+            for (int i = Math.min(items.size(), firstVisible) - 1; i >= from; i--)
+                if (recentViewport.contains(items.get(i).url)) enqueueViewportArtwork(items.get(i));
+        } else {
+            for (int i = Math.min(items.size(), firstVisible) - 1; i >= from; i--)
+                enqueueViewportArtwork(items.get(i));
+            for (int i = lastVisible + 1; i < end; i++)
+                if (recentViewport.contains(items.get(i).url)) enqueueViewportArtwork(items.get(i));
+        }
+        scheduleBatch();
+        thumbnailPipeline.drain();
+    }
+
+    private void addLookAheadPriority(Map<String, Integer> priorities, int position, int ahead, int behind) {
+        String url = items.get(position).url;
+        int priority = GalleryWorkload.viewportPriority(position, firstVisible, lastVisible,
+                scrollDirection, ahead, behind);
+        if (priority < 200 || recentViewport.contains(url)) priorities.putIfAbsent(url, priority);
+    }
+
+    private void enqueueViewportArtwork(NativeContentItem item) {
+        if (!thumbnailPipeline.hasSpeculativeRoom() || GalleryThumbnailPipeline.supports(item))
+            return; // Checked artwork uses the validated batch.
+        String url = EromeRepository.gridArtwork(item);
+        if (url.isEmpty()) url = item.imageUrl == null ? "" : item.imageUrl.trim();
+        if (url.isEmpty() || url.equals(item.url)
+                || (BunkrRepository.isBunkrUrl(item.url) && !BunkrRepository.isUsableArtwork(item.imageUrl))) return;
+        String artwork = url;
+        thumbnailPipeline.enqueueArtwork(item, artwork + "\n" + imageReferer(item), () -> {
+            RequestBuilder<Drawable> request = Glide.with(context).load(withHeaders(artwork, imageReferer(item)))
+                    .override(GalleryThumbnailPipeline.SIZE, GalleryThumbnailPipeline.SIZE)
+                    .diskCacheStrategy(DiskCacheStrategy.ALL);
+            return formatThumbnail(request, item);
+        });
+    }
     private boolean batchFlushPosted;
     private static final long BATCH_PUBLISH_MS = 45L;
     private static final int SKELETON_TYPE = 1;
@@ -94,7 +231,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
             }
         }
         if(!batchResults.isEmpty()&&!batchFlushPosted){
-            batchFlushPosted=true;batchUi.postDelayed(flushBatch,BATCH_PUBLISH_MS);
+            batchFlushPosted=true;batchUi.postDelayed(flushBatch,batchPublishDelay());
         }
         if(!previewsActive||!batchActive)return;
         for(Holder holder:new ArrayList<>(previewHolders)){
@@ -125,8 +262,9 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
 
     private int estimatedVisibleTiles() {
         RecyclerView list = previewViewport;
-        return Math.max(Math.max(0, lastVisible - firstVisible + 1),
-                GalleryWorkload.estimatedScreenTiles(gridColumns,
+        int actual = Math.max(0, lastVisible - firstVisible + 1);
+        if (viewportAcceleration && actual > gridColumns * 2) return Math.min(40, actual);
+        return Math.max(actual, GalleryWorkload.estimatedScreenTiles(gridColumns,
                         list == null ? 0 : list.getWidth(),
                         list == null ? 0 : list.getHeight()));
     }
@@ -137,31 +275,53 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
 
     private void updatePreparationBudget() {
         if (batchActive && previewsActive && thumbnailPipeline != null)
-            thumbnailPipeline.setPreparationBudget(gridColumns, constrained());
+            thumbnailPipeline.setPreparationBudget(gridColumns, preparationConstrained());
     }
 
     private void sampleRevealFrame(long nanos) {
         frameSamplePosted = false;
-        if (activeReveals <= 0 || !previewsActive || !batchActive || previewViewport == null) {
+        if (!sampleFrames()) {
             framePressure.idle();
             updatePreparationBudget();
             return;
         }
         boolean before = constrained();
-        framePressure.sample(nanos, android.os.SystemClock.uptimeMillis());
-        if (before != constrained()) updatePreparationBudget();
+        long now = android.os.SystemClock.uptimeMillis();
+        if (viewportAcceleration) framePressure.sample(nanos, now, sampleBudgetNs * 3L / 2L);
+        else framePressure.sample(nanos, now);
+        boolean constrainedNow = constrained();
+        boolean pressureChanged = viewportAcceleration ? lastFrameConstrained != constrainedNow
+                : before != constrainedNow;
+        lastFrameConstrained = constrainedNow;
+        if (pressureChanged) {
+            updatePreparationBudget();
+            scheduleViewportPreparation();
+            if (viewportAcceleration && constrained()) {
+                for (Holder holder : previewHolders) {
+                    if (holder.revealAnimator != null) {
+                        cancelReveal(holder, false);
+                        finishReveal(holder);
+                    }
+                }
+            }
+        }
         requestFrameSample();
     }
 
+    private boolean sampleFrames() {
+        return previewsActive && batchActive && previewViewport != null && (activeReveals > 0
+                || viewportAcceleration && previewViewport.getScrollState() != RecyclerView.SCROLL_STATE_IDLE);
+    }
+
     private void requestFrameSample() {
-        if (!frameSamplePosted && activeReveals > 0) {
+        if (!frameSamplePosted && sampleFrames()) {
             frameSamplePosted = true;
             android.view.Choreographer.getInstance().postFrameCallback(frameSample);
         }
     }
 
     private void stopFrameSampleIfIdle() {
-        if (activeReveals > 0) return;
+        if (sampleFrames()) return;
         if (frameSamplePosted) android.view.Choreographer.getInstance().removeFrameCallback(frameSample);
         frameSamplePosted = false;
         framePressure.idle();
@@ -188,9 +348,14 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
             long now = android.os.SystemClock.uptimeMillis();
             long elapsed = lastScrollEvent == 0 ? 16L : Math.max(8L, Math.min(50L, now - lastScrollEvent));
             lastScrollEvent = now;
+            if (viewportAcceleration && dy != 0) {
+                scrollDirection = dy < 0 ? -1 : 1;
+                scrollScreensPerSecond = Math.abs(dy) * 1000f / Math.max(1, list.getHeight()) / elapsed;
+                scheduleViewportPreparation();
+            }
             float density = list.getResources().getDisplayMetrics().density;
-            if (list.getScrollState() == RecyclerView.SCROLL_STATE_SETTLING
-                    || Math.hypot(dx, dy) / Math.max(1f, density) > elapsed * .7f)
+            if (!viewportAcceleration && (list.getScrollState() == RecyclerView.SCROLL_STATE_SETTLING
+                    || Math.hypot(dx, dy) / Math.max(1f, density) > elapsed * .7f))
                 lastFastScroll = now;
             scheduleRevealTick(0L);
             if (wideLandscapeRows && gridColumns == 2 && list.getScrollState() == RecyclerView.SCROLL_STATE_IDLE) {
@@ -199,8 +364,20 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
             }
         }
         @Override public void onScrollStateChanged(@NonNull RecyclerView list, int state) {
-            if (state == RecyclerView.SCROLL_STATE_SETTLING)
+            if (viewportAcceleration) {
+                if (state == RecyclerView.SCROLL_STATE_IDLE) {
+                    scrollScreensPerSecond = 0f;
+                    stopFrameSampleIfIdle();
+                } else {
+                    android.view.Display display = list.getDisplay();
+                    float hz = display == null ? 60f : Math.max(30f, display.getRefreshRate());
+                    sampleBudgetNs = (long) (1_000_000_000d / hz);
+                    requestFrameSample();
+                }
+                scheduleViewportPreparation();
+            } else if (state == RecyclerView.SCROLL_STATE_SETTLING) {
                 lastFastScroll = android.os.SystemClock.uptimeMillis();
+            }
             scheduleRevealTick(0L);
             if (state == RecyclerView.SCROLL_STATE_IDLE) scheduleQuality();
             else stopQualityRequests(false);
@@ -298,7 +475,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
     }
 
     private void scheduleRevealTick(long delay) {
-        if (!batchActive || !previewsActive || previewViewport == null
+        if (viewportAcceleration || !batchActive || !previewsActive || previewViewport == null
                 || revealTickPosted) return;
         revealTickPosted = true;
         batchUi.postDelayed(revealTick, Math.max(0L, delay));
@@ -343,8 +520,14 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
             return;
         }
         lastRevealStart = now;
+        startReveal(holder, 0f);
+        scheduleRevealTick(stagger);
+    }
+
+    private void startReveal(Holder holder, float start) {
         activeReveals++;
-        android.animation.ValueAnimator animation = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        holder.image.setRevealProgress(start);
+        android.animation.ValueAnimator animation = android.animation.ValueAnimator.ofFloat(start, 1f);
         holder.revealAnimator = animation;
         animation.setDuration(GalleryRevealImageView.DURATION_MS);
         animation.setInterpolator(new android.view.animation.PathInterpolator(.25f, .1f, .25f, 1f));
@@ -362,11 +545,29 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         });
         animation.start();
         requestFrameSample();
-        scheduleRevealTick(stagger);
+    }
+
+    private void presentReadyArtwork(Holder holder) {
+        if (!holder.revealPending || holder.revealAnimator != null || holder.boundItem == null) return;
+        if (holder.revealReadyAt != 0L) {
+            longestReadyToRevealMs = Math.max(longestReadyToRevealMs,
+                    android.os.SystemClock.uptimeMillis() - holder.revealReadyAt);
+            holder.revealReadyAt = 0L;
+        }
+        int capacity = Math.min(10, revealCapacity(estimatedVisibleTiles()));
+        if (constrained() || activeReveals >= capacity || hasRevealed(holder.boundItem.url)
+                || !ZeroChillMotion.animationsEnabled(context)) {
+            finishReveal(holder);
+        } else {
+            // Moving tiles open with the soft edge already visible. Idle tiles keep
+            // the full sweep. Over-budget tiles display immediately.
+            startReveal(holder, previewViewport.getScrollState() == RecyclerView.SCROLL_STATE_IDLE ? 0f : .40f);
+        }
     }
 
     private void finishReveal(Holder holder) {
         holder.revealPending = false;
+        holder.revealReadyAt = 0L;
         holder.image.setRevealProgress(1f);
         if (holder.boundItem != null) {
             if (thumbnailPipeline != null) thumbnailPipeline.markRevealed(holder.boundItem.url);
@@ -384,10 +585,15 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
             stopFrameSampleIfIdle();
         }
         holder.revealPending &= preservePending;
-        holder.image.setRevealProgress(holder.revealPending ? 0f : 1f);
+        if (viewportAcceleration && animation != null && preservePending) finishReveal(holder);
+        else holder.image.setRevealProgress(holder.revealPending && !viewportAcceleration ? 0f : 1f);
     }
 
-    private void queueReveal(Holder holder, NativeContentItem item) {
+    private void queueReveal(Holder holder, NativeContentItem item, DataSource source) {
+        if (viewportAcceleration && ShitTokPoolDiagnostics.isEnabled()) {
+            if (source == DataSource.REMOTE) remoteArtworkDeliveries++;
+            else cachedArtworkDeliveries++;
+        }
         holder.artworkReady = true;
         if (swipePreview || PreparedGalleryThumbnails.cached(context, item) != null || hasRevealed(item.url) || !ZeroChillMotion.animationsEnabled(context)) {
             cancelReveal(holder, false);
@@ -400,6 +606,12 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
             return;
         }
         holder.revealPending = true;
+        if (viewportAcceleration) {
+            // Measure the visible handoff only. Artwork staged offscreen has no presentation deadline yet.
+            holder.revealReadyAt = ShitTokPoolDiagnostics.isEnabled() && previewVisible(holder)
+                    ? android.os.SystemClock.uptimeMillis() : 0L;
+            return;
+        }
         holder.image.setRevealProgress(0f);
         scheduleRevealTick(0L);
     }
@@ -469,31 +681,45 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
     void setPawchiveVideoPreviews(boolean enabled) { pawchiveVideoPreviews = enabled; }
     void setBatchEnabled(boolean enabled) { batchEnabled = enabled; }
     void setBatchActive(boolean active) {
+        if (viewportAcceleration && batchActive == active) return;
         batchActive = active;
         if (active) {
             updatePreparationBudget();
+            scheduleViewportPreparation();
             scheduleBatch();
             scheduleRevealTick(0L);
             scheduleQuality();
             if(previewsActive)for(Holder holder:new ArrayList<>(previewHolders))refreshPreparedHolder(holder);
         } else {
+            suspendViewportPreparation();
+            stopFrameSampleIfIdle();
             stopRevealTick();
             stopQualityRequests(false);
             for (Holder holder : previewHolders) cancelReveal(holder, true);
         }
     }
+    private void suspendViewportPreparation() {
+        if (!viewportAcceleration) return;
+        resetViewportPreparation();
+        if (thumbnailPipeline != null) thumbnailPipeline.unsubscribe(this);
+        batchInFlight.clear();
+    }
+
     boolean hasPendingThumbnails() { return !pendingTiles.isEmpty(); }
     boolean shouldPrefetchNextPage() {
-        return usedContinuousPreparation && batchActive && previewsActive
-                && previewViewport != null
-                && GalleryWorkload.shouldPrefetchNextPage(items.size(), lastVisible, gridColumns,
-                        hasPendingThumbnails());
+        if (!batchActive || !previewsActive || previewViewport == null) return false;
+        if (viewportAcceleration) return GalleryWorkload.shouldPrefetchCreatorPage(items.size(),
+                pendingTiles.size(), lastVisible, gridColumns, estimatedVisibleTiles());
+        return usedContinuousPreparation && GalleryWorkload.shouldPrefetchNextPage(
+                items.size(), lastVisible, gridColumns, hasPendingThumbnails());
     }
     static int skeletonCount(int pending, int columns) {
         return Math.min(Math.max(0, pending), 2 * GalleryWorkload.columns(columns));
     }
     private int skeletonCount() { return skeletonCount(pendingTiles.size(), gridColumns); }
     private void resetBatch() {
+        resetViewportPreparation();
+        recentViewport.clear();
         batchUi.removeCallbacks(flushBatch);
         batchFlushPosted = false;
         if (thumbnailPipeline != null) thumbnailPipeline.unsubscribe(this);
@@ -507,7 +733,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         updatePreparationBudget();
         usedContinuousPreparation = true;
         int remaining = GalleryWorkload.continuousPreparationSlots(gridColumns,
-                estimatedVisibleTiles(), batchInFlight.size() + batchResults.size(), constrained());
+                estimatedVisibleTiles(), batchInFlight.size() + batchResults.size(), preparationConstrained());
         int priorityEnd = Math.max(firstVisible + estimatedVisibleTiles(),
                 lastVisible + 1 + gridColumns * 2);
         int queuedPosition = items.size();
@@ -528,7 +754,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
                 // A rolling window: publish ready items promptly, even if earlier requests stall.
                 if (!batchFlushPosted) {
                     batchFlushPosted = true;
-                    batchUi.postDelayed(flushBatch, BATCH_PUBLISH_MS);
+                    batchUi.postDelayed(flushBatch, batchPublishDelay());
                 }
                 if (batchInFlight.isEmpty()) {
                     batchUi.removeCallbacks(flushBatch);
@@ -560,6 +786,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         if (skeletons > 0) notifyItemRangeInserted(items.size(), skeletons);
         for (NativeContentItem item : rejected) listener.onOmittedImage(item);
         listener.onBatchPublished();
+        scheduleViewportPreparation();
         scheduleBatch();
     }
 
@@ -622,11 +849,27 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
     private final android.view.ViewTreeObserver.OnPreDrawListener previewVisibility = () -> {
         RecyclerView viewport = previewViewport;
         if (viewport == null) return true;
+        boolean sample = viewportAcceleration && ShitTokPoolDiagnostics.isEnabled()
+                && android.os.SystemClock.uptimeMillis() >= nextGallerySample && batchActive && previewsActive
+                && viewport.getScrollState() != RecyclerView.SCROLL_STATE_IDLE;
+        int visibleCount = 0, readyCount = 0;
         for (int i = 0; i < viewport.getChildCount(); i++) {
             RecyclerView.ViewHolder raw = viewport.getChildViewHolder(viewport.getChildAt(i));
             if (!(raw instanceof Holder)) continue;
             Holder holder = (Holder) raw;
-            if (!previewVisible(holder)) {
+            boolean visible = previewVisible(holder);
+            if (sample && visible && holder.boundItem != null) {
+                visibleCount++;
+                if (holder.artworkReady) readyCount++;
+            }
+            if (viewportAcceleration && batchActive && previewsActive) {
+                if (visible) presentReadyArtwork(holder);
+                else {
+                    holder.revealReadyAt = 0L;
+                    if (holder.revealAnimator != null) cancelReveal(holder, true);
+                }
+            }
+            if (!visible) {
                 if (holder.qualityRequest != null) cancelQuality(holder, false);
                 cancelPreview(holder);
                 holder.previewAttempted = false;
@@ -635,7 +878,14 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
                 else if (holder.needsRepair) repairArtwork(holder, holder.boundItem, holder.boundItem.imageUrl);
             }
         }
-        if (batchActive && previewsActive) {
+        if (sample) {
+            nextGallerySample = android.os.SystemClock.uptimeMillis() + 1000L;
+            GalleryDiagnostics.viewport(visibleCount, readyCount, thumbnailPipeline == null ? 0 : thumbnailPipeline.outstanding(),
+                    thumbnailPipeline == null ? 0L : thumbnailPipeline.preparationMs(), activeReveals,
+                    constrained(), cachedArtworkDeliveries, remoteArtworkDeliveries, longestReadyToRevealMs);
+            longestReadyToRevealMs = 0L;
+        }
+        if (!viewportAcceleration && batchActive && previewsActive) {
             for (Holder holder : previewHolders) {
                 if (holder.revealAnimator != null && !previewVisible(holder))
                     cancelReveal(holder, true);
@@ -677,7 +927,8 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         rememberAndSort();
         notifyDataSetChanged();
         if (preloadAhead) {
-            preloadRange(0, Math.min(items.size(), GalleryWorkload.preparationWindow(gridColumns, estimatedVisibleTiles())));
+            scheduleViewportPreparation();
+            if (!viewportAcceleration) preloadRange(0, Math.min(items.size(), GalleryWorkload.preparationWindow(gridColumns, estimatedVisibleTiles())));
             scheduleBatch();
         }
     }
@@ -696,13 +947,16 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         int added = items.size() - start;
         if (added > 0) {
             notifyItemRangeInserted(start, added);
-            if (preloadAhead && (!batchEnabled || batchActive))
+            if (preloadAhead && !viewportAcceleration && (!batchEnabled || batchActive))
                 preloadRange(start, Math.min(items.size(), start
                         + GalleryWorkload.preparationWindow(gridColumns, estimatedVisibleTiles())));
         }
         if (skeletonCount() > 0) notifyItemRangeInserted(items.size(), skeletonCount());
         reorderFavorites();
-        if (preloadAhead) scheduleBatch();
+        if (preloadAhead) {
+            scheduleViewportPreparation();
+            scheduleBatch();
+        }
     }
 
     void appendPinned(List<NativeContentItem> incoming) {
@@ -818,6 +1072,10 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         firstVisible = Math.max(0, first);
         lastVisible = Math.max(firstVisible, last);
         if (!batchActive || !previewsActive) return;
+        if (viewportAcceleration) {
+            scheduleViewportPreparation();
+            return;
+        }
         scheduleBatch();
         int from = firstVisible;
         int lookAhead = Math.max(adaptiveAspectRatios ? 6 : 12, gridColumns * 2 + 1);
@@ -1305,7 +1563,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
                             if (adaptiveAspectRatios) applyAspectRatio(holder, item, resource);
                             holder.preparing.setVisibility(View.GONE);
                             holder.unavailable.setVisibility(View.GONE);
-                            queueReveal(holder, item);
+                            queueReveal(holder, item, source);
                             return false;
                         }
                     }).into(holder.image);
@@ -1382,7 +1640,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
                             applyAspectRatio(holder, item, resource);
                         if (binding == holder.bindGeneration && artworkRequest == holder.artworkRequest) {
                             holder.unavailable.setVisibility(View.GONE);
-                            queueReveal(holder, item);
+                            queueReveal(holder, item, dataSource);
                             inspectBlackImage(holder, item, resource, binding, generation, artworkRequest, verifyOriginal);
                         }
                         return false;
@@ -1422,7 +1680,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
                         applyAspectRatio(holder, item, resource);
                     if (binding == holder.bindGeneration && artworkRequest == holder.artworkRequest) {
                         holder.unavailable.setVisibility(View.GONE);
-                        queueReveal(holder, item);
+                        queueReveal(holder, item, source);
                         inspectBlackImage(holder, item, resource, binding, generation, artworkRequest, false);
                     }
                     return false;
@@ -1577,7 +1835,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
                             applyAspectRatio(holder, item, resource);
                         if (binding == holder.bindGeneration) {
                             holder.unavailable.setVisibility(View.GONE);
-                            queueReveal(holder, item);
+                            queueReveal(holder, item, source);
                             if (swipePreview && onSwipePreviewArtwork != null) onSwipePreviewArtwork.run();
                         }
                         return false;
@@ -1603,12 +1861,15 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         if (previewsActive == active) return;
         previewsActive = active;
         if (!active) {
+            suspendViewportPreparation();
+            stopFrameSampleIfIdle();
             stopFavoriteMoves();
             stopRevealTick();
             stopQualityRequests(false);
             for (Holder holder : previewHolders) cancelReveal(holder, true);
         } else {
             updatePreparationBudget();
+            scheduleViewportPreparation();
             scheduleBatch();
             scheduleRevealTick(0L);
             scheduleQuality();
@@ -1643,6 +1904,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         PreparedGalleryThumbnails.removeListener(preparedListener);
         recycler.getViewTreeObserver().removeOnPreDrawListener(previewVisibility);
         recycler.removeOnScrollListener(revealScroll);
+        suspendViewportPreparation();
         stopRevealTick();
         stopQualityRequests(true);
         for (Holder holder : previewHolders) cancelReveal(holder, true);
@@ -1651,6 +1913,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
             if (raw instanceof Holder) cancelPreview((Holder) raw);
         }
         previewViewport = null;
+        stopFrameSampleIfIdle();
         super.onDetachedFromRecyclerView(recycler);
     }
 
@@ -1660,6 +1923,10 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         holder.attached = true;
         if (swipePreview) return;
         if (holder.revealPending) scheduleRevealTick(0L);
+        if (viewportAcceleration) {
+            plannedFirst = -1;
+            scheduleViewportPreparation();
+        }
         if (holder.artworkReady && fullWidthLandscape(holder.tile.aspectRatio)) scheduleQuality();
         NativeContentItem item = holder.boundItem;
         if (item == null) return;
@@ -1672,6 +1939,10 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         resetTileTransform(holder.itemView);
         previewHolders.remove(holder);
         holder.attached = false;
+        if (viewportAcceleration) {
+            plannedFirst = -1;
+            scheduleViewportPreparation();
+        }
         cancelQuality(holder, true);
         cancelReveal(holder, true);
         cancelPreview(holder);
@@ -2008,6 +2279,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         int bindGeneration;
         int artworkRequest;
         boolean revealPending;
+        long revealReadyAt;
         android.animation.ValueAnimator revealAnimator;
         boolean attached, needsRepair, repairPending, wantsMediaPreview, previewAttempted;
         NativeContentItem boundItem;

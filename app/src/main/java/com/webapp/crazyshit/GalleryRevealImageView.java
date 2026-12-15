@@ -29,7 +29,9 @@ final class GalleryRevealImageView extends ImageView {
     GalleryRevealImageView(Context context) { super(context); }
 
     void setRevealProgress(float value) {
-        progress = Math.max(0f, Math.min(1f, value));
+        float next = Math.max(0f, Math.min(1f, value));
+        if (next == progress) return;
+        progress = next;
         invalidate();
     }
 

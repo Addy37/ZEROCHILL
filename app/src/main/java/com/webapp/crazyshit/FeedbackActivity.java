@@ -1,6 +1,7 @@
 package com.webapp.crazyshit;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.content.Intent;
@@ -25,12 +26,18 @@ public final class FeedbackActivity extends Activity {
     public static final String EXTRA_SOURCE = "feedback_source";
     private static final int MUTED = Color.rgb(172, 172, 181);
     private static final int SURFACE = Color.rgb(24, 24, 28);
+    private static final int MESSAGE_LIMIT = 2000;
 
     private LinearLayout content;
     private MaterialButton sendTab;
     private MaterialButton historyTab;
     private EditText message;
     private MaterialButton submit;
+    private LinearLayout diagnosticsOptions;
+    private ZeroChillCheckBox includeDiagnostics;
+    private MaterialButton previewDiagnostics;
+    private boolean diagnosticsIncluded = true;
+    private String diagnosticsSnapshot = "";
     private String selectedType = "feature_request";
     private int selectedRating;
     private String submissionSection = "More";
@@ -54,6 +61,8 @@ public final class FeedbackActivity extends Activity {
             selectedRating = state.getInt("rating", selectedRating);
             selectedType = state.getString("type", selectedType);
             draft = state.getString("draft", "");
+            diagnosticsIncluded = state.getBoolean("include_diagnostics", true);
+            diagnosticsSnapshot = state.getString("diagnostics_snapshot", "");
             if (state.getBoolean("history")) {
                 showHistory();
                 return;
@@ -68,6 +77,8 @@ public final class FeedbackActivity extends Activity {
         state.putString("type", selectedType);
         state.putString("draft", message == null ? draft : message.getText().toString());
         state.putBoolean("history", showingHistory);
+        state.putBoolean("include_diagnostics", diagnosticsIncluded);
+        state.putString("diagnostics_snapshot", diagnosticsSnapshot);
     }
 
     private void buildShell() {
@@ -179,22 +190,23 @@ public final class FeedbackActivity extends Activity {
                 | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         message.setPadding(dp(16), dp(14), dp(16), dp(14));
         message.setBackgroundResource(R.drawable.zc_input_field);
-        message.setFilters(new InputFilter[]{new InputFilter.LengthFilter(2000)});
+        message.setFilters(new InputFilter[]{new InputFilter.LengthFilter(MESSAGE_LIMIT)});
         message.setText(draft);
         content.addView(message, marginParams(-1, -2, 0, 0, 0, 4));
-        TextView count = text(message.length() + " / 2000", 12, MUTED, false);
+        TextView count = text(message.length() + " / " + MESSAGE_LIMIT, 12, MUTED, false);
         count.setGravity(Gravity.END);
         content.addView(count, marginParams(-1, -2, 4, 0, 6, 6));
         message.addTextChangedListener(BrowseUi.onText(value -> {
             draft = value;
-            count.setText(value.length() + " / 2000");
+            count.setText(value.length() + " / " + MESSAGE_LIMIT);
         }));
 
         TextView privacy = text(
-                "No account or name is required. The app includes its version, your phone model, and Android version so bug reports are easier to check.",
+                "No account or name is required. Feedback includes the app version, phone model, and Android version.",
                 12, MUTED, false);
         privacy.setPadding(dp(6), dp(4), dp(6), dp(8));
         content.addView(privacy);
+        addDiagnosticsOptions();
 
         label("Rating (optional)");
         LinearLayout stars = new LinearLayout(this);
@@ -237,8 +249,10 @@ public final class FeedbackActivity extends Activity {
         choice.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         choice.setMinHeight(dp(54));
         choice.setOnClickListener(v -> {
+            if (sending) return;
             selectedType = type;
             updateTypeButtons((LinearLayout) v.getParent());
+            updateDiagnosticsOptions();
         });
         return choice;
     }
@@ -269,16 +283,101 @@ public final class FeedbackActivity extends Activity {
         }
     }
 
+    private void addDiagnosticsOptions() {
+        diagnosticsOptions = new LinearLayout(this);
+        diagnosticsOptions.setOrientation(LinearLayout.VERTICAL);
+        diagnosticsOptions.setBackground(rounded(SURFACE, 22));
+        diagnosticsOptions.setPadding(dp(12), dp(6), dp(12), dp(8));
+
+        includeDiagnostics = new ZeroChillCheckBox(this);
+        includeDiagnostics.setText("Include diagnostics");
+        includeDiagnostics.setTextColor(AppearanceTheme.primaryText(this));
+        includeDiagnostics.setMinHeight(dp(48));
+        includeDiagnostics.setChecked(diagnosticsIncluded);
+        includeDiagnostics.setOnCheckedChangeListener((view, checked) -> {
+            diagnosticsIncluded = checked;
+            if (!checked) diagnosticsSnapshot = "";
+        });
+        diagnosticsOptions.addView(includeDiagnostics, new LinearLayout.LayoutParams(-1, -2));
+
+        previewDiagnostics = button("Preview diagnostics");
+        previewDiagnostics.setTextColor(AppearanceTheme.accent(this));
+        previewDiagnostics.setMinHeight(dp(48));
+        previewDiagnostics.setOnClickListener(v -> showDiagnosticsPreview());
+        diagnosticsOptions.addView(previewDiagnostics, new LinearLayout.LayoutParams(-1, -2));
+
+        content.addView(diagnosticsOptions, marginParams(-1, -2, 0, dp(6), 0, 0));
+        updateDiagnosticsOptions();
+    }
+
+    private void updateDiagnosticsOptions() {
+        diagnosticsOptions.setVisibility("bug_report".equals(selectedType) ? View.VISIBLE : View.GONE);
+    }
+
+    private String snapshotFor(String copy) {
+        int budget = MESSAGE_LIMIT - copy.length();
+        if (diagnosticsSnapshot.isEmpty() || diagnosticsSnapshot.length() > budget) {
+            diagnosticsSnapshot = budget <= 0 ? "" : ZeroChillDiagnostics.attachment(this, budget);
+        }
+        return diagnosticsSnapshot.length() <= budget ? diagnosticsSnapshot : "";
+    }
+
+    private void showDiagnosticsPreview() {
+        BrowseUi.hideKeyboard(this, message);
+        String snapshot = snapshotFor(message.getText().toString().trim());
+        if (snapshot.isEmpty()) {
+            new AlertDialog.Builder(this).setTitle("Diagnostics preview")
+                    .setMessage("There isn’t room for diagnostics alongside your message.")
+                    .setPositiveButton("Close", null)
+                    .show();
+            return;
+        }
+        ScrollView previewScroll = new ScrollView(this);
+        TextView preview = text(snapshot.substring(2), 14, AppearanceTheme.primaryText(this), false);
+        preview.setTextIsSelectable(true);
+        preview.setPadding(dp(24), dp(12), dp(24), dp(16));
+        previewScroll.addView(preview, new ScrollView.LayoutParams(-1, -2));
+        new AlertDialog.Builder(this).setTitle("Diagnostics preview")
+                .setView(previewScroll)
+                .setPositiveButton("Close", null)
+                .show();
+    }
+
     private void submit() {
+        if (sending) return;
         String copy = message.getText().toString().trim();
         if (copy.length() < 5) {
             message.setError("Please add a little more detail.");
             return;
         }
+        if ("bug_report".equals(selectedType) && diagnosticsIncluded) {
+            boolean previewTooLong = diagnosticsSnapshot.length() > MESSAGE_LIMIT - copy.length();
+            String snapshot = previewTooLong ? "" : snapshotFor(copy);
+            if (snapshot.isEmpty()) {
+                AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle("Diagnostics won’t fit")
+                        .setMessage("You can send your full message without diagnostics or keep editing.")
+                        .setPositiveButton("Send without diagnostics", (ignored, which) -> send(copy))
+                        .setNegativeButton("Keep editing", null);
+                if (previewTooLong) {
+                    dialog.setNeutralButton("Refresh preview", (ignored, which) -> showDiagnosticsPreview());
+                }
+                dialog.show();
+                return;
+            }
+            send(copy + snapshot);
+            return;
+        }
+        send(copy);
+    }
+
+    private void send(String copy) {
         if (sending) return;
         sending = true;
         submit.setEnabled(false);
         historyTab.setEnabled(false);
+        message.setEnabled(false);
+        includeDiagnostics.setEnabled(false);
+        previewDiagnostics.setEnabled(false);
         submit.setText("Sending...");
         FeedbackRepository.submit(this, selectedType, copy, selectedRating, submissionSection, (id, error) ->
                 runOnUiThread(() -> {
@@ -286,6 +385,9 @@ public final class FeedbackActivity extends Activity {
                     sending = false;
                     historyTab.setEnabled(true);
                     submit.setEnabled(true);
+                    message.setEnabled(true);
+                    includeDiagnostics.setEnabled(true);
+                    previewDiagnostics.setEnabled(true);
                     submit.setText("Send feedback");
                     if (error != null) {
                         ZeroChillToast.makeText(this, "Couldn't send feedback. Try again.", ZeroChillToast.LENGTH_LONG).show();
@@ -293,6 +395,8 @@ public final class FeedbackActivity extends Activity {
                     }
                     message.setText("");
                     draft = "";
+                    diagnosticsIncluded = true;
+                    diagnosticsSnapshot = "";
                     selectedRating = 0;
                     RatingFeedbackPrompt.markFeedbackSubmitted(this);
                     ZeroChillToast.makeText(this, "Feedback sent. Thank you.", ZeroChillToast.LENGTH_LONG).show();

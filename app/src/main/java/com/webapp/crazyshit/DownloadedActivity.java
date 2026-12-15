@@ -1,7 +1,6 @@
 package com.webapp.crazyshit;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -12,14 +11,11 @@ import android.os.Looper;
 import android.text.TextUtils;
 import android.text.format.Formatter;
 import android.view.Gravity;
-import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.recyclerview.widget.GridLayoutManager;
@@ -40,13 +36,13 @@ public final class DownloadedActivity extends Activity {
     private static final long REFRESH_MS = 750L;
 
     private final Handler main = new Handler(Looper.getMainLooper());
-    private LinearLayout list;
     private androidx.recyclerview.widget.RecyclerView recycler;
     private DownloadsAdapter downloadsAdapter;
     private GridLayoutManager galleryLayout;
     private final Map<Long, Boolean> portraitDownloads = new HashMap<>();
     private final java.util.concurrent.ExecutorService loader = java.util.concurrent.Executors.newSingleThreadExecutor();
     private boolean reading;
+    private boolean loaded;
     private android.os.Parcelable restoredScroll;
     private EditText input;
     private LibraryDestinationChrome.SearchController inlineSearch;
@@ -69,8 +65,6 @@ public final class DownloadedActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         LibraryDestinationChrome.prepareWindow(this);
-        getWindow().setStatusBarColor(Color.rgb(13, 13, 15));
-        getWindow().setNavigationBarColor(Color.BLACK);
         buildUi();
         if (state != null) {
             restoredScroll = state.getParcelable("scroll");
@@ -103,29 +97,16 @@ public final class DownloadedActivity extends Activity {
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(12), dp(8), dp(12), dp(8));
-
-        TextView back = BrowseUi.action(this, "‹", "Back", v -> {
-            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-            finish();
-        });
+        TextView back = SecondaryScreenChrome.iconAction(this,
+                R.drawable.ic_player_back, "Back", false, v -> finish());
         header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
         TextView title = BrowseUi.text(this, "Downloads", 20, Color.WHITE);
-        title.setPadding(dp(12), 0, 0, 0);
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-        LibraryDestinationChrome.attachHeader(root, header, title);
+        SecondaryScreenChrome.attachHeader(root, header, title);
 
         input = new ZeroChillEditText(this);
         input.setHint("Search Downloads");
-        input.setHintTextColor(BrowseUi.MUTED);
-        input.setTextColor(Color.WHITE);
-        input.setTextSize(16);
-        input.setSingleLine(true);
-        input.setPadding(dp(14), 0, dp(14), 0);
-        LibraryDestinationChrome.styleSearch(this, input);
-        input.setContentDescription("Search Downloads");
         inlineSearch = LibraryDestinationChrome.attachInlineSearch(this, header, title, input);
 
         count = BrowseUi.text(this, "", 12, BrowseUi.MUTED);
@@ -133,11 +114,11 @@ public final class DownloadedActivity extends Activity {
         LibraryDestinationChrome.attachSummary(root, count, null,
                 () -> LibraryGridGesture.apply(recycler, LibraryGridGesture.next(galleryLayout.getSpanCount())));
 
-        empty = BrowseUi.text(this, "", 15, BrowseUi.MUTED);
-        empty.setGravity(Gravity.CENTER);
-        empty.setPadding(dp(24), dp(32), dp(24), dp(24));
-        empty.setVisibility(View.GONE);
-        LibraryDestinationChrome.styleEmpty(this, empty);
+        empty = new TextView(this);
+        empty.setText("Loading downloads…");
+        ZeroChillUi.styleEmpty(empty);
+        androidx.core.view.ViewCompat.setAccessibilityLiveRegion(empty,
+                androidx.core.view.ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE);
         LinearLayout.LayoutParams emptyParams = new LinearLayout.LayoutParams(-1, -2);
         emptyParams.setMargins(dp(16), dp(16), dp(16), dp(8));
         root.addView(empty, emptyParams);
@@ -162,7 +143,9 @@ public final class DownloadedActivity extends Activity {
         root.addView(recycler, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         setContentView(root);
-        input.addTextChangedListener(BrowseUi.onText(value -> showDownloads(currentEntries)));
+        input.addTextChangedListener(BrowseUi.onText(value -> {
+            if (loaded) showDownloads(currentEntries);
+        }));
         getWindow().setSoftInputMode(
                 android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
                         | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
@@ -177,6 +160,7 @@ public final class DownloadedActivity extends Activity {
             main.post(() -> {
                 reading = false;
                 if (!polling || isFinishing() || isDestroyed()) return;
+                loaded = true;
                 showDownloads(entries);
             });
         });
@@ -209,9 +193,11 @@ public final class DownloadedActivity extends Activity {
 
         int active = 0;
         int ready = 0;
+        int failed = 0;
         for (VideoDownloadStore.Entry entry : currentEntries) {
             if (entry.status == DownloadManager.STATUS_SUCCESSFUL) ready++;
-            else if (entry.status != DownloadManager.STATUS_FAILED) active++;
+            else if (entry.status == DownloadManager.STATUS_FAILED) failed++;
+            else active++;
         }
 
         boolean searching = !LibrarySearch.normalize(query).isEmpty();
@@ -223,8 +209,9 @@ public final class DownloadedActivity extends Activity {
             String summary = currentEntries.size()
                     + (currentEntries.size() == 1 ? " download" : " downloads");
             if (!currentEntries.isEmpty()) {
-                summary += " · " + ready + (ready == 1 ? " saved" : " saved");
+                summary += " · " + ready + " saved";
                 if (active > 0) summary += " · " + active + " active";
+                if (failed > 0) summary += " · " + failed + " failed";
             }
             count.setText(summary);
         }
@@ -234,7 +221,7 @@ public final class DownloadedActivity extends Activity {
             empty.setVisibility(View.VISIBLE);
             recycler.setVisibility(View.GONE);
         } else if (filtered.isEmpty()) {
-            empty.setText("No downloads match your search.");
+            empty.setText("No matching downloads. Try another title or keyword.");
             empty.setVisibility(View.VISIBLE);
             recycler.setVisibility(View.GONE);
         } else {
@@ -354,7 +341,7 @@ public final class DownloadedActivity extends Activity {
         statusParams.setMargins(dp(8), dp(8), 0, 0);
         media.addView(status, statusParams);
 
-        TextView more = overflowButton("Download options for " + entry.title);
+        TextView more = LibraryOverlayActionCard.overflow(this, "Download options for " + entry.title);
         more.setOnClickListener(v -> showDownloadMenu(v, entry));
 
         TextView title = text(OnlyFapVideoMetadata.displayTitle(entry.content == null
@@ -387,7 +374,9 @@ public final class DownloadedActivity extends Activity {
 
         wrapper.addView(card, new LinearLayout.LayoutParams(-1, -2));
 
-        TextView details = text(detailText(entry), 12, UiPalette.TEXT_MUTED, false);
+        TextView details = new TextView(this);
+        details.setText(detailText(entry));
+        ZeroChillTypography.apply(details, ZeroChillTypography.Role.META);
         details.setMaxLines(1);
         details.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(-1, -2);
@@ -401,16 +390,6 @@ public final class DownloadedActivity extends Activity {
         view.setGravity(Gravity.CENTER);
         view.setPadding(dp(8), 0, dp(8), 0);
         view.setBackground(rounded(Color.argb(185, 0, 0, 0), dp(12)));
-        return view;
-    }
-
-    private TextView overflowButton(String description) {
-        TextView view = text("⋮", 22, Color.WHITE, false);
-        view.setGravity(Gravity.CENTER);
-        view.setContentDescription(description);
-        view.setClickable(true);
-        view.setFocusable(true);
-        view.setBackground(rounded(Color.argb(110, 0, 0, 0), dp(15)));
         return view;
     }
 
@@ -435,7 +414,7 @@ public final class DownloadedActivity extends Activity {
 
         menu.setOnMenuItemClickListener(item -> {
             String action = item.getTitle().toString();
-            anchor.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            ZeroChillUi.tap(anchor);
             if ("Retry".equals(action) || "Resume".equals(action)) {
                 VideoDownloadStore.retry(this, entry);
             } else if ("Pause".equals(action)) {
@@ -500,19 +479,6 @@ public final class DownloadedActivity extends Activity {
         downloadsAdapter.notifyItemChanged(position);
     }
 
-    private TextView action(String label, Runnable run) {
-        TextView view = text(label, 10, AppearanceTheme.accent(this), true);
-        view.setGravity(Gravity.CENTER);
-        view.setPadding(dp(9), 0, dp(9), 0);
-        view.setClickable(true);
-        view.setFocusable(true);
-        view.setOnClickListener(v -> {
-            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-            run.run();
-        });
-        return view;
-    }
-
     private void confirmRemove(VideoDownloadStore.Entry entry) {
         String message = entry.status == DownloadManager.STATUS_SUCCESSFUL
                 ? "Remove this downloaded video from the device?"
@@ -527,42 +493,6 @@ public final class DownloadedActivity extends Activity {
                     renderDownloads();
                 })
                 .show();
-    }
-
-    private void addEmptyState() {
-        LinearLayout empty = new LinearLayout(this);
-        empty.setOrientation(LinearLayout.VERTICAL);
-        empty.setGravity(Gravity.CENTER);
-        empty.setPadding(dp(24), dp(54), dp(24), dp(54));
-        GradientDrawable background = rounded(Color.rgb(23, 23, 27), dp(20));
-        background.setStroke(dp(1), Color.rgb(45, 45, 52));
-        empty.setBackground(background);
-
-        ImageView icon = new ImageView(this);
-        icon.setImageResource(R.drawable.ic_action_download);
-        icon.setColorFilter(UiPalette.TEXT_SECONDARY);
-        icon.setPadding(dp(12), dp(12), dp(12), dp(12));
-        icon.setBackground(circle(UiPalette.RAISED));
-        empty.addView(icon, new LinearLayout.LayoutParams(dp(54), dp(54)));
-
-        TextView title = text("No downloads yet", 18, Color.WHITE, true);
-        title.setGravity(Gravity.CENTER);
-        title.setPadding(0, dp(16), 0, 0);
-        empty.addView(title);
-
-        TextView body = text(
-                "Use Download from any video menu to save a clip for offline playback.",
-                12,
-                UiPalette.TEXT_SECONDARY,
-                false
-        );
-        body.setGravity(Gravity.CENTER);
-        body.setPadding(dp(18), dp(7), dp(18), 0);
-        empty.addView(body);
-
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-        params.setMargins(0, dp(18), 0, 0);
-        list.addView(empty, params);
     }
 
     private String stateOf(List<VideoDownloadStore.Entry> entries) {
@@ -610,13 +540,6 @@ public final class DownloadedActivity extends Activity {
         background.setShape(GradientDrawable.RECTANGLE);
         background.setColor(color);
         background.setCornerRadius(radius);
-        return background;
-    }
-
-    private GradientDrawable circle(int color) {
-        GradientDrawable background = new GradientDrawable();
-        background.setShape(GradientDrawable.OVAL);
-        background.setColor(color);
         return background;
     }
 

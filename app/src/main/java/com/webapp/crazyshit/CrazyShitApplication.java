@@ -16,9 +16,15 @@ public final class CrazyShitApplication extends Application implements androidx.
     @Override public androidx.work.Configuration getWorkManagerConfiguration(){
         return new androidx.work.Configuration.Builder().setExecutor(workExecutor).build();
     }
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level == TRIM_MEMORY_UI_HIDDEN) ZeroChillDiagnostics.background();
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
+        ZeroChillDiagnostics.initialize(this);
         CrashReporter.install(this);
         AppPerformance.begin();
         long initializationAt = android.os.SystemClock.elapsedRealtime();
@@ -48,7 +54,7 @@ public final class CrazyShitApplication extends Application implements androidx.
                 || appPrefs.contains("auto_update_enabled");
         if (needsMigration) migratePreferences(appPrefs);
 
-        AppShortcuts.publish(this);
+        AppShortcuts.publishAsync(this);
         boolean startupWizardPending = StartupWizardPolicy.shouldShow(this);
         if (!startupWizardPending) {
             NotificationCoordinator.initialize(this);
@@ -82,11 +88,12 @@ public final class CrazyShitApplication extends Application implements androidx.
                 PhoneOrientationPolicy.applyBrowsingOrientation(activity);
                 ZeroChillToast.onResumed(activity);
                 CrashReporter.resumed(activity);
-                if (!StartupWizardPolicy.shouldShow(activity)) {
+                boolean setupComplete = !StartupWizardPolicy.shouldShow(activity);
+                if (setupComplete) {
                     NotificationCoordinator.onAppForeground(activity);
                 }
                 UiFoundationCoordinator.onActivityResumed(activity);
-                if (!StartupWizardPolicy.shouldShow(activity)) SocialActivityCoordinator.onResumed(activity);
+                if (setupComplete) SocialActivityCoordinator.onResumed(activity);
             }
 
             @Override

@@ -28,6 +28,25 @@ final class ZeroChillBottomNavigationView extends BottomNavigationView {
     private boolean libraryUnread;
     private boolean dragging;
     private boolean pagerInMotion;
+    private ValueAnimator downloadAnimator;
+    private int downloadHeight;
+    private int downloadTarget;
+    private int downloadFullHeight;
+    private String downloadLabel;
+    private DockItem currentItem;
+    private boolean downloadComplete;
+    private boolean cacheIndicator;
+
+    void setCacheIndicator(boolean value) {
+        if (cacheIndicator == value) return;
+        cacheIndicator = value;
+        updateBridge();
+    }
+
+    void dispatchDockAction(DockItem item, Runnable action) {
+        if (currentItem == item && downloadTarget > 0 && action != null) action.run();
+        else if (action != null) ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.DOCK, ZeroChillDiagnostics.Event.STALE_ACTION);
+    }
 
     ZeroChillBottomNavigationView(Context context) {
         super(context);
@@ -42,6 +61,7 @@ final class ZeroChillBottomNavigationView extends BottomNavigationView {
         bridge.attach();
         super.onAttachedToWindow();
         updateBridge();
+        updateDownloadBridge();
     }
 
     @Override protected void onMeasure(int width, int height) {
@@ -126,11 +146,81 @@ final class ZeroChillBottomNavigationView extends BottomNavigationView {
         });
         collapseAnimator.start();
     }
+    /** Grow into the page, not into its measured viewport. The dock's lower edge stays fixed. */
+    void showDownload(String label, int percent, boolean complete, boolean cancellable,
+                      boolean cancelEnabled, Runnable cancelAction, boolean animated) {
+        showItem(label == null ? null : new DockItem(label, percent,
+                cancellable ? "Cancel" : null, cancelEnabled ? cancelAction : null,
+                null, null, null, null), complete, animated);
+    }
+
+    void showItem(DockItem item, boolean complete, boolean animated) {
+        currentItem = item;
+        downloadComplete = complete;
+        String label = item == null ? null : item.title;
+        downloadLabel = label;
+        int target = label == null ? 0 : dp(Math.max(44f,
+                36f * getResources().getConfiguration().fontScale + 12f));
+        if (target > 0) downloadFullHeight = target;
+        if (downloadTarget != target || (!animated && downloadHeight != target)) {
+            downloadTarget = target;
+            if (downloadAnimator != null) {
+                ValueAnimator old = downloadAnimator;
+                downloadAnimator = null;
+                old.cancel();
+            }
+            if (!animated || !ZeroChillMotion.animationsEnabled(getContext()) || target == downloadHeight) {
+                applyDownloadHeight(target);
+            } else {
+                ValueAnimator animator = ValueAnimator.ofInt(downloadHeight, target);
+                downloadAnimator = animator;
+                animator.setDuration(ZeroChillMotion.STANDARD_MS);
+                animator.setInterpolator(ZeroChillMotion.EASE_OUT);
+                animator.addUpdateListener(a -> applyDownloadHeight((Integer) a.getAnimatedValue()));
+                animator.addListener(new android.animation.AnimatorListenerAdapter() {
+                    @Override public void onAnimationEnd(android.animation.Animator a) {
+                        if (downloadAnimator == a) {
+                            downloadAnimator = null;
+                            applyDownloadHeight(target);
+                        }
+                    }
+                });
+                animator.start();
+            }
+        }
+        if (target == 0 && downloadHeight == 0) downloadLabel = null;
+        updateDownloadBridge();
+    }
+
+    private void applyDownloadHeight(int height) {
+        int delta = height - downloadHeight;
+        downloadHeight = height;
+        ViewGroup.LayoutParams raw = getLayoutParams();
+        if (delta != 0 && raw instanceof ViewGroup.MarginLayoutParams) {
+            ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) raw;
+            // Preserve the exact previous base height and margins, including the
+            // initial uncollapsed geometry, rather than rebuilding the shell.
+            params.height += delta;
+            params.topMargin -= delta;
+            setLayoutParams(params);
+        }
+        if (height == 0 && downloadTarget == 0) downloadLabel = null;
+        updateDownloadBridge();
+    }
+
+    private void updateDownloadBridge() {
+        if (bridge != null) bridge.updateDownload(currentItem, downloadComplete,
+                downloadHeight, Math.max(downloadHeight, downloadFullHeight));
+    }
+
+    int downloadExtensionHeight() { return downloadHeight; }
+    String downloadLabelForTest() { return downloadLabel; }
+
     void reapplyCurrentGeometry() {
         ViewGroup.LayoutParams raw = getLayoutParams();
         if (raw instanceof ViewGroup.MarginLayoutParams) {
             ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) raw;
-            int height = dp(61f + (50f - 61f) * collapseProgress);
+            int height = dp(61f + (50f - 61f) * collapseProgress) + downloadHeight;
             int side = dp(16f + (60f - 16f) * collapseProgress);
             if (params.height != height || params.leftMargin != side || params.rightMargin != side ||
                     params.topMargin != -height - dp(8) || params.bottomMargin != dp(8)) {
@@ -143,7 +233,7 @@ final class ZeroChillBottomNavigationView extends BottomNavigationView {
         updateBridge();
     }
     private void updateBridge() {
-        if (bridge != null) bridge.update(pageBackdrop, pagerPosition, pagerInMotion, collapseProgress, libraryUnread);
+        if (bridge != null) bridge.update(pageBackdrop, pagerPosition, pagerInMotion, collapseProgress, libraryUnread, cacheIndicator);
     }
     boolean isCollapsedForTest() { return collapsedTarget; }
     float collapseProgressForTest() { return collapseProgress; }
@@ -157,11 +247,12 @@ final class ZeroChillBottomNavigationView extends BottomNavigationView {
     }
     RectF selectedCapsuleBoundsForTest() {
         float width = (getWidth() - dp(8)) / 4f;
-        return new RectF(dp(4) + pagerPosition * width, dp(4),
+        return new RectF(dp(4) + pagerPosition * width, dp(4) + downloadHeight,
                 dp(4) + (pagerPosition + 1) * width, getHeight() - dp(4));
     }
     private int dp(float value) { return Math.round(value * getResources().getDisplayMetrics().density); }
     @Override protected void onDetachedFromWindow() {
+        showDownload(null, -1, false, false, false, null, false);
         if (collapseAnimator != null) collapseAnimator.cancel();
         collapseAnimator = null;
         endSquareDrag(true);

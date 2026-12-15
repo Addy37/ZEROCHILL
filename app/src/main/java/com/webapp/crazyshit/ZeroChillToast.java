@@ -66,6 +66,37 @@ final class ZeroChillToast {
 
     void show() { MAIN.post(() -> display(context, message, duration)); }
 
+    /** The dock replaces successful enqueue feedback only on its eligible foreground host. */
+    static void downloadAccepted(Context context, String fallback) {
+        MAIN.post(() -> {
+            Activity owner = resumed.get();
+            if (owner instanceof NativeMainActivity && !owner.isFinishing() && !owner.isDestroyed()
+                    && ((NativeMainActivity) owner).canPresentDownloadDock()) {
+                // Do not dismiss unrelated errors or messages from other features.
+                if (visibleOwner.get() == owner && isDownloadPreparation(visibleText)) clear();
+                return;
+            }
+            display(context, fallback, LENGTH_SHORT);
+        });
+    }
+
+    static void downloadPreparing(Context context, String message) {
+        MAIN.post(() -> {
+            Activity owner = resumed.get();
+            if (owner instanceof NativeMainActivity
+                    && ((NativeMainActivity) owner).isPresentingDownloadDock()) return;
+            display(context, message, LENGTH_SHORT);
+        });
+    }
+
+    private static boolean isDownloadPreparation(CharSequence message) {
+        return "Preparing download…".contentEquals(message == null ? "" : message)
+                || "Refreshing download link…".contentEquals(message == null ? "" : message)
+                || "Fast download started in Downloads.".contentEquals(message == null ? "" : message)
+                || "Download started in Downloads.".contentEquals(message == null ? "" : message)
+                || "Download started in your selected folder.".contentEquals(message == null ? "" : message);
+    }
+
     static void onResumed(Activity activity) {
         resumed = new WeakReference<>(activity);
         Pending pending = afterNavigation;

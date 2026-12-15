@@ -599,6 +599,10 @@ final class FapelloRepository {
             }
         }
         validateParsedModelPage(document, parsed, safePage);
+        if (safePage == 1 && !parsed.items.isEmpty()
+                && canonicalKey(endpoint).equals(canonicalKey(document.location()))) {
+            CreatorProfileAvailability.record(context, model.url, CreatorProfileAvailability.Status.LOADED);
+        }
         return parsed;
     }
 
@@ -1086,12 +1090,22 @@ final class FapelloRepository {
 
     private Document fetchDocument(Context context, String url, String referer) throws IOException {
         IOException last = null;
+        boolean allMissing = true;
         for (String candidate : requestCandidates(url)) {
             try {
                 return fetchDocumentOnce(context, candidate, rebaseReferer(referer, candidate));
             } catch (IOException error) {
                 last = error;
+                allMissing &= error instanceof FapelloSourceException missing
+                        && missing.reason == FapelloSourceException.Reason.NOT_FOUND
+                        && missing.statusCode == 404;
             }
+        }
+        // Do not mark a profile missing for an AJAX route, later page, or mixed
+        // fallback failures. This is a local observation, not a catalog deletion.
+        if (last != null && allMissing && isModelUrl(url)) {
+            CreatorProfileAvailability.record(context, url, CreatorProfileAvailability.Status.MISSING);
+            ZeroChillDiagnostics.provider(url, last);
         }
         throw last == null ? new IOException("Fapello page request failed") : last;
     }

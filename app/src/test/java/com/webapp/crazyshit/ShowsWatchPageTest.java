@@ -62,9 +62,13 @@ public class ShowsWatchPageTest {
         assertEquals("My Trip S01E03", heading.getText().toString());
         assertEquals(first.title, ReflectionHelpers.getField(activity, "title"));
         assertEquals(first.url, ReflectionHelpers.getField(activity, "pageUrl"));
+        // The fullscreen title includes social metadata when the summary arrives before rotation.
+        ReflectionHelpers.callStaticMethod(ZeroChillSocialRepository.class, "cacheViewCount",
+                ReflectionHelpers.ClassParameter.from(String.class, ZeroChillSocialRepository.videoViewKey(first.url)),
+                ReflectionHelpers.ClassParameter.from(long.class, 42L));
         orient(activity, Configuration.ORIENTATION_LANDSCAPE);
         View overlay = ReflectionHelpers.getField(activity, "fullscreenOverlay");
-        assertEquals("My Trip S01E03", ((android.widget.TextView) overlay.findViewById(R.id.player_title))
+        assertEquals("My Trip S01E03  ·  42 views", ((android.widget.TextView) overlay.findViewById(R.id.player_title))
                 .getText().toString());
         ShowsWatchSession session = ReflectionHelpers.getField(activity, "showsSession");
         assertEquals(next.title, session.next(first.url).title);

@@ -26,7 +26,7 @@ final class ZeroChillSessionStore {
     private static final String IV = "session_iv";
     private static final Object SESSION_LOCK = new Object();
     private static volatile long revision;
-    private static final java.util.concurrent.atomic.AtomicLong VIDEO_VIEW_EPOCH =
+    private static final java.util.concurrent.atomic.AtomicLong ACCOUNT_EPOCH =
             new java.util.concurrent.atomic.AtomicLong();
 
     static final class Snapshot {
@@ -39,10 +39,12 @@ final class ZeroChillSessionStore {
         }
     }
 
-    static long videoViewEpoch() { return VIDEO_VIEW_EPOCH.get(); }
+    static long accountEpoch() { return ACCOUNT_EPOCH.get(); }
+
+    static long videoViewEpoch() { return accountEpoch(); }
 
     private static void videoViewAccountChanged() {
-        VIDEO_VIEW_EPOCH.incrementAndGet();
+        ACCOUNT_EPOCH.incrementAndGet();
         ZeroChillVideoViewQueue.sessionChanged();
     }
 
@@ -81,7 +83,7 @@ final class ZeroChillSessionStore {
         String owner = subject(value);
         boolean accountChanged = !previousOwner.equals(owner);
         Snapshot saved = new Snapshot(++revision, value);
-        if (accountChanged) VIDEO_VIEW_EPOCH.incrementAndGet();
+        if (accountChanged) ACCOUNT_EPOCH.incrementAndGet();
         postPushEffects(context, "", accountChanged, saved);
         preferences(context).edit()
                 .putString(VALUE, Base64.encodeToString(encrypted, Base64.NO_WRAP))
@@ -182,7 +184,7 @@ final class ZeroChillSessionStore {
 
     private static Snapshot clearLocked(Context context, String value, SharedPreferences.Editor editor) {
         Snapshot cleared = new Snapshot(++revision, "");
-        VIDEO_VIEW_EPOCH.incrementAndGet();
+        ACCOUNT_EPOCH.incrementAndGet();
         postPushEffects(context, value, true, null);
         editor.apply();
         AccountProfileCache.clear(context);
@@ -196,7 +198,13 @@ final class ZeroChillSessionStore {
         new Handler(Looper.getMainLooper()).post(() -> {
             String owner = currentUserId(app);
             if (!exiting.isEmpty()) ZeroChillPushRegistration.onSessionClearing(app, exiting);
-            if (clearAlerts) ZeroChillPushNotificationPresenter.clearFollowAlerts(app, owner);
+            if (clearAlerts) {
+                LiveDock.clearMessage();
+                if (!ZeroChillNotificationPreferences.cachedForAccount(app, owner).appUpdates) {
+                    LiveDock.clearUpdate();
+                }
+                ZeroChillPushNotificationPresenter.clearFollowAlerts(app, owner);
+            }
             if (saved != null && isCurrent(saved)) ZeroChillPushRegistration.onSessionAvailable(app);
         });
     }

@@ -42,6 +42,7 @@ import java.util.regex.Pattern;
 /** One-to-one ZEROCHILL direct-message thread. */
 public final class ZeroChillMessageActivity extends Activity {
     static final String EXTRA_USER_ID = "zerochill_dm_user_id";
+    static final String EXTRA_EXPECTED_ACCOUNT = "zerochill_dm_expected_account";
     private static final long REFRESH_MS = 2500L;
     private static final Pattern MESSAGE_URL = Pattern.compile("(?i)https?://[^\\s<>\"']+");
 
@@ -116,6 +117,12 @@ public final class ZeroChillMessageActivity extends Activity {
         GalleryMediaTransition.configureSource(this);
         ZeroChillUi.applySystemBars(this);
         partnerId = clean(getIntent().getStringExtra(EXTRA_USER_ID));
+        String expectedAccount = clean(getIntent().getStringExtra(EXTRA_EXPECTED_ACCOUNT));
+        renderedUser = ZeroChillSessionStore.currentUserId(this);
+        if (!expectedAccount.isEmpty() && !expectedAccount.equals(renderedUser)) {
+            finish();
+            return;
+        }
         if (partnerId.isEmpty() || !ZeroChillAccountRepository.hasStoredSession(this)) {
             if (!ZeroChillAccountRepository.hasStoredSession(this)) {
                 startActivity(new Intent(this, ZeroChillAccountActivity.class));
@@ -123,7 +130,6 @@ public final class ZeroChillMessageActivity extends Activity {
             finish();
             return;
         }
-        renderedUser = ZeroChillSessionStore.currentUserId(this);
         buildUi();
         ResponsiveFitmentController.applySoon(this);
     }

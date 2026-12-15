@@ -11,6 +11,7 @@ import android.os.Build;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.Window;
 import android.widget.ProgressBar;
@@ -160,8 +161,57 @@ final class ZeroChillUi {
     static Drawable actionSurface(Context context, boolean primary) {
         Drawable fill = rounded(context, primary ? AppearanceTheme.accent(context) : AppearanceTheme.raised(context),
                 Color.TRANSPARENT, R.dimen.zc_radius_small);
-        Drawable mask = rounded(context, Color.WHITE, Color.TRANSPARENT, R.dimen.zc_radius_small);
+        return ripple(context, fill, R.dimen.zc_radius_small);
+    }
+
+    static Drawable ripple(Context context, Drawable fill, int radius) {
+        Drawable mask = rounded(context, Color.WHITE, Color.TRANSPARENT, radius);
         return new RippleDrawable(ColorStateList.valueOf(color(context, R.color.zc_ripple)), fill, mask);
+    }
+
+    static void styleQuietAction(TextView action) {
+        Context context = action.getContext();
+        ZeroChillTypography.apply(action, ZeroChillTypography.Role.BODY);
+        action.setTextColor(new ColorStateList(new int[][] {{-android.R.attr.state_enabled}, {}},
+                new int[] {AppearanceTheme.mutedText(context), AppearanceTheme.accent(context)}));
+        action.setGravity(android.view.Gravity.CENTER);
+        int padding = dimension(context, R.dimen.zc_space_sm);
+        action.setPadding(padding, padding, padding, padding);
+        styleIconTarget(action);
+    }
+
+    static void styleIconTarget(View view) {
+        Context context = view.getContext();
+        int target = dimension(context, R.dimen.zc_touch_target);
+        view.setMinimumWidth(target);
+        view.setMinimumHeight(target);
+        view.setBackground(ripple(context, null, R.dimen.zc_radius_small));
+        view.setFocusable(true);
+        ZeroChillMotion.installPressFeedback(view);
+    }
+
+    static void tap(View view) {
+        if (view != null && AppearanceComposeScreen.INSTANCE.hapticsEnabled(view.getContext())) {
+            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+        }
+    }
+
+    static void styleFilterChip(TextView chip, boolean selected) {
+        Context context = chip.getContext();
+        ZeroChillTypography.apply(chip, ZeroChillTypography.Role.SUPPORT);
+        chip.setTextColor(selected ? AppearanceTheme.onAccent(context) : AppearanceTheme.secondaryText(context));
+        int fill = selected ? AppearanceTheme.accent(context) : AppearanceTheme.surface(context);
+        chip.setBackground(ripple(context, rounded(context, fill, Color.TRANSPARENT, R.dimen.zc_radius_pill),
+                R.dimen.zc_radius_pill));
+        int padding = dimension(context, R.dimen.zc_space_md);
+        chip.setPadding(padding, 0, padding, 0);
+        chip.setGravity(android.view.Gravity.CENTER);
+        chip.setSingleLine(true);
+        chip.setMinHeight(dimension(context, R.dimen.zc_touch_target));
+        chip.setMinWidth(dimension(context, R.dimen.zc_touch_target));
+        chip.setSelected(selected);
+        chip.setFocusable(true);
+        ZeroChillMotion.installPressFeedback(chip);
     }
 
     static void styleAction(TextView action, boolean primary) {

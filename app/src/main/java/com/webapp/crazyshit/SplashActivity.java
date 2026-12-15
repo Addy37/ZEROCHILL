@@ -74,6 +74,7 @@ public final class SplashActivity extends Activity {
 
         animateSplash();
         handler.postDelayed(readinessRunnable, MIN_SPLASH_MS);
+        if (!startupWizard && !xmegaAccessRepair) EmbeddedBrowseArtwork.prewarm(this);
     }
 
     static boolean shouldPreload(boolean wizard, String action) {

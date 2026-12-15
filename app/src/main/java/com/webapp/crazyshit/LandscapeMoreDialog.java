@@ -67,6 +67,10 @@ final class LandscapeMoreDialog {
 
     static void show(NativeMainActivity activity, View anchor) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        View decor = activity.getWindow().getDecorView();
+        Object tag = decor.getTag(R.id.active_more_dialog);
+        Object open = tag instanceof java.lang.ref.WeakReference ? ((java.lang.ref.WeakReference<?>) tag).get() : null;
+        if (open instanceof Dialog && ((Dialog) open).isShowing()) return;
 
         Dialog dialog = new Dialog(activity);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -138,15 +142,13 @@ final class LandscapeMoreDialog {
 
         dialog.setContentView(panel);
         dialog.setCanceledOnTouchOutside(true);
-        dialog.show();
-
         Window window = dialog.getWindow();
         if (window == null) return;
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
 
         Rect visible = new Rect();
-        activity.getWindow().getDecorView().getWindowVisibleDisplayFrame(visible);
+        decor.getWindowVisibleDisplayFrame(visible);
         int screenWidth = activity.getResources().getDisplayMetrics().widthPixels;
         int screenHeight = activity.getResources().getDisplayMetrics().heightPixels;
         int visibleWidth = visible.width() > 0 ? visible.width() : screenWidth;
@@ -187,6 +189,8 @@ final class LandscapeMoreDialog {
                     Math.round(8 * AppearanceTheme.glassBlur(activity)))));
         }
         window.setAttributes(attrs);
+        dialog.show();
+        decor.setTag(R.id.active_more_dialog, new java.lang.ref.WeakReference<>(dialog));
 
         if (ZeroChillMotion.animationsEnabled(activity)) {
             panel.setAlpha(0f);

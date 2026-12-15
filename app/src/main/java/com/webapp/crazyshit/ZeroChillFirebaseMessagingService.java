@@ -33,6 +33,7 @@ public final class ZeroChillFirebaseMessagingService extends FirebaseMessagingSe
         if ("direct_message".equals(type)) {
             ZeroChillPushNotificationPresenter.showDirectMessage(
                     this,
+                    currentUserId,
                     clean(data.get("message_id")),
                     clean(data.get("sender_id")),
                     clean(data.get("sender_name"))

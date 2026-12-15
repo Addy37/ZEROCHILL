@@ -1358,6 +1358,7 @@ public final class BunkrGalleryActivity extends Activity {
 
             @Override
             public void onPlayerError(PlaybackException error) {
+                ZeroChillDiagnostics.playback(error);
                 if (player != startedPlayer || !recoveryResumed || returningToGallery
                         || !canApplyMediaResult(generation)) return;
                 PlaybackFailureHistory.record(PlaybackFailureHistory.Event.GALLERY_PLAYER_ERROR, item.url, mediaUrl, startedPlayer, error);
@@ -1640,14 +1641,11 @@ public final class BunkrGalleryActivity extends Activity {
         if (current == null) return;
         mediaIo.execute(() -> {
             synchronized (favoriteWriteLock) {
-                boolean saved = false;
-                for (FavoriteStore.Item item : FavoriteStore.mediaFavorites(this))
-                    if (current.url.equals(item.url)) { saved = true; break; }
                 BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.snapshot(sessionId);
-                FavoriteStore.setMediaFavorite(this, current, !saved,
-                        snapshot == null ? value(creatorQuery) : snapshot.creatorQuery);
+                LibrarySaveActions.changeMediaFavorite(this, current, null,
+                        snapshot == null ? value(creatorQuery) : snapshot.creatorQuery,
+                        () -> { if (!isFinishing() && !isDestroyed()) refreshCurrentFavorite(); });
             }
-            runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) refreshCurrentFavorite(); });
         });
     }
 
@@ -1721,8 +1719,7 @@ public final class BunkrGalleryActivity extends Activity {
                 actions.add(VideoActionSheet.action(android.R.drawable.ic_menu_gallery, "Open gallery", "",
                         this::openSavedCreatorGallery));
             actions.add(VideoActionSheet.action(android.R.drawable.ic_menu_delete, "Remove from favorites", "", () -> {
-                FavoriteStore.setMediaFavorite(this, current, false);
-                ZeroChillToast.makeText(this, "Removed from favorites.", ZeroChillToast.LENGTH_SHORT).show();
+                LibrarySaveActions.changeMediaFavorite(this, current, false, "", null);
                 finish();
             }));
         } else {
@@ -1840,9 +1837,9 @@ public final class BunkrGalleryActivity extends Activity {
                         VideoActionSheet.action(selected ? R.drawable.ic_action_heart_filled : R.drawable.ic_action_heart_outline,
                                 selected ? "Unfavorite" : "Favorite", "", () -> mediaIo.execute(() -> {
                                     BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.snapshot(sessionId);
-                                    FavoriteStore.setMediaFavorite(this, item, !selected,
-                                            snapshot == null ? value(creatorQuery) : snapshot.creatorQuery);
-                                    runOnUiThread(this::refreshCurrentFavorite);
+                                    LibrarySaveActions.changeMediaFavorite(this, item, !selected,
+                                            snapshot == null ? value(creatorQuery) : snapshot.creatorQuery,
+                                            this::refreshCurrentFavorite);
                                 })),
                         VideoActionSheet.action(R.drawable.ic_action_download, "Download", "",
                                 () -> downloadGalleryItem(position, item)),

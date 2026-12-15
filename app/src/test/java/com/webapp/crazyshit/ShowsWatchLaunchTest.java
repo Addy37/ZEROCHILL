@@ -23,6 +23,21 @@ import org.robolectric.annotation.Config;
 @RunWith(RobolectricTestRunner.class)
 @Config(application = Application.class, sdk = 35)
 public class ShowsWatchLaunchTest {
+    @Test public void repeatedTapsKeepTheFirstWatchLaunchUntilSourceResumes() {
+        Activity source = Robolectric.buildActivity(Activity.class).setup().get();
+        Intent first = new Intent(source, VideoDetailActivity.class).putExtra(PlayerActivity.EXTRA_PAGE_URL, "first");
+        Intent second = new Intent(source, VideoDetailActivity.class).putExtra(PlayerActivity.EXTRA_PAGE_URL, "second");
+        ShowsWatchLaunch.start(source, first, null);
+        ShowsWatchLaunch.start(source, second, null);
+        assertEquals("first", org.robolectric.Shadows.shadowOf(source)
+                .getNextStartedActivity().getStringExtra(PlayerActivity.EXTRA_PAGE_URL));
+        assertNull(org.robolectric.Shadows.shadowOf(source).getNextStartedActivity());
+        ShowsWatchLaunch.sourceResumed(source);
+        ShowsWatchLaunch.start(source, second, null);
+        assertEquals("second", org.robolectric.Shadows.shadowOf(source)
+                .getNextStartedActivity().getStringExtra(PlayerActivity.EXTRA_PAGE_URL));
+    }
+
     @Test
     public void transformMapsTappedArtworkIntoPlayerBounds() {
         ShowsWatchLaunch.Transform transform = ShowsWatchLaunch.initialTransform(

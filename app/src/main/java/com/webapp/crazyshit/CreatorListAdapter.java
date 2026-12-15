@@ -158,8 +158,7 @@ final class CreatorListAdapter extends RecyclerView.Adapter<CreatorListAdapter.H
                         : CreatorGalleryPreloader.PRIORITY_NORMAL
         );
         android.view.View.OnClickListener toggle = v -> {
-            CreatorFavoriteStore.toggle(context, item);
-            favoriteChanged.run();
+            LibrarySaveActions.toggleCreator(v.getContext(), item, favoriteChanged);
         };
         holder.star.setOnClickListener(toggle);
         holder.itemView.setOnLongClickListener(v -> { toggle.onClick(v); return true; });

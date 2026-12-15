@@ -38,6 +38,7 @@ final class VideoDownloadStore {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Set<Long> RESTARTING = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static final AtomicInteger CUSTOM_ID_SEQUENCE = new AtomicInteger();
+    private static final Set<Long> REMOVING = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private VideoDownloadStore() {
     }
@@ -55,7 +56,7 @@ final class VideoDownloadStore {
                                      NativeContentItem content) {
         if (context == null || pageUrl == null || pageUrl.trim().isEmpty()) return;
         Context app = context.getApplicationContext();
-        toast(app, "Preparing download…");
+        ZeroChillToast.downloadPreparing(app, "Preparing download…");
         RESOLVER.execute(() -> {
             CrazyShitRepository.StreamInfo stream = null;
             try {
@@ -68,6 +69,7 @@ final class VideoDownloadStore {
                     content == null ? OnlyFapVideoMetadata.basic(title, pageUrl, imageUrl) : content);
             MAIN.post(() -> {
                 if (resolved == null || resolved.mediaUrl == null || resolved.mediaUrl.isEmpty()) {
+                    ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.DOWNLOAD, ZeroChillDiagnostics.Event.RESOLVE_FAILED);
                     toast(app, "Couldn't find a downloadable video file.");
                     return;
                 }
@@ -164,6 +166,19 @@ final class VideoDownloadStore {
             String cookies,
             String requestReferer, NativeContentItem content
     ) {
+        enqueue(context, title, pageUrl, imageUrl, mediaUrl, userAgent, cookies, requestReferer,
+                content, DownloadDestination.selected(context));
+    }
+
+    private static synchronized void enqueue(
+            Context context, String title, String pageUrl, String imageUrl, String mediaUrl,
+            String userAgent, String cookies, String requestReferer, NativeContentItem content,
+            String destinationTree
+    ) {
+        if (!DownloadDestination.hasGrant(context, destinationTree)) {
+            toast(context, "Download folder access is unavailable. Select the folder again in Settings.");
+            return;
+        }
         String lower = mediaUrl.toLowerCase(Locale.US);
         if (!lower.startsWith("https://") && !lower.startsWith("http://")) {
             toast(context, "This video source can't be downloaded.");
@@ -182,6 +197,10 @@ final class VideoDownloadStore {
                         : "This video is already downloading.");
                 return;
             }
+            if (!existing.destinationTree.isEmpty()) {
+                toast(context, "Resume or remove the existing download in Library.");
+                return;
+            }
             remove(context, existing);
         }
 
@@ -192,8 +211,9 @@ final class VideoDownloadStore {
                 mediaUrl, requestReferer, pawchive ? PawchiveMediaRequests.USER_AGENT : userAgent, cookies
         );
 
-        // Pawchive's CDN disallows the concurrent requests of segmented downloads.
-        if (!pawchive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        // Default routes stay unchanged. SAF folders require the app's own writer.
+        // Pawchive must remain single-stream even when using that writer.
+        if (DownloadDestination.usesService(Build.VERSION.SDK_INT, pawchive, destinationTree)) {
             long id = nextCustomId();
             try {
                 saveMetadata(context, new Entry(
@@ -208,7 +228,7 @@ final class VideoDownloadStore {
                         0L,
                         -1L,
                         "",
-                        0, OnlyFapVideoMetadata.applies(content) ? content : null
+                        0, OnlyFapVideoMetadata.applies(content) ? content : null, destinationTree
                 ));
                 AcceleratedDownloadService.start(
                         context,
@@ -219,7 +239,9 @@ final class VideoDownloadStore {
                         mime,
                         requestHeaders
                 );
-                toast(context, "Fast download started in Downloads.");
+                DownloadIndicatorState.accepted(id);
+                ZeroChillToast.downloadAccepted(context, destinationTree.isEmpty() ? "Fast download started in Downloads."
+                        : "Download started in your selected folder.");
             } catch (Exception ignored) {
                 removeMetadata(context, id);
                 toast(context, "Couldn't start the download.");
@@ -266,9 +288,78 @@ final class VideoDownloadStore {
                     "",
                     0, OnlyFapVideoMetadata.applies(content) ? content : null
             ));
-            toast(context, "Download started in Downloads.");
+            DownloadIndicatorState.accepted(id);
+            ZeroChillToast.downloadAccepted(context, "Download started in Downloads.");
         } catch (Exception ignored) {
             toast(context, "Couldn't start the download.");
+        }
+    }
+
+    /** Read exactly one transfer for the foreground progress strip; never delete saved metadata. */
+    static synchronized Entry indicatorEntry(Context context, long id) {
+        Entry base = entry(context, id);
+        if (base == null || id < 0L) return base;
+        DownloadManager manager = (DownloadManager) context.getSystemService(Context.DOWNLOAD_SERVICE);
+        if (manager == null) throw new IllegalStateException("Download service unavailable");
+        try (Cursor cursor = manager.query(new DownloadManager.Query().setFilterById(id))) {
+            if (cursor == null) throw new IllegalStateException("Download query unavailable");
+            if (!cursor.moveToFirst()) return null;
+            return base.withState(
+                    value(cursor, cursor.getColumnIndex(DownloadManager.COLUMN_STATUS), base.status),
+                    longValue(cursor, cursor.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR), 0L),
+                    longValue(cursor, cursor.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES), -1L),
+                    stringValue(cursor, cursor.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI)),
+                    value(cursor, cursor.getColumnIndex(DownloadManager.COLUMN_REASON), 0));
+        }
+    }
+
+    /** Keep an explicit cancellation alive if its Activity pauses or is recreated. */
+    static void cancelFromIndicatorAsync(Context context, long id, long token, Runnable complete) {
+        Context app = context.getApplicationContext();
+        RESOLVER.execute(() -> {
+            try {
+                cancelFromIndicator(app, id, token);
+            } finally {
+                complete.run();
+            }
+        });
+    }
+
+    /** Recheck the displayed transfer immediately before cancellation. */
+    private static void cancelFromIndicator(Context context, long id, long token) {
+        try {
+            synchronized (VideoDownloadStore.class) {
+                if (!DownloadIndicatorState.current(id, token)) return;
+                Entry current = indicatorEntry(context, id);
+                if (current == null || !DownloadIndicatorState.active(id, current.status)
+                        || RESTARTING.contains(id) || REMOVING.contains(id)) return;
+                if (id >= 0L) {
+                    DownloadManager manager = (DownloadManager) context.getSystemService(Context.DOWNLOAD_SERVICE);
+                    if (manager != null && manager.remove(id) > 0) removeMetadata(context, id);
+                    else toast(context, "Couldn't cancel this download.");
+                    return;
+                }
+                AcceleratedDownloadService.cancel(context, id);
+            }
+            // The service owns its partial output until its worker has stopped. Do not
+            // delete a completed file if publication won the race with cancellation.
+            long until = android.os.SystemClock.elapsedRealtime() + 4000L;
+            while (AcceleratedDownloadService.isActive(id)
+                    && android.os.SystemClock.elapsedRealtime() < until) {
+                Thread.sleep(100L);
+            }
+            synchronized (VideoDownloadStore.class) {
+                if (AcceleratedDownloadService.isActive(id)) {
+                    toast(context, "Finishing cancellation. Check Downloads in Library.");
+                    return;
+                }
+                if (!DownloadIndicatorState.current(id, token) || RESTARTING.contains(id)) return;
+                Entry current = entry(context, id);
+                if (current != null && current.status != DownloadManager.STATUS_SUCCESSFUL)
+                    remove(context, current);
+            }
+        } catch (Exception unavailable) {
+            toast(context, "Couldn't cancel this download. Check Downloads in Library.");
         }
     }
 
@@ -349,6 +440,10 @@ final class VideoDownloadStore {
             toast(activity, statusText(entry));
             return;
         }
+        if (!DownloadDestination.hasGrant(activity, entry.destinationTree)) {
+            toast(activity, "Download folder access is unavailable. Select the original folder again in Settings.");
+            return;
+        }
         DownloadManager manager = (DownloadManager) activity.getSystemService(Context.DOWNLOAD_SERVICE);
         Uri uri = entry.id < 0L || manager == null ? null : manager.getUriForDownloadedFile(entry.id);
         if (uri == null && !entry.localUri.isEmpty()) uri = Uri.parse(entry.localUri);
@@ -375,6 +470,10 @@ final class VideoDownloadStore {
 
     static synchronized void remove(Context context, Entry entry) {
         if (context == null || entry == null) return;
+        if (!entry.destinationTree.isEmpty()) {
+            removeSelectedDestination(context.getApplicationContext(), entry.id);
+            return;
+        }
         if (entry.id < 0L) {
             if (Build.VERSION.SDK_INT >= 29) AcceleratedDownloadService.cancel(context, entry.id);
             if (!entry.localUri.isEmpty()) {
@@ -393,8 +492,39 @@ final class VideoDownloadStore {
         removeMetadata(context, entry.id);
     }
 
+    private static void removeSelectedDestination(Context context, long id) {
+        if (!REMOVING.add(id)) return;
+        RESOLVER.execute(() -> {
+            try {
+                AcceleratedDownloadService.cancel(context, id);
+                // Let the active writer stop before deleting its document.
+                long until = android.os.SystemClock.elapsedRealtime() + 5000L;
+                while (AcceleratedDownloadService.isActive(id)
+                        && android.os.SystemClock.elapsedRealtime() < until) {
+                    Thread.sleep(100L);
+                }
+                if (AcceleratedDownloadService.isActive(id)) {
+                    toast(context, "Finishing download cancellation. Try Remove again.");
+                    return;
+                }
+                Entry current = entry(context, id);
+                if (current == null) return;
+                if (!current.localUri.isEmpty()
+                        && !DownloadDestination.deleteIfPresent(context, current.destinationTree, Uri.parse(current.localUri))) {
+                    toast(context, "Couldn't delete the file. Check access to its original download folder.");
+                    return;
+                }
+                synchronized (VideoDownloadStore.class) { removeMetadata(context, id); }
+            } catch (Exception unavailable) {
+                toast(context, "Couldn't remove this download. Try again.");
+            } finally {
+                REMOVING.remove(id);
+            }
+        });
+    }
+
     static synchronized void pause(Context context, Entry entry) {
-        if (entry == null || entry.id >= 0L || Build.VERSION.SDK_INT < 29) return;
+        if (entry == null || entry.id >= 0L || REMOVING.contains(entry.id)) return;
         entry = entry(context, entry.id);
         if (entry == null || (entry.status != DownloadManager.STATUS_RUNNING
                 && entry.status != DownloadManager.STATUS_PENDING)) return;
@@ -404,7 +534,6 @@ final class VideoDownloadStore {
     }
 
     static void recoverInterrupted(Context context) {
-        if (Build.VERSION.SDK_INT < 29) return;
         for (Entry entry : entries(context)) {
             if (entry.id < 0 && (entry.status == DownloadManager.STATUS_RUNNING || entry.status == DownloadManager.STATUS_PENDING)
                     && !AcceleratedDownloadService.isActive(entry.id) && !RESTARTING.contains(entry.id)) {
@@ -431,14 +560,19 @@ final class VideoDownloadStore {
     static void retry(Context context, Entry entry) {
         if (entry == null) return;
         Context app = context.getApplicationContext();
-        if (entry.id < 0 && Build.VERSION.SDK_INT >= 29 && AcceleratedDownloadService.isActive(entry.id)) {
+        if (REMOVING.contains(entry.id)) return;
+        if (!DownloadDestination.hasGrant(app, entry.destinationTree)) {
+            toast(app, "Download folder access is unavailable. Select the original folder again in Settings.");
+            return;
+        }
+        if (entry.id < 0 && AcceleratedDownloadService.isActive(entry.id)) {
             toast(app, "Finishing the pause. Try Resume in a moment."); return;
         }
         if (!RESTARTING.add(entry.id)) return;
-        toast(app, "Refreshing download link…");
+        ZeroChillToast.downloadPreparing(app, "Refreshing download link…");
         RESOLVER.execute(() -> {
             boolean pawchive = PawchiveRepository.isDirectMedia(entry.pageUrl);
-            boolean legacyParts = pawchive && entry.id < 0L
+            boolean legacyParts = pawchive && entry.id < 0L && entry.destinationTree.isEmpty()
                     && (entry.downloadedBytes > 0L || !entry.localUri.isEmpty()
                     || AcceleratedDownloadService.hasPartialDownload(app, entry.id));
             CrazyShitRepository.StreamInfo resolved = null;
@@ -448,8 +582,9 @@ final class VideoDownloadStore {
             MAIN.post(() -> {
                 try {
                     Entry current = entry(app, entry.id);
-                    if (current == null || current.status == DownloadManager.STATUS_SUCCESSFUL) return;
-                    if (pawchive && current.id < 0L
+                    if (current == null || current.status == DownloadManager.STATUS_SUCCESSFUL
+                            || REMOVING.contains(entry.id)) return;
+                    if (pawchive && current.id < 0L && current.destinationTree.isEmpty()
                             && (legacyParts || current.downloadedBytes > 0L || !current.localUri.isEmpty())) {
                         toast(app, "This older download cannot be resumed. Your saved progress is still available.");
                         return;
@@ -463,18 +598,22 @@ final class VideoDownloadStore {
                             || lower.contains(".m3u8") || lower.contains(".mpd")) {
                         toast(app, "This source doesn't provide a downloadable video file."); return;
                     }
-                    if (pawchive || entry.id >= 0L || Build.VERSION.SDK_INT < 29) {
+                    if (current.destinationTree.isEmpty() && (pawchive || entry.id >= 0L || Build.VERSION.SDK_INT < 29)) {
                         remove(app, current);
                         enqueue(app, entry.title, entry.pageUrl, entry.imageUrl, media,
                                 defaultUserAgent(app), pawchive ? "" : cookiesFor(media, entry.pageUrl),
-                                stream.requestReferer, entry.content);
+                                stream.requestReferer, entry.content, current.destinationTree);
                     } else {
                         saveMetadata(app, new Entry(entry.id, entry.title, entry.pageUrl, entry.imageUrl, media,
                                 mimeType(media), entry.createdAt, DownloadManager.STATUS_PENDING,
-                                current.downloadedBytes, current.totalBytes, current.localUri, 0, entry.content));
+                                current.downloadedBytes, current.totalBytes, current.localUri, 0, entry.content, current.destinationTree));
                         AcceleratedDownloadService.start(app, entry.id, entry.title,
                                 fileName(entry.title, entry.pageUrl, mimeType(media)), media, mimeType(media),
-                                requestHeaders(media, stream.requestReferer, defaultUserAgent(app), cookiesFor(media, entry.pageUrl)));
+                                requestHeaders(media, stream.requestReferer,
+                                         pawchive ? PawchiveMediaRequests.USER_AGENT : defaultUserAgent(app),
+                                         pawchive ? "" : cookiesFor(media, entry.pageUrl)));
+                        DownloadIndicatorState.accepted(entry.id);
+                        ZeroChillToast.downloadAccepted(app, "Download resumed.");
                     }
                 } catch (Exception error) {
                     updateCustom(app, entry.id, DownloadManager.STATUS_PAUSED,
@@ -494,12 +633,14 @@ final class VideoDownloadStore {
                 }
                 return "Downloading";
             case DownloadManager.STATUS_PAUSED:
-                return entry.id < 0L ? (Build.VERSION.SDK_INT >= 29 && AcceleratedDownloadService.isActive(entry.id) ? "Pausing…"
+                return entry.id < 0L ? (AcceleratedDownloadService.isActive(entry.id) ? "Pausing…"
                         : entry.reason == 3 ? "Interrupted · Tap Resume" : "Paused · Tap Resume") : "Paused by Android";
             case DownloadManager.STATUS_SUCCESSFUL:
                 return "Ready offline";
             case DownloadManager.STATUS_FAILED:
-                return "Download failed · Progress kept for retry";
+                return !entry.destinationTree.isEmpty() && entry.reason == DownloadDestination.FOLDER_UNAVAILABLE
+                        ? "Download folder unavailable · Check Settings"
+                        : "Download failed · Progress kept for retry";
             case DownloadManager.STATUS_PENDING:
             default:
                 return "Waiting to download";
@@ -534,6 +675,7 @@ final class VideoDownloadStore {
         json.put("total", entry.totalBytes);
         json.put("local", entry.localUri);
         json.put("reason", entry.reason);
+        json.put("destinationTree", entry.destinationTree);
         if (entry.content != null) json.put("content", ContentItemCodec.encode(entry.content));
         prefs.edit()
                 .putStringSet(KEY_IDS, ids)
@@ -558,7 +700,8 @@ final class VideoDownloadStore {
                     json.optLong("total", -1L),
                     json.optString("local", ""),
                     json.optInt("reason", 0),
-                    OnlyFapVideoMetadata.decode(json.optJSONObject("content"), json.optString("page", ""))
+                    OnlyFapVideoMetadata.decode(json.optJSONObject("content"), json.optString("page", "")),
+                     json.optString("destinationTree", "")
             );
         } catch (Exception ignored) {
             return null;
@@ -584,7 +727,7 @@ final class VideoDownloadStore {
                 saveMetadata(context, new Entry(entry.id, entry.title, entry.pageUrl, entry.imageUrl,
                         entry.mediaUrl, entry.mimeType, entry.createdAt, entry.status,
                         entry.downloadedBytes, entry.totalBytes, entry.localUri, entry.reason,
-                        OnlyFapVideoMetadata.merge(content, entry.content)));
+                        OnlyFapVideoMetadata.merge(content, entry.content), entry.destinationTree));
             } catch (Exception ignored) { }
         }
     }
@@ -745,6 +888,7 @@ final class VideoDownloadStore {
         final String localUri;
         final int reason;
         final NativeContentItem content;
+        final String destinationTree;
 
         Entry(
                 long id,
@@ -767,7 +911,15 @@ final class VideoDownloadStore {
         Entry(long id, String title, String pageUrl, String imageUrl, String mediaUrl, String mimeType,
               long createdAt, int status, long downloadedBytes, long totalBytes, String localUri,
               int reason, NativeContentItem content) {
+            this(id, title, pageUrl, imageUrl, mediaUrl, mimeType, createdAt, status, downloadedBytes,
+                    totalBytes, localUri, reason, content, "");
+        }
+
+        Entry(long id, String title, String pageUrl, String imageUrl, String mediaUrl, String mimeType,
+              long createdAt, int status, long downloadedBytes, long totalBytes, String localUri,
+              int reason, NativeContentItem content, String destinationTree) {
             this.content = content;
+            this.destinationTree = safe(destinationTree);
             this.id = id;
             this.title = safe(title);
             this.pageUrl = safe(pageUrl);
@@ -785,7 +937,7 @@ final class VideoDownloadStore {
         Entry withState(int status, long downloaded, long total, String localUri, int reason) {
             return new Entry(
                     id, title, pageUrl, imageUrl, mediaUrl, mimeType, createdAt,
-                    status, downloaded, total, localUri, reason, content
+                    status, downloaded, total, localUri, reason, content, destinationTree
             );
         }
     }

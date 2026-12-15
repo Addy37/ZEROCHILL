@@ -203,6 +203,16 @@ final class MediaCollectionStore {
         return changed;
     }
 
+    static Set<String> restoreMemberships(Context context, android.content.SharedPreferences.Editor editor,
+            String url, Set<String> collectionIds) throws Exception {
+        List<Group> groups = load(context);
+        Set<String> changed = new HashSet<>();
+        for (Group group : groups)
+            if (collectionIds.contains(group.id) && group.urls.add(url)) changed.add(group.id);
+        if (!changed.isEmpty()) editor.putString(KEY, encode(groups).toString());
+        return changed;
+    }
+
     static JSONArray merge(JSONArray incoming, List<Group> local, Set<String> allowed) throws Exception {
         LinkedHashMap<String, Group> merged = new LinkedHashMap<>();
         if (incoming != null) {

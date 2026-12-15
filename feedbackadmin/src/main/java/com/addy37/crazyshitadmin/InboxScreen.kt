@@ -57,6 +57,11 @@ import androidx.compose.ui.unit.sp
 @Composable internal fun FeedbackRow(item: AdminRepository.Item, modifier: Modifier = Modifier, click: () -> Unit) {
     val color = when(item.type) {"bug_report" -> Danger; "feature_request" -> Cyan; else -> Good}
     val icon = when(item.type) {"bug_report" -> Icons.Outlined.BugReport; "feature_request" -> Icons.Outlined.AutoAwesome; else -> Icons.Outlined.ChatBubbleOutline}
+    val preview = when {
+        item.section == "Crash" -> item.message
+        item.lastSender == "developer" -> "You: ${item.lastMessage}"
+        else -> FeedbackDiagnostics.parseOriginal(item.type, item.section, item.message, item.lastMessage).report
+    }
     Column(modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel).clickable(onClick=click).padding(17.dp),
         verticalArrangement=Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)) {
@@ -64,7 +69,7 @@ import androidx.compose.ui.unit.sp
             Text(typeLabel(item.type)+(if(item.section=="Crash") " · Crash" else ""),Modifier.weight(1f),fontWeight=FontWeight.SemiBold,fontSize=13.sp)
             if(item.unreadCount>0) StatusTag("${item.unreadCount} unread")
         }
-        Text(if(item.section=="Crash") item.message else (if(item.lastSender=="developer") "You: " else "")+item.lastMessage, maxLines=2,overflow=TextOverflow.Ellipsis,
+        Text(preview, maxLines=2,overflow=TextOverflow.Ellipsis,
             style=MaterialTheme.typography.bodyLarge,fontWeight=if(item.unreadCount>0) FontWeight.SemiBold else FontWeight.Normal)
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
             Text(statusLabel(item.status),color=if(item.status=="submitted") Cyan else Muted,fontSize=12.sp)

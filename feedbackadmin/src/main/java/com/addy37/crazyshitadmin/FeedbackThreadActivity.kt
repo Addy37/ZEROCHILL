@@ -126,7 +126,9 @@ class FeedbackThreadActivity : ComponentActivity() {
                 else EmptyPanel("Conversation unavailable","Use Refresh to try again.")
             } else if(thread.messages.isEmpty()) EmptyPanel("No messages yet","The conversation will appear here.")
             else LazyColumn(Modifier.weight(1f).fillMaxWidth(),state=list,contentPadding=PaddingValues(horizontal=22.dp,vertical=16.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
-                items(thread.messages,key={it.id}) { message -> MessageBubble(message) }
+                items(thread.messages,key={it.id}) { message ->
+                    MessageBubble(message, thread.item, message === thread.messages.first())
+                }
             }
         }
     }
@@ -135,16 +137,45 @@ class FeedbackThreadActivity : ComponentActivity() {
         confirmButton={TextButton(enabled=!actionBusy,onClick={state.deleteThread {delete=false;onBack()}}){Text(if(actionBusy) "Deleting…" else "Delete permanently",color=Danger)}},
         dismissButton={TextButton(enabled=!actionBusy,onClick={delete=false}){Text("Cancel")}})
 }
-@Composable private fun MessageBubble(message: AdminRepository.FeedbackMessage) {
+@Composable private fun MessageBubble(
+    message: AdminRepository.FeedbackMessage,
+    item: AdminRepository.Item,
+    original: Boolean,
+) {
     val admin = message.fromDeveloper()
+    val attachments = remember(message, item, original) {
+        if (original && !admin) FeedbackDiagnostics.parseOriginal(item.type, item.section, item.message, message.message)
+        else null
+    }
     Row(Modifier.fillMaxWidth(),horizontalArrangement=if(admin) Arrangement.End else Arrangement.Start) {
         Column(Modifier.widthIn(max=420.dp).fillMaxWidth(.91f).clip(RoundedCornerShape(topStart=20.dp,topEnd=20.dp,
             bottomStart=if(admin) 20.dp else 4.dp,bottomEnd=if(admin) 4.dp else 20.dp)).background(if(admin) androidx.compose.ui.graphics.Color(0xFF0B2932) else Panel)
             .padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Eyebrow(if(admin) "ZEROCHILL / ADMIN" else "USER",color=if(admin) Cyan else Muted)
-            SelectionContainer {Text(message.message,style=MaterialTheme.typography.bodyLarge)}
+            SelectionContainer {Text(attachments?.report ?: message.message,style=MaterialTheme.typography.bodyLarge)}
+            attachments?.sections?.takeIf { it.isNotEmpty() }?.let { DiagnosticsSections(it) }
             Text(dateLabel(message.createdAt),color=Muted,fontSize=12.sp)
             if(admin) Text(if(message.isRead()) "Seen by user · ${dateLabel(message.readAt)}" else "Sent · not read yet",color=if(message.isRead()) Cyan else Muted,fontSize=12.sp)
+        }
+    }
+}
+
+@Composable private fun DiagnosticsSections(sections: List<FeedbackDiagnostics.Section>) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    TextButton(onClick = { expanded = !expanded }) {
+        Text(if (expanded) "Hide diagnostics" else "View diagnostics")
+        Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
+    }
+    if (expanded) {
+        SelectionContainer {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                sections.forEach { section ->
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(section.title, color = Cyan, style = MaterialTheme.typography.titleSmall)
+                        Text(section.details, color = Muted, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
         }
     }
 }

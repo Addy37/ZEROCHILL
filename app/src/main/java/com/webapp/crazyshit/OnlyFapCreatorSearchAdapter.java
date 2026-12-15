@@ -50,6 +50,7 @@ final class OnlyFapCreatorSearchAdapter
         notifyDataSetChanged();
     }
     private List<NativeContentItem> items = new ArrayList<>();
+    private java.util.Map<String, String> availabilityLabels = java.util.Collections.emptyMap();
 
     OnlyFapCreatorSearchAdapter(Consumer<NativeContentItem> open) {
         this.open = open;
@@ -57,6 +58,12 @@ final class OnlyFapCreatorSearchAdapter
     }
 
     void replace(List<NativeContentItem> next) {
+        replace(next, java.util.Collections.emptyMap());
+    }
+
+    void replace(List<NativeContentItem> next, java.util.Map<String, String> labels) {
+        java.util.Map<String, String> previousLabels = availabilityLabels;
+        availabilityLabels = labels;
         List<NativeContentItem> replacement =
                 next == null ? new ArrayList<>() : new ArrayList<>(next);
         List<NativeContentItem> old = items;
@@ -87,7 +94,8 @@ final class OnlyFapCreatorSearchAdapter
                         a.description.equals(b.description) &&
                         a.views.equals(b.views) && a.searchQuery.equals(b.searchQuery)
                         && a.creatorAliases.equals(b.creatorAliases)
-                        && a.creatorProfileUrls.equals(b.creatorProfileUrls);
+                        && a.creatorProfileUrls.equals(b.creatorProfileUrls)
+                        && java.util.Objects.equals(previousLabels.get(creatorKey(a)), labels.get(creatorKey(b)));
             }
         });
         items = replacement;
@@ -299,7 +307,10 @@ final class OnlyFapCreatorSearchAdapter
         fades.bind(holder.card, creatorKey(item));
         holder.name.setText(item.title);
         holder.handle.setText(creatorHandle(item));
-        holder.meta.setText(metaText(item));
+        String status = availabilityLabels.get(creatorKey(item));
+        String metadata = metaText(item);
+        holder.meta.setText(status == null || status.equals(metadata) ? metadata
+                : status + " · " + metadata);
         holder.card.setContentDescription(item.title + ", OnlyFap creator");
         holder.card.setOnClickListener(v -> open.accept(item));
         SearchResultFavorites.bind(holder.favorite, holder.card, item);

@@ -541,6 +541,8 @@ public class NativeFeedBrowserActivity extends Activity {
                         if (isMatchingCreatorSession(restored) && !restored.items.isEmpty()) {
                             showHotCreatorSnapshot(restored);
                         } else if (isMatchingCreatorSession(restored)) {
+                            currentPage = restored.currentPage;
+                            endReached = restored.endReached;
                             load(false);
                         } else {
                             reload();
@@ -1016,7 +1018,9 @@ public class NativeFeedBrowserActivity extends Activity {
                 return;
             }
             if (isCreatorGallery()) {
-                if (!endReached && currentPage > 0) load(true);
+                if (loading || restoringBrowser) return;
+                if (shouldRestartEmptyCreator()) reload();
+                else if (!endReached && currentPage > 0) load(true);
                 else if (itemCount() == 0) reload();
             }
             else if (showDetailsMode) reload();
@@ -1495,6 +1499,8 @@ public class NativeFeedBrowserActivity extends Activity {
         galleryAdapter.setPawchiveVideoPreviews(isCreatorGallery() && !creatorAvatarPickerMode
                 && PawchiveRepository.isProfile(fapelloProfileUrl));
         galleryAdapter.setBatchEnabled(isCreatorGallery() && !creatorAvatarPickerMode);
+        galleryAdapter.setViewportAcceleration(isCreatorGallery() && !creatorAvatarPickerMode
+                && !getIntent().hasExtra(EXTRA_SHITTOK_RETURN_TRANSITION));
         galleryAdapter.setBatchActive(!isCreatorGallery());
         if (isCreatorGallery()) galleryAdapter.setFavoriteUrls(mediaFavoriteUrls);
         if (isCreatorGallery() && !notificationFreshUrls.isEmpty()) {
@@ -1590,8 +1596,24 @@ public class NativeFeedBrowserActivity extends Activity {
             BunkrGalleryAdapter galleryAdapter
     ) {
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            private boolean viewportPosted;
+            private boolean movingForward;
             @Override
             public void onScrolled(@NonNull RecyclerView view, int dx, int dy) {
+                if (galleryAdapter.usesViewportAcceleration()) {
+                    if (dy != 0) movingForward = dy > 0;
+                    if (!viewportPosted) {
+                        viewportPosted = true;
+                        view.postOnAnimation(() -> {
+                            viewportPosted = false;
+                            if (galleryAdapter != activeCreatorAdapter()) return;
+                            int[] range = visibleRange(view.getLayoutManager());
+                            galleryAdapter.preloadVisible(range[0], range[1]);
+                            if (movingForward) maybePrefetchCreatorGalleryPage();
+                        });
+                    }
+                    return;
+                }
                 int[] range = visibleRange(view.getLayoutManager());
                 galleryAdapter.preloadVisible(range[0], range[1]);
                 if (dy > 0 && !loading && !endReached && !galleryAdapter.hasPendingThumbnails()
@@ -1646,13 +1668,36 @@ public class NativeFeedBrowserActivity extends Activity {
         return caps == null || !caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
     }
 
+    private boolean confirmedMissingCreator() {
+        return isCreatorGallery() && itemCount() == 0
+                && CreatorProfileAvailability.confirmedMissing(this, fapelloProfileUrl);
+    }
+
+    private boolean shouldRestartEmptyCreator() {
+        if (!isCreatorGallery() || itemCount() != 0 || !FapelloRepository.isModelUrl(fapelloProfileUrl))
+            return false;
+        BunkrGallerySessionStore.Snapshot saved =
+                BunkrGallerySessionStore.committedSnapshot(bunkrGallerySessionId);
+        // Never detach an inventory containing media just because the UI has not rendered it.
+        return saved != null && isMatchingCreatorSession(saved) && saved.items.isEmpty()
+                && (endReached || saved.endReached || confirmedMissingCreator());
+    }
+
+    private boolean renderConfirmedMissingCreator() {
+        if (!confirmedMissingCreator()) return false;
+        empty.setText("Fapello profile returned HTTP 404.\nTap to try again.");
+        empty.setVisibility(View.VISIBLE);
+        return true;
+    }
+
     private void reload() {
         if (preparedOffline() && itemCount() > 0) {
             refresh.setRefreshing(false);
             ZeroChillToast.makeText(this, "Offline: showing prepared gallery", ZeroChillToast.LENGTH_SHORT).show();
             return;
         }
-        if (isCreatorGallery() && GalleryIndexWorker.owns(this, creatorGallerySessionKey, bunkrGallerySessionId)
+        boolean restartEmpty = shouldRestartEmptyCreator();
+        if (!restartEmpty && isCreatorGallery() && GalleryIndexWorker.owns(this, creatorGallerySessionKey, bunkrGallerySessionId)
                 && BunkrGallerySessionStore.snapshot(bunkrGallerySessionId) != null) {
             refresh.setRefreshing(false);
             lastAutomaticGalleryPage = -1;
@@ -1669,6 +1714,11 @@ public class NativeFeedBrowserActivity extends Activity {
         if (albumGridAdapter != null) albumGridAdapter.resetBlackImageOmissions();
         generation++;
         fapelloFailureShown = false;
+        if (restartEmpty) {
+            indexWasActive = false;
+            indexSeenPage = -1;
+            indexSeenCount = -1;
+        }
         currentPage = 0;
         lastAutomaticGalleryPage = -1;
         loading = false;
@@ -1851,7 +1901,15 @@ public class NativeFeedBrowserActivity extends Activity {
         if (preparedOffline() && itemCount() > 0) return;
         if (restoringBrowser || loading || isFinishing() || isDestroyed()) return;
         if (isCreatorGallery()) syncGalleryIndex();
-        if (endReached) return;
+        if (endReached) {
+            if (isCreatorGallery() && itemCount() == 0) {
+                progress.setVisibility(View.GONE);
+                if (gallerySkeleton != null) gallerySkeleton.setVisibility(View.GONE);
+                refresh.setRefreshing(false);
+                updateCreatorEmptyState();
+            }
+            return;
+        }
         loading = true;
         updateAlbumMore();
         updateEpisodeRangeUi();
@@ -2025,7 +2083,9 @@ public class NativeFeedBrowserActivity extends Activity {
                         FapelloSourceException failure = fapelloFailure(e);
                         if (itemCount() == 0) {
                             String message = "Couldn't load this creator gallery.";
-                            if (failure != null && FapelloSourceException.belongsToGallerySelection(
+                            if (confirmedMissingCreator()) message = "Fapello profile returned HTTP 404.";
+                            else if (failure != null && failure.reason != FapelloSourceException.Reason.NOT_FOUND
+                                    && FapelloSourceException.belongsToGallerySelection(
                                     fapelloProfileUrl, null, true)) message = failure.userMessage();
                             else if (PawchiveRepository.isProfile(fapelloProfileUrl))
                                 message = "Couldn't load this Pawchive gallery.";
@@ -2061,6 +2121,8 @@ public class NativeFeedBrowserActivity extends Activity {
     }
 
     private void showFapelloFailure(FapelloSourceException failure) {
+        if (renderConfirmedMissingCreator()) return;
+        if (failure != null && failure.reason == FapelloSourceException.Reason.NOT_FOUND) return;
         if (failure == null || fapelloFailureShown || !FapelloSourceException.belongsToGallerySelection(
                 fapelloProfileUrl, null, itemCount() == 0)) return;
         fapelloFailureShown = true;
@@ -2260,6 +2322,7 @@ public class NativeFeedBrowserActivity extends Activity {
             return;
         }
         if (itemCount() == 0) {
+            if (renderConfirmedMissingCreator()) return;
             empty.setText(endReached
                     ? "No matching pictures or videos were found.\nTap to try again."
                     : "No matching pictures or videos loaded.\nTap to load more.");
@@ -2290,6 +2353,7 @@ public class NativeFeedBrowserActivity extends Activity {
             long startPosition,
             View sourceView
     ) {
+        if (showDetailsMode && ShowsWatchLaunch.isLaunching(this)) return;
         final List<NativeContentItem> watchItems = showDetailsMode
                 ? new ArrayList<>(showEpisodes)
                 : java.util.Collections.emptyList();
@@ -2312,10 +2376,8 @@ public class NativeFeedBrowserActivity extends Activity {
             if (item.imageUrl != null && !item.imageUrl.trim().isEmpty()) {
                 intent.putExtra(VideoDetailActivity.EXTRA_POSTER_URL, item.imageUrl);
             }
-            ShowsWatchLaunch.markDeferred(intent, sourceView);
             progress.setVisibility(View.GONE);
-            startActivity(intent);
-            overridePendingTransition(0, 0);
+            ShowsWatchLaunch.start(this, intent, sourceView);
             return;
         }
         progress.setVisibility(View.VISIBLE);
@@ -2553,8 +2615,8 @@ public class NativeFeedBrowserActivity extends Activity {
                         }),
                         VideoActionSheet.action(favorite ? R.drawable.ic_action_heart_filled
                                 : R.drawable.ic_action_heart_outline, favorite ? "Unfavorite" : "Favorite", "", () -> io.execute(() -> {
-                            FavoriteStore.setMediaFavorite(this, item, !favorite, creatorGalleryCacheKey);
-                            runOnUiThread(this::refreshMediaFavorites);
+                            LibrarySaveActions.changeMediaFavorite(this, item, !favorite, creatorGalleryCacheKey,
+                                    this::refreshMediaFavorites);
                         })),
                         VideoActionSheet.action(R.drawable.ic_action_download, "Download", "",
                                 () -> GalleryMediaDownloader.download(this, io, item, "", "", null)),
@@ -2683,13 +2745,7 @@ public class NativeFeedBrowserActivity extends Activity {
     }
 
     private void toggleWatchLater(NativeContentItem item) {
-        if (FavoriteStore.contains(this, item.url)) {
-            FavoriteStore.remove(this, item.url);
-            ZeroChillToast.makeText(this, "Removed from Watch Later.", ZeroChillToast.LENGTH_SHORT).show();
-        } else {
-            FavoriteStore.add(this, item);
-            ZeroChillToast.makeText(this, "Saved to Watch Later.", ZeroChillToast.LENGTH_SHORT).show();
-        }
+        LibrarySaveActions.toggleWatchLater(this, item, null);
     }
 
     private void showOptions(View anchor) {
@@ -3844,6 +3900,18 @@ public class NativeFeedBrowserActivity extends Activity {
         super.onWindowFocusChanged(focused);
         if (focused && isCreatorGallery() && !creatorAvatarPickerMode) {
             PawchivePreviewNotice.maybeShow(this, fapelloProfileUrl);
+        }
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level == android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) return;
+        if (level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+                || level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+                || level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            for (BunkrGalleryAdapter gallery : creatorTabAdapters)
+                if (gallery != null) gallery.onGalleryMemoryPressure();
         }
     }
 

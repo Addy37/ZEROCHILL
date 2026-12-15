@@ -251,7 +251,7 @@ public class VideoDetailActivity extends Activity {
     private boolean showsCompleted;
     private boolean showsCountdownCancelled;
     private boolean showsSavedOnExit;
-    private boolean showsSkipExitFrame;
+    private boolean showsExitSavePending;
     private boolean showsFallbackRequested;
     private boolean showsResumeAfterStop;
     private final Set<String> showsVisited = new HashSet<>();
@@ -1227,7 +1227,9 @@ public class VideoDetailActivity extends Activity {
         else updatePortraitFullscreenButton();
         // Bunkr album episodes use this watch player rather than BunkrGalleryActivity.
         // Never send an ASF/WMV container through Media3, which cannot extract it.
-        boolean play = !showsOrigin || (!showsRestorePaused && !showsCompleted);
+        boolean play = getIntent().getBooleanExtra(NativeMiniPlayer.EXTRA_PLAY_WHEN_READY,
+                !showsOrigin || (!showsRestorePaused && !showsCompleted));
+        getIntent().removeExtra(NativeMiniPlayer.EXTRA_PLAY_WHEN_READY);
         if (BunkrRepository.isBunkrUrl(pageUrl)
                 && (LegacyVideoFormatSupport.requiresVlc(mediaUrl) || mediaUrl.equals(legacyBunkrOpenedUrl))
                 && openLegacyBunkrPlayer(position, play, showsRestoreVolume, showsRestoreSpeed)) return;
@@ -1347,6 +1349,7 @@ public class VideoDetailActivity extends Activity {
 
             @Override
             public void onPlayerError(PlaybackException error) {
+                ZeroChillDiagnostics.playback(error);
                 if (player != next) return;
                 AnalyticsTracker.failure(VideoDetailActivity.this,"playback_failure",AnalyticsV2Policy.playbackCategory(error.errorCode));
                 if (showsOrigin && showsSavedOnExit) return;
@@ -1630,8 +1633,7 @@ public class VideoDetailActivity extends Activity {
         star.setContentDescription((favorite ? "Remove " : "Add ") + creator.title
                 + (favorite ? " from Favorite Creators" : " to Favorite Creators"));
         star.setOnClickListener(view -> {
-            CreatorFavoriteStore.toggle(this, creator);
-            updateOnlyFapCreatorRow(false);
+            LibrarySaveActions.toggleCreator(this, creator, () -> updateOnlyFapCreatorRow(false));
         });
         onlyFapCreatorRow.addView(star, new LinearLayout.LayoutParams(dp(48), dp(48)));
         if (relatedTitle != null) relatedTitle.setText("More from " + creator.title);
@@ -2983,16 +2985,12 @@ public class VideoDetailActivity extends Activity {
 
     private void toggleWatchLater(NativeContentItem target) {
         if (target == null || target.url.isEmpty()) return;
-        if (FavoriteStore.contains(this, target.url)) {
-            FavoriteStore.remove(this, target.url);
-            ZeroChillToast.makeText(this, "Removed from Watch Later.", ZeroChillToast.LENGTH_SHORT).show();
-        } else {
-            FavoriteStore.add(this, target);
-            ZeroChillToast.makeText(this, "Saved to Watch Later.", ZeroChillToast.LENGTH_SHORT).show();
-        }
-        if (!target.url.equals(pageUrl)) return;
-        updateWatchLaterButton();
-        if (fullscreenControls != null) fullscreenControls.syncSaved(FavoriteStore.contains(this, pageUrl), showsOrigin);
+        LibrarySaveActions.toggleWatchLater(this, target, () -> {
+            if (!target.url.equals(pageUrl)) return;
+            updateWatchLaterButton();
+            if (fullscreenControls != null)
+                fullscreenControls.syncSaved(FavoriteStore.contains(this, pageUrl), showsOrigin);
+        });
     }
 
     private void sharePage() {
@@ -3524,11 +3522,8 @@ public class VideoDetailActivity extends Activity {
     private void handleBack() {
         if (showsOrigin) {
             if (showsSavedOnExit) return;
-            if (!showsSavedOnExit) {
-                showsSkipExitFrame = true;
-                savePlaybackState(showsCompleted);
-                showsSavedOnExit = true;
-            }
+            showsSavedOnExit = true;
+            showsExitSavePending = true;
             deferredShowsResolveGeneration++;
             relatedPlayGeneration++;
             playbackRecovery.cancel();
@@ -3539,16 +3534,21 @@ public class VideoDetailActivity extends Activity {
             }
             cancelShowsCountdown();
             Runnable finishWatch = () -> {
+                flushShowsExitSave();
                 finish();
                 overridePendingTransition(0, 0);
             };
             if (ShowsWatchLaunch.animateExit(this, getIntent(), root, playerContainer,
-                    detailsScroll, startupPoster, finishWatch)) return;
+                    detailsScroll, startupPoster, finishWatch)) {
+                saveAfterShowsExitFrame();
+                return;
+            }
             ShowsWatchLaunch.cancel(root);
             if (root != null && root.isAttachedToWindow() && ShowsWatchLaunch.isScoped(this)
                     && ZeroChillMotion.animationsEnabled(this)) {
                 root.animate().cancel();
                 root.animate().alpha(0f).setDuration(140L).withEndAction(finishWatch).start();
+                saveAfterShowsExitFrame();
             } else finishWatch.run();
             return;
         }
@@ -3601,7 +3601,12 @@ public class VideoDetailActivity extends Activity {
         result.putExtra(EXTRA_SHOWS_ORIGIN, showsOrigin);
         result.putExtra(EXTRA_MANUAL_LANDSCAPE_FULLSCREEN, manualLandscapeFullscreen);
         if (!posterUrl.isEmpty()) result.putExtra(EXTRA_POSTER_URL, posterUrl);
-        if (player != null) result.putExtra(PlayerActivity.EXTRA_START_POSITION, player.getCurrentPosition());
+        if (player != null) {
+            result.putExtra(PlayerActivity.EXTRA_START_POSITION, player.getCurrentPosition());
+            result.putExtra(NativeMiniPlayer.EXTRA_PLAY_WHEN_READY, player.getPlayWhenReady()
+                    && player.getPlaybackState() != Player.STATE_ENDED);
+            player.pause();
+        }
         setResult(RESULT_OK, result);
         finish();
     }
@@ -3692,8 +3697,24 @@ public class VideoDetailActivity extends Activity {
     }
 
     private void savePlaybackState(boolean ended) {
-        if (player == null) return;
         if (showsOrigin && showsSavedOnExit) return;
+        recordPlaybackState(ended, true);
+    }
+
+    private void saveAfterShowsExitFrame() {
+        // Posting from the animation callback lets that frame's traversal run first.
+        View frame = root;
+        frame.postOnAnimation(() -> frame.post(this::flushShowsExitSave));
+    }
+
+    private void flushShowsExitSave() {
+        if (!showsExitSavePending) return;
+        showsExitSavePending = false;
+        recordPlaybackState(showsCompleted, false);
+    }
+
+    private void recordPlaybackState(boolean ended, boolean updateContinueFrame) {
+        if (player == null) return;
         long position = Math.max(0L, player.getCurrentPosition());
         long duration = player.getDuration();
         if (duration < 0L) duration = 0L;
@@ -3712,7 +3733,7 @@ public class VideoDetailActivity extends Activity {
                 ended,
                 showsOrigin || manualLandscapeFullscreen
         );
-        if (!showsSkipExitFrame) updateShowsContinueFrame(ended, position, duration);
+        if (updateContinueFrame) updateShowsContinueFrame(ended, position, duration);
 
         if (!rememberPositionEnabled()) return;
         SharedPreferences prefs = getSharedPreferences("player_positions", MODE_PRIVATE);
@@ -3929,7 +3950,8 @@ public class VideoDetailActivity extends Activity {
             showsCountdownDeadline = 0L;
             showsCountdownItem = null;
         }
-        if (!showsOrigin || !showsSavedOnExit) savePlaybackState(false);
+        flushShowsExitSave();
+        savePlaybackState(false);
         if (player != null && !isChangingConfigurations()) player.pause();
         super.onStop();
     }
@@ -3958,7 +3980,8 @@ public class VideoDetailActivity extends Activity {
         }
         relatedPlayGeneration++;
         relatedLoadGeneration++;
-        if (!showsOrigin || !showsSavedOnExit) savePlaybackState(false);
+        flushShowsExitSave();
+        savePlaybackState(false);
         releasePlayer();
         clearRelatedImageTargets();
         if (thumbnailResolvers != null) {
