@@ -180,6 +180,17 @@ final class PlayerJourney implements Application.ActivityLifecycleCallbacks {
                                 || (!name.equals("gallery") && (player.getPlaybackParameters().speed != 1.25f
                                 || player.getVolume() != .5f))) throw new AssertionError(name + " " + stage);
                         Log.i(TAG, "PASS " + name + " " + stage + " paused ms=" + player.getCurrentPosition());
+                        if (!stage.equals("dock")) {
+                            root.postDelayed(() -> {
+                                if (activity.isDestroyed() || activity.isFinishing()) return;
+                                if (!(player instanceof androidx.media3.exoplayer.ExoPlayer exo)) return;
+                                var counters = exo.getVideoDecoderCounters();
+                                if (counters == null) return;
+                                counters.ensureUpdated();
+                                Log.i(TAG, name + " " + stage + " rendered=" + counters.renderedOutputBufferCount
+                                        + " dropped=" + counters.droppedBufferCount);
+                            }, 550L);
+                        }
                         if (name.equals("gallery") && stage.equals("reopened")) {
                             player.addListener(new Player.Listener() {
                                 @Override public void onIsPlayingChanged(boolean playing) {

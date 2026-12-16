@@ -114,3 +114,12 @@ grep -q 'PASS landscape queue stable' "$output/playback.log"
 grep -q 'PASS gallery playback advanced with Pause video visible' "$output/playback.log"
 "${device[@]}" shell dumpsys gfxinfo "$pkg" > "$output/gfxinfo.txt"
 "${device[@]}" shell dumpsys meminfo "$pkg" > "$output/meminfo.txt"
+
+# A working clock can conceal a broken emulator graphics buffer. Check the captured pixels too.
+frames=()
+for name in shows-landscape.png shows-landscape-queue.png shows-playing.png library-transport.png gallery-reopened.jpg gallery-playing.png; do
+  frame=$(find "$output/screens" -type f -name "$name" -print -quit)
+  test -s "$frame"
+  frames+=("$frame")
+done
+java -Djava.awt.headless=true "$toolkit/CheckPlayerFrames.java" "${frames[@]}" | tee -a "$output/playback.log"

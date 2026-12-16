@@ -39,6 +39,8 @@ jobs:
           if git merge-base --is-ancestor "$signed" HEAD &&
               diff -q <(git show "$signed:$workflow" | sed -n '/^    env:/,$p') <(sed -n '/^    env:/,$p' "$workflow") &&
               git diff --quiet "$signed" HEAD -- . \
+              ':(exclude).github/workflows/developer-toolkit.yml' \
+              ':(exclude)tools/developer-toolkit/CheckPlayerFrames.java' \
               ':(exclude)tools/developer-toolkit/maestro/player.yaml' \
               ':(exclude)tools/developer-toolkit/run_player.sh' \
               ':(exclude)app/src/toolkit/java/com/webapp/crazyshit/PlayerJourney.java' \
