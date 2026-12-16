@@ -1,6 +1,17 @@
 # ZEROCHILL build lineage
 
-## ZEROCHILL 8.4.0 Beta 33 cinematic player phone candidate
+## ZEROCHILL 8.4.0 Beta 34 cinematic player phone candidate
+
+Draft PR #562 (`feature/cinematic-player`) continues signed Beta 33 at
+`62c118d2c9285d41804e6960a5c80f2ffebe48e9`, run `49920570252`,
+artifact `17056712013`, code `8039034`. The candidate uses `8.4.0-beta.34`
+and code `8039035`. The emulator caught a stale paused scrubber on rotation
+after the Beta 33 build started. Media3 now refreshes the timeline as the
+overlay opens. Only the offline test host needed a rotation configuration
+change. Current main remains `01e999e33d24d40466a113a5ff812628b20a39ac`.
+Keep Beta 33 internal. Phone review pending on the corrected build.
+
+## ZEROCHILL 8.4.0 Beta 33 cinematic player internal candidate
 
 Draft PR #562 (`feature/cinematic-player`) continues #561 at
 `7edf0e0964f7b155744d06d089fb42470c0e9b69` including current main
