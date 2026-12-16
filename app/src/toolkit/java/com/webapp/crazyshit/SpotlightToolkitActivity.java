@@ -60,7 +60,8 @@ public final class SpotlightToolkitActivity extends ComponentActivity {
         switch (source) {
             case "Creators":
                 if (failCreators.getAndSet(false)) throw new IOException("Simulated first lookup failure");
-                return items(NativeContentItem.KIND_CREATOR, source, 1, "Blue Ridge", "Nova Ridge", "Sky Ridge");
+                return items(NativeContentItem.KIND_CREATOR, source, 1,
+                        "Blue Ridge", "Nova Ridge", "Sky Ridge", "Juniper Ridge Studio", "Oak Ridge", "Silver Ridge");
             case "CrazyShit":
                 return items(NativeContentItem.KIND_MEDIA, source, 0,
                         "Ridge after rain", "Ridge crossing", "Ridge at sunrise", "Ridge lines");
@@ -70,8 +71,33 @@ public final class SpotlightToolkitActivity extends ComponentActivity {
             case "Kaotic":
                 return items(NativeContentItem.KIND_MEDIA, source, 2,
                         "Ridge rescue", "Ridge lookout", "Ridge from the air", "Ridge in winter");
+            case "Bunkr":
+                return items(NativeContentItem.KIND_SERIES, source, 3,
+                        "Ridge archives", "Ridge dawn", "Ridge expedition across the northern pass",
+                        "Ridge stargazing", "Ridge panoramas");
             case "Erome":
-                return items(NativeContentItem.KIND_SERIES, source, 5, "Ridge photo journal", "Ridge album");
+                return items(NativeContentItem.KIND_SERIES, source, 5,
+                        "Ridge photo journal", "Ridge album", "Ridge in spring", "Ridge sky in the blue hour");
+            case "XMegaDrive":
+            case "BaddieHub": {
+                boolean drive = "XMegaDrive".equals(source);
+                List<NativeContentItem> results = drive
+                        ? items(NativeContentItem.KIND_MEDIA, source, 2,
+                                "Ridge descent", "Ridge pass", "Ridge waterfall")
+                        : items(NativeContentItem.KIND_MEDIA, source, 1,
+                                "Ridge road", "Ridge walk through the clouds", "Ridge at sunset");
+                results.addAll(items(NativeContentItem.KIND_CATEGORY, source, drive ? 0 : 4,
+                        drive ? "Ridge adventures" : "Ridge escapes", drive ? "Ridge trails" : "Ridge scenery"));
+                return results;
+            }
+            case "Library": {
+                // A word match must leave the prefix match from CrazyShit in the top slot.
+                List<NativeContentItem> saved = items(NativeContentItem.KIND_MEDIA, source, 0,
+                        "North Ridge", "High Ridge route");
+                saved.addAll(items(NativeContentItem.KIND_IMAGE, source, 2,
+                        "West Ridge lookout", "Last light on the ridge"));
+                return saved;
+            }
             default:
                 return Collections.emptyList();
         }
@@ -82,8 +108,12 @@ public final class SpotlightToolkitActivity extends ComponentActivity {
         for (int i = 0; i < titles.length; i++) {
             String url = "https://example.invalid/" + source + "/" + titles[i].replace(' ', '-');
             File image = covers[(offset + i) % covers.length];
+            String detail = "";
+            if (NativeContentItem.KIND_SERIES.equals(kind)) detail = (8 + i * 7) + " files";
+            if (NativeContentItem.KIND_MEDIA.equals(kind) && i != 1) detail = (i + 1) + ":24";
             NativeContentItem item = new NativeContentItem(kind, titles[i], url,
-                    NativeContentItem.KIND_CREATOR.equals(kind) ? "" : Uri.fromFile(image).toString(), "", source, "");
+                    NativeContentItem.KIND_CREATOR.equals(kind) ? "" : Uri.fromFile(image).toString(),
+                    "", source, "", detail);
             if (item.isCreator()) {
                 File cover = CreatorAvatarFallback.favoriteCoverFile(this,
                         CreatorAvatarFallback.favoriteSessionKeys(CreatorGallerySpec.from(item)));

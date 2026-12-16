@@ -30,10 +30,11 @@ name: Spotlight search and private history
 - assertVisible: "Shows.*12.*"
 - assertNotVisible: "View all Shows"
 - takeScreenshot: spotlight-shows
-- swipe:
-    start: 52%, 76%
-    end: 52%, 32%
-    duration: 500
+- scrollUntilVisible:
+    element:
+      text: "Ridge rescue.*"
+    direction: DOWN
+    visibilityPercentage: 85
 - assertVisible: "Ridge from the air.*"
 - assertNotVisible: "Shows.*12.*"
 - takeScreenshot: spotlight-scrolled
@@ -45,6 +46,51 @@ name: Spotlight search and private history
 - assertVisible: "Ridge from the air.*"
 - assertNotVisible: "Shows.*12.*"
 - takeScreenshot: spotlight-scroll-return
+- tapOn: "All search"
+- assertVisible: "View all Shows"
+- tapOn: "View all Creators"
+- assertNotVisible: "View all Creators"
+- assertVisible: "Blue Ridge.*"
+- takeScreenshot: spotlight-onlyfap
+- tapOn: "Bunkr search"
+- assertVisible: "Ridge archives.*"
+- takeScreenshot: spotlight-bunkr
+# Pan the source strip, not the cards. The runner pins a 720 x 1600 viewport.
+- swipe:
+    start: 84%, 15%
+    end: 30%, 15%
+    duration: 750
+- tapOn: "Erome search"
+- assertVisible: "Ridge photo journal.*"
+- takeScreenshot: spotlight-erome
+- tapOn: "XMegaDrive search"
+- assertVisible: "Ridge descent.*"
+- assertVisible: "Ridge adventures.*"
+- takeScreenshot: spotlight-xmegadrive
+- swipe:
+    start: 88%, 15%
+    end: 10%, 15%
+    duration: 500
+- tapOn: "BaddieHub search"
+- assertVisible: "Ridge road.*"
+- assertVisible: "Ridge escapes.*"
+- takeScreenshot: spotlight-baddiehub
+- tapOn: "Library search"
+- assertVisible: "North Ridge.*"
+- assertVisible: "West Ridge lookout.*"
+- takeScreenshot: spotlight-library
+- swipe:
+    start: 8%, 15%
+    end: 92%, 15%
+    duration: 500
+- runFlow:
+    when:
+      notVisible: "All search"
+    commands:
+      - swipe:
+          start: 8%, 15%
+          end: 92%, 15%
+          duration: 500
 - tapOn: "All search"
 - assertVisible: "View all Shows"
 - tapOn: "Clear search"
