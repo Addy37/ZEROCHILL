@@ -7,6 +7,8 @@ name: Cinematic playback, Up next and Live Dock round trips
 - takeScreenshot: shows-portrait
 - tapOn:
     point: "46%, 16%"
+- assertVisible: "Minimize to Live Dock"
+- takeScreenshot: shows-transport
 - tapOn: "Fullscreen"
 - extendedWaitUntil:
     visible: "Show Up next"
@@ -31,8 +33,14 @@ name: Cinematic playback, Up next and Live Dock round trips
 - tapOn: "Library clip"
 - assertVisible: "(?s).*Lake reflections.*"
 - takeScreenshot: library-portrait
-- tapOn:
-    point: "46%, 16%"
+- runFlow:
+    when:
+      notVisible: "Minimize to Live Dock"
+    commands:
+      - tapOn:
+          point: "46%, 16%"
+- assertVisible: "Minimize to Live Dock"
+- takeScreenshot: library-transport
 - tapOn: "Minimize to Live Dock"
 - assertVisible: "Library clip"
 - assertVisible: "Play"

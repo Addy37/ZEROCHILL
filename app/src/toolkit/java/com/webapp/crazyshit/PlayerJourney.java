@@ -143,7 +143,9 @@ final class PlayerJourney implements Application.ActivityLifecycleCallbacks {
         if (DockPlayback.destination(data) != destination
                 || data.getLongExtra(PlayerActivity.EXTRA_START_POSITION, -1) != POSITION
                 || data.getBooleanExtra(NativeMiniPlayer.EXTRA_PLAY_WHEN_READY, true))
-            throw new AssertionError("Wrong dock destination, position or pause state");
+            throw new AssertionError("Dock route " + route + ", destination " + DockPlayback.destination(data)
+                    + ", position " + data.getLongExtra(PlayerActivity.EXTRA_START_POSITION, -1)
+                    + ", playing " + data.getBooleanExtra(NativeMiniPlayer.EXTRA_PLAY_WHEN_READY, true));
         if (route == MainPagerAdapter.PAGE_SERIES) {
             ShowsWatchSession queue = ShowsWatchSession.from(data);
             if (!data.getBooleanExtra(VideoDetailActivity.EXTRA_SHOWS_ORIGIN, false)
@@ -220,7 +222,14 @@ final class PlayerJourney implements Application.ActivityLifecycleCallbacks {
             if ("Show Up next".contentEquals(queue.getContentDescription())) closed.set(frame);
             else if (!closed.isEmpty() && "Hide Up next".contentEquals(queue.getContentDescription())) {
                 if (!closed.equals(frame)) throw new AssertionError("Queue resized video " + closed + " -> " + frame);
-                Log.i(TAG, "PASS landscape queue stable " + frame);
+                FullscreenTimeBar bar = root.findViewById(R.id.shows_fullscreen_chrome)
+                        .findViewById(androidx.media3.ui.R.id.exo_progress);
+                try {
+                    Field position = FullscreenTimeBar.class.getDeclaredField("position");
+                    position.setAccessible(true);
+                    if (position.getLong(bar) != POSITION) throw new AssertionError("Stale paused thumb");
+                } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+                Log.i(TAG, "PASS landscape queue stable " + frame + " thumb ms=" + POSITION);
             }
         });
     }

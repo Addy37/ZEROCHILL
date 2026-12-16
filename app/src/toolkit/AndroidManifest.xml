@@ -16,6 +16,7 @@
             android:exported="true"
             android:theme="@style/Theme.CrazyShit" />
         <activity android:name="com.webapp.crazyshit.DockToolkitActivity"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
             android:exported="true"
             android:screenOrientation="portrait"
             android:theme="@style/Theme.CrazyShit" />
