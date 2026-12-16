@@ -83,6 +83,8 @@ jobs:
         with:
           gradle-version: '8.11.1'
           cache-provider: basic
+      - name: Use the toolkit Maven Central mirror after rate limiting
+        run: bash tools/developer-toolkit/central.sh --mirror
       - name: Cache the required Robolectric runtimes
         uses: actions/cache@v4
         with:
@@ -104,9 +106,15 @@ jobs:
             coordinate="org/robolectric/android-all-instrumented/$revision"
             jar="android-all-instrumented-$revision.jar"
             dir="$HOME/.m2/repository/$coordinate"
-            url="https://repo.maven.apache.org/maven2/$coordinate/$jar"
+            url="$SHOWS_CENTRAL/$coordinate/$jar"
             mkdir -p "$dir"
-            digest="$(curl -fsSL --retry 5 --retry-all-errors --max-time 30 "$url.sha512")"
+            # Fast Beta runtime hashes verified against the canonical Maven Central SHA-512 files.
+            case "$revision" in
+              11-robolectric-6757853-i7) digest=686c3d5faf7772795fc28f356baf9a92dcd89dedc2f7a16720ce4eb8d7b5ee5932500c623c3028355cc13a14c855210bcba796180681a01b0a7f2a276eb5303d ;;
+              15-robolectric-13954326-i7) digest=5fc64ffccf4788154162686b3966ddd63abea8326542c465e2a7f0129fc92770d0e1e8ddcfabd7f1500e491ec02e3b4104b9e51b61fccd9cf08006c9dc02987c ;;
+              16-robolectric-13921718-i7) digest=0576318b89abb0a1c9a760a61bb68ccd2d509b33164b8265d6b1fb587a4b7629e1e805b6c7f8fbefab94fc03c8db8100b1d4856a32728803c242d2677aa7ec76 ;;
+              *) digest="$(curl -fsSL --retry 5 --retry-all-errors --max-time 30 "$url.sha512")" ;;
+            esac
             if printf '%s  %s\n' "$digest" "$dir/$jar" | sha512sum --status -c -; then continue; fi
             curl -fsSL --retry 5 --retry-all-errors --max-time 180 "$url" -o "$dir/$jar.part"
             printf '%s  %s\n' "$digest" "$dir/$jar.part" | sha512sum -c -

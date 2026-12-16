@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # GitHub-hosted runners can share an exhausted Central quota. Keep the same
-# coordinates and use Google's Central mirror only if the canonical host fails.
+# coordinates. A candidate can explicitly use the mirror after Central returned
+# 429 on large downloads even though the small probe succeeded.
 set -eu
 path=org/jdom/jdom2/2.0.6/jdom2-2.0.6.pom
 central=https://repo.maven.apache.org/maven2
-if ! curl -fsS --max-time 15 "$central/$path" >/dev/null; then
+if [[ ${1:-} == --mirror ]] || ! curl -fsS --max-time 15 "$central/$path" >/dev/null; then
   central=https://maven-central.storage-download.googleapis.com/maven2
   curl -fsS --max-time 15 "$central/$path" >/dev/null
   mkdir -p "$HOME/.gradle/init.d"
