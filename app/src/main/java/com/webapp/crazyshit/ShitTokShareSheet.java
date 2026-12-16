@@ -354,6 +354,10 @@ final class ShitTokShareSheet extends BottomSheetDialog {
         content.addView(scroll);
     }
 
+    void prependPreview(View preview) {
+        shareContent.addView(preview, 0, new LinearLayout.LayoutParams(-1, -2));
+    }
+
     @Override public void show() {
         super.show();
         Window window = getWindow();

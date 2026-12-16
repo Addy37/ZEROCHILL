@@ -38,6 +38,7 @@ import com.bumptech.glide.request.FutureTarget;
 import com.bumptech.glide.request.RequestListener;
 import com.bumptech.glide.request.target.Target;
 import com.google.android.material.card.MaterialCardView;
+import com.webapp.crazyshit.OnlyFapEditorial.Format;
 
 import java.io.File;
 import java.io.IOException;
@@ -99,14 +100,15 @@ final class OnlyFapHubView extends FrameLayout {
             preferenceHeroPending = preferenceHeroPending || heroArtworkReady;
             rememberFilteredHeroPool();
             discoveryPreference = mode;
+            recent.clear();
             pendingRestoreState = null;
             scroll.scrollTo(0, 0);
-            for (CreatorShelf shelf : new CreatorShelf[]{trendingShelf, newShelf, hotShelf, popularShelf})
+            for (CreatorShelf shelf : new CreatorShelf[]{trendingShelf, newShelf, hotShelf, popularShelf, recentShelf})
                 ((LinearLayoutManager) shelf.rail.getLayoutManager()).scrollToPositionWithOffset(0, 0);
             ContentPreferenceUi.clearPresentation(this);
             clear();
         }
-        ContentPreferenceUi.bindSelector(preferenceSelector);
+        bindSelector();
         pulsePreferenceSelector();
         if (trendingShelf != null) {
             if (mode == ContentPreference.ALL) {
@@ -128,7 +130,8 @@ final class OnlyFapHubView extends FrameLayout {
     }
 
     private void shelfCopy(CreatorShelf shelf, String title, String subtitle) {
-        ((TextView) shelf.container.getChildAt(0)).setText(title);
+        OnlyFapShelfHeading.bind((TextView) shelf.container.getChildAt(0), title);
+        shelf.rail.invalidateItemDecorations();
         ((TextView) shelf.container.getChildAt(1)).setText(subtitle);
         shelf.rail.setContentDescription(title.equals("New Creators") ? "New creators shelf" : title + " creators shelf");
     }
@@ -201,8 +204,8 @@ final class OnlyFapHubView extends FrameLayout {
         loadingLabel.setText(failed
                 ? "Some creators could not load. Tap to retry."
                 : "No creators available for " + mode.label + ". Tap to retry.");
-        loadingLabel.setMinimumHeight(dp(48));
         boolean canRetry = failed || itemCount() == 0;
+        loadingLabel.setState(canRetry, false);
         scroll.setSectionVisibility(loadingLabel, canRetry ? View.VISIBLE : View.GONE);
         loadingLabel.setClickable(canRetry);
         loadingLabel.setFocusable(canRetry);
@@ -277,7 +280,7 @@ final class OnlyFapHubView extends FrameLayout {
     private android.animation.Animator heroCircularReveal;
     private ImageView heroRevealOutgoing;
     private final Runnable circularRevealCleanup = this::completeHeroCircularReveal;
-    private final TextView loadingLabel;
+    private final OnlyFapLoadingLabel loadingLabel;
     private final LinearLayout favoritesSection;
     private final LinearLayout favoritesRail;
     private final HorizontalScrollView favoriteScroll;
@@ -285,6 +288,11 @@ final class OnlyFapHubView extends FrameLayout {
     private final CreatorShelf newShelf;
     private final CreatorShelf hotShelf;
     private final CreatorShelf popularShelf;
+    private final CreatorShelf recentShelf;
+    // Scoped to this hub and filter. Never persisted, included in discovery, or used to seed heroes.
+    private final List<NativeContentItem> recent = new ArrayList<>();
+    private final View heroShade;
+    private boolean drifting;
     private final ColdTabSnapshot coldSnapshot;
     private long openStartedAt = -1;
     private boolean openedBefore;
@@ -378,7 +386,7 @@ final class OnlyFapHubView extends FrameLayout {
         heroFrame.addView(heroImages, new FrameLayout.LayoutParams(-1, -1));
         heroImage = new LiquidRiftImageView(context);
         heroImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        heroImage.setBackground(new ColorDrawable(Color.rgb(13, 16, 19)));
+        heroImage.setBackground(new ColorDrawable(0xff140e1c));
         heroImage.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         heroImages.addView(heroImage, new FrameLayout.LayoutParams(-1, -1));
         preferenceImage = new LiquidRiftImageView(context);
@@ -390,17 +398,8 @@ final class OnlyFapHubView extends FrameLayout {
         heroRipple = new OnlyFapHeroRippleView(context);
         heroFrame.addView(heroRipple, new FrameLayout.LayoutParams(-1, -1));
 
-        View heroShade = new View(context);
-        heroShade.setBackground(new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{
-                        Color.argb(6, 0, 0, 0),
-                        Color.argb(24, 0, 0, 0),
-                        Color.argb(92, 0, 0, 0),
-                        Color.argb(218, 0, 0, 0),
-                        Color.BLACK
-                }
-        ));
+        heroShade = new View(context);
+        heroShade.setBackground(OnlyFapEditorial.shade(context, null));
         heroShade.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         heroFrame.addView(heroShade, new FrameLayout.LayoutParams(-1, -1));
 
@@ -452,9 +451,9 @@ final class OnlyFapHubView extends FrameLayout {
         preferenceSelector.setMinimumHeight(dp(48));
         preferenceSelector.setClickable(true);
         preferenceSelector.setFocusable(true);
-        ContentPreferenceUi.bindSelector(preferenceSelector);
+        bindSelector();
         preferenceSelector.setOnClickListener(v -> ContentPreferenceUi.chooseAnchored(preferenceSelector, () -> {
-            ContentPreferenceUi.bindSelector(preferenceSelector);
+            bindSelector();
             if (preferenceChanged != null) preferenceChanged.run();
             pulsePreferenceSelector(); // Refresh may synchronously clear the hub a second time.
         }));
@@ -475,32 +474,30 @@ final class OnlyFapHubView extends FrameLayout {
         LinearLayout heroCopy = new LinearLayout(context);
         heroCopy.setOrientation(LinearLayout.VERTICAL);
         heroCopy.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        heroCopy.setPadding(dp(24), dp(28), dp(24), dp(20));
+        heroCopy.setPadding(dp(16), dp(24), dp(16), dp(12));
         heroFrame.addView(heroCopy,
                 new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
 
-        heroTitle = text("Discover creators", 29f, Color.WHITE);
-        heroTitle.setTypeface(null, android.graphics.Typeface.BOLD);
-        heroTitle.setGravity(Gravity.CENTER);
+        heroTitle = text("Discover creators", 36f, Color.WHITE);
+        OnlyFapEditorial.name(heroTitle);
+        heroTitle.setPadding(dp(4), 0, dp(4), dp(3));
         heroTitle.setTextAlignment(TEXT_ALIGNMENT_CENTER);
         heroTitle.setShadowLayer(dp(8), 0f, dp(2), Color.argb(160, 0, 0, 0));
         heroTitle.setMaxLines(2);
-        heroTitle.setMinLines(2);
         heroTitle.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams heroTitleParams = new LinearLayout.LayoutParams(-1, -2);
         heroTitleParams.topMargin = dp(4);
         FrameLayout titleLayers = new FrameLayout(context);
-        titleLayers.addView(heroTitle, new FrameLayout.LayoutParams(-1, -2));
-        previousHeroTitle = text("", 29f, Color.WHITE);
-        previousHeroTitle.setTypeface(null, android.graphics.Typeface.BOLD);
-        previousHeroTitle.setGravity(Gravity.CENTER);
+        titleLayers.addView(heroTitle, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        previousHeroTitle = text("", 36f, Color.WHITE);
+        OnlyFapEditorial.name(previousHeroTitle);
+        previousHeroTitle.setPadding(dp(4), 0, dp(4), dp(3));
         previousHeroTitle.setMaxLines(2);
-        previousHeroTitle.setMinLines(2);
         previousHeroTitle.setEllipsize(TextUtils.TruncateAt.END);
         previousHeroTitle.setShadowLayer(dp(8), 0f, dp(2), Color.argb(160, 0, 0, 0));
         previousHeroTitle.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         previousHeroTitle.setVisibility(View.GONE);
-        titleLayers.addView(previousHeroTitle, new FrameLayout.LayoutParams(-1, -2));
+        titleLayers.addView(previousHeroTitle, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         heroCopy.addView(titleLayers, heroTitleParams);
 
         heroHint = text(
@@ -511,8 +508,8 @@ final class OnlyFapHubView extends FrameLayout {
         heroHint.setGravity(Gravity.CENTER);
         heroHint.setTextAlignment(TEXT_ALIGNMENT_CENTER);
         heroHint.setMaxLines(2);
-        heroHint.setMinLines(2);
         heroHint.setLineSpacing(0f, 1.05f);
+        heroHint.setTextColor(0xffe1dcea);
         LinearLayout.LayoutParams heroHintParams = new LinearLayout.LayoutParams(-1, -2);
         heroHintParams.topMargin = dp(5);
         FrameLayout hintLayers = new FrameLayout(context);
@@ -520,8 +517,8 @@ final class OnlyFapHubView extends FrameLayout {
         previousHeroHint = text("", 13f, ZeroChillUi.color(context, R.color.zc_text_secondary));
         previousHeroHint.setGravity(Gravity.CENTER);
         previousHeroHint.setMaxLines(2);
-        previousHeroHint.setMinLines(2);
         previousHeroHint.setLineSpacing(0f, 1.05f);
+        previousHeroHint.setTextColor(0xffe1dcea);
         previousHeroHint.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         previousHeroHint.setVisibility(View.GONE);
         hintLayers.addView(previousHeroHint, new FrameLayout.LayoutParams(-1, -2));
@@ -531,7 +528,7 @@ final class OnlyFapHubView extends FrameLayout {
         heroActions.setOrientation(LinearLayout.HORIZONTAL);
         heroActions.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams heroActionsParams = new LinearLayout.LayoutParams(-2, -2);
-        heroActionsParams.topMargin = dp(10);
+        heroActionsParams.topMargin = dp(16);
         heroActionsParams.gravity = Gravity.CENTER_HORIZONTAL;
         heroCopy.addView(heroActions, heroActionsParams);
 
@@ -541,8 +538,14 @@ final class OnlyFapHubView extends FrameLayout {
         heroAction.setVisibility(View.GONE);
         applyHeroActionAccent();
         heroAction.setMinimumHeight(dp(48));
+        heroAction.setLetterSpacing(.055f);
+        heroAction.setMaxLines(1);
+        heroAction.setAutoSizeTextTypeUniformWithConfiguration(11, 14, 1, android.util.TypedValue.COMPLEX_UNIT_DIP);
+        ZeroChillMotion.installPressFeedback(heroAction);
         heroAction.setContentDescription("Open featured creator gallery");
-        heroActions.addView(heroAction, new LinearLayout.LayoutParams(dp(136), dp(48)));
+        // Balance the selector's reserved loading slot so the pair stays centered while switching.
+        heroActions.setPaddingRelative(dp(26), 0, 0, 0);
+        heroActions.addView(heroAction, new LinearLayout.LayoutParams(dp(150), dp(48)));
         LinearLayout.LayoutParams selectorParams = new LinearLayout.LayoutParams(dp(72), dp(48));
         selectorParams.setMarginStart(dp(8));
         heroActions.addView(preferenceSelector, selectorParams);
@@ -588,30 +591,21 @@ final class OnlyFapHubView extends FrameLayout {
         favoriteHeading.setOrientation(LinearLayout.HORIZONTAL);
         favoriteHeading.setGravity(Gravity.CENTER_VERTICAL);
 
-        TextView favoriteTitle = text("Favorite Creators", 19f, AppearanceTheme.primaryText(getContext()));
-        ZeroChillTypography.apply(favoriteTitle, ZeroChillTypography.Role.SECTION);
+        TextView favoriteTitle = OnlyFapShelfHeading.create(context, "Favorite Creators");
         favoriteHeading.addView(favoriteTitle, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        TextView favoriteAll = text("View all", 13f, AppearanceTheme.secondaryText(getContext()));
+        TextView favoriteAll = text("View all", 13f, AppearanceTheme.accent(getContext()));
         favoriteAll.setGravity(Gravity.CENTER);
         favoriteAll.setMinHeight(dp(48));
         favoriteAll.setMinWidth(dp(48));
         favoriteAll.setPadding(dp(10), dp(6), dp(4), dp(6));
+        ZeroChillMotion.installPressFeedback(favoriteAll);
         favoriteAll.setClickable(true);
         favoriteAll.setFocusable(true);
         favoriteAll.setContentDescription("View all favorite creators");
         favoriteAll.setOnClickListener(v -> listener.onViewAllFavorites());
         favoriteHeading.addView(favoriteAll);
         favoritesSection.addView(favoriteHeading);
-
-        TextView favoriteHint = text(
-                "Your saved creators",
-                11.5f,
-                ZeroChillUi.color(context, R.color.zc_text_muted)
-        );
-        LinearLayout.LayoutParams favoriteHintParams = new LinearLayout.LayoutParams(-1, -2);
-        favoriteHintParams.topMargin = dp(1);
-        favoritesSection.addView(favoriteHint, favoriteHintParams);
 
         favoriteScroll = new HorizontalScrollView(context);
         favoriteScroll.setHorizontalScrollBarEnabled(false);
@@ -625,21 +619,16 @@ final class OnlyFapHubView extends FrameLayout {
         favoritesRail.setGravity(Gravity.TOP);
         favoritesRail.setPadding(0, dp(10), dp(6), 0);
         favoriteScroll.addView(favoritesRail,
-                new HorizontalScrollView.LayoutParams(-2, -1));
+                new HorizontalScrollView.LayoutParams(-2, -2));
         favoritesSection.addView(favoriteScroll,
-                new LinearLayout.LayoutParams(-1, dp(114)));
+                new LinearLayout.LayoutParams(-1, -2));
 
         LinearLayout.LayoutParams favoriteSectionParams =
                 new LinearLayout.LayoutParams(-1, -2);
         favoriteSectionParams.setMargins(0, 0, 0, dp(12));
         body.addView(favoritesSection, favoriteSectionParams);
 
-        loadingLabel = text(
-                "Loading creators…",
-                12f,
-                ZeroChillUi.color(context, R.color.zc_text_muted)
-        );
-        loadingLabel.setGravity(Gravity.CENTER);
+        loadingLabel = new OnlyFapLoadingLabel(context);
         loadingLabel.setOnClickListener(v -> {
             if (shelvesFinished && preferenceChanged != null)
                 preferenceChanged.run();
@@ -650,31 +639,34 @@ final class OnlyFapHubView extends FrameLayout {
         loadingParams.setMargins(0, 0, 0, dp(10));
         body.addView(loadingLabel, 0, loadingParams);
 
-        trendingShelf = addCreatorShelf(
+        trendingShelf = addCreatorShelf(Format.DISCOVER,
                 "Discover",
                 "Random picks across OnlyFap",
                 "Discover creators shelf"
         );
-        newShelf = addCreatorShelf(
+        newShelf = addCreatorShelf(Format.NEW,
                 "New Creators",
                 "Recently added creators",
                 "New creators shelf"
         );
-        hotShelf = addCreatorShelf(
+        hotShelf = addCreatorShelf(Format.HOT,
                 "Hot",
                 "Creators getting attention right now",
                 "Hot creators shelf"
         );
-        popularShelf = addCreatorShelf(
+        popularShelf = addCreatorShelf(Format.POPULAR,
                 "Popular",
                 "Popular across OnlyFap sources",
                 "Popular creators shelf"
         );
 
+        recentShelf = addCreatorShelf(Format.RECENT, "Recently Viewed",
+                "Opened this session", "Recently viewed creators shelf");
+
         heroCard.setOnClickListener(v -> openHero());
-        ShitTokShareSheet.attach(heroCard, () -> {
+        heroCard.setOnLongClickListener(v -> {
             HeroCandidate candidate = heroItem == null ? startupHero : heroItem;
-            return candidate == null ? null : candidate.creator;
+            return candidate != null && OnlyFapEditorial.preview(heroImage, candidate.creator);
         });
         heroAction.setOnClickListener(v -> openHero());
 
@@ -693,7 +685,9 @@ final class OnlyFapHubView extends FrameLayout {
     }
 
     void onOpenRequested() {
-        if (openStartedAt >= 0) return;
+        if (closed || openStartedAt >= 0) return;
+        // Wait for the host to resume. Never start thumbnail work on a gallery tap.
+        if (!recent.isEmpty()) presentShelf(recentShelf, recent);
         openStartedAt = android.os.SystemClock.elapsedRealtime();
         openTimingLabel = openedBefore ? "OnlyFap return" : "OnlyFap first open";
         openedBefore = true;
@@ -778,14 +772,16 @@ final class OnlyFapHubView extends FrameLayout {
         newShelf.container.setVisibility(View.GONE);
         hotShelf.container.setVisibility(View.GONE);
         popularShelf.container.setVisibility(View.GONE);
+        presentShelf(recentShelf, recent);
         heroHandler.removeCallbacksAndMessages(null);
         heroRefreshHandler.removeCallbacksAndMessages(null);
         Glide.with(preferenceImage).clear(preferenceImage);
         preferenceImage.setAlpha(0f);
         if (!preferenceHeroPending) {
             Glide.with(heroImage).clear(heroImage);
-            heroImage.setImageDrawable(new ColorDrawable(Color.rgb(13, 16, 19)));
+            clearHeroArt();
         }
+        stopDrift();
         heroArtworkReady = false;
         heroAction.setEnabled(!preferenceHeroPending);
         heroCard.setEnabled(!preferenceHeroPending);
@@ -809,7 +805,7 @@ final class OnlyFapHubView extends FrameLayout {
             heroHint.setText("Your next favorite creator.");
             heroAction.setVisibility(View.GONE);
         }
-        loadingLabel.setMinimumHeight(dp(48));
+        loadingLabel.setState(false, active);
         loadingLabel.setClickable(false);
         loadingLabel.setFocusable(false);
         loadingLabel.setText("Loading creators…");
@@ -834,6 +830,7 @@ final class OnlyFapHubView extends FrameLayout {
         presentShelf(hotShelf, hotItems);
         presentShelf(popularShelf, popularItems);
         presentShelf(trendingShelf, trendingItems);
+        presentShelf(recentShelf, recent);
         for (int i = 0; i < favoritesRail.getChildCount(); i++) {
             View view = favoritesRail.getChildAt(i);
             ((FavoriteCard) view.getTag()).updateStatus(view);
@@ -956,6 +953,7 @@ final class OnlyFapHubView extends FrameLayout {
                     newShelf.adapter.refreshFavorites();
                     hotShelf.adapter.refreshFavorites();
                     popularShelf.adapter.refreshFavorites();
+                    recentShelf.adapter.refreshFavorites();
                 }
                 refreshHeroCandidates();
                 if (favoritesDirty) refreshFavorites();
@@ -976,7 +974,7 @@ final class OnlyFapHubView extends FrameLayout {
         loadingLabel.setClickable(empty);
         loadingLabel.setFocusable(empty);
         if (empty) {
-            loadingLabel.setMinimumHeight(dp(48));
+            loadingLabel.setState(true, false);
             loadingLabel.setText("OnlyFap creators could not load. Tap to retry.");
         }
         applyPendingRestoreState();
@@ -986,11 +984,17 @@ final class OnlyFapHubView extends FrameLayout {
         return trendingItems.size() + newItems.size() + hotItems.size() + popularItems.size();
     }
 
+    private void bindSelector() {
+        ContentPreferenceUi.bindSelector(preferenceSelector);
+        OnlyFapEditorial.glass(preferenceSelector);
+    }
+
     private void applyHeroActionAccent() {
         android.graphics.drawable.GradientDrawable button = ContentPreferenceUi.heroButtonBackground(getContext());
         int accent = AppearanceTheme.accent(getContext());
         button.setColor(accent);
-        button.setStroke(dp(1), accent);
+        button.setStroke(dp(1), androidx.core.graphics.ColorUtils.blendARGB(accent, Color.WHITE, .48f));
+        OnlyFapEditorial.glass(preferenceSelector);
         heroAction.setBackground(button);
         heroAction.setTextColor(AppearanceTheme.onAccent(getContext()));
     }
@@ -1082,7 +1086,7 @@ final class OnlyFapHubView extends FrameLayout {
         ArrayList<OnlyFapArtworkQueue.Artwork> plan = new ArrayList<>();
         // Give the nearest visible shelf the queue first, with one approaching shelf behind it.
         ArrayList<CreatorShelf> nearest = new ArrayList<>(4);
-        for (CreatorShelf shelf : new CreatorShelf[]{trendingShelf, newShelf, hotShelf, popularShelf}) {
+        for (CreatorShelf shelf : new CreatorShelf[]{trendingShelf, newShelf, hotShelf, popularShelf, recentShelf}) {
             if (shelf.container.getVisibility() != VISIBLE || shelf.adapter.getItemCount() == 0) continue;
             if (shelf.container.getBottom() > y - scroll.getHeight() / 3
                     && shelf.container.getTop() < y + scroll.getHeight() * 3 / 2) nearest.add(shelf);
@@ -1134,7 +1138,7 @@ final class OnlyFapHubView extends FrameLayout {
             for (int i = 0; i < favoritesRail.getChildCount(); i++)
                 visitor.accept(((FavoriteCard) favoritesRail.getChildAt(i).getTag()).portrait);
         }
-        for (CreatorShelf shelf : new CreatorShelf[]{trendingShelf, newShelf, hotShelf, popularShelf}) {
+        for (CreatorShelf shelf : new CreatorShelf[]{trendingShelf, newShelf, hotShelf, popularShelf, recentShelf}) {
             if (shelf.container.getVisibility() != VISIBLE) continue;
             for (int i = 0; i < shelf.rail.getChildCount(); i++) {
                 CreatorPortraitAdapter.Holder holder = (CreatorPortraitAdapter.Holder)
@@ -1179,6 +1183,8 @@ final class OnlyFapHubView extends FrameLayout {
         if (this.active == active) return;
         this.active = active;
         if (!active) {
+            loadingLabel.stopMotion();
+            stopDrift();
             stopShelfArtwork();
             clearQualificationTargets();
             pendingHero = null;
@@ -1192,6 +1198,8 @@ final class OnlyFapHubView extends FrameLayout {
             heroRefreshHandler.removeCallbacksAndMessages(null);
             return;
         }
+        startDrift();
+        if (!shelvesFinished && loadingLabel.getVisibility() == VISIBLE) loadingLabel.setState(false, true);
         if (portraitRecovery != null) portraitRecovery.refreshLocal();
         requestShelfArtwork();
         if (publishedPreference == discoveryPreference) post(this::presentPreference);
@@ -1308,6 +1316,9 @@ final class OnlyFapHubView extends FrameLayout {
             super.onScrollChanged(x, y, oldX, oldY);
             if (y != oldY && !compensatingLayout) {
                 if (navigationListener != null) navigationListener.onScrollChange(this, x, y, oldX, oldY);
+                int boundary = heroCard.getHeight();
+                if (y >= boundary && oldY < boundary) stopDrift();
+                else if (y < boundary && oldY >= boundary) startDrift();
                 lastScrollAt = android.os.SystemClock.uptimeMillis();
                 onShelfScroll();
             }
@@ -1343,13 +1354,16 @@ final class OnlyFapHubView extends FrameLayout {
 
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
+        if (!focused) stopDrift();
         if (!focused || !active || closed) return;
+        startDrift();
         if (portraitRecovery != null) portraitRecovery.refreshLocal();
         requestShelfArtwork();
     }
 
     @Override protected void onDetachedFromWindow() {
         stopShelfArtwork();
+        stopDrift();
         finishHeroMorph();
         ContentPreferenceUi.clearPresentation(this);
         super.onDetachedFromWindow();
@@ -1360,6 +1374,8 @@ final class OnlyFapHubView extends FrameLayout {
         onOpenCancelled();
         if (profileAvatar != null) profileAvatar.close();
         closed = true;
+        loadingLabel.stopMotion();
+        stopDrift();
         availabilityWatch.stop();
         stopShelfArtwork();
         artworkRequestId++;
@@ -1384,16 +1400,17 @@ final class OnlyFapHubView extends FrameLayout {
         newShelf.adapter.close();
         hotShelf.adapter.close();
         popularShelf.adapter.close();
+        recentShelf.adapter.close();
+        recent.clear();
     }
 
-    private CreatorShelf addCreatorShelf(String title, String subtitle, String description) {
+    private CreatorShelf addCreatorShelf(Format format, String title, String subtitle, String description) {
         LinearLayout section = new LinearLayout(getContext());
         section.setOrientation(LinearLayout.VERTICAL);
         section.setVisibility(View.GONE);
 
-        TextView titleView = text(title, 19f, AppearanceTheme.primaryText(getContext()));
-        ZeroChillTypography.apply(titleView, ZeroChillTypography.Role.SECTION);
-        section.addView(titleView);
+        TextView titleView = OnlyFapShelfHeading.create(getContext(), title);
+        section.addView(titleView, new LinearLayout.LayoutParams(-1, -2));
 
         TextView subtitleView = text(
                 subtitle,
@@ -1407,7 +1424,7 @@ final class OnlyFapHubView extends FrameLayout {
         RecyclerView rail = new RecyclerView(getContext());
         rail.setLayoutManager(new GridLayoutManager(
                 getContext(),
-                2,
+                format.rows,
                 RecyclerView.HORIZONTAL,
                 false
         ));
@@ -1417,11 +1434,12 @@ final class OnlyFapHubView extends FrameLayout {
         rail.setItemAnimator(null);
         rail.setContentDescription(description);
 
-        CreatorPortraitAdapter adapter = new CreatorPortraitAdapter(rail);
+        if (format == Format.POPULAR || format == Format.DISCOVER)
+            rail.addItemDecoration(new OnlyFapEditorial.Positions(titleView));
+        CreatorPortraitAdapter adapter = new CreatorPortraitAdapter(rail, format);
         rail.setAdapter(adapter);
-        // Preserve the source portrait ratio, with a small phone-friendly size reduction.
-        int cardHeight = Math.round(dp(128) * 216f / 148f);
-        int railHeight = 2 * (cardHeight + dp(10)) + rail.getPaddingTop() + rail.getPaddingBottom();
+        int railHeight = format.rows * (OnlyFapEditorial.height(adapter.cardWidth) + dp(10))
+                + rail.getPaddingTop() + rail.getPaddingBottom();
         section.addView(rail, new LinearLayout.LayoutParams(-1, railHeight));
 
         LinearLayout.LayoutParams sectionParams = new LinearLayout.LayoutParams(-1, -2);
@@ -1470,7 +1488,7 @@ final class OnlyFapHubView extends FrameLayout {
             View view = retained.get(entry.getKey());
             if (view == null) {
                 view = favoriteCreatorCard(entry.getValue(), avatars);
-                favoritesRail.addView(view, index, new LinearLayout.LayoutParams(dp(94), dp(108)));
+                favoritesRail.addView(view, index, new LinearLayout.LayoutParams(dp(102), -2));
             } else {
                 ((FavoriteCard) view.getTag()).bind(view, entry.getValue(), avatars);
                 int previous = favoritesRail.indexOfChild(view);
@@ -1504,7 +1522,7 @@ final class OnlyFapHubView extends FrameLayout {
             this.initials = initials;
             this.name = name;
             this.mergeBadge = mergeBadge;
-            this.portrait = new PortraitBinding(image, true);
+            this.portrait = new PortraitBinding(image, 0);
         }
 
         void updateStatus(View view) {
@@ -1554,7 +1572,7 @@ final class OnlyFapHubView extends FrameLayout {
         ZeroChillMotion.installPressFeedback(wrapper);
 
         MaterialCardView avatar = new MaterialCardView(getContext());
-        avatar.setRadius(dp(36));
+        avatar.setRadius(dp(40));
         avatar.setCardElevation(0f);
         avatar.setStrokeWidth(0);
         avatar.setClipToOutline(true);
@@ -1587,7 +1605,10 @@ final class OnlyFapHubView extends FrameLayout {
 
         FrameLayout avatarWrap = new FrameLayout(getContext());
         FrameLayout.LayoutParams avatarParams =
-                new FrameLayout.LayoutParams(dp(72), dp(72), Gravity.CENTER);
+                new FrameLayout.LayoutParams(dp(80), dp(80), Gravity.CENTER);
+        avatarWrap.setBackground(OnlyFapEditorial.ring(getContext()));
+        avatar.setStrokeWidth(dp(2));
+        avatar.setStrokeColor(Color.BLACK);
         avatarWrap.addView(avatar, avatarParams);
 
         TextView mergeBadge = CreatorMergeUi.badge(getContext());
@@ -1597,7 +1618,7 @@ final class OnlyFapHubView extends FrameLayout {
         mergeBadgeParams.setMargins(0, 0, 0, 0);
         avatarWrap.addView(mergeBadge, mergeBadgeParams);
 
-        wrapper.addView(avatarWrap, new LinearLayout.LayoutParams(dp(76), dp(76)));
+        wrapper.addView(avatarWrap, new LinearLayout.LayoutParams(dp(86), dp(86)));
 
         TextView name = text(
                 creator.title,
@@ -1608,13 +1629,18 @@ final class OnlyFapHubView extends FrameLayout {
         name.setMaxLines(2);
         name.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(dp(90), -2);
-        nameParams.topMargin = dp(1);
+        nameParams.topMargin = dp(6);
+        name.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
         wrapper.addView(name, nameParams);
         FavoriteCard binding = new FavoriteCard(CreatorCatalog.key(creator), image, initials, name, mergeBadge);
         wrapper.setTag(binding);
         binding.bind(wrapper, group, avatarOverrides);
-        wrapper.setOnClickListener(v -> listener.onOpenFavoriteCreator(binding.group, image));
-        ShitTokShareSheet.attach(wrapper, () -> binding.group.item);
+        wrapper.setOnClickListener(v -> {
+            listener.onOpenFavoriteCreator(binding.group, image);
+            // Merged favorites must keep their grouped entry route.
+            if (binding.group.members.size() <= 1 && !binding.group.manual) rememberVisit(binding.group.item);
+        });
+        wrapper.setOnLongClickListener(v -> OnlyFapEditorial.preview(image, binding.group.item));
         return wrapper;
     }
 
@@ -1939,7 +1965,7 @@ final class OnlyFapHubView extends FrameLayout {
             startupHero = null;
             if (heroItem == null) {
                 Glide.with(heroImage).clear(heroImage);
-                heroImage.setImageDrawable(new ColorDrawable(Color.rgb(13, 16, 19)));
+                clearHeroArt();
                 heroTitle.setText("Discover creators");
                 heroAction.setVisibility(View.GONE);
             }
@@ -1962,7 +1988,7 @@ final class OnlyFapHubView extends FrameLayout {
             heroDots.setVisibility(View.GONE);
             if (heroItems.isEmpty() && !preferenceHeroPending && !keepOutgoing) {
                 Glide.with(heroImage).clear(heroImage);
-                heroImage.setImageDrawable(new ColorDrawable(Color.rgb(13, 16, 19)));
+                clearHeroArt();
                 heroTitle.setText("Discover creators");
                 heroAction.setVisibility(View.GONE);
             }
@@ -2395,16 +2421,12 @@ final class OnlyFapHubView extends FrameLayout {
                                 post(() -> {
                                     if (pendingHero != candidate || !imageUrl.equals(candidate.currentImageUrl())
                                             || !startupAllowed(candidate) || !ownsPendingArtwork(requestId, targetView)) return;
-                                    boolean motion = pendingHeroAnimate;
                                     if (commitHeroArtwork(requestId, targetView, dataSource, startupCrossfade)) {
                                         commitHeroIdentity(candidate);
                                         heroArtworkReady = true;
                                         startupHero = null;
                                         candidate.trace.mark("commit_completed", dataSource.name());
                                         traceVisible(candidate, targetView);
-                                        if (motion && active && ZeroChillMotion.animationsEnabled(getContext()))
-                                            heroCard.animate().alpha(.72f).setDuration(110L).withEndAction(() ->
-                                                    heroCard.animate().alpha(1f).setDuration(180L).start()).start();
                                         scheduleHeroRotation();
                                         presentPreference();
                                     }
@@ -2453,6 +2475,7 @@ final class OnlyFapHubView extends FrameLayout {
         targetView.setBackground(outgoing.getBackground());
         outgoing.setBackground(incomingBackground);
         heroImage = targetView;
+        styleHeroArtwork();
         preferenceImage = outgoing;
         heroImage.setAlpha(1f);
         heroImage.bringToFront();
@@ -2640,6 +2663,7 @@ final class OnlyFapHubView extends FrameLayout {
         heroTitle.setAlpha(0f); heroHint.setAlpha(0f);
         ImageView outgoing = heroImage;
         heroImage = preferenceImage;
+        styleHeroArtwork();
         preferenceImage = outgoing;
         // Glide already installed the resource on this target; its request stays attached.
         heroImage.setAlpha(0f);
@@ -2726,6 +2750,7 @@ final class OnlyFapHubView extends FrameLayout {
             ImageView incoming = heroImage; heroImage = preferenceImage; preferenceImage = incoming;
             heroTitle.setText(previousHeroTitle.getText()); heroHint.setText(previousHeroHint.getText());
             heroImage.bringToFront();
+            heroShade.setBackground(OnlyFapEditorial.shade(getContext(), heroImage.getDrawable()));
             if (coldSnapshot != null) coldSnapshot.setHero(heroImage);
         }
         settleHeroMorph();
@@ -2763,7 +2788,7 @@ final class OnlyFapHubView extends FrameLayout {
         heroArtworkReady = false;
         Glide.with(heroImage).clear(heroImage);
         Glide.with(preferenceImage).clear(preferenceImage);
-        heroImage.setImageDrawable(new ColorDrawable(Color.rgb(13, 16, 19)));
+        clearHeroArt();
         preferenceImage.setAlpha(0f);
         heroTitle.setText("No featured creator");
         heroHint.setText("No usable portrait for " + discoveryPreference.label + ". Pull down to retry.");
@@ -2892,11 +2917,54 @@ final class OnlyFapHubView extends FrameLayout {
         }
     }
 
+    private void clearHeroArt() {
+        stopDrift();
+        heroImage.setImageDrawable(new ColorDrawable(0xff140e1c));
+        heroShade.setBackground(OnlyFapEditorial.shade(getContext(), null));
+    }
+
+    private void styleHeroArtwork() {
+        heroShade.setBackground(OnlyFapEditorial.shade(getContext(), heroImage.getDrawable()));
+        stopDrift();
+        post(this::startDrift);
+    }
+
+    private void startDrift() {
+        if (drifting || !active || closed || !heroArtworkReady || !isAttachedToWindow()
+                || scroll.getScrollY() >= heroCard.getHeight() || !hasWindowFocus()
+                || !ZeroChillMotion.animationsEnabled(getContext()) || lowShelfMemory()) return;
+        // Animate only the common image layer. The two live target views still own filter morphs.
+        drifting = true;
+        heroImages.animate().scaleX(1.036f).scaleY(1.036f).setDuration(HERO_ROTATION_MS)
+                .setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator()).start();
+    }
+
+    private void stopDrift() {
+        drifting = false;
+        heroImages.animate().cancel();
+        heroImages.setScaleX(1f);
+        heroImages.setScaleY(1f);
+    }
+
     private void openHero() {
         if (preferenceHeroPending) return;
         finishHeroMorph();
         HeroCandidate selected = heroItem != null ? heroItem : startupHero;
-        if (selected != null && selected.creator != null) listener.onOpenCreator(selected.creator, heroImage);
+        if (selected != null && selected.creator != null) openCreator(selected.creator, heroImage);
+    }
+
+    private void openCreator(NativeContentItem creator, View anchor) {
+        listener.onOpenCreator(creator, anchor);
+        rememberVisit(creator);
+    }
+
+    private void rememberVisit(NativeContentItem creator) {
+        if (closed) return;
+        String key = OnlyFapCategoryLoader.identity(creator);
+        if (key.isEmpty()) return;
+        recent.removeIf(item -> OnlyFapCategoryLoader.identity(item).equals(key));
+        recent.add(0, creator);
+        if (recent.size() > 8) recent.remove(8);
     }
 
     private static int portraitInitialsColor(Context context) {
@@ -2911,9 +2979,12 @@ final class OnlyFapHubView extends FrameLayout {
         boolean missing;
         int revision;
 
-        PortraitBinding(CreatorAvatarImageView image, boolean circle) {
+        final int width;
+
+        PortraitBinding(CreatorAvatarImageView image, int width) {
+            this.width = width;
             this.image = image;
-            this.circle = circle;
+            this.circle = width == 0;
         }
 
         void bind(NativeContentItem item, CreatorAvatarOverrideStore.Override custom) {
@@ -2960,7 +3031,7 @@ final class OnlyFapHubView extends FrameLayout {
                 recover();
                 return;
             }
-            show(portraitRequest(Glide.with(image), portraitModel(url, portraitReferer(creator)), circle),
+            show(portraitRequest(Glide.with(image), portraitModel(url, portraitReferer(creator)), width),
                     error -> {
                         if (revision != token || closed) return;
                         AppPerformance.record(retry ? "OnlyFap portrait retry failed" : "OnlyFap portrait primary failed", 0);
@@ -2979,7 +3050,7 @@ final class OnlyFapHubView extends FrameLayout {
         void useRecovered(File art) {
             missing = false;
             int token = revision;
-            show(portraitRequest(Glide.with(image), art, circle), error -> {
+            show(portraitRequest(Glide.with(image), art, width), error -> {
                 if (revision != token) return;
                 portraitRecovery().forget(creator, art);
                 missing = true;
@@ -3006,10 +3077,9 @@ final class OnlyFapHubView extends FrameLayout {
     }
 
     private com.bumptech.glide.RequestBuilder<Drawable> portraitRequest(
-            com.bumptech.glide.RequestManager manager, Object model, boolean circle) {
-        if (circle) return manager.load(model).circleCrop();
-        int width = dp(128);
-        return manager.load(model).override(width, Math.round(width * 216f / 148f)).centerCrop();
+            com.bumptech.glide.RequestManager manager, Object model, int width) {
+        if (width == 0) return manager.load(model).circleCrop();
+        return manager.load(model).override(width, OnlyFapEditorial.height(width)).centerCrop();
     }
 
     private GlideUrl portraitModel(String url, String referer) {
@@ -3204,7 +3274,12 @@ final class OnlyFapHubView extends FrameLayout {
         private long lastHorizontalScroll;
         private float screensPerSecond;
 
-        CreatorPortraitAdapter(RecyclerView rail) {
+        private final Format format;
+        private final int cardWidth;
+
+        CreatorPortraitAdapter(RecyclerView rail, Format format) {
+            this.format = format;
+            cardWidth = dp(format.widthDp);
             this.rail = rail;
             setHasStableIds(true);
             rail.addOnScrollListener(new RecyclerView.OnScrollListener() {
@@ -3243,7 +3318,7 @@ final class OnlyFapHubView extends FrameLayout {
                 deferredItems = new ArrayList<>(incoming.values());
                 return;
             }
-            if (rail.canScrollHorizontally(-1)) {
+            if (format != Format.RECENT && rail.canScrollHorizontally(-1)) {
                 java.util.LinkedHashMap<String, NativeContentItem> retained = new java.util.LinkedHashMap<>();
                 for (String key : identities) if (incoming.containsKey(key)) retained.put(key, incoming.remove(key));
                 retained.putAll(incoming);
@@ -3335,8 +3410,27 @@ final class OnlyFapHubView extends FrameLayout {
         @Override
         public void onBindViewHolder(@NonNull Holder holder, int position, @NonNull List<Object> payloads) {
             if (!payloads.isEmpty() && payloads.stream().allMatch(payload -> payload == FAVORITE_PAYLOAD)) {
-                holder.favorite.setVisibility(favorites.contains(identities.get(position)) ? View.VISIBLE : View.GONE);
+                bindFavorite(holder, position, true);
             } else onBindViewHolder(holder, position);
+        }
+
+        private void bindFavorite(Holder holder, int position, boolean animate) {
+            boolean saved = favorites.contains(identities.get(position));
+            holder.card.setContentDescription("Open " + items.get(position).title + " gallery" + (saved ? ", favorite" : ""));
+            holder.card.setStrokeColor(0xccff68b8);
+            holder.card.setStrokeWidth(saved ? dp(2) : 0);
+            TextView heart = holder.favorite;
+            boolean added = saved && heart.getVisibility() != VISIBLE;
+            heart.animate().cancel();
+            heart.setVisibility(saved ? VISIBLE : GONE);
+            heart.setScaleX(1f);
+            heart.setScaleY(1f);
+            if (animate && added && ZeroChillMotion.animationsEnabled(getContext())) {
+                heart.setScaleX(.56f);
+                heart.setScaleY(.56f);
+                heart.animate().scaleX(1f).scaleY(1f).setDuration(230)
+                        .setInterpolator(new android.view.animation.OvershootInterpolator()).start();
+            }
         }
 
         @NonNull
@@ -3345,7 +3439,9 @@ final class OnlyFapHubView extends FrameLayout {
             Context context = parent.getContext();
             MaterialCardView card = new MaterialCardView(context);
             ZeroChillUi.styleMediaCard(card, R.dimen.zc_radius_medium);
-            card.setRadius(BrowseUi.dp(context, 14));
+            card.setRadius(dp(8));
+            card.setCardBackgroundColor(0xff171220);
+            card.setClipToOutline(true);
             card.setCardElevation(0f);
             card.setStrokeWidth(0);
             card.setClickable(true);
@@ -3353,8 +3449,7 @@ final class OnlyFapHubView extends FrameLayout {
             ZeroChillMotion.installPressFeedback(card);
 
             RecyclerView.LayoutParams cardParams = new RecyclerView.LayoutParams(
-                    BrowseUi.dp(context, 128),
-                    Math.round(BrowseUi.dp(context, 128) * 216f / 148f)
+                    cardWidth, OnlyFapEditorial.height(cardWidth)
             );
             cardParams.setMargins(
                     0,
@@ -3383,17 +3478,18 @@ final class OnlyFapHubView extends FrameLayout {
                     GradientDrawable.Orientation.TOP_BOTTOM,
                     new int[]{
                             Color.TRANSPARENT,
-                            Color.argb(32, 0, 0, 0),
-                            Color.argb(238, 0, 0, 0)
+                            0x42080010,
+                            0xf0040109
                     }
             ));
             FrameLayout.LayoutParams shadeParams =
-                    new FrameLayout.LayoutParams(-1, BrowseUi.dp(context, 92), Gravity.BOTTOM);
+                    new FrameLayout.LayoutParams(-1, Math.max(dp(96), cardWidth * 3 / 4), Gravity.BOTTOM);
             frame.addView(shade, shadeParams);
 
             TextView favorite = new TextView(context);
-            favorite.setText("★");
-            favorite.setTextColor(AppearanceTheme.accent(context));
+            favorite.setText("♥");
+            favorite.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            favorite.setTextColor(0xffff73bd);
             favorite.setTextSize(17f);
             favorite.setGravity(Gravity.CENTER);
             favorite.setVisibility(View.GONE);
@@ -3431,7 +3527,11 @@ final class OnlyFapHubView extends FrameLayout {
 
             TextView title = new TextView(context);
             title.setTextColor(Color.WHITE);
-            title.setTextSize(14.5f);
+            title.setTextSize(format == Format.HOT ? 21f : format.rows == 2 ? 14f : 16f);
+            title.setLetterSpacing(-.022f);
+            title.setGravity(Gravity.BOTTOM);
+            title.setPadding(0, 0, 0, dp(5));
+            title.setShadowLayer(dp(4), 0f, dp(1), 0xdd000000);
             title.setTypeface(null, android.graphics.Typeface.BOLD);
             title.setLines(2);
             title.setEllipsize(TextUtils.TruncateAt.END);
@@ -3446,30 +3546,27 @@ final class OnlyFapHubView extends FrameLayout {
             Context context = holder.card.getContext();
             holder.title.setText(creator.title);
             holder.initials.setText(initialsStatic(creator.title));
-            holder.favorite.setVisibility(favorites.contains(identities.get(position)) ? View.VISIBLE : View.GONE);
-            holder.card.setContentDescription("Open " + creator.title + " gallery");
-            holder.card.setOnClickListener(v -> listener.onOpenCreator(creator, holder.image));
+            bindFavorite(holder, position, false);
+            holder.card.setOnClickListener(v -> openCreator(creator, holder.image));
             holder.card.setOnLongClickListener(v -> {
                 v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
                 Activity activity = ShitTokShareSheet.activity(v);
                 if (activity == null) return false;
                 boolean saved = CreatorFavoriteStore.contains(context, creator);
-                ShitTokShareSheet.share(activity, creator, null, VideoActionSheet.section("CREATOR",
+                return OnlyFapEditorial.preview(holder.image, creator, VideoActionSheet.section("CREATOR",
                         VideoActionSheet.action(saved ? R.drawable.ic_action_heart_filled : R.drawable.ic_action_heart_outline,
                                 saved ? "Unfavorite" : "Favorite", "", () -> {
                                     LibrarySaveActions.toggleCreator(activity, creator, () -> {
                                         int bound = holder.getBindingAdapterPosition();
                                         if (bound >= 0 && bound < identities.size()
                                                 && identities.get(bound).equals(OnlyFapCategoryLoader.identity(creator))) {
-                                            boolean favorite = CreatorFavoriteStore.contains(context, creator);
-                                            holder.favorite.setVisibility(favorite ? View.VISIBLE : View.GONE);
+                                            refreshFavorites();
                                         }
                                     });
                                 })));
-                return true;
             });
 
-            if (holder.portrait == null) holder.portrait = new PortraitBinding(holder.image, false);
+            if (holder.portrait == null) holder.portrait = new PortraitBinding(holder.image, cardWidth);
             holder.portrait.bind(creator, portraitOverride(creator));
         }
 
@@ -3496,8 +3593,7 @@ final class OnlyFapHubView extends FrameLayout {
             LinearLayoutManager layout = (LinearLayoutManager) rail.getLayoutManager();
             int first = layout.findFirstVisibleItemPosition();
             int last = layout.findLastVisibleItemPosition();
-            int cardWidth = dp(128);
-            int visible = Math.max(2, 2 * (rail.getWidth() + cardWidth - 1) / cardWidth);
+            int visible = format.rows * Math.max(1, (rail.getWidth() + cardWidth - 1) / cardWidth);
             int ahead = constrained ? visible : Math.min(30,
                     Math.round(visible * (2f + Math.min(1f, screensPerSecond))));
             if (last < 0) last = -1;
@@ -3507,7 +3603,7 @@ final class OnlyFapHubView extends FrameLayout {
                 if (preparePrimary(creator) && portraitOverride(creator) == null) {
                     String key = portraitArtworkKey(creator) + "\n" + cardWidth;
                     plan.add(new OnlyFapArtworkQueue.Artwork(key, () -> portraitRequest(Glide.with(getContext()),
-                            portraitModel(creator.imageUrl.trim(), portraitReferer(creator)), false)
+                            portraitModel(creator.imageUrl.trim(), portraitReferer(creator)), cardWidth)
                             .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)));
                 }
             }
@@ -3517,7 +3613,7 @@ final class OnlyFapHubView extends FrameLayout {
             LinearLayoutManager layout = (LinearLayoutManager) rail.getLayoutManager();
             int position = artworkDirection > 0 ? layout.findLastVisibleItemPosition() + 1
                     : layout.findFirstVisibleItemPosition() - 1;
-            int lookAhead = Math.min(12, Math.max(4, rail.getWidth() * 4 / Math.max(1, dp(128))));
+            int lookAhead = Math.min(12, Math.max(4, rail.getWidth() * format.rows * 2 / Math.max(1, cardWidth)));
             for (int i = 0; i < lookAhead && position >= 0 && position < items.size(); i++, position += artworkDirection) {
                 NativeContentItem item = items.get(position);
                 if (!preparePrimary(item) && portraitOverride(item) == null)
