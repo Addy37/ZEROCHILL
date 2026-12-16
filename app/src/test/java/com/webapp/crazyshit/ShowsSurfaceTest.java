@@ -64,6 +64,43 @@ public class ShowsSurfaceTest {
         }
     }
 
+    @Test public void shelfNamesRemainReadableAtLargeSystemTextSizes() throws Exception {
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        android.content.res.Configuration config =
+                new android.content.res.Configuration(activity.getResources().getConfiguration());
+        config.fontScale = 1.8f;
+        android.content.Context large = activity.createConfigurationContext(config);
+        int width = 256;
+        android.widget.LinearLayout column = new android.widget.LinearLayout(large);
+        column.setOrientation(android.widget.LinearLayout.VERTICAL);
+        for (ShowsShelfHeading name : ShowsShelfHeading.values()) {
+            // A warm artwork cache must not take precedence over enlarged native labels.
+            assertNotNull(ShowsWordmark.decode(large.getResources(), name.artwork));
+            ShowsWordmark.Label label = name.create(large);
+            assertTrue(label.isAccessibilityHeading());
+            assertEquals(name.title, label.getText().toString());
+            ShowsWordmark art = ReflectionHelpers.getField(label, "art");
+            assertFalse(art.ready());
+            column.addView(label, new android.widget.LinearLayout.LayoutParams(-1, -2));
+        }
+        column.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        column.layout(0, 0, width, column.getMeasuredHeight());
+        for (int i = 0; i < column.getChildCount(); i++) {
+            TextView label = (TextView) column.getChildAt(i);
+            for (int line = 0; line < label.getLineCount(); line++) {
+                assertEquals(0, label.getLayout().getEllipsisCount(line));
+                assertTrue(label.getLayout().getLineWidth(line) <= width + 1);
+            }
+        }
+        Bitmap sheet = Bitmap.createBitmap(width, column.getHeight(), Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(sheet);
+        canvas.drawColor(Color.BLACK);
+        column.draw(canvas);
+        save(sheet, "shows-headings-large-text");
+        activity.finish();
+    }
+
     @Test public void allPackagedLetteringDecodesWithTransparentMargins() throws Exception {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         ShowsWordmark.trim();
