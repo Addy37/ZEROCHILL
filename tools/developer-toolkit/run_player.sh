@@ -96,13 +96,14 @@ device_arg=$(python3 -c 'import json,sys;print(json.dumps(dict(device_id=sys.arg
 grep -q 'Minimize to Live Dock' "$output/mcp-hierarchy.json"
 "${mcp[@]}" take_screenshot "$device_arg" --image "$output/screens/gallery-reopened.jpg" > "$output/mcp-screenshot.json"
 test -s "$output/screens/gallery-reopened.jpg"
-run_mcp "- tapOn: 'Play video'
-- assertVisible: 'Pause video'" > "$output/mcp-play.json"
+# The toolkit checks the Pause control while visible and verifies that Media3 advanced.
+run_mcp "- tapOn: 'Play video'" > "$output/mcp-play.json"
 for attempt in {1..10}; do
   player_log
-  grep -q 'PASS gallery playback advanced' "$output/playback.log" && break
+  grep -q 'PASS gallery playback advanced with Pause video visible' "$output/playback.log" && break
   sleep 1
 done
+"${device[@]}" exec-out screencap -p > "$output/screens/gallery-playing.png"
 cat "$output/playback.log"
 for route in shows library gallery; do
   for stage in initial dock reopened; do
@@ -110,6 +111,6 @@ for route in shows library gallery; do
   done
 done
 grep -q 'PASS landscape queue stable' "$output/playback.log"
-grep -q 'PASS gallery playback advanced' "$output/playback.log"
+grep -q 'PASS gallery playback advanced with Pause video visible' "$output/playback.log"
 "${device[@]}" shell dumpsys gfxinfo "$pkg" > "$output/gfxinfo.txt"
 "${device[@]}" shell dumpsys meminfo "$pkg" > "$output/meminfo.txt"

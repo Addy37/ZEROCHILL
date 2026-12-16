@@ -184,9 +184,15 @@ final class PlayerJourney implements Application.ActivityLifecycleCallbacks {
                             player.addListener(new Player.Listener() {
                                 @Override public void onIsPlayingChanged(boolean playing) {
                                     if (playing) root.postDelayed(() -> {
-                                        if (!activity.isFinishing() && !activity.isDestroyed()
-                                                && player.isPlaying() && player.getCurrentPosition() > POSITION)
-                                            Log.i(TAG, "PASS gallery playback advanced");
+                                        // Inspect the actual transport during its 3.2s visibility window.
+                                        // MCP may wait for the playing surface to settle past auto-hide.
+                                        if (activity.isFinishing() || activity.isDestroyed()) return;
+                                        java.util.ArrayList<View> matches = new java.util.ArrayList<>();
+                                        root.findViewsWithText(matches, "Pause video",
+                                                View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+                                        if (player.isPlaying() && player.getCurrentPosition() > POSITION
+                                                && matches.stream().anyMatch(View::isShown))
+                                            Log.i(TAG, "PASS gallery playback advanced with Pause video visible");
                                     }, 400L);
                                 }
                             });

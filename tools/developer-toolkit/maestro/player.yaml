@@ -29,6 +29,15 @@ name: Cinematic playback, Up next and Live Dock round trips
 - assertVisible: "(?s).*Dawn trail.*"
 - assertVisible: "(?s).*Alpine passage.*"
 - takeScreenshot: shows-reopened
+- runFlow:
+    when:
+      notVisible: "Minimize to Live Dock"
+    commands:
+      - tapOn:
+          point: "46%, 16%"
+- tapOn:
+    id: ".*exo_play_pause"
+- takeScreenshot: shows-playing
 - pressKey: Back
 - tapOn: "Library clip"
 - assertVisible: "(?s).*Lake reflections.*"
