@@ -1,5 +1,18 @@
 # ZEROCHILL build lineage
 
+## ZEROCHILL 8.4.0 Beta 27 ShitTok phone candidate
+
+Draft PR #556 starts at the approved Beta 26 from #555, commit
+`0efb3d1ae79db9a9e268dfcfc6c845db4ee9c3a8`, including main at
+`01e999e33d24d40466a113a5ff812628b20a39ac`. The signed Beta 26 baseline
+is run `49809062232`, artifact `17006656810`, code `8039027`.
+The next candidate is `8.4.0-beta.27`, code `8039028`, on
+`feature/shittok-gestures`. It keeps creator taps and adds a leftward pull
+from the right quarter of eligible videos. The shared gallery handoff runs
+on release only. See the PR for validation, including the separate offline
+ShitTok toolkit scenario. No backend, saved-data or signing changes.
+Phone review and any stable publication remain separate decisions.
+
 ## ZEROCHILL 8.0.0 Beta 14 release-readiness candidate
 
 Continues the staged fixes at `327fe299e83aae49fc61bb5ffa2eb963193ace51` and signed
