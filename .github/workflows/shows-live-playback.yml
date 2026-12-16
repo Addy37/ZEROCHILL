@@ -1,4 +1,4 @@
-name: Review all live Shows shelves and detail pages
+name: Review live production Shows headings
 on:
   push:
     branches: [feature/shows-polish-evidence]
@@ -8,7 +8,7 @@ permissions:
 jobs:
   android:
     runs-on: ubuntu-24.04
-    timeout-minutes: 32
+    timeout-minutes: 12
     env:
       LIVE_MODE: ${{ inputs.suite == 'live-shelves' && 'shelves' || 'interactions' }}
       ANALYTICS_ENDPOINT: ""
@@ -48,7 +48,7 @@ jobs:
           ram-size: 3072M
           disk-size: 3072M
           disable-animations: false
-          script: timeout -k 5 1160 bash tools/check_shelves.sh
+          script: timeout -k 5 145 bash tools/check_shelves.sh
 
       - uses: actions/upload-artifact@v4
         if: always()

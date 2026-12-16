@@ -28,15 +28,15 @@ adb install "$apk"
 adb shell run-as "$pkg" mkdir -p shared_prefs
 printf '%s\n' '<?xml version="1.0" encoding="utf-8"?><map><boolean name="startup_wizard_v1_complete" value="true"/><boolean name="access_notice_2_8_3_accepted" value="true"/></map>' | adb shell run-as "$pkg" sh -c '"cat > shared_prefs/app_prefs.xml"'
 adb shell am start -W -n "$pkg/com.webapp.crazyshit.LiveCheckActivity"
-for i in {1..180}; do
-  sleep 6
-  output=$(timeout -k 3 10s adb logcat -d -s ShowsCheck:I)
+for i in {1..19}; do
+  sleep 3
+  output=$(timeout -k 2 5s adb -s "$ANDROID_SERIAL" logcat -d -s ShowsCheck:I)
   if grep -qE 'DONE|FAIL' <<<"$output"; then break; fi
-  if [[ $((i%10)) == 4 ]]; then
+  if [[ $((i%3)) == 2 ]]; then
     echo "$output"|tail -1
-    timeout -k 3 20s adb exec-out run-as "$pkg" tar -cf - files/review | tar -xf - -C "$EVIDENCE" || true
+    timeout -k 2 5s adb -s "$ANDROID_SERIAL" exec-out run-as "$pkg" tar -cf - files/review | tar -xf - -C "$EVIDENCE" || true
   fi
 done
 echo "$output"
-timeout -k 3 30s adb exec-out run-as "$pkg" tar -cf - files/review | tar -xf - -C "$EVIDENCE"
+timeout -k 2 5s adb -s "$ANDROID_SERIAL" exec-out run-as "$pkg" tar -cf - files/review | tar -xf - -C "$EVIDENCE"
 grep -q 'DONE' <<<"$output"

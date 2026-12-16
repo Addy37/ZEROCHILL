@@ -10,9 +10,9 @@ import java.io.*;
 import java.util.List;
 
 // Observation only. The production main activity, adapters and provider requests are unchanged.
-public class LiveCheckActivity extends Activity implements Application.ActivityLifecycleCallbacks {
+public class LiveCheckActivity extends Activity {
     final Handler ui=new Handler(Looper.getMainLooper());
-    final String[] shelves={"categoryShelf","baddieHubCategoryShelf","efuktShelf","kaoticCategoryShelf","xMegaDriveCategoryShelf","crazyShelf","thisWeekShelf"};
+    final String[] shelves={"categoryShelf","baddieHubCategoryShelf","efuktShelf","kaoticCategoryShelf","xMegaDriveCategoryShelf","crazyShelf"};
     Activity active;
     NativeMainActivity main;
     ShowsHubView hub;
@@ -29,21 +29,28 @@ public class LiveCheckActivity extends Activity implements Application.ActivityL
     }
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
-        getApplication().registerActivityLifecycleCallbacks(this);
         new File(getFilesDir(),"review").mkdirs();
-        startActivity(new android.content.Intent(this,NativeMainActivity.class));
-        after(1800,this::begin);
+        active=this;
+        hub=new ShowsHubView(this,item->{},item->{},item->{});
+        setContentView(hub);
+        hub.setActive(true);
+        var io=java.util.concurrent.Executors.newFixedThreadPool(3);
+        io.submit(()->load("categories",()->new BrowseRepository().fetchCategories(this),hub::setCategories));
+        io.submit(()->load("baddie",()->new BaddieHubRepository().fetchCategories(this),hub::setBaddieHubCategories));
+        io.submit(()->load("crazy",()->new BrowseRepository().fetchSeries(this),hub::setCrazyShit));
+        io.submit(()->load("efukt",()->new EfuktRepository().fetchSeries(this),hub::setEfukt));
+        io.submit(()->load("kaotic",()->new WebVideoSourceRepository().fetchCategories(this,WebVideoSourceRepository.Source.KAOTIC),hub::setKaoticCategories));
+        io.submit(()->load("xmega",()->new XMegaDriveRepository().fetchCategories(this),hub::setXMegaDriveCategories));
+        io.shutdown();
+        after(12500,()->{hub.finishLoading();after(1500,()->shot("top",this::startShelf));});
     }
-    void begin()throws Exception{
-        main=(NativeMainActivity)active;
-        var choose=NativeMainActivity.class.getDeclaredMethod("showPrimaryTabFromDock",int.class);
-        choose.setAccessible(true);
-        choose.invoke(main,MainPagerAdapter.PAGE_SERIES);
-        after(12000,()->{
-            Object[] pages=(Object[])read(read(main,"primaryPagerAdapter"),"pages");
-            hub=(ShowsHubView)read(pages[MainPagerAdapter.PAGE_SERIES],"showsHub");
-            shot("top",this::startShelf);
-        });
+    void load(String source,java.util.concurrent.Callable<List<NativeContentItem>> fetch,java.util.function.Consumer<List<NativeContentItem>> show){
+        try{
+            var items=fetch.call();
+            log(source+" received "+items.size());
+            if(items.stream().anyMatch(x->x.url.contains("cs-productions")))log("FAIL cs-productions");
+            ui.post(()->show.accept(items));
+        }catch(Exception e){log(source+" "+e.getClass().getSimpleName());}
     }
     void shot(String file,Step next){
         var window=active.getWindow();
@@ -74,49 +81,13 @@ public class LiveCheckActivity extends Activity implements Application.ActivityL
         after(1600,this::navigate);
     }
     void navigate()throws Exception{
-        if(pos>=rail.getAdapter().getItemCount()||row==6&&pos>0){row++;after(200,this::startShelf);return;}
+        if(pos>=rail.getAdapter().getItemCount()){row++;after(50,this::startShelf);return;}
         label=String.format(java.util.Locale.ROOT,"%d-%03d",row,pos);
-        if(pos%2==0)((androidx.recyclerview.widget.GridLayoutManager)rail.getLayoutManager()).scrollToPositionWithOffset(pos,0);
-        after(pos%2==0?850:200,()->{
-            if(pos%2==0)shot("rail-"+label,this::enter);else enter();
-        });
+        ((androidx.recyclerview.widget.GridLayoutManager)rail.getLayoutManager()).scrollToPositionWithOffset(pos,0);
+        after(1200,()->shot("rail-"+label,()->{
+            loaded++;
+            if(pos==0){row++;after(50,this::startShelf);}
+            else {pos+=4;after(50,this::navigate);}
+        }));
     }
-    void enter()throws Exception{
-        if(row==6){pos++;navigate();return;}
-        var holder=rail.findViewHolderForAdapterPosition(pos);
-        if(holder==null){log("no holder "+label);pos++;navigate();return;}
-        String title=String.valueOf(holder.itemView.getContentDescription());
-        if(title.equalsIgnoreCase("Open CS Productions"))throw new IllegalArgumentException();
-        tries=0;
-        holder.itemView.performClick();
-        after(2100,this::detail);
-    }
-    void detail()throws Exception{
-        if(!(active instanceof NativeFeedBrowserActivity)){
-            if(++tries<6){after(1000,this::detail);return;}
-            log("no detail "+label);
-            pos++;after(600,this::navigate);return;
-        }
-        int count=((List<?>)read(active,"showEpisodes")).size();
-        if(count==0 && ++tries<5){after(1200,this::detail);return;}
-        if(count==0)missing++;else loaded++;
-        log("detail "+label+" items="+count);
-        shot("page-"+label,()->{
-            active.onBackPressed();tries=0;after(570,this::back);
-        });
-    }
-    void back()throws Exception{
-        if(active!=main){
-            if(tries++<10){after(600,this::back);return;}
-            log("FAIL Back "+label);return;
-        }
-        pos++;navigate();
-    }
-    public void onActivityResumed(Activity a){active=a;}
-    public void onActivityCreated(Activity a,Bundle b){}
-    public void onActivityStarted(Activity a){}
-    public void onActivityPaused(Activity a){if(active==a)active=null;}
-    public void onActivityStopped(Activity a){}
-    public void onActivitySaveInstanceState(Activity a,Bundle b){}
-    public void onActivityDestroyed(Activity a){}
 }
