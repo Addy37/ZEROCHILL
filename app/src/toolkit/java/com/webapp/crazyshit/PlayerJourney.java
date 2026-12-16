@@ -97,8 +97,10 @@ final class PlayerJourney implements Application.ActivityLifecycleCallbacks {
     }
 
     private NativeContentItem item(String title, int id) {
+        // Creator thumbnails use an HTTP-only loader. Test a cached clip with no
+        // thumbnail instead of sending a fixture file URI through the HTTP stack.
         return new NativeContentItem("media", title, "https://example.invalid/watch/" + id,
-                poster, "", "", "");
+                id == 4 ? "" : poster, "", "", "");
     }
 
     void bind(LinearLayout triggers) {

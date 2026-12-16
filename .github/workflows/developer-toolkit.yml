@@ -151,11 +151,10 @@ jobs:
       - name: Exercise ${{ env.SCENARIO }} through Maestro and MCP while collecting a Perfetto trace
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
-          api-level: 35
+          # API 35 repeatedly lost YUV color buffers on the gallery TextureView with
+          # both H.264 and MPEG-4 Visual. Isolate the player journey on Android 14.
+          api-level: ${{ env.SCENARIO == 'player' && 34 || 35 }}
           arch: x86_64
-          # 37.3.10 failed to bind the guest color buffers on both goldfish and
-          # software decoding. Keep the player journey on the previous stable 37.2.13.
-          emulator-build: ${{ env.SCENARIO == 'player' && '16740729' || '' }}
           profile: pixel_6
           ram-size: 4096M
           disk-size: 4096M

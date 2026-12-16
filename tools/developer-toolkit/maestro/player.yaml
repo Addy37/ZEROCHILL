@@ -35,9 +35,24 @@ name: Cinematic playback, Up next and Live Dock round trips
     commands:
       - tapOn:
           point: "46%, 16%"
+- tapOn: "Fullscreen"
+- extendedWaitUntil:
+    visible: "Show Up next"
+    timeout: 12000
 - tapOn:
     id: ".*exo_play_pause"
 - takeScreenshot: shows-playing
+# Let Media3 reach the real end. The countdown should own the screen briefly.
+- extendedWaitUntil:
+    visible: "Play now"
+    timeout: 45000
+- assertVisible: "Cancel"
+- assertNotVisible: "Minimize to Live Dock"
+- waitForAnimationToEnd:
+    timeout: 600
+- takeScreenshot: shows-end-screen
+- tapOn: "Cancel"
+- assertVisible: "Show Up next"
 - pressKey: Back
 - tapOn: "Library clip"
 - assertVisible: "(?s).*Lake reflections.*"
