@@ -41,6 +41,7 @@ public final class NativeMiniPlayer {
     private ExoPlayer player;
     private Intent handoff;
     private long handoffAccount;
+    private String pinnedSession;
     private String mediaUrl;
     private String pageUrl;
     private String title;
@@ -71,7 +72,10 @@ public final class NativeMiniPlayer {
         if (data == null) return;
         String url = data.getStringExtra(PlayerActivity.EXTRA_MEDIA_URL);
         if (url == null || url.trim().isEmpty()) return;
+        String session = DockPlayback.session(data);
+        BunkrGallerySessionStore.pin(session);
         release(true);
+        pinnedSession = session;
 
         handoff = new Intent(data);
         handoffAccount = ZeroChillSessionStore.accountEpoch();
@@ -87,28 +91,12 @@ public final class NativeMiniPlayer {
         long start = data.getLongExtra(PlayerActivity.EXTRA_START_POSITION, 0L);
 
         try {
-            DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory();
-            if (userAgent != null && !userAgent.isEmpty()) http.setUserAgent(userAgent);
-
-            Map<String, String> headers = new HashMap<>();
-            String referer = data.getStringExtra(VideoDetailActivity.EXTRA_MEDIA_REFERER);
-            String requestPage = referer == null || referer.isEmpty() ? pageUrl : referer;
-            if (requestPage != null && !requestPage.isEmpty()) {
-                headers.put("Referer", requestPage);
-                Uri page = Uri.parse(requestPage);
-                if (page.getScheme() != null && page.getHost() != null) {
-                    headers.put("Origin", page.getScheme() + "://" + page.getHost());
-                }
-            }
-            String cookies = data.getStringExtra(PlayerActivity.EXTRA_COOKIES);
-            if (cookies != null && !cookies.isEmpty()) headers.put("Cookie", cookies);
-            if (!headers.isEmpty()) http.setDefaultRequestProperties(headers);
-
             ExoPlayer current = new ExoPlayer.Builder(activity)
-                    .setMediaSourceFactory(new DefaultMediaSourceFactory(activity)
-                            .setDataSourceFactory(new DefaultDataSource.Factory(activity, http)))
+                    .setMediaSourceFactory(sourceFactory(data))
                     .build();
             player = current;
+            current.setPlaybackSpeed(DockPlayback.speed(data));
+            current.setVolume(DockPlayback.volume(data));
 
             MediaItem.Builder item = new MediaItem.Builder().setUri(mediaUrl);
             String lower = mediaUrl.toLowerCase(Locale.ROOT);
@@ -148,6 +136,39 @@ public final class NativeMiniPlayer {
         }
     }
 
+    private DefaultMediaSourceFactory sourceFactory(Intent data) {
+        String referer = data.getStringExtra(VideoDetailActivity.EXTRA_MEDIA_REFERER);
+        if (DockPlayback.isGallery(data)) {
+            return BunkrGalleryActivity.galleryFactory(activity, pageUrl, mediaUrl, referer,
+                    data.getBooleanExtra(DockPlayback.EXTRA_CREATOR, false));
+        }
+        DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory();
+        if (userAgent != null && !userAgent.isEmpty()) http.setUserAgent(userAgent);
+        Map<String, String> headers = new HashMap<>();
+        // Only the basic player falls back to the page as referer. Detail can
+        // deliberately suppress this header for a resolved stream.
+        if (!reopenDetail && (referer == null || referer.isEmpty())) referer = pageUrl;
+        if (referer != null && !referer.isEmpty()) {
+            headers.put("Referer", referer);
+            Uri page = Uri.parse(referer);
+            if (page.getScheme() != null && page.getHost() != null)
+                headers.put("Origin", page.getScheme() + "://" + page.getHost());
+        }
+        String cookies = data.getStringExtra(PlayerActivity.EXTRA_COOKIES);
+        if (cookies != null && !cookies.isEmpty()) headers.put("Cookie", cookies);
+        if (!headers.isEmpty()) http.setDefaultRequestProperties(headers);
+        return new DefaultMediaSourceFactory(activity)
+                .setDataSourceFactory(new DefaultDataSource.Factory(activity, http));
+    }
+
+    private boolean discardStalePlayback() {
+        if (handoff == null || handoffAccount == ZeroChillSessionStore.accountEpoch()) return false;
+        stop();
+        ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.DOCK,
+                ZeroChillDiagnostics.Event.SESSION_MISMATCH);
+        return true;
+    }
+
     private void refreshDock() {
         handler.removeCallbacks(progressTicker);
         ExoPlayer current = player;
@@ -180,7 +201,7 @@ public final class NativeMiniPlayer {
     }
 
     private void togglePlayback() {
-        if (!hostResumed || competingPlayback || player == null) return;
+        if (!hostResumed || competingPlayback || player == null || discardStalePlayback()) return;
         if (player.getPlaybackState() == Player.STATE_ENDED) {
             cancelPendingShowsResolution();
             player.seekToDefaultPosition();
@@ -225,7 +246,11 @@ public final class NativeMiniPlayer {
     public void onResume() {
         if (hostResumed) return;
         hostResumed = true;
-        if (player == null) return;
+        if (player == null) {
+            unpinSession(); // The expanded player has already had a chance to claim its queue.
+            return;
+        }
+        if (discardStalePlayback()) return;
         lastPercent = UNPUBLISHED_PROGRESS; // The dock clears its snapshot when the host pauses.
         if (player.getPlaybackState() == Player.STATE_ENDED) playPendingShowsNext();
         else if (resumeAfterPause) player.play();
@@ -240,7 +265,8 @@ public final class NativeMiniPlayer {
     }
 
     private void playPendingShowsNext() {
-        if (!showsPlayback || !hostResumed || competingPlayback || player == null || nextTask != null) return;
+        if (!showsPlayback || !hostResumed || competingPlayback || player == null || nextTask != null
+                || discardStalePlayback()) return;
         org.json.JSONObject next = VideoDetailActivity.pendingShowsNext(activity, pageUrl);
         if (next == null) return;
         final int generation = nextGeneration;
@@ -256,7 +282,7 @@ public final class NativeMiniPlayer {
                 if (generation != nextGeneration) return;
                 nextTask = null;
                 if (!hostResumed || competingPlayback || player == null || activity.isFinishing() || activity.isDestroyed()
-                        || !Objects.equals(expectedPage, pageUrl)) return;
+                        || !Objects.equals(expectedPage, pageUrl) || discardStalePlayback()) return;
                 org.json.JSONObject current = VideoDetailActivity.pendingShowsNext(activity, pageUrl);
                 if (current == null) return;
                 if (!expectedNext.equals(current.toString())) { playPendingShowsNext(); return; }
@@ -272,6 +298,9 @@ public final class NativeMiniPlayer {
                 handoff.putExtra(PlayerActivity.EXTRA_USER_AGENT, requestAgent);
                 handoff.putExtra(VideoDetailActivity.EXTRA_MEDIA_REFERER, resolved.requestReferer);
                 handoff.putExtra(VideoDetailActivity.EXTRA_REOPEN_DETAIL, true);
+                handoff.putExtra(VideoDetailActivity.EXTRA_SHOWS_ORIGIN, true);
+                copyShowsQueue(handoff);
+                copyPlaybackSettings(handoff);
                 handoff.putExtra(VideoDetailActivity.EXTRA_MANUAL_LANDSCAPE_FULLSCREEN, true);
                 handoff.putExtra(VideoDetailActivity.EXTRA_SOURCE, next.optString("source"));
                 handoff.putExtra(VideoDetailActivity.EXTRA_RELATED_FEED_URL, next.optString("feed"));
@@ -288,6 +317,20 @@ public final class NativeMiniPlayer {
         });
     }
 
+    private void copyShowsQueue(Intent next) {
+        if (handoff == null) return;
+        next.putExtra(ShowsWatchSession.EXTRA_ITEMS, handoff.getStringExtra(ShowsWatchSession.EXTRA_ITEMS));
+        next.putExtra(ShowsWatchSession.EXTRA_LABEL, handoff.getStringExtra(ShowsWatchSession.EXTRA_LABEL));
+        next.putExtra(ShowsWatchSession.EXTRA_EPISODIC, handoff.getBooleanExtra(ShowsWatchSession.EXTRA_EPISODIC, false));
+        ShowsWatchSession.attachAlbum(next, handoff.getStringExtra(ShowsWatchSession.EXTRA_ALBUM_SESSION));
+    }
+
+    private void copyPlaybackSettings(Intent data) {
+        if (player.getPlaybackParameters() != null)
+            data.putExtra(DockPlayback.EXTRA_SPEED, player.getPlaybackParameters().speed);
+        data.putExtra(DockPlayback.EXTRA_VOLUME, player.getVolume());
+    }
+
     public void stop() {
         release(false);
     }
@@ -302,46 +345,71 @@ public final class NativeMiniPlayer {
                 && !competingPlayback && player.getPlayerError() == null
                 && player.getPlaybackState() != Player.STATE_ENDED;
         Intent data = new Intent(handoff);
+        copyPlaybackSettings(data);
         data.putExtra(PlayerActivity.EXTRA_START_POSITION, player.getCurrentPosition());
         data.putExtra(EXTRA_PLAY_WHEN_READY, play);
         return new RetainedPlayback(handoffAccount, data);
     }
 
     private void reopen() {
-        if (player == null || mediaUrl == null) return;
-        Class<?> target = reopenDetail ? VideoDetailActivity.class : PlayerActivity.class;
+        if (player == null || mediaUrl == null || discardStalePlayback()) return;
+        Class<?> target = DockPlayback.isGallery(handoff) ? BunkrGalleryActivity.class
+                : reopenDetail ? VideoDetailActivity.class : PlayerActivity.class;
         Intent intent = new Intent(activity, target);
         if (handoff != null) intent.putExtras(handoff);
         intent.removeExtra(PlayerActivity.EXTRA_MINIMIZED);
+        copyPlaybackSettings(intent);
+        if (mediaUrl.startsWith("content:")) intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         intent.putExtra(PlayerActivity.EXTRA_MEDIA_URL, mediaUrl);
         intent.putExtra(PlayerActivity.EXTRA_PAGE_URL, pageUrl);
         intent.putExtra(PlayerActivity.EXTRA_START_POSITION, player.getCurrentPosition());
         intent.putExtra(EXTRA_PLAY_WHEN_READY, player.getPlayWhenReady()
                 && player.getPlaybackState() != Player.STATE_ENDED);
         if (showsPlayback) ShowsPlaybackOrientationPolicy.requireManualLandscapeFullscreen(intent);
+        // Keep the active queue pinned through the expanded player's onCreate.
+        String session = pinnedSession;
+        pinnedSession = null;
         release(false);
+        pinnedSession = session;
         host.reopenMiniPlayer(intent);
     }
 
     private void recordHistory(boolean ended) {
-        if (player == null || pageUrl == null || pageUrl.trim().isEmpty()) return;
-        PlaybackHistoryStore.record(
-                activity,
-                title,
-                pageUrl,
-                posterUrl,
-                player.getCurrentPosition(),
-                Math.max(0L, player.getDuration()),
-                ended || player.getPlaybackState() == Player.STATE_ENDED,
-                showsPlayback
-        );
+        if (player == null || pageUrl == null || pageUrl.trim().isEmpty() || DockPlayback.isGallery(handoff)
+                || (handoff != null && handoffAccount != ZeroChillSessionStore.accountEpoch())) return;
+        long position = Math.max(0L, player.getCurrentPosition());
+        long duration = Math.max(0L, player.getDuration());
+        boolean finished = ended || player.getPlaybackState() == Player.STATE_ENDED;
+        NativeContentItem content = handoff == null || !handoff.hasExtra(OnlyFapVideoMetadata.EXTRA_CONTENT)
+                ? null : OnlyFapVideoMetadata.fromIntent(handoff, pageUrl);
+        PlaybackHistoryStore.record(activity,
+                content != null ? content : OnlyFapVideoMetadata.basic(title, pageUrl, posterUrl),
+                position, duration, finished, showsPlayback);
+
+        // Match the two players' existing resume keys and thresholds. A later full
+        // launch must not rewind to the point where playback was first minimized.
+        String identity = reopenDetail ? pageUrl : mediaUrl;
+        if (identity == null || identity.isEmpty()) return;
+        String key = "position_" + Integer.toHexString(identity.hashCode());
+        if (finished || (duration > 0L && position >= duration - 5_000L))
+            activity.getSharedPreferences("player_positions", Activity.MODE_PRIVATE).edit().remove(key).apply();
+        else if (position > 3_000L)
+            activity.getSharedPreferences("player_positions", Activity.MODE_PRIVATE).edit().putLong(key, position).apply();
+    }
+
+    private void unpinSession() {
+        if (pinnedSession != null) BunkrGallerySessionStore.unpin(pinnedSession);
+        pinnedSession = null;
     }
 
     private void release(boolean replacing) {
+        unpinSession();
         cancelPendingShowsResolution();
         handler.removeCallbacks(progressTicker);
         resumeAfterPause = false;
-        recordHistory(false);
+        // onPause already persisted the outgoing player. A later minimize from
+        // that same page may carry a newer position than this suspended engine.
+        if (!replacing || hostResumed) recordHistory(false);
         ExoPlayer previous = player;
         player = null;
         if (previous != null) previous.release();

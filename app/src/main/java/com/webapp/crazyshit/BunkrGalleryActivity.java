@@ -1,6 +1,7 @@
 package com.webapp.crazyshit;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Color;
@@ -130,6 +131,8 @@ public final class BunkrGalleryActivity extends Activity {
     private final PlaybackRecovery playbackRecovery = new PlaybackRecovery();
     private boolean recoveryResumed;
     private int activeVideoPosition = -1;
+    private long openingAccount;
+    private String activePageUrl = "", activeMediaUrl = "", activeReferer = "";
     private volatile int requestedPhotoPosition = -1;
     private String retriedBunkrPhoto = "";
     private final Set<String> resolvingMedia = new HashSet<>();
@@ -166,6 +169,7 @@ public final class BunkrGalleryActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        openingAccount = ZeroChillSessionStore.accountEpoch();
         PhoneOrientationPolicy.applyBrowsingOrientation(this);
         videoOrientationListener = new SensorMediaOrientationListener(this, this::onVideoOrientation);
         GalleryMediaTransition.requestWindowFeature(this);
@@ -216,7 +220,8 @@ public final class BunkrGalleryActivity extends Activity {
         }
         autoplayInitialSelection = state == null && !initialUrl.isEmpty();
         long start = getIntent().getLongExtra(PlayerActivity.EXTRA_START_POSITION, -1L);
-        if (start >= 0L && !initialUrl.isEmpty()) requestedStart = new PlaybackStart(initialUrl, start, true);
+        if (start >= 0L && !initialUrl.isEmpty()) requestedStart = new PlaybackStart(initialUrl, start,
+                getIntent().getBooleanExtra(NativeMiniPlayer.EXTRA_PLAY_WHEN_READY, true));
         enrichEromeAlbum = state == null && getIntent().getBooleanExtra(LibraryPlayback.EXTRA_ENRICH_ALBUM, false);
         if (albumTitle.isEmpty()) albumTitle = "OnlyFap gallery";
 
@@ -224,7 +229,7 @@ public final class BunkrGalleryActivity extends Activity {
             sessionId = state.getString("session", sessionId);
             initialUrl = state.getString("current_url", initialUrl);
             initialPosition = state.getInt("current_position", initialPosition);
-            if ((resumeSavedPlayback || isCreatorGallery()) && !initialUrl.isEmpty() && state.containsKey("playback_start_ms")) {
+            if (restorePlaybackOnResume() && !initialUrl.isEmpty() && state.containsKey("playback_start_ms")) {
                 requestedStart = new PlaybackStart(initialUrl, state.getLong("playback_start_ms"),
                         state.getBoolean("playback_start_playing"));
             }
@@ -351,6 +356,8 @@ public final class BunkrGalleryActivity extends Activity {
                     @Override public void onVideoBack() { onBackPressed(); }
                     @Override public void onVideoMenu(View anchor) { showMenu(anchor); }
                     @Override public void onVideoFullscreen() { toggleVideoFullscreen(); }
+                    @Override public boolean canMinimize() { return canMinimizeVideo(); }
+                    @Override public void minimize() { minimizeVideo(); }
                     @Override public void onVideoSurfaceTap() {
                         if (adapter.hideVideoControls(pager.getCurrentItem())) setChromeVisible(true);
                         else toggleChrome();
@@ -381,6 +388,8 @@ public final class BunkrGalleryActivity extends Activity {
                         BunkrGalleryActivity.this::refreshCurrentFavorite);
             }
             @Override public void playback() { toggleCurrentPlayback(); }
+            @Override public boolean canMinimize() { return canMinimizeVideo(); }
+            @Override public void minimize() { minimizeVideo(); }
             @Override public void fullscreen() { toggleVideoFullscreen(); }
             @Override public void more(View anchor) { showMenu(anchor); }
             @Override public void hide() { setChromeVisible(false); }
@@ -1137,6 +1146,15 @@ public final class BunkrGalleryActivity extends Activity {
         if (pendingVideoPosition == position || showVideoMaintenance(position, item, null)) return;
         playbackRecovery.reset();
         if (player != null) releasePlayer();
+        // Restore the actual stream once. Subsequent retries and swipes use normal gallery resolution.
+        if (requestedStart != null && item.url.equals(requestedStart.url) && isDockPage(item.url)) {
+            String stream = getIntent().getStringExtra(PlayerActivity.EXTRA_MEDIA_URL);
+            if (android.webkit.URLUtil.isNetworkUrl(stream)) {
+                if (recoveryResumed) getIntent().removeExtra(PlayerActivity.EXTRA_MEDIA_URL);
+                startPlayer(position, item, stream, value(getIntent().getStringExtra(VideoDetailActivity.EXTRA_MEDIA_REFERER)));
+                return;
+            }
+        }
         String original = PawchiveRepository.original(item);
         if (!original.isEmpty()) {
             startPlayer(position, item, original, PawchiveRepository.ORIGIN);
@@ -1288,38 +1306,20 @@ public final class BunkrGalleryActivity extends Activity {
         }
         if (player != null) releasePlayer();
 
-        DefaultHttpDataSource.Factory httpFactory = videoHttpFactory(mediaUrl,
-                requestReferer.isEmpty() ? item.url : requestReferer);
-        androidx.media3.datasource.DataSource.Factory data = isCreatorGallery() && !pawchive
-                ? GalleryVideoCache.factory(this, httpFactory) : httpFactory;
-        if (pawchive) {
-            data = new androidx.media3.datasource.ResolvingDataSource.Factory(data, spec -> {
-                PawchiveMediaRequests.awaitStart();
-                return spec;
-            });
-        }
-        if (BunkrRepository.isBunkrUrl(item.url)
-                && value(Uri.parse(mediaUrl).getPath()).toLowerCase(java.util.Locale.US).endsWith(".mp4")) {
-            data = BunkrMp4DataSource.wrap(data);
-        }
-        DefaultMediaSourceFactory mediaSourceFactory = new DefaultMediaSourceFactory(this)
-                .setDataSourceFactory(data);
-        if (pawchive) {
-            mediaSourceFactory.setLoadErrorHandlingPolicy(new androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy() {
-                @Override public long getRetryDelayMsFor(LoadErrorInfo info) {
-                    if (info.exception instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
-                        int status = ((androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) info.exception).responseCode;
-                        if (PawchiveMediaRequests.shouldStopRetrying(status)) return androidx.media3.common.C.TIME_UNSET;
-                    }
-                    return super.getRetryDelayMsFor(info);
-                }
-            });
-        }
+        DefaultMediaSourceFactory mediaSourceFactory =
+                galleryFactory(this, item.url, mediaUrl, requestReferer, isCreatorGallery());
         // Reuse the engine, never the previous source factory (headers, cache and retry rules differ).
         player = idlePlayer != null ? idlePlayer : new ExoPlayer.Builder(this).build();
         idlePlayer = null;
-        if (viewerChrome != null) viewerChrome.updatePlayer(player);
         activeVideoPosition = position;
+        activePageUrl = item.url;
+        activeReferer = requestReferer;
+        activeMediaUrl = mediaUrl;
+        // Reused decoders must not carry a previous item's volume or speed into a swipe.
+        boolean restored = isDockPage(item.url);
+        player.setVolume(restored ? DockPlayback.volume(getIntent()) : 1f);
+        player.setPlaybackSpeed(restored ? DockPlayback.speed(getIntent()) : 1f);
+        if (viewerChrome != null) viewerChrome.updatePlayer(player);
         videoSizeKnown = false;
         if (PhoneOrientationPolicy.isPhoneSized(this)
                 && ShowsPlaybackOrientationPolicy.autoRotateEnabled(this)
@@ -1461,7 +1461,41 @@ public final class BunkrGalleryActivity extends Activity {
                 requestReferer == null || requestReferer.isEmpty() ? item.url : requestReferer));
     }
 
-    private DefaultHttpDataSource.Factory videoHttpFactory(String mediaUrl, String requestReferer) {
+    // The dock must use identical gallery cookies, cache, MP4 handling and backoff.
+    static DefaultMediaSourceFactory galleryFactory(Context context, String pageUrl,
+            String mediaUrl, String referer, boolean creator) {
+        boolean pawchive = PawchiveRepository.isDirectMedia(pageUrl);
+        DefaultHttpDataSource.Factory httpFactory = videoHttpFactory(mediaUrl,
+                referer == null || referer.isEmpty() ? pageUrl : referer);
+        androidx.media3.datasource.DataSource.Factory data = creator && !pawchive
+                ? GalleryVideoCache.factory(context, httpFactory) : httpFactory;
+        if (pawchive) {
+            data = new androidx.media3.datasource.ResolvingDataSource.Factory(data, spec -> {
+                PawchiveMediaRequests.awaitStart();
+                return spec;
+            });
+        }
+        if (BunkrRepository.isBunkrUrl(pageUrl)
+                && value(Uri.parse(mediaUrl).getPath()).toLowerCase(java.util.Locale.US).endsWith(".mp4")) {
+            data = BunkrMp4DataSource.wrap(data);
+        }
+        DefaultMediaSourceFactory mediaSourceFactory = new DefaultMediaSourceFactory(context)
+                .setDataSourceFactory(data);
+        if (pawchive) {
+            mediaSourceFactory.setLoadErrorHandlingPolicy(new androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy() {
+                @Override public long getRetryDelayMsFor(LoadErrorInfo info) {
+                    if (info.exception instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
+                        int status = ((androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) info.exception).responseCode;
+                        if (PawchiveMediaRequests.shouldStopRetrying(status)) return androidx.media3.common.C.TIME_UNSET;
+                    }
+                    return super.getRetryDelayMsFor(info);
+                }
+            });
+        }
+        return mediaSourceFactory;
+    }
+
+    private static DefaultHttpDataSource.Factory videoHttpFactory(String mediaUrl, String requestReferer) {
         DefaultHttpDataSource.Factory httpFactory = new DefaultHttpDataSource.Factory()
                 .setUserAgent(USER_AGENT);
         Map<String, String> headers = new LinkedHashMap<>(ShitShowPlayableResolver.playbackHeaders(mediaUrl));
@@ -1532,6 +1566,55 @@ public final class BunkrGalleryActivity extends Activity {
         adapter.setVideoFullscreen(sensorVideoFullscreen || manualVideoFullscreen);
     }
 
+    private boolean isDockPage(String pageUrl) {
+        return DockPlayback.isGallery(getIntent()) && pageUrl.equals(getIntent().getStringExtra(PlayerActivity.EXTRA_PAGE_URL));
+    }
+
+    private boolean canMinimizeVideo() {
+        return player != null && !isProfileViewer() && openingAccount == ZeroChillSessionStore.accountEpoch()
+                && !getIntent().getBooleanExtra(EXTRA_SHARED_MESSAGE_VIDEO, false)
+                && !GalleryMediaTransition.isMessageTransitionName(sharedElementName)
+                && android.webkit.URLUtil.isNetworkUrl(activeMediaUrl) && player.getPlayerError() == null;
+    }
+
+    private void minimizeVideo() {
+        if (!canMinimizeVideo() || !recoveryResumed || isFinishing() || returningToGallery
+                || sharedElementPending || contextNavigationOpen || viewerChrome.isScrubbing()
+                || pager.getScrollState() != ViewPager2.SCROLL_STATE_IDLE
+                || pager.getCurrentItem() != activeVideoPosition) return;
+        NativeContentItem item = adapter.itemAt(activeVideoPosition);
+        if (item == null || !item.isVideo() || !activePageUrl.equals(item.url)) return;
+        if (!DockPlayback.minimizeGallery(this, dockIntent(item))) return;
+        returningToGallery = true;
+        generation++;
+        releasePlayer();
+    }
+
+    private Intent dockIntent(NativeContentItem item) {
+        PlaybackStart start = currentPlaybackStart();
+        // Preserve gallery filters and creator seeds. The queue itself stays in the pinned session.
+        Intent handoff = new Intent().putExtras(getIntent());
+        handoff.removeExtra(EXTRA_SHARED_ELEMENT_NAME);
+        handoff.removeExtra(PlayerActivity.EXTRA_COOKIES);
+        handoff.removeExtra(PlayerActivity.EXTRA_USER_AGENT);
+        return handoff.putExtra(EXTRA_SESSION_ID, sessionId)
+                .putExtra(EXTRA_TITLE, albumTitle)
+                .putExtra(EXTRA_ALBUM_URL, albumUrl)
+                .putExtra(EXTRA_MEDIA_FILTER, mediaFilter)
+                .putExtra(EXTRA_INITIAL_POSITION, activeVideoPosition)
+                .putExtra(EXTRA_INITIAL_URL, item.url)
+                .putExtra(PlayerActivity.EXTRA_MEDIA_URL, activeMediaUrl)
+                .putExtra(PlayerActivity.EXTRA_PAGE_URL, item.url)
+                .putExtra(PlayerActivity.EXTRA_TITLE, value(item.title).isEmpty() ? albumTitle : item.title)
+                .putExtra(VideoDetailActivity.EXTRA_POSTER_URL, item.imageUrl)
+                .putExtra(VideoDetailActivity.EXTRA_MEDIA_REFERER, activeReferer)
+                .putExtra(PlayerActivity.EXTRA_START_POSITION, start.positionMs)
+                .putExtra(NativeMiniPlayer.EXTRA_PLAY_WHEN_READY, start.play)
+                .putExtra(DockPlayback.EXTRA_CREATOR, isCreatorGallery())
+                .putExtra(DockPlayback.EXTRA_VOLUME, player.getVolume())
+                .putExtra(DockPlayback.EXTRA_SPEED, player.getPlaybackParameters().speed);
+    }
+
     private void releasePlayer() { detachPlayer(false); }
 
     private void releaseIdlePlayer() {
@@ -1552,6 +1635,7 @@ public final class BunkrGalleryActivity extends Activity {
         ExoPlayer previous = player;
         player = null;
         activeVideoPosition = -1;
+        activePageUrl = activeMediaUrl = activeReferer = "";
         if (adapter != null) adapter.clearActiveVideo();
         if (viewerChrome != null) { viewerChrome.updatePlayer(null); viewerChrome.updateOrientation(false, landscapeFullscreen); }
         if (keepEngine) {
@@ -1976,6 +2060,10 @@ public final class BunkrGalleryActivity extends Activity {
         startActivity(intent);
     }
 
+    private boolean restorePlaybackOnResume() {
+        return resumeSavedPlayback || isCreatorGallery() || DockPlayback.isGallery(getIntent());
+    }
+
     private boolean isProfileViewer() { return !profileViewerAccount.isEmpty(); }
 
     private boolean isCreatorGallery() {
@@ -2039,7 +2127,7 @@ public final class BunkrGalleryActivity extends Activity {
             NativeContentItem item = adapter.itemAt(index);
             state.putInt("current_position", index);
             state.putString("current_url", item == null ? initialUrl : item.url);
-            if ((resumeSavedPlayback || isCreatorGallery()) && item != null && item.isVideo()) {
+            if (restorePlaybackOnResume() && item != null && item.isVideo()) {
                 PlaybackStart start = currentPlaybackStart();
                 if (start == null) start = interruptedPlayback;
                 if (start == null) start = startForVideo(item.url);
@@ -2075,14 +2163,14 @@ public final class BunkrGalleryActivity extends Activity {
         recoveryResumed = false;
         videoSelectedAt = 0L;
         if (adapter != null) adapter.setViewerActive(false);
-        if ((resumeSavedPlayback || isCreatorGallery()) && interruptedPlayback == null) {
+        if (restorePlaybackOnResume() && interruptedPlayback == null) {
             interruptedPlayback = currentPlaybackStart();
             if (interruptedPlayback == null && pendingVideoPosition >= 0) {
                 NativeContentItem pending = adapter.itemAt(pendingVideoPosition);
                 if (pending != null) interruptedPlayback = startForVideo(pending.url);
             }
         }
-        if ((resumeSavedPlayback || isCreatorGallery()) && pendingVideoPosition >= 0) {
+        if (restorePlaybackOnResume() && pendingVideoPosition >= 0) {
             adapter.setLoading(pendingVideoPosition, false);
             pendingVideoPosition = -1;
         }
@@ -2138,7 +2226,7 @@ public final class BunkrGalleryActivity extends Activity {
         return lower.matches(".*\\.(?:mp4|m3u8|mpd|webm|m4v)(?:\\?.*)?$");
     }
 
-    private String value(String value) {
+    private static String value(String value) {
         return value == null ? "" : value.trim();
     }
 

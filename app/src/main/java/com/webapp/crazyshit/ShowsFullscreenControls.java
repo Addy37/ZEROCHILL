@@ -27,7 +27,9 @@ final class ShowsFullscreenControls {
     private final PlayerControlView view;
     private final View chrome;
     private final PlayerControlView controller;
-    private final int progressBaseEndPadding;
+    private int progressBaseEndPadding;
+    private int drawerHeight;
+    private ShowsLandscapeMotion drawer;
     private final TextView elapsed;
     private final TextView remaining;
     private Player player;
@@ -137,6 +139,20 @@ final class ShowsFullscreenControls {
         androidx.media3.ui.DefaultTimeBar bar = view.findViewById(androidx.media3.ui.R.id.exo_progress);
         bar.setUnplayedColor(0x55FFFFFF);
         bar.setBufferedColor(0xADFFFFFF);
+    }
+
+    void installCinema(Runnable minimize) {
+        CinemaChrome.install(view, true, minimize);
+        observeControlTouches(chrome);
+        progressBaseEndPadding = view.findViewById(R.id.shows_progress_row).getPaddingEnd();
+    }
+
+    void setDrawer(ShowsLandscapeMotion drawer) { this.drawer = drawer; }
+
+    void setDrawerHeight(int height) {
+        if (height == drawerHeight) return;
+        drawerHeight = height;
+        applyInsets(ViewCompat.getRootWindowInsets(view));
     }
 
     boolean isScrubbing() { return scrubbing; }
@@ -250,7 +266,9 @@ final class ShowsFullscreenControls {
 
     private void observeControlTouches(View child) {
         if (child instanceof ImageButton) {
+            Object feedback = child.getTag(R.id.zerochill_motion_installed);
             child.setOnTouchListener((v, event) -> {
+                if (feedback instanceof View.OnTouchListener press) press.onTouch(v, event);
                 if (suspended || player == null) return false;
                 int action = event.getActionMasked();
                 if (action == MotionEvent.ACTION_DOWN) {
@@ -270,7 +288,7 @@ final class ShowsFullscreenControls {
     }
 
     private void syncPausedChrome() {
-        // Transport playback stays beside the timeline in either playback state.
+        // Keep transport available while paused.
         view.findViewById(androidx.media3.ui.R.id.exo_center_controls).setVisibility(View.VISIBLE);
     }
 
@@ -377,17 +395,21 @@ final class ShowsFullscreenControls {
         int bottom = FullscreenPlayerStyle.bottomInset(insets) + dp(4);
         if (insets != null) bottom = Math.max(bottom, edges.bottom + dp(4));
         chrome.setPadding(edges.left, 0, edges.right, 0);
+        if (drawer != null) drawer.insets(edges.left, edges.right, bottom);
+        View center = view.findViewById(androidx.media3.ui.R.id.exo_center_controls);
+        if (center.getParent() == chrome)
+            center.setTranslationY((edges.top - drawerHeight - bottom - (showsLandscapeMode ? 0 : dp(36))) / 2f);
         View header = view.findViewById(R.id.player_top_controls);
         FrameLayout.LayoutParams headerParams = (FrameLayout.LayoutParams) header.getLayoutParams();
         headerParams.topMargin = edges.top;
         header.setLayoutParams(headerParams);
         setBottomMargin(R.id.shows_action_row, bottom);
-        setBottomMargin(R.id.shows_progress_row, bottom +
+        setBottomMargin(R.id.shows_progress_row, bottom + drawerHeight +
                 (showsLandscapeMode ? 0 : dp(FullscreenPlayerStyle.ACTION_ROW_DP)));
         view.findViewById(R.id.shows_top_scrim).getLayoutParams().height =
                 dp(FullscreenPlayerStyle.TOP_SCRIM_DP) + edges.top;
         view.findViewById(R.id.shows_bottom_scrim).getLayoutParams().height =
-                dp(FullscreenPlayerStyle.BOTTOM_SCRIM_DP) + bottom;
+                dp(FullscreenPlayerStyle.BOTTOM_SCRIM_DP) + bottom + drawerHeight;
         chrome.requestLayout();
     }
 

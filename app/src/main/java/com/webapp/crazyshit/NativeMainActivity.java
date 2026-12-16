@@ -151,16 +151,20 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         }
         appUpdater = new AppUpdater(this);
         configureBack();
-        if (state != null && state.containsKey("search_panel")) {
+        Intent dockPlayback = DockPlayback.take(getIntent());
+        if (dockPlayback == null && state != null && state.containsKey("search_panel")) {
             overlayRoot.post(() -> openContextualSearch(state.getBundle("search_panel")));
         }
 
         if (!AccessNoticeDialog.isAccepted(this)) {
             AccessNoticeDialog.show(this, this::startAppContent);
         } else {
+            if (dockPlayback != null) restoredPrimaryPage = DockPlayback.destination(dockPlayback);
             startAppContent();
             // Restore after the selected tab establishes who owns playback.
-            if (getLastNonConfigurationInstance() instanceof NativeMiniPlayer.RetainedPlayback playback
+            if (dockPlayback != null) {
+                acceptDockPlayback(dockPlayback);
+            } else if (getLastNonConfigurationInstance() instanceof NativeMiniPlayer.RetainedPlayback playback
                     && playback.account() == ZeroChillSessionStore.accountEpoch()) {
                 miniPlayer.start(playback.data());
             }
@@ -204,6 +208,10 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (DockPlayback.ACTION.equals(intent.getAction())) {
+            acceptDockPlayback(DockPlayback.take(intent));
+            return;
+        }
         setIntent(intent);
         if (!WhatsNewPolicy.allowsAutomaticDisplay(intent)) {
             WhatsNewDialog.deferAutomatic(this);
@@ -720,6 +728,9 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
     private View headerSearchControl;
     private ImageView libraryPrivacy;
     private boolean searchClosing;
+    private Bundle minimizedSearch;
+    private long minimizedSearchAccount;
+    private int minimizedSearchPage;
     private View searchOrigin;
     private View searchOriginBar;
     private int searchSoftInputMode;
@@ -754,6 +765,11 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
 
     private void openContextualSearch(Bundle restored) {
         if (searchPanel != null) return;
+        if (restored == null && minimizedSearch != null && minimizedSearchPage == currentPrimaryPage()
+                && minimizedSearchAccount == ZeroChillSessionStore.accountEpoch()
+                && (!"LIBRARY".equals(minimizedSearch.getString("scope")) || !LibraryPrivacy.enabled(this)))
+            restored = minimizedSearch;
+        minimizedSearch = null;
         Intent intent = isOnlyFapSearchContext()
                 ? SearchActivity.createBunkrSearch(this)
                 : new Intent(this, SearchActivity.class);
@@ -1640,14 +1656,30 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         handleBackNavigation();
     }
 
+    private void acceptDockPlayback(Intent data) {
+        if (data == null || !AccessNoticeDialog.isAccepted(this)) return;
+        // Search covers the dock. Reuse its private-mode-aware snapshot on the next open.
+        if (searchPanel != null && !searchClosing) {
+            minimizedSearch = new Bundle();
+            minimizedSearchAccount = ZeroChillSessionStore.accountEpoch();
+            minimizedSearchPage = currentPrimaryPage() == MainPagerAdapter.PAGE_CHAOS
+                    ? DockPlayback.destination(data) : currentPrimaryPage();
+            searchPanel.save(minimizedSearch);
+            closeSearch();
+        }
+        if (currentPrimaryPage() == MainPagerAdapter.PAGE_CHAOS)
+            showPrimaryPage(DockPlayback.destination(data));
+        miniPlayer.start(data);
+        if (downloadProgressStrip != null) downloadProgressStrip.syncChrome();
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == PLAYER_REQUEST) {
             if (resultCode == RESULT_OK && data != null &&
                     data.getBooleanExtra(PlayerActivity.EXTRA_MINIMIZED, false)) {
-                miniPlayer.start(data);
-                if (downloadProgressStrip != null) downloadProgressStrip.syncChrome();
+                acceptDockPlayback(DockPlayback.take(data));
                 return;
             }
             if (data != null) {

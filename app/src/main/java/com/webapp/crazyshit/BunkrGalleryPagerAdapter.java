@@ -60,6 +60,8 @@ final class BunkrGalleryPagerAdapter
         default void onVideoBack() { }
         default void onVideoMenu(View anchor) { }
         default void onVideoFullscreen() { }
+        default boolean canMinimize() { return false; }
+        default void minimize() { }
         default void onVideoSurfaceTap() { }
         default void onArtworkReady(int position) { }
 
@@ -556,6 +558,7 @@ final class BunkrGalleryPagerAdapter
         playerView.findViewById(R.id.shows_fullscreen_toggle).setOnClickListener(v -> listener.onVideoFullscreen());
         playerView.findViewById(R.id.player_back).setOnClickListener(v -> listener.onVideoBack());
         playerView.findViewById(R.id.player_menu).setOnClickListener(listener::onVideoMenu);
+        playerView.findViewById(R.id.shows_minimize).setOnClickListener(v -> listener.minimize());
         root.addView(image, new FrameLayout.LayoutParams(-1, -1));
 
         android.widget.ImageButton play = new android.widget.ImageButton(parent.getContext());
@@ -825,6 +828,8 @@ final class BunkrGalleryPagerAdapter
             if (active) { holder.controls.bind(activePlayer); holder.controls.suspend(unifiedVideoChrome); }
         }
         holder.playerView.setVisibility(active ? View.VISIBLE : View.GONE);
+        holder.playerView.findViewById(R.id.shows_minimize)
+                .setVisibility(active && listener.canMinimize() ? View.VISIBLE : View.GONE);
         android.widget.ImageButton fullscreen = holder.playerView.findViewById(R.id.shows_fullscreen_toggle);
         VideoSize size = active ? activePlayer.getVideoSize() : null;
         boolean landscapeVideo = size != null && size.width > 0 && size.height > 0

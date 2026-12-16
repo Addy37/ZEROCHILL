@@ -230,6 +230,69 @@ public class GalleryViewerLifecycleTest {
         }
     }
 
+    @Test public void dockRoundTripRestoresSwipedVideoAndQueueWithPausedPositionAndVolume() {
+        NativeContentItem first = item(NativeContentItem.KIND_IMAGE, "https://fixture.invalid/poster.jpg");
+        NativeContentItem second = item(NativeContentItem.KIND_MEDIA, "https://fixture.invalid/page");
+        String stream = "https://fixture.invalid/media.mp4";
+        String referer = "https://fixture.invalid/watch";
+        String session = BunkrGallerySessionStore.create("Test gallery", "");
+        BunkrGallerySessionStore.replace(session, java.util.Arrays.asList(first, second), 1, true);
+        BunkrGallerySessionStore.setResolvedUrl(session, first.url, first.url);
+        BunkrGallerySessionStore.setResolvedVideo(session, second.url, stream, referer);
+        Intent intent = new Intent(RuntimeEnvironment.getApplication(), BunkrGalleryActivity.class)
+                .putExtra(BunkrGalleryActivity.EXTRA_SESSION_ID, session)
+                .putExtra(BunkrGalleryActivity.EXTRA_INITIAL_URL, first.url);
+        Intent payload;
+        try (ActivityController<BunkrGalleryActivity> controller =
+                     Robolectric.buildActivity(BunkrGalleryActivity.class, intent).create().start().resume()) {
+            BunkrGalleryActivity activity = controller.get();
+            ViewPager2 pager = ReflectionHelpers.getField(activity, "pager");
+            pager.setCurrentItem(1, false);
+            androidx.media3.exoplayer.ExoPlayer video = ReflectionHelpers.getField(activity, "player");
+            assertNotNull(video);
+            video.pause();
+            video.setPlaybackSpeed(1.5f);
+            video.setVolume(.4f);
+            video.seekTo(12_345L);
+            OnlyFapViewerChrome chrome = ReflectionHelpers.getField(activity, "viewerChrome");
+            View minimize = description(chrome, "Minimize to Live Dock");
+            assertEquals(View.VISIBLE, minimize.getVisibility());
+            // Re-check eligibility at tap time, even if the old control was already visible.
+            activity.getIntent().putExtra(BunkrGalleryActivity.EXTRA_SHARED_MESSAGE_VIDEO, true);
+            minimize.performClick();
+            assertFalse(activity.isFinishing());
+            activity.getIntent().removeExtra(BunkrGalleryActivity.EXTRA_SHARED_MESSAGE_VIDEO);
+            assertTrue(minimize.performClick());
+            assertTrue(activity.isFinishing());
+            assertNull(ReflectionHelpers.getField(activity, "player"));
+            payload = DockPlayback.take(org.robolectric.Shadows.shadowOf(activity).getNextStartedActivity());
+            assertTrue(DockPlayback.isGallery(payload));
+            assertEquals(session, DockPlayback.session(payload));
+            assertEquals(second.url, payload.getStringExtra(BunkrGalleryActivity.EXTRA_INITIAL_URL));
+            assertEquals(1, payload.getIntExtra(BunkrGalleryActivity.EXTRA_INITIAL_POSITION, -1));
+            assertEquals(stream, payload.getStringExtra(PlayerActivity.EXTRA_MEDIA_URL));
+            assertEquals(referer, payload.getStringExtra(VideoDetailActivity.EXTRA_MEDIA_REFERER));
+        }
+        // The dock's stream can differ from a re-resolved session entry.
+        BunkrGallerySessionStore.setResolvedVideo(session, second.url, "https://fixture.invalid/other.mp4", referer);
+        payload.setClass(RuntimeEnvironment.getApplication(), BunkrGalleryActivity.class);
+        try (ActivityController<BunkrGalleryActivity> restored =
+                     Robolectric.buildActivity(BunkrGalleryActivity.class, payload).create().start().resume()) {
+            BunkrGalleryActivity activity = restored.get();
+            ViewPager2 pager = ReflectionHelpers.getField(activity, "pager");
+            assertEquals(1, pager.getCurrentItem());
+            assertEquals(2, pager.getAdapter().getItemCount());
+            androidx.media3.exoplayer.ExoPlayer video = ReflectionHelpers.getField(activity, "player");
+            assertFalse(video.getPlayWhenReady());
+            assertEquals(stream, video.getCurrentMediaItem().localConfiguration.uri.toString());
+            assertEquals(12_345L, video.getCurrentPosition());
+            assertEquals(1.5f, video.getPlaybackParameters().speed, .01f);
+            assertEquals(.4f, video.getVolume(), .01f);
+            pager.setCurrentItem(0, false);
+            assertNull(ReflectionHelpers.getField(activity, "player"));
+        }
+    }
+
     @Test public void savedGalleryVideoKeepsSeekAndPausedStateAcrossBackgroundAndRecreation() {
         Activity host = Robolectric.buildActivity(Activity.class).setup().get();
         NativeContentItem media = new NativeContentItem(NativeContentItem.KIND_MEDIA, "Saved clip",

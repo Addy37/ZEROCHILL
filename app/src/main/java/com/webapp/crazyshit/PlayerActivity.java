@@ -58,6 +58,8 @@ public class PlayerActivity extends Activity {
 
     private ExoPlayer player;
     private PlayerView playerView;
+    private PlayerEffects effects;
+    private long openingAccount;
     private ShowsFullscreenControls fullscreenControls;
     private FullscreenVideoGestures seekGestures;
     private FrameLayout videoSurface;
@@ -87,6 +89,7 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        openingAccount = ZeroChillSessionStore.accountEpoch();
 
         mediaUrl = getIntent().getStringExtra(EXTRA_MEDIA_URL);
         pageUrl = getIntent().getStringExtra(EXTRA_PAGE_URL);
@@ -166,10 +169,18 @@ public class PlayerActivity extends Activity {
             haptic(v);
             sharePage();
         });
-        playerView.findViewById(R.id.shows_minimize).setOnClickListener(v -> {
-            haptic(v);
-            minimizeToBrowser();
+        fullscreenControls.installCinema(() -> {
+            if (minimizing || player == null) return;
+            haptic(playerView);
+            minimizing = true;
+            fullscreenControls.hide();
+            videoSurface.setPivotX(videoSurface.getWidth() / 2f);
+            videoSurface.animate().scaleX(.45f).scaleY(.45f)
+                    .translationY(videoSurface.getHeight() * .5f).alpha(0f)
+                    .setDuration(ZeroChillMotion.duration(this, 175L))
+                    .withEndAction(this::minimizeToBrowser).start();
         });
+        effects = new PlayerEffects(videoSurface, playerView, null);
         fullscreenControls.syncSaved(FavoriteStore.contains(this, pageUrl));
 
         gestureLabel = new TextView(this);
@@ -219,6 +230,9 @@ public class PlayerActivity extends Activity {
                 .setMediaSourceFactory(mediaSourceFactory)
                 .build();
         playerView.setPlayer(player);
+        effects.bind(player, dataSourceFactory);
+        player.setVolume(DockPlayback.volume(getIntent()));
+        player.setPlaybackSpeed(DockPlayback.speed(getIntent()));
         fullscreenControls.bind(player);
 
         MediaItem.Builder item = new MediaItem.Builder().setUri(mediaUrl);
@@ -272,6 +286,12 @@ public class PlayerActivity extends Activity {
                 showPlaybackFailure();
             }
         });
+    }
+
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        if (effects != null && !minimizing && !isInPictureInPictureMode()
+                && effects.intercept(event, null, super::dispatchTouchEvent)) return true;
+        return super.dispatchTouchEvent(event);
     }
 
     private void configureGestures() {
@@ -437,7 +457,10 @@ public class PlayerActivity extends Activity {
                                 "Fit / Fill / Zoom",
                                 qualityLabel(),
                                 this::showResizeMenu
-                        )
+                        ),
+                        VideoActionSheet.action(R.drawable.ic_more_view_style,
+                                effects.ambientEnabled() ? "Use OLED black" : "Use ambient edges",
+                                "Set the background around fitted video", effects::toggleAmbient)
                 ),
                 VideoActionSheet.section(
                         "SAVE",
@@ -458,7 +481,7 @@ public class PlayerActivity extends Activity {
                         "ACTIONS",
                         VideoActionSheet.action(
                                 R.drawable.ic_action_minimize,
-                                "Minimize to browser",
+                                "Minimize to Live Dock",
                                 "Keep playing while you browse",
                                 this::minimizeToBrowser
                         ),
@@ -524,6 +547,7 @@ public class PlayerActivity extends Activity {
                 .setItems(labels, (dialog, which) -> {
                     resizeMode = modes[which];
                     playerView.setResizeMode(resizeMode);
+                    effects.resetZoom();
                     showGesture(labels[which]);
                     haptic(playerView);
                 })
@@ -579,7 +603,11 @@ public class PlayerActivity extends Activity {
     }
 
     private void minimizeToBrowser() {
-        if (isFinishing()) return;
+        if (isFinishing() || isDestroyed()) return;
+        if (openingAccount != ZeroChillSessionStore.accountEpoch()) {
+            finish();
+            return;
+        }
         minimizing = true;
         savePosition();
         recordHistory(false);
@@ -598,10 +626,17 @@ public class PlayerActivity extends Activity {
             result.putExtra(EXTRA_START_POSITION, player.getCurrentPosition());
             result.putExtra(NativeMiniPlayer.EXTRA_PLAY_WHEN_READY, player.getPlayWhenReady()
                     && player.getPlaybackState() != Player.STATE_ENDED);
+            result.putExtra(DockPlayback.EXTRA_SPEED, player.getPlaybackParameters().speed);
+            result.putExtra(DockPlayback.EXTRA_VOLUME, player.getVolume());
             player.pause();
         }
-        setResult(RESULT_OK, result);
-        finish();
+        if (!DockPlayback.minimize(this, result)) {
+            minimizing = false;
+            resetMinimizeTransform();
+            if (player != null && resumed && result.getBooleanExtra(NativeMiniPlayer.EXTRA_PLAY_WHEN_READY, false))
+                player.play();
+            fullscreenControls.show();
+        }
     }
 
     private boolean rememberPositionEnabled() {
@@ -819,6 +854,7 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (effects != null) effects.resume(true);
         resumed = true;
         communityViews.setForeground(true);
         if (fullscreenControls != null) fullscreenControls.refreshAccount();
@@ -829,6 +865,12 @@ public class PlayerActivity extends Activity {
 
     @Override
     protected void onPause() {
+        if (minimizing && !isFinishing()) {
+            minimizing = false;
+            resetMinimizeTransform();
+            fullscreenControls.show();
+        }
+        if (effects != null) effects.resume(false);
         communityViews.setForeground(false);
         resumed = false;
         if (seekGestures != null) seekGestures.cancel();
@@ -846,6 +888,7 @@ public class PlayerActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (effects != null) effects.bind(null, null);
         communityViews.unbind();
         if (orientationListener != null) orientationListener.disable();
         if (Build.VERSION.SDK_INT >= 33 && systemBackCallback != null) {

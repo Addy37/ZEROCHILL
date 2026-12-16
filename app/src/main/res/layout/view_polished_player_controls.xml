@@ -51,6 +51,17 @@
             android:textSize="13sp" />
 
         <ImageButton
+            android:id="@+id/player_dock"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/player_control_button_minimal"
+            android:contentDescription="Minimize to Live Dock"
+            android:padding="11dp"
+            android:scaleType="fitCenter"
+            android:visibility="gone"
+            android:src="@drawable/ic_action_minimize" />
+
+        <ImageButton
             android:id="@+id/player_menu"
             android:layout_width="36dp"
             android:layout_height="36dp"
@@ -112,7 +123,7 @@
         android:background="@drawable/player_bottom_scrim_minimal"
         android:layoutDirection="ltr">
 
-        <androidx.media3.ui.DefaultTimeBar
+        <com.webapp.crazyshit.FullscreenTimeBar
             android:id="@id/exo_progress"
             android:layout_width="match_parent"
             android:layout_height="24dp"
@@ -127,9 +138,9 @@
             app:played_color="?android:attr/colorAccent"
             app:scrubber_color="?android:attr/colorAccent"
             app:scrubber_disabled_size="0dp"
-            app:scrubber_dragged_size="10dp"
+            app:scrubber_dragged_size="14dp"
             app:scrubber_enabled_size="7dp"
-            app:touch_target_height="24dp"
+            app:touch_target_height="48dp"
             app:unplayed_color="#38FFFFFF" />
 
         <LinearLayout

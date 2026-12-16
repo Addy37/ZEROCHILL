@@ -35,6 +35,7 @@ public class OnlyFapViewerVisualTest {
         public void favorite() { }
         public void playback() { }
         public void fullscreen() { }
+        public boolean canMinimize() { return true; }
         public void more(View anchor) { }
         public void hide() { hides++; }
     };
@@ -59,7 +60,7 @@ public class OnlyFapViewerVisualTest {
 
     private void assertActionsFit(OnlyFapViewerChrome chrome, String fullscreen) {
         for (String action : new String[]{"Close viewer", "Unfavorite media", "Play video", fullscreen,
-                "More options", "Show filmstrip, 2 of 10000"}) {
+                "More options", "Minimize to Live Dock", "Show filmstrip, 2 of 10000"}) {
             View target = find(chrome, action);
             assertTrue(action, target.getWidth() >= 48 && target.getHeight() >= 48);
             assertTrue(action, target.getRight() <= ((View) target.getParent()).getWidth());
@@ -122,6 +123,7 @@ public class OnlyFapViewerVisualTest {
             media.setImageBitmap(ShowsPosterGalleryTest.artwork(2, false));
             chrome.updateOrientation(true, true);
             capture(root, "onlyfap-viewer-landscape.png", 760, 360);
+            assertActionsFit(chrome, "Exit fullscreen");
             capture(root, "onlyfap-viewer-compact-landscape.png", 480, 320);
             assertActionsFit(chrome, "Exit fullscreen");
             chrome.updateOrientation(true, false);
@@ -133,6 +135,7 @@ public class OnlyFapViewerVisualTest {
             chrome.artworkReady();
             media.setImageBitmap(ShowsPosterGalleryTest.artwork(2, true));
             capture(root, "onlyfap-viewer-photo.png", 360, 780);
+            assertNull(find(chrome, "Minimize to Live Dock"));
             assertEquals(0, lookups);
             assertTrue(find(chrome, "Show filmstrip, 3 of 10000").performClick());
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);

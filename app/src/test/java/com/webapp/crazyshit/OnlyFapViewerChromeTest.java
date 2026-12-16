@@ -21,7 +21,10 @@ import static org.junit.Assert.*;
 @Config(application = Application.class, sdk = {35, 36}, qualifiers = "w360dp-h800dp-mdpi")
 public class OnlyFapViewerChromeTest {
     private static class Actions implements OnlyFapViewerChrome.Actions {
-        int close, favorite, playback, fullscreen, more, hide;
+        int close, favorite, playback, fullscreen, more, hide, minimized;
+        boolean eligible;
+        public boolean canMinimize() { return eligible; }
+        public void minimize() { minimized++; }
         public void close() { close++; } public void favorite() { favorite++; }
         public void playback() { playback++; } public void fullscreen() { fullscreen++; }
         public void more(View anchor) { more++; } public void hide() { hide++; }
@@ -104,6 +107,11 @@ public class OnlyFapViewerChromeTest {
             return null;
         });
         dock.updatePlayer(player); dock.updateOrientation(true, false);
+        assertNull(find(dock, "Minimize to Live Dock"));
+        actions.eligible = true;
+        dock.updatePlayer(player);
+        assertTrue(find(dock, "Minimize to Live Dock").performClick());
+        assertEquals(1, actions.minimized);
         find(dock, "Pause video").performClick(); find(dock, "Fullscreen").performClick();
         assertEquals(1, actions.playback); assertEquals(1, actions.fullscreen);
         SeekBar bar = (SeekBar) find(dock, "Video position"); assertTrue(bar.isEnabled());
@@ -112,6 +120,7 @@ public class OnlyFapViewerChromeTest {
                 new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_RIGHT));
         assertTrue(seek[0] > 30000L);
         dock.updatePlayer(null); assertEquals(0, listeners[0]); assertFalse(bar.isEnabled());
+        assertNull(find(dock, "Minimize to Live Dock"));
         dock.dispose(); host.finish();
     }
     @Test public void sharedDockKeepsScrubberAndActionsInOneBottomControlGroup() {

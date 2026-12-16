@@ -27,10 +27,13 @@ final class OnlyFapViewerChrome extends FrameLayout {
     interface Actions {
         void close(); void favorite(); void playback(); void fullscreen();
         default void collections() { }
+        default boolean canMinimize() { return false; }
+        default void minimize() { }
         void more(View anchor); void hide();
     }
     private final Actions actions;
     private final LinearLayout stack, photoRow, photoPill, videoDock, transport, videoInfo;
+    private final LinearLayout videoTools, timeline;
     private final TextView videoCount;
     private OnlyFapFilmstrip filmstrip;
     private IntFunction<NativeContentItem> itemAt;
@@ -42,7 +45,7 @@ final class OnlyFapViewerChrome extends FrameLayout {
     private boolean playIcon;
     private final TextView photoName, photoPosition, videoTitle, videoPosition, elapsed, total;
     private String videoContextAction = "";
-    private final ImageButton photoFavorite, videoFavorite, play, fullscreen;
+    private final ImageButton photoFavorite, videoFavorite, play, fullscreen, minimize;
     private final SeekBar seek;
     private Player player;
     private boolean video, shown = true, scrubbing, favorite, isFullscreen;
@@ -79,7 +82,7 @@ final class OnlyFapViewerChrome extends FrameLayout {
         setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{0x00000000, 0x66000000, 0x88000000, 0x99000000}));
         setTag("galleryViewerGlassControls");
-        setPadding(dp(14), dp(12), dp(14), dp(14));
+        setPadding(dp(14), dp(6), dp(14), dp(14));
         photoRow = new LinearLayout(context);
         photoRow.setGravity(Gravity.CENTER_VERTICAL);
         // Photo controls float independently; only videos use a surrounding capsule.
@@ -131,15 +134,23 @@ final class OnlyFapViewerChrome extends FrameLayout {
         videoCount.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         videoCount.setBackground(new android.graphics.drawable.InsetDrawable(dockGlass(context, 19), 0, dp(5), 0, dp(5)));
         videoCount.setPadding(dp(10), 0, dp(10), 0);
-        videoInfo.addView(videoCount, new LinearLayout.LayoutParams(-2, dp(48)));
+        videoTools = new LinearLayout(context);
+        videoTools.addView(videoCount, new LinearLayout.LayoutParams(-2, dp(48)));
+        // Keep the primary transport centered and the filmstrip reachable even at 320dp.
+        minimize = button(R.drawable.ic_action_minimize, "Minimize to Live Dock", actions::minimize, false);
+        minimize.setBackground(new android.graphics.drawable.InsetDrawable(dockGlass(context, 19), dp(5)));
+        minimize.setColorFilter(accent);
+        videoTools.addView(minimize, cell());
+        videoInfo.addView(videoTools, new LinearLayout.LayoutParams(-2, dp(48)));
         videoDock.addView(videoInfo, new LinearLayout.LayoutParams(-1, -2));
-        LinearLayout timeline = new LinearLayout(context);
+        timeline = new LinearLayout(context);
         timeline.setPadding(dp(8), 0, dp(8), 0);
         timeline.setGravity(Gravity.CENTER_VERTICAL);
         elapsed = label(12, Color.WHITE);
         total = label(12, 0xDDFFFFFF);
         elapsed.setTypeface(android.graphics.Typeface.MONOSPACE);
         total.setTypeface(android.graphics.Typeface.MONOSPACE);
+        elapsed.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
         // Keep time labels readable over bright video without a timeline-sized scrim.
         elapsed.setShadowLayer(dp(2), 0, dp(1), 0xD9000000);
         total.setShadowLayer(dp(2), 0, dp(1), 0xD9000000);
@@ -202,7 +213,7 @@ final class OnlyFapViewerChrome extends FrameLayout {
         videoDock.addView(transport, new LinearLayout.LayoutParams(-1, dp(56)));
         ViewCompat.setOnApplyWindowInsetsListener(this, (view, insets) -> {
             Insets safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
-            setPadding(dp(14) + safe.left, dp(12), dp(14) + safe.right, dp(14) + safe.bottom);
+            setPadding(dp(14) + safe.left, dp(6), dp(14) + safe.right, dp(14) + safe.bottom);
             return insets;
         });
         updateMedia("", "", 0, 0, false);
@@ -345,15 +356,7 @@ final class OnlyFapViewerChrome extends FrameLayout {
     void updateOrientation(boolean canFullscreen, boolean fullscreen) {
         if (isFullscreen != fullscreen) {
             isFullscreen = fullscreen;
-            // Fold the information into the transport row in landscape to leave more of the frame visible.
-            ((LinearLayout) videoInfo.getParent()).removeView(videoInfo);
-            videoTitle.setTextSize(fullscreen ? 14 : 17);
-            for (int i = 0; i < transport.getChildCount(); i++) {
-                View button = transport.getChildAt(i);
-                if (button != play) button.setLayoutParams(fullscreen ? cell() : new LinearLayout.LayoutParams(0, dp(48), 1f));
-            }
-            if (fullscreen) transport.addView(videoInfo, 1, new LinearLayout.LayoutParams(0, -1, 1f));
-            else videoDock.addView(videoInfo, 0, new LinearLayout.LayoutParams(-1, -2));
+            requestLayout();
         }
         this.fullscreen.setVisibility(canFullscreen ? VISIBLE : GONE);
         this.fullscreen.setImageResource(fullscreen ? R.drawable.ic_action_fullscreen_exit : R.drawable.ic_action_fullscreen);
@@ -407,6 +410,7 @@ final class OnlyFapViewerChrome extends FrameLayout {
         elapsed.setText(clock(time));
     }
     private void updatePlayback() {
+        minimize.setVisibility(video && player != null && actions.canMinimize() ? VISIBLE : INVISIBLE);
         boolean playing = player != null && player.getPlayWhenReady() && player.getPlaybackState() != Player.STATE_ENDED;
         if (playIcon != playing) {
             playIcon = playing;
@@ -420,7 +424,12 @@ final class OnlyFapViewerChrome extends FrameLayout {
         long seconds = duration > 0 ? duration / 1000L : -2;
         if (seconds != totalSecond) {
             totalSecond = seconds;
-            total.setText(duration > 0 ? clock(duration) : "--:--");
+            String label = duration > 0 ? clock(duration) : "--:--";
+            total.setText(label);
+            // Reserve a stable timeline width across 9:59 → 10:00 and hour boundaries.
+            int width = (int) Math.ceil(total.getPaint().measureText(label.length() < 5 ? "00:00" : label));
+            elapsed.setMinWidth(width);
+            total.setMinWidth(width);
         }
     }
     static String clock(long milliseconds) {
@@ -486,10 +495,32 @@ final class OnlyFapViewerChrome extends FrameLayout {
     }
     private LinearLayout.LayoutParams cell() { return new LinearLayout.LayoutParams(dp(48), dp(48)); }
     private int dp(int value) { return Math.round(getResources().getDisplayMetrics().density * value); }
+    private void foldInformation(boolean folded) {
+        if ((videoInfo.getParent() == transport) == folded) return;
+        // Fold the information into the transport row in landscape to leave more of the frame visible.
+        ((LinearLayout) videoInfo.getParent()).removeView(videoInfo);
+        videoTitle.setTextSize(folded ? 14 : 17);
+        for (int i = 0; i < transport.getChildCount(); i++) {
+            View button = transport.getChildAt(i);
+            if (button != play) button.setLayoutParams(folded ? cell() : new LinearLayout.LayoutParams(0, dp(48), 1f));
+        }
+        if (folded) transport.addView(videoInfo, 1, new LinearLayout.LayoutParams(0, -1, 1f));
+        else videoDock.addView(videoInfo, 0, new LinearLayout.LayoutParams(-1, -2));
+    }
+
     @Override protected void onMeasure(int width, int height) {
         // Limit the controls, not the bottom shade, on wide screens.
         int room = MeasureSpec.getSize(width) - getPaddingLeft() - getPaddingRight();
         stack.getLayoutParams().width = Math.max(0, Math.min(room, dp(video ? 592 : 522)));
+        foldInformation(isFullscreen);
+        // On short, narrow landscape windows move the two chips beside the timeline, leaving
+        // room for the creator link without adding an extra row over the video.
+        boolean compact = isFullscreen && (room < dp(532) || getResources().getConfiguration().fontScale > 1.25f);
+        LinearLayout toolsParent = compact ? timeline : videoInfo;
+        if (toolsParent != videoTools.getParent()) {
+            ((LinearLayout) videoTools.getParent()).removeView(videoTools);
+            toolsParent.addView(videoTools, new LinearLayout.LayoutParams(-2, dp(48)));
+        }
         super.onMeasure(width, height);
     }
     @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); if (shown) refreshPlayback(); restartHide(); ViewCompat.requestApplyInsets(this); }

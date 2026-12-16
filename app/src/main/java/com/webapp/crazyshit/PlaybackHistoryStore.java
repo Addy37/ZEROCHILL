@@ -104,6 +104,15 @@ public final class PlaybackHistoryStore {
         }
     }
 
+    /** Artwork binds on the main thread. Never wait on the history worker or read disk here. */
+    static java.util.Map<String, Item> cachedForArtwork() {
+        java.util.Map<String, Item> result = new java.util.HashMap<>();
+        synchronized (LOCK) {
+            if (cachedItems != null) for (Item item : cachedItems) result.put(item.pageUrl, item);
+        }
+        return result;
+    }
+
     public static List<Item> load(Context context) {
         if (context == null) return new ArrayList<>();
         awaitLoaded(context.getApplicationContext());
