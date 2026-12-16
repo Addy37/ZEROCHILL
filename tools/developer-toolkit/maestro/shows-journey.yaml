@@ -22,6 +22,11 @@ name: Shows offline collection and return
 - tapOn: ".*Sample episode 11.*"
 - assertVisible: ".*Sample episode 11.*"
 - waitForAnimationToEnd
+- runFlow:
+    when:
+      visible: "(?i)got it"
+    commands:
+      - tapOn: "(?i)got it"
 - takeScreenshot: shows-watch
 - pressKey: Back
 - assertVisible: "Choose episode range, current 11–20"

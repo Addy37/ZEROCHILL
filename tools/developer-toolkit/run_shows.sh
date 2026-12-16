@@ -59,6 +59,9 @@ finish() {
 }
 trap finish EXIT
 
+# This disposable AVD otherwise covers playback with Android's first-use tutorial,
+# consuming Back instead of returning to the collection.
+"${device[@]}" shell settings put secure immersive_mode_confirmations confirmed
 "${device[@]}" install -r "$apk"
 "${device[@]}" shell am force-stop "$pkg"
 # The separate picker passed on both revisions. Start the production hub

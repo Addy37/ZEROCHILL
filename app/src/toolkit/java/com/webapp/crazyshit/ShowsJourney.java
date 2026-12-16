@@ -20,7 +20,15 @@ final class ShowsJourney implements Application.ActivityLifecycleCallbacks {
         this.host = host;
         host.getApplication().registerActivityLifecycleCallbacks(this);
         hub = new ShowsHubView(host, this::open, ignored -> {}, ignored -> {});
-        host.setContentView(hub);
+        // NativeMainActivity normally supplies the tab's system-bar insets.
+        android.widget.FrameLayout frame = new android.widget.FrameLayout(host);
+        frame.setOnApplyWindowInsetsListener((view, insets) -> {
+            android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars());
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return insets;
+        });
+        frame.addView(hub);
+        host.setContentView(frame);
         hub.setRetry(this::populate);
         hub.finishLoading();
     }
