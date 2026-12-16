@@ -101,13 +101,14 @@ jobs:
 
   device:
     if: >-
+      github.event_name == 'push' ||
       (github.event_name == 'workflow_dispatch' && contains(fromJSON('["device","compare-device","all"]'), inputs.suite)) ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
       contains(fromJSON('["feature/zerochill-developer-toolkit","feature/shows-polish"]'), github.head_ref))
     strategy:
       fail-fast: false
       matrix:
-        build: ${{ (github.head_ref == 'feature/shows-polish' || inputs.suite == 'compare-device') && fromJSON('["beta18","candidate"]') || fromJSON('["candidate"]') }}
+        build: ${{ (github.event_name == 'push' || github.head_ref == 'feature/shows-polish' || inputs.suite == 'compare-device') && fromJSON('["beta18","candidate"]') || fromJSON('["candidate"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
@@ -197,7 +198,6 @@ jobs:
 
   live:
     if: >-
-      github.event_name == 'push' ||
       (github.event_name == 'workflow_dispatch' && startsWith(inputs.suite, 'live-')) ||
       (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feature/shows-polish')
     strategy:

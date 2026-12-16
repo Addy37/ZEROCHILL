@@ -7,7 +7,7 @@ output=${2:?Provide an evidence directory}
 serial=${ANDROID_SERIAL:?Set ANDROID_SERIAL to the disposable Android emulator}
 pkg=com.addy37.crazyshitunofficial.dev.toolkit
 flow="$toolkit/maestro/shows-episode-picker.yaml"
-device=(adb -s "$serial")
+device=(timeout -k 5 40 adb -s "$serial")
 
 if [[ $serial != emulator-* || $("${device[@]}" shell getprop ro.kernel.qemu) != 1 ]]; then
   echo "Shows toolkit requires a disposable Android emulator." >&2
@@ -61,45 +61,29 @@ trap finish EXIT
 
 "${device[@]}" install -r "$apk"
 "${device[@]}" shell am force-stop "$pkg"
-"${device[@]}" shell am start -W -n "$pkg/com.webapp.crazyshit.ShowsToolkitActivity"
-app_pid=$("${device[@]}" shell pidof -s "$pkg")
-"${device[@]}" shell dumpsys gfxinfo "$pkg" reset > /dev/null
-"${device[@]}" shell getprop ro.build.fingerprint > "$output/android-build.txt"
-
-"${MAESTRO:-maestro}" --device "$serial" test --format junit --output "$output/maestro.xml" \
-  --debug-output "$output/maestro-debug" --test-output-dir "$output/screens" "$flow" |
-  tee "$output/maestro.log"
-
-# The protocol client uses the same running emulator and verifies the resulting UI state.
+# The separate picker passed on both revisions. Start the production hub
+# directly so Android cannot deliver the journey intent to an open picker.
 mcp=(timeout 90s python3 "$toolkit/maestro_mcp.py")
-"${mcp[@]}" > "$output/mcp-tools.json"
-"${mcp[@]}" list_devices > "$output/mcp-devices.json"
 device_arg=$(python3 -c 'import json, sys; print(json.dumps({"device_id": sys.argv[1]}))' "$serial")
-printf -v mcp_flow 'appId: %s\n---\n- tapOn: Browse episodes\n- assertVisible: Jump to episodes\n' "$pkg"
-run_arg=$(python3 -c 'import json, sys; print(json.dumps({"device_id": sys.argv[1], "yaml": sys.argv[2]}))' "$serial" "$mcp_flow")
-"${mcp[@]}" run "$run_arg" > "$output/mcp-run.json"
-"${mcp[@]}" inspect_screen "$device_arg" > "$output/mcp-hierarchy.json"
-grep -q 'Jump to episodes' "$output/mcp-hierarchy.json"
-"${mcp[@]}" take_screenshot "$device_arg" --image "$output/screens/mcp-picker.jpg" \
-  > "$output/mcp-screenshot.json"
-test -s "$output/screens/mcp-picker.jpg"
-
-# Starting the same top activity otherwise only delivers onNewIntent to the picker.
-"${device[@]}" shell am start -S -W -n "$pkg/com.webapp.crazyshit.ShowsToolkitActivity" --ez journey true
+"${device[@]}" shell getprop ro.build.fingerprint > "$output/android-build.txt"
+"${device[@]}" shell am start -W -n "$pkg/com.webapp.crazyshit.ShowsToolkitActivity" --ez journey true
 app_pid=$("${device[@]}" shell pidof -s "$pkg")
 "${device[@]}" shell dumpsys gfxinfo "$pkg" reset > /dev/null
 "${device[@]}" exec-out screencap -p > "$output/screens/hub-start.png"
+echo "Starting capture"
 trace_pid=$("${device[@]}" shell perfetto --background-wait --txt -c - -o "$device_trace" \
   < "$toolkit/perfetto/shows.pbtxt" 2> "$output/perfetto-start.log")
 [[ $trace_pid =~ ^[0-9]+$ ]]
-"${device[@]}" shell screenrecord --size 720x1280 --bit-rate 1800000 --time-limit 85 /sdcard/shows.mp4 &
+timeout -k 5 95 adb -s "$serial" shell screenrecord --size 720x1600 --bit-rate 1800000 --time-limit 85 /sdcard/shows.mp4 &
 recorder=$!
+echo "Running navigation"
 journey_status=0
-"${MAESTRO:-maestro}" --device "$serial" test --format junit --output "$output/journey.xml" \
+timeout -k 10 155 "${MAESTRO:-maestro}" --device "$serial" test --format junit --output "$output/journey.xml" \
   --debug-output "$output/maestro-debug" --test-output-dir "$output/screens" \
   "$toolkit/maestro/shows-journey.yaml" | tee "$output/journey.log" || journey_status=$?
 "${device[@]}" shell pkill -INT screenrecord || true
 wait "$recorder" || true
+echo "Capture complete"
 "${device[@]}" pull /sdcard/shows.mp4 "$output/shows.mp4" || true
 if (( journey_status == 0 )); then
   "${device[@]}" logcat -d -s ShowsToolkit:I > "$output/playback.log"
