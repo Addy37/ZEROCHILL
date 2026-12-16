@@ -442,6 +442,7 @@ final class SearchPanel {
 
     private void showLayers(boolean local, boolean all) {
         picking = local && !showingRecent();
+        shadeResults(!local);
         recentLayer.setVisibility(local ? View.VISIBLE : View.GONE);
         grouped.view().setVisibility(all ? View.VISIBLE : View.GONE);
         resultLayer.setVisibility(local || all ? View.INVISIBLE : View.VISIBLE);
@@ -1161,6 +1162,13 @@ final class SearchPanel {
         }
     }
 
+    private void shadeResults(boolean browsing) {
+        // Keep the recent-search glass. Give results and their filters the contrast of All.
+        resultsControls.setBackgroundColor(browsing || scope == Scope.SHOWS || scope == Scope.ALL
+                ? androidx.core.graphics.ColorUtils.setAlphaComponent(ZeroChillUi.background(activity), 211)
+                : Color.TRANSPARENT);
+    }
+
     private void updateHints() {
         if (input == null) return;
         // The live overlay can sit directly above a rotating, high-contrast wordmark.
@@ -1168,8 +1176,7 @@ final class SearchPanel {
         styleInput();
         int surface = ZeroChillUi.background(activity);
         scopeScroll.setBackgroundColor(androidx.core.graphics.ColorUtils.setAlphaComponent(surface, 164));
-        resultsControls.setBackgroundColor(scope == Scope.SHOWS || scope == Scope.ALL
-                ? androidx.core.graphics.ColorUtils.setAlphaComponent(surface, 211) : Color.TRANSPARENT);
+        shadeResults(!showingRecent() && !picking);
         String hint;
         String description;
         switch (scope) {

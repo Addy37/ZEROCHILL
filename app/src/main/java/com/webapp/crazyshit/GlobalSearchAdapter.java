@@ -306,11 +306,8 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         card.addView(row, new MaterialCardView.LayoutParams(-1, -2));
 
         FrameLayout art = new FrameLayout(context);
-        art.setBackground(BrowseUi.rounded(context, AppearanceTheme.raised(context), 10));
-        art.setClipToOutline(true);
         row.addView(art, new LinearLayout.LayoutParams(-2, -2));
-        ImageView image = new ImageView(context);
-        image.setClipToOutline(true);
+        ImageView image = new SpotlightAlbumArt.Cover(context);
         image.setBackground(BrowseUi.rounded(context, AppearanceTheme.raised(context), 10));
         art.addView(image, new FrameLayout.LayoutParams(dp(parent, 108), dp(parent, 62)));
         TextView duration = BrowseUi.text(context, "", 11, Color.WHITE);
@@ -321,11 +318,7 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         clock.setMarginEnd(dp(parent, 4));
         clock.bottomMargin = dp(parent, 4);
         art.addView(duration, clock);
-        TextView favorite = SearchResultFavorites.create(context);
-        favorite.setBackground(ZeroChillUi.ripple(context, BrowseUi.rounded(context, 0x92000000, 24),
-                R.dimen.zc_radius_pill));
-        art.addView(favorite, new FrameLayout.LayoutParams(dp(parent, 48), dp(parent, 48), Gravity.TOP | Gravity.END));
-
+        ImageView favorite = SearchResultFavorites.create(context);
         LinearLayout text = new LinearLayout(context);
         text.setOrientation(LinearLayout.VERTICAL);
         text.setGravity(Gravity.CENTER_VERTICAL);
@@ -350,6 +343,7 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         meta.setPadding(0, dp(parent, 4), 0, 0);
         meta.setEllipsize(TextUtils.TruncateAt.END);
         text.addView(meta, new LinearLayout.LayoutParams(-1, -2));
+        row.addView(favorite, new LinearLayout.LayoutParams(dp(parent, 48), dp(parent, 48)));
         return new ResultHolder(card, row, image, match, title, meta, favorite, provider, duration);
     }
 
@@ -447,7 +441,7 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         metaParams.topMargin = dp(parent, 2);
         words.addView(meta, metaParams);
         copy.addView(words, new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView favorite = SearchResultFavorites.create(context);
+        ImageView favorite = SearchResultFavorites.create(context);
         favorite.setVisibility(View.GONE);
         copy.addView(favorite, new LinearLayout.LayoutParams(dp(parent, 48), dp(parent, 48)));
         column.addView(copy, new LinearLayout.LayoutParams(-1, -2));
@@ -560,15 +554,17 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         result.boundUrl = item.url == null ? "" : item.url;
         result.entranceKey = itemKey(entry);
         fades.bind(result.card, result.entranceKey);
-        boolean album = item.isSeries() && (entry.source == SOURCE_ALBUM || scope == SearchPanel.Scope.BUNKR_ALBUMS
-                || LibraryPlayback.isEromeAlbum(item) || LibraryPlayback.isBunkrAlbum(item));
+        boolean album = entry.source == SOURCE_ALBUM && item.isSeries() || SpotlightAlbumArt.isAlbum(scope, item);
         boolean featured = position == featuredPosition;
         SpotlightChrome.bindRow(result.row, result.match, result.title, featured);
         Configuration config = result.image.getResources().getConfiguration();
         boolean compact = config.screenWidthDp < 360 || config.fontScale > 1.25f;
-        boolean portrait = album || item.isCreator() || item.isImage() || item.isSeries();
         int width, height;
-        if (portrait) {
+        if (album) {
+            android.util.Size dimensions = SpotlightAlbumArt.rowSize(result.image.getContext(), scope, item, featured);
+            width = dimensions.getWidth();
+            height = dimensions.getHeight();
+        } else if (item.isCreator() || item.isImage() || item.isSeries()) {
             width = featured ? (compact ? 80 : 96) : item.isCreator() ? 72 : 80;
             height = featured ? (compact ? 110 : 132) : item.isCreator() ? 96 : 102;
         } else if (item.isCategory()) {
@@ -666,9 +662,12 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
             meta.append("  •  ").append(uploader);
         }
         // Gallery videos carry the runtime in description. It has its own placement in both layouts.
-        String description = duration.isEmpty() ? BunkrRepository.albumDisplayDescription(item) : "";
+        String description = duration.isEmpty() ? SpotlightAlbumArt.description(item) : "";
+        String prefix = provider + " · ";
+        if (item.isCreator() && !provider.isEmpty() && description.regionMatches(true, 0, prefix, 0, prefix.length()))
+            description = description.substring(prefix.length()).trim();
         if (!description.isEmpty() && !description.equalsIgnoreCase(provider)
-                && !description.equalsIgnoreCase(uploader)) {
+                && !description.equalsIgnoreCase(meta.toString()) && !description.equalsIgnoreCase(uploader)) {
             if ((entry.source == SOURCE_ALBUM || scope == SearchPanel.Scope.BUNKR_ALBUMS) && item.isSeries()) {
                 // Counts come first so a long uploader name cannot hide them.
                 meta.insert(0, description + "\n");
@@ -1028,7 +1027,7 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         final ImageView image;
         final TextView title;
         final TextView meta;
-        final TextView favorite;
+        final ImageView favorite;
         String boundUrl = "";
         String entranceKey = "";
 
@@ -1038,7 +1037,7 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         final TextView match, duration;
 
         ResultHolder(MaterialCardView card, LinearLayout row, ImageView image, TextView match, TextView title,
-                     TextView meta, TextView favorite, TextView provider, TextView duration) {
+                     TextView meta, ImageView favorite, TextView provider, TextView duration) {
             super(card);
             this.row = row;
             this.match = match;
@@ -1057,14 +1056,14 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         final RatioImage image;
         final TextView title;
         final TextView meta;
-        final TextView favorite;
+        final ImageView favorite;
         final TextView duration;
         final TextView provider;
         String boundUrl = "";
         String entranceKey = "";
 
         CardHolder(MaterialCardView card, RatioImage image, TextView title, TextView meta,
-                   TextView favorite, TextView duration, TextView provider) {
+                   ImageView favorite, TextView duration, TextView provider) {
             super(card);
             this.card = card;
             this.image = image;

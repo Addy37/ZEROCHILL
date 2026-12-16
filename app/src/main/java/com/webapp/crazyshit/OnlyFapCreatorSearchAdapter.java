@@ -178,12 +178,10 @@ final class OnlyFapCreatorSearchAdapter
         meta.setEllipsize(TextUtils.TruncateAt.END);
         copy.addView(meta, new LinearLayout.LayoutParams(-1, -2));
         column.addView(copy, new LinearLayout.LayoutParams(-1, -2));
-        TextView favorite = SearchResultFavorites.create(context);
-        favorite.setBackground(new InsetDrawable(BrowseUi.rounded(context, 0xC0000000, 18),
-                dp(context, 6)));
-        favorite.setPadding(0, 0, 0, 0);
-        portraitFrame.addView(favorite, new FrameLayout.LayoutParams(dp(context, 48), dp(context, 48),
-                Gravity.BOTTOM | Gravity.END));
+        ImageView favorite = SearchResultFavorites.create(context);
+        LinearLayout.LayoutParams star = new LinearLayout.LayoutParams(dp(context, 48), dp(context, 48));
+        star.gravity = Gravity.END;
+        copy.addView(favorite, star);
         ImageView preview = new ImageView(context);
         preview.setVisibility(android.view.View.GONE);
         SearchTextContrast.apply(card);
@@ -218,11 +216,7 @@ final class OnlyFapCreatorSearchAdapter
         cover.setClipToOutline(true);
         artwork.addView(cover, new FrameLayout.LayoutParams(-1, -1));
 
-        TextView favorite = SearchResultFavorites.create(context);
-        favorite.setBackground(new InsetDrawable(BrowseUi.rounded(context, 0xC0000000, 18), dp(context, 6)));
-        favorite.setPadding(0, 0, 0, 0);
-        artwork.addView(favorite, new FrameLayout.LayoutParams(dp(context, 48), dp(context, 48),
-                Gravity.TOP | Gravity.END));
+        ImageView favorite = SearchResultFavorites.create(context);
         SmartCacheIndicator indicator = new SmartCacheIndicator(context, true);
         indicator.setCompactRing();
         indicator.setBackground(BrowseUi.rounded(context, 0xB0000000, 15));
@@ -256,6 +250,7 @@ final class OnlyFapCreatorSearchAdapter
         meta.setEllipsize(TextUtils.TruncateAt.END);
         copy.addView(meta, new LinearLayout.LayoutParams(-1, -2));
 
+        row.addView(favorite, new LinearLayout.LayoutParams(dp(context, 48), dp(context, 48)));
         FrameLayout previewFrame = new FrameLayout(context);
         previewFrame.setVisibility(View.GONE);
         row.addView(previewFrame);
@@ -453,8 +448,12 @@ final class OnlyFapCreatorSearchAdapter
     private String metaText(NativeContentItem item, Map<OnlyFapSearchSource, String> profiles) {
         if (profiles.isEmpty()) return "Name match · Profile not confirmed";
         String description = item.description == null ? "" : item.description.trim();
-        for (OnlyFapSearchSource source : profiles.keySet())
+        for (OnlyFapSearchSource source : profiles.keySet()) {
             if (source.label.equalsIgnoreCase(description)) description = "";
+            String prefix = source.label + " · ";
+            if (description.regionMatches(true, 0, prefix, 0, prefix.length()))
+                description = description.substring(prefix.length()).trim();
+        }
         if (!description.isEmpty()) return description;
         String views = item.views == null ? "" : item.views.trim();
         if (!views.isEmpty()) return views + " posts";
@@ -478,7 +477,7 @@ final class OnlyFapCreatorSearchAdapter
         final TextView badge;
         final TextView handle;
         final TextView meta;
-        final TextView favorite;
+        final ImageView favorite;
         String imageUrl;
         Runnable warm;
         NativeContentItem bound;
@@ -495,7 +494,7 @@ final class OnlyFapCreatorSearchAdapter
                 TextView badge,
                 TextView handle,
                 TextView meta,
-                TextView favorite
+                ImageView favorite
         ) {
             super(card);
             this.card = card;

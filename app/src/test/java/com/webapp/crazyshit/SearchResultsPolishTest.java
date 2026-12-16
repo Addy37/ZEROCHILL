@@ -157,15 +157,15 @@ public class SearchResultsPolishTest {
             assertEquals(BrowseUi.dp(host.get(), 10),
                     ((android.graphics.drawable.GradientDrawable) holder.avatar.getBackground()).getCornerRadius(), 1f);
             holder.favorite.performClick();
-            assertEquals("★", holder.favorite.getText().toString());
+            assertTrue(holder.favorite.isSelected());
             assertTrue(holder.card.performLongClick());
             android.app.Dialog sheet = org.robolectric.shadows.ShadowDialog.getLatestDialog();
             assertTrue(sheet instanceof ShitTokShareSheet);
             View sheetRoot = sheet.getWindow().getDecorView();
             assertNotNull(GlassMenuTestSupport.description(sheetRoot, "Share Link"));
-            assertEquals("★", holder.favorite.getText().toString());
+            assertTrue(holder.favorite.isSelected());
             assertTrue(GlassMenuTestSupport.description(sheetRoot, "Unfavorite").performClick());
-            assertEquals("☆", holder.favorite.getText().toString());
+            assertFalse(holder.favorite.isSelected());
             adapter.onViewRecycled(holder);
             assertEquals(1f, holder.card.getAlpha(), 0f);
         } finally { host.pause().stop().destroy(); }

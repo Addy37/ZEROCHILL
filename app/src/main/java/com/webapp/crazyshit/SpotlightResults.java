@@ -279,6 +279,7 @@ final class SpotlightResults {
             if ("status".equals(row.key)) status(holder.body);
             else if ("best".equals(row.key)) holder.body.addView(card(holder, row.hits.get(0), true));
             else section(holder, row);
+            if (holder.itemView.isAttachedToWindow()) holder.refresh();
         }
 
         public void onViewAttachedToWindow(@NonNull Holder holder) { holder.refresh(); }
@@ -385,19 +386,20 @@ final class SpotlightResults {
         }
         if (row.scope == Scope.ONLYFAP) {
             LinearLayout creators = line();
+            int tileWidth = activity.getResources().getConfiguration().fontScale > 1.2f ? 152 : 136;
             for (Hit hit : row.hits) {
-                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(124), -2);
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(tileWidth), -2);
                 params.setMarginEnd(dp(9));
-                creators.addView(tile(holder, hit, true), params);
+                creators.addView(tile(holder, hit, tileWidth), params);
             }
             body.addView(rail(creators, true));
         } else if (row.scope == Scope.EROME || row.scope == Scope.BUNKR_ALBUMS) {
             for (int i = 0; i < row.hits.size(); i += 2) {
                 LinearLayout pair = line();
                 pair.setGravity(Gravity.TOP);
-                pair.addView(tile(holder, row.hits.get(i), false), weight());
+                pair.addView(tile(holder, row.hits.get(i), 0), weight());
                 pair.addView(new View(activity), dp(8), 1);
-                pair.addView(i + 1 < row.hits.size() ? tile(holder, row.hits.get(i + 1), false)
+                pair.addView(i + 1 < row.hits.size() ? tile(holder, row.hits.get(i + 1), 0)
                         : new View(activity), weight());
                 addRow(body, pair);
             }
@@ -423,9 +425,20 @@ final class SpotlightResults {
         FrameLayout art = artwork(holder, hit);
         int width = hero ? (portrait ? 96 : 124) : item.isCategory() || portrait ? 64 : 108;
         int height = hero ? (portrait ? 132 : 94) : portrait ? 82 : 62;
+        boolean album = SpotlightAlbumArt.isAlbum(hit.source.scope, item);
+        if (album) {
+            android.util.Size size = SpotlightAlbumArt.rowSize(activity, hit.source.scope, item, hero);
+            width = size.getWidth();
+            height = size.getHeight();
+        }
+        android.content.res.Configuration config = activity.getResources().getConfiguration();
+        if (hero && item.isCreator() && (config.screenWidthDp < 360 || config.fontScale > 1.25f)) {
+            width = 80;
+            height = 110;
+        }
         card.addView(art, dp(width), dp(height));
         LinearLayout info = column();
-        info.setPadding(dp(12), dp(2), dp(4), dp(2));
+        info.setPadding(dp(12), dp(2), item.isCreator() ? 0 : dp(4), dp(2));
         if (hero) {
             info.addView(SpotlightChrome.matchLabel(activity));
         }
@@ -433,10 +446,10 @@ final class SpotlightResults {
         if (hero) title.setTextSize(18);
         info.addView(title);
         if (item.isCreator()) {
-            info.addView(creatorSource(hit));
+            info.addView(creatorSource(hit, false));
         } else {
             String type = item.isCategory() ? "Category" : item.isSeries()
-                    ? (BunkrRepository.isAlbumUrl(item.url) || EromeRepository.isAlbumUrl(item.url) ? "Album" : "Series")
+                    ? (album ? "Album" : "Series")
                     : item.isImage() ? "Image" : item.isMeme() ? "Meme" : "Video";
             String detail = !item.uploader.isEmpty() && !item.uploader.equalsIgnoreCase(hit.source.name)
                     ? item.uploader : type;
@@ -445,21 +458,27 @@ final class SpotlightResults {
             info.addView(metadata);
         }
         card.addView(info, weight());
+        if (item.isCreator()) card.addView(favorite(holder, item), dp(48), dp(48));
         return card;
     }
 
-    private View tile(Holder holder, Hit hit, boolean creator) {
+    private View tile(Holder holder, Hit hit, int portraitWidth) {
+        boolean creator = portraitWidth > 0;
         LinearLayout tile = column();
         interactive(tile, hit, false);
-        tile.addView(artwork(holder, hit), -1, dp(creator ? 158 : 124));
+        FrameLayout art = artwork(holder, hit);
+        tile.addView(art, -1, creator ? dp(Math.round(portraitWidth * 1.28f)) : ViewGroup.LayoutParams.WRAP_CONTENT);
         TextView title = text(SpotlightMatch.highlight(activity, hit.item.title, query), Role.CONTENT, 2);
         title.setTextSize(14);
         title.setPadding(dp(9), dp(8), dp(9), dp(creator ? 0 : 7));
         tile.addView(title);
         if (creator) {
-            tile.addView(creatorSource(hit));
+            LinearLayout actions = line();
+            actions.addView(creatorSource(hit, true), weight());
+            actions.addView(favorite(holder, hit.item), dp(48), dp(48));
+            tile.addView(actions);
         } else {
-            String description = BunkrRepository.albumDisplayDescription(hit.item);
+            String description = SpotlightAlbumArt.description(hit.item);
             if (!description.isEmpty()) {
                 TextView meta = text(description, Role.META, 1);
                 meta.setPadding(dp(9), 0, dp(9), dp(9));
@@ -469,13 +488,20 @@ final class SpotlightResults {
         return tile;
     }
 
-    private TextView creatorSource(Hit hit) {
+    private ImageView favorite(Holder holder, NativeContentItem item) {
+        ImageView star = SearchResultFavorites.create(activity);
+        holder.favorites.add(() -> SearchResultFavorites.update(star, item));
+        star.setOnClickListener(v -> LibrarySaveActions.toggleCreator(activity, item, this::refresh));
+        return star;
+    }
+
+    private TextView creatorSource(Hit hit, boolean tile) {
         Map<OnlyFapSearchSource, String> profiles = SpotlightCreators.choices(hit.item);
         boolean choose = profiles.size() > 1;
-        TextView badge = text(SpotlightCreators.badge(profiles), Role.META, 1);
+        TextView badge = text(SpotlightCreators.badge(profiles), Role.META, 2);
         badge.setGravity(Gravity.CENTER_VERTICAL);
         badge.setTextColor(choose ? accent : AppearanceTheme.secondaryText(activity));
-        badge.setPadding(dp(9), 0, dp(8), 0);
+        badge.setPadding(tile ? dp(9) : 0, 0, 0, 0);
         badge.setMinHeight(dp(44));
         if (choose) {
             badge.setBackground(ZeroChillUi.ripple(activity, null, R.dimen.zc_radius_small));
@@ -501,13 +527,18 @@ final class SpotlightResults {
 
     private FrameLayout artwork(Holder holder, Hit hit) {
         NativeContentItem item = hit.item;
-        FrameLayout frame = new FrameLayout(activity);
-        frame.setBackground(BrowseUi.rounded(activity, AppearanceTheme.raised(activity), 10));
-        frame.setClipToOutline(true);
+        boolean album = SpotlightAlbumArt.isAlbum(hit.source.scope, item);
+        boolean pair = album && (hit.source.scope == Scope.BUNKR_ALBUMS || hit.source.scope == Scope.EROME);
+        FrameLayout frame = pair ? SpotlightAlbumArt.tile(activity, SpotlightAlbumArt.ratio(hit.source.scope, item))
+                : new FrameLayout(activity);
+        if (!album) {
+            frame.setBackground(BrowseUi.rounded(activity, AppearanceTheme.raised(activity), 10));
+            frame.setClipToOutline(true);
+        }
         frame.addView(icon(SpotlightChrome.icon(hit.source.scope), AppearanceTheme.mutedText(activity)),
                 new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
-        ImageView image = new ImageView(activity);
-        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        ImageView image = album ? new SpotlightAlbumArt.Cover(activity) : new ImageView(activity);
+        image.setScaleType(album ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
         image.setTag(R.id.shows_watch_source_page, item);
         frame.addView(image, -1, -1);
         if (item.isCreator()) {
@@ -523,20 +554,7 @@ final class SpotlightResults {
                 Glide.with(image).clear(image);
             });
         }
-        if (item.isCreator()) {
-            ImageView star = new ImageView(activity);
-            star.setPadding(dp(12), dp(12), dp(12), dp(12));
-            star.setBackground(ZeroChillUi.ripple(activity, BrowseUi.rounded(activity, 0x92000000, 24),
-                    R.dimen.zc_radius_pill));
-            holder.favorites.add(() -> {
-                boolean saved = CreatorFavoriteStore.contains(activity, item);
-                star.setImageResource(saved ? R.drawable.ic_feedback_star_filled : R.drawable.ic_feedback_star_outline);
-                star.setColorFilter(saved ? accent : Color.WHITE);
-                star.setContentDescription((saved ? "Unfavorite " : "Favorite ") + item.title);
-            });
-            star.setOnClickListener(v -> LibrarySaveActions.toggleCreator(activity, item, this::refresh));
-            frame.addView(star, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP | Gravity.END));
-        } else {
+        if (!item.isCreator()) {
             String duration = GalleryDuration.label(item);
             if (!duration.isEmpty()) {
                 TextView label = text(duration, Role.MICRO, 1);
@@ -562,7 +580,8 @@ final class SpotlightResults {
         else if (item.imageUrl.startsWith("file://")) model = item.imageUrl;
         else if (item.imageUrl.isEmpty() || WikiFeetRepository.isRetiredItem(item)) return;
         else model = GlobalSearchAdapter.withSiteHeaders(item.imageUrl, GlobalSearchAdapter.imageReferer(item));
-        Glide.with(image).load(model).centerCrop().dontAnimate()
+        // Glide follows the ImageView scale type for both the decode and display.
+        Glide.with(image).load(model).dontAnimate()
                 .transition(SharedArtworkReveal.artwork("spotlight", item.url, false)).into(image);
     }
 

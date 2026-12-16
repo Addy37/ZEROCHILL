@@ -7,10 +7,12 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
 import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.recyclerview.widget.RecyclerView;
@@ -26,6 +28,8 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.annotation.Implementation;
+import org.robolectric.annotation.Implements;
 import org.robolectric.util.ReflectionHelpers;
 
 import java.io.File;
@@ -34,9 +38,12 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 import static org.junit.Assert.*;
 import static org.robolectric.Shadows.shadowOf;
@@ -129,6 +136,100 @@ public class SpotlightTabsTest {
         }
     }
 
+    // Exercise real profile parsing and binding without resolving covers or warming galleries.
+    @Implements(value = CreatorCoverArtwork.class, isInAndroidSdk = false)
+    public static class OfflineCovers {
+        @Implementation protected static void bind(ImageView view, CreatorCatalog.FavoriteGroup group,
+                CreatorAvatarOverrideStore.Override custom, boolean circle, boolean placeholder,
+                String scope, BooleanSupplier current, Consumer<Drawable> finished) {}
+    }
+
+    @Implements(value = RenderedThumbnailResolver.class, isInAndroidSdk = false)
+    public static class OfflineThumbnails {
+        @Implementation protected void request(String pageUrl, String rejectedUrl) {}
+    }
+
+    @Test @Config(qualifiers = "w320dp-h840dp-mdpi", shadows = {
+            OfflineCovers.class, OfflineThumbnails.class, SearchResultsPolishTest.Preload.class})
+    public void creatorStarsStayOffArtInAllOnlyFapAndLibraryWithLargeText() throws Exception {
+        RuntimeEnvironment.setFontScale(1.3f);
+        String base = "https://cum.st/creators/onlyfans/";
+        NativeContentItem saved = new NativeContentItem(NativeContentItem.KIND_CREATOR,
+                "Ridge Studio", base + "12345678", "", "", "", "", "OnlyHaven · OnlyFans · 1,861 posts");
+        NativeContentItem other = new NativeContentItem(NativeContentItem.KIND_CREATOR,
+                "Ridge Alpine Photography and Mountain Adventures", base + "87654321", "", "", "", "", "OnlyHaven");
+        CreatorFavoriteStore.mergeNames(RuntimeEnvironment.getApplication(), Set.of(CreatorFavoriteStore.key(saved)));
+        List<NativeContentItem> creators = List.of(saved, other);
+        open(320, "all", (source, query) -> source.equals("Creators") ? creators : List.of());
+        waitForPages();
+        // All features the first creator and puts the second in the rail. Library refreshes on entry.
+        panel.setProviderForTests((source, query) -> source.equals("Library") ? creators : List.of());
+        for (Scope scope : List.of(Scope.ALL, Scope.ONLYFAP, Scope.LIBRARY)) {
+            if (scope != Scope.ALL) select(scope);
+            capture(SearchPanel.scopeLabel(scope) + "-creator-actions");
+            checkFavorite(scope, saved, true);
+            checkFavorite(scope, other, false);
+        }
+    }
+
+    private void checkFavorite(Scope scope, NativeContentItem creator, boolean saved) {
+        String label = (saved ? "Unfavorite " : "Favorite ") + creator.title;
+        View root = scope == Scope.ALL ? ReflectionHelpers.<SpotlightResults>getField(panel, "grouped").view() : list;
+        View star = find(root, v -> label.equals(v.getContentDescription()));
+        assertNotNull(scope + " " + label, star);
+        assertEquals(saved, star.isSelected());
+        assertTrue(star.isShown() && star.hasOnClickListeners());
+        View card, art;
+        if (scope == Scope.ALL) {
+            card = find(root, v -> creator.title.equals(v.getContentDescription()));
+            assertNotNull(card);
+            art = find(card, v -> v.getTag(R.id.shows_watch_source_page) instanceof NativeContentItem);
+            TextView badge = (TextView) find(card, v -> v instanceof TextView text && "OnlyHaven".contentEquals(text.getText()));
+            assertNotNull(badge);
+            assertEquals(1, badge.getLineCount());
+            assertEquals(0, badge.getLayout().getEllipsisCount(0));
+            if (saved) {
+                TextView match = (TextView) find(card, v -> v instanceof TextView text && "BEST MATCH".contentEquals(text.getText()));
+                assertNotNull(match);
+                assertEquals(0, match.getLayout().getEllipsisCount(match.getLineCount() - 1));
+            }
+        } else {
+            card = list.findContainingItemView(star);
+            assertNotNull(card);
+            RecyclerView.ViewHolder holder = list.getChildViewHolder(card);
+            if (scope == Scope.ONLYFAP) {
+                OnlyFapCreatorSearchAdapter.Holder row = (OnlyFapCreatorSearchAdapter.Holder) holder;
+                art = row.avatar;
+                if (saved) {
+                    assertTrue(row.handle.isShown() && row.meta.isShown());
+                    assertEquals("@12345678", row.handle.getText().toString());
+                    assertEquals("OnlyFans · 1,861 posts", row.meta.getText().toString());
+                }
+            } else {
+                art = ((GlobalSearchAdapter.ResultHolder) holder).image;
+            }
+        }
+        assertNotNull(art);
+        Rect hit = bounds(star), cover = bounds(art);
+        String context = scope + " " + label + " " + hit + " cover " + cover;
+        assertTrue(context, hit.width() >= 48 && hit.height() >= 48);
+        assertTrue(context, bounds(card).contains(hit) && new Rect(0, 0, width, 840).contains(hit));
+        assertFalse(context, cover.isEmpty() || Rect.intersects(cover, hit));
+        TextView title = matchTitle(card);
+        assertNotNull(context, title);
+        assertFalse(context, Rect.intersects(bounds(title), hit));
+        if (scope != Scope.ALL) assertTrue(context, hit.left >= cover.right);
+    }
+
+    private View find(View view, Predicate<View> matches) {
+        if (matches.test(view)) return view;
+        if (view instanceof ViewGroup group) for (int i = 0; i < group.getChildCount(); i++) {
+            View child = find(group.getChildAt(i), matches);
+            if (child != null) return child;
+        }
+        return null;
+    }
+
     private void waitForPages() throws Exception {
         SpotlightSearch all = ReflectionHelpers.getField(panel, "universal");
         await(() -> PROVIDERS.stream().allMatch(source -> all.completed(source) != null));
@@ -170,7 +271,7 @@ public class SpotlightTabsTest {
         assertTrue(scope.name(), titleBounds.width() > 0 && titleBounds.height() > 0);
         assertTrue(scope.name(), new Rect(0, 0, width, 840).contains(titleBounds));
         if (scope == Scope.ONLYFAP) {
-            TextView star = ((OnlyFapCreatorSearchAdapter.Holder) list.getChildViewHolder(card)).favorite;
+            View star = ((OnlyFapCreatorSearchAdapter.Holder) list.getChildViewHolder(card)).favorite;
             assertTrue(star.isShown());
             assertTrue(star.isClickable());
             assertTrue(String.valueOf(star.getContentDescription()).contains(title.getText()));

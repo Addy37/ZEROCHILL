@@ -63,7 +63,7 @@ final class SpotlightChrome {
         TextView label = new TextView(context);
         ZeroChillTypography.apply(label, ZeroChillTypography.Role.MICRO);
         label.setText("BEST MATCH");
-        label.setMaxLines(1);
+        label.setMaxLines(2);
         label.setEllipsize(android.text.TextUtils.TruncateAt.END);
         label.setTextColor(accent(context));
         label.setLetterSpacing(.11f);

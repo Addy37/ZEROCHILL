@@ -1,7 +1,7 @@
 package com.webapp.crazyshit;
 
 import android.view.View;
-import android.widget.TextView;
+import android.widget.ImageView;
 
 import androidx.core.view.ViewCompat;
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
@@ -9,20 +9,21 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 /** Shared Spotlight row actions, including the direct favorite shortcut on creator results. */
 final class SearchResultFavorites {
     private SearchResultFavorites() { }
-    static TextView create(android.content.Context context) {
-        TextView star = BrowseUi.action(context, "☆", "Favorite creator", v -> { });
-        star.setTextSize(25f);
-        star.setPadding(0, 0, 0, 0);
-        star.setSingleLine();
-        star.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+    static ImageView create(android.content.Context context) {
+        ImageView star = new ImageView(context);
+        ZeroChillUi.styleIconTarget(star);
+        // Keep a 48 dp button even at large text sizes. Never put it on top of a face.
+        int padding = BrowseUi.dp(context, 12);
+        star.setPadding(padding, padding, padding, padding);
+        star.setScaleType(ImageView.ScaleType.FIT_CENTER);
         return star;
     }
 
-    static void bind(TextView star, View row, NativeContentItem item, Runnable open) {
+    static void bind(ImageView star, View row, NativeContentItem item, Runnable open) {
         bind(star, row, item, open, false);
     }
 
-    static void bind(TextView star, View row, NativeContentItem item, Runnable open, boolean library) {
+    static void bind(ImageView star, View row, NativeContentItem item, Runnable open, boolean library) {
         star.setVisibility(item.isCreator() ? View.VISIBLE : View.GONE);
         star.setTag(item.isCreator() ? item : null);
         Runnable refresh = () -> {
@@ -46,10 +47,12 @@ final class SearchResultFavorites {
                 "Open result actions", (v, args) -> v.performLongClick());
     }
 
-    private static void update(TextView star, NativeContentItem creator) {
+    static void update(ImageView star, NativeContentItem creator) {
         boolean saved = CreatorFavoriteStore.contains(star.getContext(), creator);
-        star.setText(saved ? "★" : "☆");
-        star.setTextColor(saved ? AppearanceTheme.accent(star.getContext()) : BrowseUi.MUTED);
+        star.setSelected(saved);
+        star.setImageResource(saved ? R.drawable.ic_feedback_star_filled : R.drawable.ic_feedback_star_outline);
+        star.setColorFilter(saved ? AppearanceTheme.accent(star.getContext())
+                : AppearanceTheme.secondaryText(star.getContext()));
         star.setContentDescription((saved ? "Unfavorite " : "Favorite ") + creator.title);
     }
 }

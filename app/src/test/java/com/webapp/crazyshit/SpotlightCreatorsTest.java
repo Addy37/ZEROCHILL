@@ -99,7 +99,7 @@ public class SpotlightCreatorsTest {
             FrameLayout cover = (FrameLayout) holder.avatar.getParent();
             assertEquals(View.GONE, holder.lead.getVisibility());
             assertTrue(cover.getLayoutParams().width < cover.getLayoutParams().height);
-            assertSame(cover, holder.favorite.getParent());
+            assertSame(holder.row, holder.favorite.getParent());
             assertSame(cover, holder.cacheIndicator.getParent());
             assertEquals(ImageView.ScaleType.CENTER_CROP, holder.avatar.getScaleType());
             Object binding = holder.avatar.getTag(R.id.zc_creator_cover_binding);
