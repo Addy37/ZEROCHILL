@@ -15,7 +15,7 @@ import android.widget.TextView;
 
 /** Optional, opaque browsing cover. A reveal is never persisted, even on rotation. */
 final class LibraryPrivacy extends LinearLayout implements Application.ActivityLifecycleCallbacks {
-    private static final String SETTING = "library_discreet";
+    static final String SETTING = "library_discreet";
     private final Activity host;
     private final FrameLayout parent;
     private final boolean hub;

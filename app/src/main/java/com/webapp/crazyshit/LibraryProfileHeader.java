@@ -15,7 +15,7 @@ import com.bumptech.glide.Glide;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Library identity and local account shortcuts. Never fetches profile or inbox data. */
+/** Library identity and local account shortcuts. Uses the account cache for the header and badges. */
 final class LibraryProfileHeader extends LinearLayout {
     private final Activity activity;
     private final ImageView avatar;
@@ -27,6 +27,7 @@ final class LibraryProfileHeader extends LinearLayout {
     private final ImageView profileArrow;
     private final LibraryCoverArtwork cover;
     private final View coverChoice;
+    private ProfilePresentation.BannerArt profileArt;
     private final TextView stats;
     private final LinearLayout identity;
     private boolean motion;
@@ -195,8 +196,24 @@ final class LibraryProfileHeader extends LinearLayout {
     private void applyTheme() {
         int accent = AppearanceTheme.accent(activity);
         motion = ZeroChillMotion.animationsEnabled(activity);
-        cover.refresh();
-        coverChoice.setContentDescription("Change Library cover, " + cover.style().label);
+        String owner = ZeroChillSessionStore.currentUserId(activity);
+        String token = LibraryBanner.selected(activity, owner);
+        ProfilePresentation.Banner choice = ProfilePresentation.Banner.from(token);
+        boolean original = !token.isEmpty() && !choice.sharedArtwork();
+        cover.setVisibility(original ? GONE : VISIBLE);
+        cover.setBanner(token, false);
+        LibraryBanner.bindPhoto(cover, owner, token);
+        if (original) {
+            if (profileArt == null) {
+                profileArt = new ProfilePresentation.BannerArt(activity);
+                profileArt.setHero(true);
+                ((FrameLayout) cover.getParent()).addView(profileArt, 0, new FrameLayout.LayoutParams(-1, -1));
+            }
+            profileArt.setVisibility(VISIBLE);
+            profileArt.setStyle(choice, accent);
+        } else if (profileArt != null) profileArt.setVisibility(GONE);
+        coverChoice.setContentDescription("Change Library cover, " +
+                (token.isEmpty() ? cover.style().label : choice.label));
         GradientDrawable ring = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 new int[]{tinted(accent, Color.WHITE, .76f), accent, tinted(accent, Color.BLACK, .62f)});
         ring.setShape(GradientDrawable.OVAL);
@@ -225,20 +242,57 @@ final class LibraryProfileHeader extends LinearLayout {
 
     private void chooseCover(View anchor) {
         ZeroChillMenu chooser = new ZeroChillMenu(activity, anchor);
+        String owner = ZeroChillSessionStore.currentUserId(activity);
+        String token = LibraryBanner.selected(activity, owner);
+        chooser.getMenu().add(0, 100, 0, owner.isEmpty() ? "Sign in to publish a banner" :
+                LibraryBanner.isPhoto(token) ? "Replace banner photo" : "Choose a photo");
         for (LibraryCoverArtwork.Style style : LibraryCoverArtwork.Style.values()) {
-            chooser.getMenu().add(0, style.ordinal() + 1, 0,
-                    (style == cover.style() ? "✓  " : "") + style.label);
+            boolean selected = owner.isEmpty() ? style == cover.style() : style.token.equals(token);
+            chooser.getMenu().add(0, style.ordinal() + 1, 0, (selected ? "✓  " : "") + style.label);
         }
+        if (!owner.isEmpty()) chooser.getMenu().add(0, 101, 0, "Remove public banner");
         chooser.setOnMenuItemClickListener(item -> {
-            if (closed) return false;
-            int style = item.getItemId() - 1;
-            AppearanceTheme.prefs(activity).edit().putInt(LibraryCoverArtwork.PREF, style).apply();
-            applyTheme();
-            ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.LIBRARY,
-                    ZeroChillDiagnostics.Event.MODE_CHANGED, SmartCacheDiagnostics.Provider.UNKNOWN, style);
+            if (closed || !owner.equals(ZeroChillSessionStore.currentUserId(activity))) return false;
+            if (item.getItemId() == 100) {
+                activity.startActivity(new Intent(activity, owner.isEmpty()
+                        ? ZeroChillAccountActivity.class : LibraryBannerActivity.class));
+                return true;
+            }
+            int index = item.getItemId() - 1;
+            if (owner.isEmpty()) {
+                AppearanceTheme.prefs(activity).edit().putInt(LibraryCoverArtwork.PREF, index).apply();
+                applyTheme();
+                return true;
+            }
+            LibraryCoverArtwork.Style style = item.getItemId() == 101 ? null : LibraryCoverArtwork.Style.values()[index];
+            new ZeroChillDialog.Builder(activity)
+                    .setTitle(style == null ? "Remove public banner?" : "Publish " + style.label + "?")
+                    .setMessage(style == null ? "Your profile will have no banner. Library will use its local theme."
+                            : "This replaces your banner in Library and on your public profile.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton(style == null ? "Remove" : "Publish", (d, button) -> publish(owner, style))
+                    .show();
             return true;
         });
         chooser.show();
+    }
+
+    private void publish(String owner, LibraryCoverArtwork.Style style) {
+        if (closed || !owner.equals(ZeroChillSessionStore.currentUserId(activity))) return;
+        coverChoice.setEnabled(false);
+        coverChoice.setAlpha(.45f);
+        LibraryBanner.publishPreset(activity, owner, style == null ? "" : style.token,
+                (saved, error) -> activity.runOnUiThread(() -> {
+                    if (closed || activity.isDestroyed() || activity.isFinishing()) return;
+                    coverChoice.setAlpha(1f);
+                    coverChoice.setEnabled(true);
+                    if (!owner.equals(ZeroChillSessionStore.currentUserId(activity))) return;
+                    applyTheme();
+                    android.widget.Toast.makeText(activity, Boolean.TRUE.equals(saved)
+                            ? style == null ? "Public banner removed" : "Public banner updated"
+                            : "Couldn’t confirm the change. Check your connection and try again.",
+                            android.widget.Toast.LENGTH_SHORT).show();
+                }));
     }
 
     void setStats(int collections, int favorites, int creators) {
@@ -275,6 +329,7 @@ final class LibraryProfileHeader extends LinearLayout {
         if (!motion && scrollY != 0) return;
         float collapse = Math.min(1f, Math.max(0, scrollY) / (float) Math.max(dp(56), cover.getHeight() * .66f));
         cover.setAlpha(1f - collapse * .64f);
+        if (profileArt != null) profileArt.setAlpha(cover.getAlpha());
         identity.setPivotX(0);
         identity.setPivotY(identity.getHeight());
         identity.setScaleX(1f - collapse * .09f);
@@ -373,7 +428,10 @@ final class LibraryProfileHeader extends LinearLayout {
             if (value) prefs.registerOnSharedPreferenceChangeListener(changed);
             else prefs.unregisterOnSharedPreferenceChangeListener(changed);
         }
-        if (value) refresh();
+        if (value) {
+            refresh();
+            if (reader != null) LibraryBanner.hydrate(activity);
+        }
         else {
             removeCallbacks(update);
             if (pendingRead != null) pendingRead.cancel(false);
@@ -384,6 +442,7 @@ final class LibraryProfileHeader extends LinearLayout {
         setActive(false);
         closed = true;
         readRevision++;
+        LibraryBanner.clearPublic(cover);
         AccountAvatarImages.track(avatar, "");
         Glide.with(avatar).clear(avatar);
     }

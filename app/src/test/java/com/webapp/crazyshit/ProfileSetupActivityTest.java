@@ -59,6 +59,19 @@ public class ProfileSetupActivityTest {
         assertTrue(ProfileSetupActivity.introduced(context,OWNER));
         assertFalse(ProfileSetupActivity.introduced(context,"other"));
     }
+    @Test @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    public void setupReviewIsLocalAndRespectsExistingAudiences() throws Exception {
+        server.getJSONObject("visibility").put("liked", "everyone").put("relationships", "friends");
+        ProfileSetupActivity activity = open(false);
+        activity.getSharedPreferences("app_prefs", 0).edit().putBoolean("immersive_motion_enabled", false).commit();
+        click(activity, "Get started");
+        View root = activity.findViewById(android.R.id.content);
+        assertNotNull(find(root, "Everyone"));
+        assertNotNull(find(root, "Friends only"));
+        ZeroChillPublicProfileUiTest.capture(root, "library-profile25-privacy.png", 360, 800);
+        assertNull(saved);
+    }
+
     @Test public void existingPreferencesAreNotRewrittenByFinish() throws Exception {
         server.getJSONObject("visibility").put("liked","everyone").put("relationships","friends");
         ProfileSetupActivity activity=open(false);

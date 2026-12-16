@@ -854,6 +854,7 @@ final class ZeroChillSocialRepository {
 
     private static void loadProfile(Context context, String userId, boolean details, Callback<PublicProfile> callback) {
         String owner = ZeroChillSessionStore.currentUserId(context);
+        int bannerRevision = LibraryBanner.revision();
         NETWORK.execute(() -> {
             try {
                 String id = clean(userId);
@@ -870,7 +871,10 @@ final class ZeroChillSocialRepository {
                         Map<String, NativeContentItem> art = featuredCreatorArt(context, row.optJSONArray("featured_creators"));
                         requireSameAccount(context, owner);
                         PublicProfile profile = new PublicProfile(row, id.equals(owner), art);
-                        if (id.equals(owner)) MemberCollectionSync.observePublished(context, owner, profile.sharedCollections);
+                        if (id.equals(owner)) {
+                            if (row.has("banner_preset")) LibraryBanner.cacheRead(context, owner, profile.bannerPreset, bannerRevision);
+                            MemberCollectionSync.observePublished(context, owner, profile.sharedCollections);
+                        }
                         callback.complete(profile, null);
                         return;
                     }

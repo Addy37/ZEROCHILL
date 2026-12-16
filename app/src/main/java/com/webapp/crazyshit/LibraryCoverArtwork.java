@@ -15,9 +15,9 @@ import androidx.core.graphics.ColorUtils;
 /** Local, theme-tinted profile covers. All geometry and shaders are prepared outside the draw path. */
 final class LibraryCoverArtwork extends View {
     enum Style {
-        RIDGE("Moonrise"), ORBIT("Orbit"), WAVES("Sound waves");
-        final String label;
-        Style(String label) { this.label = label; }
+        RIDGE("moonrise", "Moonrise"), ORBIT("orbit", "Orbit"), WAVES("waves", "Sound waves");
+        final String token, label;
+        Style(String token, String label) { this.token = token; this.label = label; }
     }
 
     static final String PREF = "library_cover_art";
@@ -35,6 +35,18 @@ final class LibraryCoverArtwork extends View {
     private final Path clip = new Path(), ridges[] = {new Path(), new Path(), new Path()};
     private final Path waves = new Path();
     private final float[] stars = new float[126];
+    String bannerRequest = "";
+    com.bumptech.glide.request.target.CustomViewTarget<LibraryCoverArtwork, android.graphics.Bitmap> bannerTarget;
+    private android.graphics.Bitmap photo;
+    private final android.graphics.RectF crop = new android.graphics.RectF();
+    private final Paint photoPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    void setPhoto(android.graphics.Bitmap image) {
+        photo = image;
+        invalidate();
+    }
+
+    int profileAccent;
+    private boolean fullWidth;
     private int accent;
     private Style style;
     private float radius, cx, cy, unit;
@@ -49,11 +61,18 @@ final class LibraryCoverArtwork extends View {
 
     Style style() { return style; }
 
-    void refresh() {
-        int color = AppearanceTheme.accent(getContext());
+    void refresh() { setBanner("", false); }
+
+    void setBanner(String token, boolean full) {
+        int color = profileAccent != 0 ? profileAccent : AppearanceTheme.accent(getContext());
         int selected = AppearanceTheme.prefs(getContext()).getInt(PREF, 0);
         Style next = selected < 0 || selected >= Style.values().length ? Style.RIDGE : Style.values()[selected];
-        if (accent == color && next == style) return;
+        if (!token.isEmpty() || full) {
+            next = Style.RIDGE;
+            for (Style item : Style.values()) if (item.token.equals(token)) next = item;
+        }
+        if (accent == color && next == style && fullWidth == full) return;
+        fullWidth = full;
         style = next;
         accent = color;
         prepare(getWidth(), getHeight());
@@ -74,7 +93,8 @@ final class LibraryCoverArtwork extends View {
         if (w < 1 || h < 1) return;
         unit = getResources().getDisplayMetrics().density;
         clip.reset();
-        clip.addRoundRect(0, 0, w, h, unit * 20, unit * 20, Path.Direction.CW);
+        float corner = fullWidth ? 0 : unit * 20;
+        clip.addRoundRect(0, 0, w, h, corner, corner, Path.Direction.CW);
         cx = w * .674f;
         cy = h * .29f;
         radius = Math.min(h, w * .46f) * (style == Style.ORBIT ? .245f : .155f);
@@ -90,7 +110,7 @@ final class LibraryCoverArtwork extends View {
                 new int[]{Color.WHITE, highlight, style == Style.ORBIT ? INK : accent},
                 new float[]{0, style == Style.ORBIT ? .14f : .57f, 1}, Shader.TileMode.CLAMP);
         shade = new LinearGradient(0, 0, 0, h,
-                new int[]{0x00000000, 0x2805070b, 0xbc080b11, 0xff0c0e14},
+                new int[]{0x00000000, 0x2805070b, 0xbc080b11, fullWidth ? AppearanceTheme.background(getContext()) : 0xff0c0e14},
                 new float[]{0, .36f, .68f, 1}, Shader.TileMode.CLAMP);
         rays = new LinearGradient(0, 0, w, 0,
                 new int[]{0x42ffffff, accent, highlight, 0x85ffffff}, null, Shader.TileMode.CLAMP);
@@ -126,6 +146,16 @@ final class LibraryCoverArtwork extends View {
         canvas.clipPath(clip);
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(Color.WHITE);
+        if (photo != null) {
+            LibraryBanner.draw(canvas, photo, getWidth(), getHeight(), .5f, .5f, 1, crop, photoPaint);
+        } else drawPreset(canvas);
+        paint.setColor(Color.WHITE);
+        paint.setShader(shade);
+        canvas.drawPaint(paint);
+        canvas.restoreToCount(save);
+    }
+
+    private void drawPreset(Canvas canvas) {
         paint.setShader(sky);
         canvas.drawPaint(paint);
         paint.setShader(halo);
@@ -162,9 +192,5 @@ final class LibraryCoverArtwork extends View {
                 }
             }
         }
-        paint.setColor(Color.WHITE);
-        paint.setShader(shade);
-        canvas.drawPaint(paint);
-        canvas.restoreToCount(save);
     }
 }

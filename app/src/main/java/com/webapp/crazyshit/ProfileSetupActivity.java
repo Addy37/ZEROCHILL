@@ -156,13 +156,14 @@ public final class ProfileSetupActivity extends Activity {
         int accent = AppearanceTheme.accent(this);
         page = new ProfileEditorPage(this,"Profile setup",this::back,true);
         TextView position = page.secondary("Step " + (step+1) + " of 4");
-        position.setGravity(Gravity.CENTER);
+        position.setGravity(Gravity.START);
+        position.setTextColor(ProfilePresentation.highlight(accent));
         ProfilePresentation.add(page.body,position,0);
         LinearLayout bars = new LinearLayout(this);
         for (int i=0;i<4;i++) {
             View bar = new View(this);
             GradientDrawable fill = new GradientDrawable();
-            fill.setColor(i<=step?accent:AppearanceTheme.outline(this));
+            fill.setColor(i == step ? ProfilePresentation.highlight(accent) : i < step ? accent : AppearanceTheme.outline(this));
             fill.setCornerRadius(page.dp(4)); bar.setBackground(fill);
             LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0,page.dp(5),1);
             bp.setMarginEnd(i==3?0:page.dp(5)); bars.addView(bar,bp);
@@ -218,26 +219,18 @@ public final class ProfileSetupActivity extends Activity {
     }
 
     private void title(String label) {
-        TextView view = page.label(label,27,true);
+        TextView view = page.label(label,24,true);
+        view.setLetterSpacing(-.015f);
+        androidx.core.view.ViewCompat.setAccessibilityHeading(view, true);
         ProfilePresentation.add(page.body,view,18);
     }
 
     private void row(String label,String detail,ProfileGlyph.Kind kind,Runnable action) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(page.dp(13),page.dp(11),page.dp(13),page.dp(11));
-        card.setBackground(ProfilePresentation.panel(this,AppearanceTheme.outline(this)));
-        TextView heading = page.label(label,15,true);
-        ProfileGlyph glyph = new ProfileGlyph(kind,AppearanceTheme.accent(this));
-        glyph.setBounds(0,0,page.dp(20),page.dp(20));
-        heading.setCompoundDrawablesRelative(glyph,null,null,null);
-        heading.setCompoundDrawablePadding(page.dp(8));
-        card.addView(heading);
-        ProfilePresentation.add(card,page.secondary(detail),4);
+        LinearLayout card = ProfilePresentation.settingRow(this, kind, label, detail,
+                AppearanceTheme.accent(this), action != null);
         if (action != null) {
             card.setContentDescription(label + ", " + detail + ", change");
             card.setOnClickListener(v -> { if (!saving && current()) action.run(); });
-            ZeroChillMotion.installPressFeedback(card);
         }
         ProfilePresentation.add(page.body,card,9);
     }
@@ -256,7 +249,7 @@ public final class ProfileSetupActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(page.dp(13),page.dp(11),page.dp(13),page.dp(11));
-        card.setBackground(ProfilePresentation.panel(this,AppearanceTheme.outline(this)));
+        card.setBackground(ProfilePresentation.settingSurface(this, AppearanceTheme.accent(this), false));
         android.widget.Switch control = new android.widget.Switch(this);
         control.setText(label);
         control.setTextColor(AppearanceTheme.primaryText(this));

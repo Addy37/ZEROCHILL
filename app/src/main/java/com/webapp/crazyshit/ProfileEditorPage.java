@@ -150,7 +150,7 @@ final class ProfileEditorPage extends LinearLayout {
     }
 
     static final class Preview extends FrameLayout {
-        private final ProfilePresentation.BannerArt banner;
+        private final ProfilePresentation.BannerSurface banner;
         private final FrameLayout avatar;
         private final LinearLayout identityRow;
         private final TextView identity;
@@ -159,22 +159,25 @@ final class ProfileEditorPage extends LinearLayout {
             super(context);
             setBackground(ProfilePresentation.panel(context, AppearanceTheme.outline(context)));
             setClipToOutline(true);
-            banner = new ProfilePresentation.BannerArt(context);
-            addView(banner, new FrameLayout.LayoutParams(-1, dp(104)));
+            banner = new ProfilePresentation.BannerSurface(context, false, true);
+            addView(banner, new FrameLayout.LayoutParams(-1, -1));
 
             identityRow = new LinearLayout(context);
             identityRow.setGravity(Gravity.CENTER_VERTICAL);
-            identityRow.setPadding(dp(12), dp(6), dp(12), dp(10));
+            identityRow.setPadding(dp(14), dp(44), dp(14), dp(14));
             addView(identityRow, new FrameLayout.LayoutParams(-1, -2));
             avatar = new FrameLayout(context);
             avatar.setPadding(dp(3), dp(3), dp(3), dp(3));
-            identityRow.addView(avatar, new LinearLayout.LayoutParams(dp(74), dp(74)));
             LinearLayout labels = new LinearLayout(context);
             labels.setOrientation(VERTICAL);
             LinearLayout.LayoutParams identityParams = new LinearLayout.LayoutParams(0, -2, 1f);
-            identityParams.setMarginStart(dp(10));
+            identityParams.setMarginEnd(dp(10));
             identityRow.addView(labels, identityParams);
-            identity = ProfilePresentation.text(context, name, 17, Color.WHITE, true);
+            identityRow.addView(avatar, new LinearLayout.LayoutParams(dp(74), dp(74)));
+            identity = ProfilePresentation.text(context, name, 22, Color.WHITE, true);
+            identity.setMaxLines(2);
+            identity.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            identity.setLetterSpacing(-.02f);
             labels.addView(identity);
             if (!username.isEmpty()) {
                 labels.addView(ProfilePresentation.text(context, "@" + SocialUi.cleanName(username), 13,
@@ -185,17 +188,10 @@ final class ProfileEditorPage extends LinearLayout {
         void setName(String name) { identity.setText(name); }
 
         void style(ProfilePresentation.Avatar preset, ProfilePresentation.Banner art, int accent,
-                   String owner, String photo) {
+                   String owner, String photo, String bannerToken) {
             Context context = getContext();
-            banner.setStyle(art, accent);
-            boolean hasBanner = art != ProfilePresentation.Banner.DEFAULT;
-            banner.setVisibility(hasBanner ? VISIBLE : GONE);
-            FrameLayout.LayoutParams placement = (FrameLayout.LayoutParams) identityRow.getLayoutParams();
-            int top = dp(hasBanner ? 66 : 8);
-            if (placement.topMargin != top) {
-                placement.topMargin = top;
-                identityRow.setLayoutParams(placement);
-            }
+            banner.bind(art, accent, owner, bannerToken);
+            identityRow.setPadding(dp(14), dp(art == ProfilePresentation.Banner.DEFAULT ? 14 : 44), dp(14), dp(14));
             android.graphics.drawable.GradientDrawable outline = ProfilePresentation.panel(context, accent);
             outline.setShape(android.graphics.drawable.GradientDrawable.OVAL);
             outline.setColor(ColorUtils.blendARGB(AppearanceTheme.surface(context), accent, .10f));
@@ -204,7 +200,7 @@ final class ProfileEditorPage extends LinearLayout {
             View image = ProfilePresentation.avatar(context, preset, accent, owner, photo);
             image.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             avatar.addView(image, new FrameLayout.LayoutParams(-1, -1));
-            identity.setTextColor(ProfilePresentation.highlight(accent));
+            identity.setTextColor(AppearanceTheme.primaryText(context));
         }
 
         private int dp(int value) { return ProfilePresentation.dp(getContext(), value); }
