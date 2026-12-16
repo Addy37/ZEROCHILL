@@ -13,6 +13,19 @@ public class BrowseRepositoryTest {
                 "/category/", NativeContentItem.KIND_CATEGORY);
     }
 
+    @Test public void liveDirectoryRejectsBothProductionTileLinksByIdentity() {
+        List<NativeContentItem> items = categories(
+                "<div class='row tiles tiles-grid categories'><div class='tile tile-category'>"
+                + "<a href='/category/cs-productions/'><img src='/cover.jpg'></a>"
+                + "<div class='meta'><h3 class='title'>"
+                + "<a href='https://crazyshit.com/category/CS-Productions?ref=home'>CS PRODUCTIONS</a>"
+                + "</h3></div></div><div class='tile tile-category'>"
+                + "<a href='/category/accidents/'>Accidents</a></div></div>");
+        assertEquals(1, items.size());
+        assertEquals("Accidents", items.get(0).title);
+        assertEquals("", items.get(0).imageUrl);
+    }
+
     @Test public void directoryUsesRouteIdentityAndRetainsUnillustratedCategories() {
         List<NativeContentItem> items = categories(
                 "<a href='/category/crazyshit-productions'>CS Productions</a>"
