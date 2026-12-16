@@ -60,6 +60,16 @@ public final class ShitTokToolkitActivity extends ComponentActivity {
 
     private void prepareFixtures() {
         try {
+            // The toolkit uses android.app.Application. Supply the bundled snapshot that the
+            // normal Application initializes, with the gallery's optional online hero off.
+            RemoteSourceConfigManager.initialize(this);
+            SourceConfig local = RemoteSourceConfigManager.snapshot();
+            if (local.onlyHaven.enabled) {
+                JSONObject offline = new JSONObject(local.serialized());
+                offline.put("configVersion", local.configVersion + 1);
+                offline.getJSONObject("sources").getJSONObject("onlyhaven").put("enabled", false);
+                RemoteSourceConfigManager.applyRemoteForTests(this, offline.toString());
+            }
             String[] names = {"Nova Arc", "Blue Ridge"};
             List<NativeContentItem> clips = new ArrayList<>();
             for (int i = 0; i < names.length; i++) {

@@ -14,7 +14,39 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  scope:
+    if: >-
+      github.repository == 'Addy37/ZEROCHILL' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'feature/shittok-gestures' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'full-validation')
+    runs-on: ubuntu-latest
+    outputs:
+      toolkit_only: ${{ steps.changes.outputs.toolkit_only }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Keep the signed Beta 27 artifact for toolkit-only follow-ups
+        id: changes
+        if: github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'fast-beta') && !contains(github.event.pull_request.labels.*.name, 'full-validation')
+        run: |
+          signed=e447be91815f518f9b759812d9bb7f754e02a65f
+          workflow=.github/workflows/zerochill-8-4-beta-candidate.yml
+          # The version, build inputs and all Android steps must still match the signed job.
+          if git merge-base --is-ancestor "$signed" HEAD &&
+              diff -q <(git show "$signed:$workflow" | sed -n '/^    env:/,$p') <(sed -n '/^    env:/,$p' "$workflow") &&
+              git diff --quiet "$signed" HEAD -- . \
+              ':(exclude)app/src/toolkit/**' ':(exclude)app/src/toolkitTest/**' \
+              ':(exclude)tools/developer-toolkit/**' ':(exclude).github/workflows/zerochill-8-4-beta-candidate.yml'; then
+            echo 'toolkit_only=true' >> "$GITHUB_OUTPUT"
+            echo 'Signed Beta 27 unchanged. See https://github.com/Addy37/ZEROCHILL/actions/runs/49832009945/artifacts/17017371048' >> "$GITHUB_STEP_SUMMARY"
+          fi
   android:
+    needs: scope
+    if: needs.scope.outputs.toolkit_only != 'true'
     name: Android ${{ matrix.variant }}
     strategy:
       fail-fast: false
@@ -25,11 +57,6 @@ jobs:
               !contains(github.event.pull_request.labels.*.name, 'full-validation') &&
               fromJSON('[{"variant":"Release","full":false}]') ||
               fromJSON('[{"variant":"Debug","full":true},{"variant":"Release","full":true}]') }}
-    if: >-
-      github.repository == 'Addy37/ZEROCHILL' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.head_ref == 'feature/shittok-gestures' &&
-      (github.event.action != 'labeled' || github.event.label.name == 'full-validation')
     runs-on: ubuntu-latest
     timeout-minutes: 65
     env:
