@@ -355,14 +355,24 @@ public class ShowsFullscreenControlsTest {
         Activity host = host();
         PlayerView view = view(host);
         ShowsFullscreenControls controls = new ShowsFullscreenControls(view);
+        controls.show();
         for (int cutoutLeft : new int[] {30, 0}) {
             WindowInsetsCompat insets = new WindowInsetsCompat.Builder()
                     .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.of(cutoutLeft, 0, 30-cutoutLeft, 0))
                     .setInsets(WindowInsetsCompat.Type.mandatorySystemGestures(), Insets.of(0,0,0,20)).build();
             controls.applyInsets(insets);
             View chrome = view.findViewById(R.id.shows_fullscreen_chrome);
-            assertEquals(cutoutLeft, chrome.getPaddingLeft());
-            assertEquals(30-cutoutLeft, chrome.getPaddingRight());
+            layout(view, 800, 360);
+            for (int id : new int[] {R.id.shows_top_scrim, R.id.shows_bottom_scrim}) {
+                View shade = chrome.findViewById(id);
+                assertEquals(0, shade.getLeft());
+                assertEquals(800, shade.getRight());
+            }
+            for (int id : new int[] {R.id.player_top_controls, R.id.shows_action_row, R.id.shows_progress_row}) {
+                View row = chrome.findViewById(id);
+                assertEquals(cutoutLeft + (id == R.id.shows_progress_row ? 8 : 0), row.getLeft());
+                assertEquals(800 - (30-cutoutLeft) - (id == R.id.shows_progress_row ? 8 : 0), row.getRight());
+            }
             FrameLayout.LayoutParams actions = (FrameLayout.LayoutParams) view.findViewById(R.id.shows_action_row).getLayoutParams();
             FrameLayout.LayoutParams progress = (FrameLayout.LayoutParams) view.findViewById(R.id.shows_progress_row).getLayoutParams();
             assertEquals(24, actions.bottomMargin);

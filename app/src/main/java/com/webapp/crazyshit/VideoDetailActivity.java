@@ -248,12 +248,9 @@ public class VideoDetailActivity extends Activity {
     private HorizontalScrollView showsRailScroll;
     private LinearLayout showsLandscapeActions;
     private ShowsLandscapeMotion showsLandscapeMotion;
-    private FrameLayout showsNextOverlay;
-    private TextView showsNextText;
-    private TextView showsNextTitle;
+    private ShowsUpNextView showsNextOverlay;
     private TextView showsLandscapeLike;
     private TextView showsLandscapeSave;
-    private ImageView showsNextImage;
     private NativeContentItem showsCountdownItem;
     private org.json.JSONObject showsCountdownQueued;
     private long showsCountdownDeadline;
@@ -278,14 +275,9 @@ public class VideoDetailActivity extends Activity {
                 return;
             }
             long remaining = Math.max(0L, showsCountdownDeadline - SystemClock.uptimeMillis());
-            showsNextText.setText(getString(R.string.shows_watch_countdown,
-                    Math.max(1L, (remaining + 999L) / 1000L)));
+            showsNextOverlay.tick(remaining);
             if (remaining == 0L) {
-                NativeContentItem next = showsCountdownItem;
-                org.json.JSONObject queued = showsCountdownQueued;
-                cancelShowsCountdown();
-                if (queued != null) playRelated(next, queued);
-                else dispatchShowsSelection(next);
+                playShowsNextNow();
             } else showsNextOverlay.postDelayed(this, Math.min(250L, remaining));
         }
     };
@@ -595,77 +587,8 @@ public class VideoDetailActivity extends Activity {
             ZeroChillMotion.installPressFeedback(showsRetry);
             playerContainer.addView(showsRetry, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
 
-            showsNextOverlay = new FrameLayout(this);
-            showsNextOverlay.setBackground(ZeroChillUi.rounded(this, AppearanceTheme.surface(this),
-                    AppearanceTheme.outline(this), R.dimen.zc_radius_large));
-            showsNextOverlay.setVisibility(View.GONE);
-            showsNextOverlay.setClickable(true);
-            LinearLayout nextContent = new LinearLayout(this);
-            nextContent.setOrientation(LinearLayout.VERTICAL);
-            nextContent.setPadding(dp(12), dp(12), dp(12), 0);
-            LinearLayout preview = new LinearLayout(this);
-            preview.setGravity(Gravity.CENTER_VERTICAL);
-            nextContent.addView(preview, new LinearLayout.LayoutParams(-1, -2));
-            showsNextImage = new ImageView(this);
-            showsNextImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            showsNextImage.setBackground(BrowseUi.rounded(this, AppearanceTheme.raised(this), 8));
-            showsNextImage.setClipToOutline(true);
-            preview.addView(showsNextImage, new LinearLayout.LayoutParams(dp(104), dp(59)));
-            LinearLayout copy = new LinearLayout(this);
-            copy.setOrientation(LinearLayout.VERTICAL);
-            copy.setPadding(dp(12), 0, 0, 0);
-            preview.addView(copy, new LinearLayout.LayoutParams(0, -2, 1f));
-            TextView nextLabel = new TextView(this);
-            nextLabel.setText(R.string.shows_watch_up_next);
-            nextLabel.setTextColor(AppearanceTheme.accent(this));
-            nextLabel.setTextSize(12);
-            nextLabel.setTypeface(null, android.graphics.Typeface.BOLD);
-            copy.addView(nextLabel);
-            showsNextTitle = new TextView(this);
-            showsNextTitle.setTextColor(Color.WHITE);
-            showsNextTitle.setTextSize(14);
-            showsNextTitle.setMaxLines(2);
-            showsNextTitle.setEllipsize(TextUtils.TruncateAt.END);
-            copy.addView(showsNextTitle);
-            LinearLayout countdownActions = new LinearLayout(this);
-            countdownActions.setGravity(Gravity.CENTER_VERTICAL);
-            countdownActions.setMinimumHeight(dp(48));
-            nextContent.addView(countdownActions, new LinearLayout.LayoutParams(-1, -2));
-            showsNextText = new TextView(this);
-            showsNextText.setTextColor(Color.WHITE);
-            showsNextText.setTextSize(14);
-            countdownActions.addView(showsNextText, new LinearLayout.LayoutParams(0, -2, 1f));
-            TextView cancelNext = new TextView(this);
-            cancelNext.setText(android.R.string.cancel);
-            cancelNext.setTextColor(AppearanceTheme.accent(this));
-            cancelNext.setTextSize(14);
-            cancelNext.setGravity(Gravity.CENTER);
-            cancelNext.setMinHeight(dp(48));
-            cancelNext.setTypeface(null, android.graphics.Typeface.BOLD);
-            cancelNext.setPadding(dp(10), dp(6), dp(12), dp(6));
-            ZeroChillMotion.installPressFeedback(cancelNext);
-            cancelNext.setOnClickListener(v -> {
-                org.json.JSONObject queued = showsCountdownQueued;
-                showsCountdownCancelled = true;
-                cancelShowsCountdown();
-                if (queued != null) clearShowsNext(this, queued.toString());
-            });
-            countdownActions.addView(cancelNext, new LinearLayout.LayoutParams(-2, -2));
-            showsNextOverlay.addView(nextContent, new FrameLayout.LayoutParams(-1, -2));
-            showsNextOverlay.setOnClickListener(v -> {
-                NativeContentItem next = showsCountdownItem;
-                org.json.JSONObject queued = showsCountdownQueued;
-                cancelShowsCountdown();
-                if (next != null) {
-                    if (queued != null) playRelated(next, queued);
-                    else dispatchShowsSelection(next);
-                }
-            });
-            FrameLayout.LayoutParams nextParams = new FrameLayout.LayoutParams(
-                    Math.min(dp(480), getResources().getDisplayMetrics().widthPixels - dp(32)),
-                    -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-            nextParams.bottomMargin = dp(12);
-            playerContainer.addView(showsNextOverlay, nextParams);
+            showsNextOverlay = new ShowsUpNextView(this, this::playShowsNextNow, this::dismissShowsNext);
+            playerContainer.addView(showsNextOverlay, new FrameLayout.LayoutParams(-1, -1));
         }
 
         fullscreenOverlay = (PlayerControlView) getLayoutInflater().inflate(
@@ -849,8 +772,7 @@ public class VideoDetailActivity extends Activity {
             showsRailScroll = new HorizontalScrollView(this);
             showsRailScroll.setHorizontalScrollBarEnabled(false);
             showsRailScroll.setFillViewport(false);
-            showsRailScroll.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{0x00000000, 0x99000000, 0xdd000000}));
+            // Fullscreen controls extend one continuous bottom fade behind the rail.
             showsLandscapeRail = new LinearLayout(this);
             showsLandscapeRail.setOrientation(LinearLayout.HORIZONTAL);
             showsLandscapeRail.setPadding(dp(12), 0, dp(12), 0);
@@ -2125,23 +2047,59 @@ public class VideoDetailActivity extends Activity {
             return;
         }
         showsCountdownDeadline = SystemClock.uptimeMillis() +
-                (remaining > 0L ? remaining : 5_000L);
+                (remaining > 0L ? remaining : ShowsUpNextView.COUNTDOWN_MS);
         showsCountdownRemainingMs = 0L;
-        if (showsNextTitle != null) showsNextTitle.setText(showsDisplayTitle(showsCountdownItem));
-        if (showsNextImage != null) {
-            Glide.with(showsNextImage).clear(showsNextImage);
-            showsNextImage.setImageDrawable(null);
-            if (showsCountdownItem.imageUrl.isEmpty()) showsNextImage.setImageDrawable(showsThumbnailFallback());
-            else loadImage(showsNextImage, showsCountdownItem.imageUrl, showsCountdownItem.url);
-        }
-        showsNextOverlay.setVisibility(View.VISIBLE);
+        ImageView image = showsNextOverlay.artwork;
+        Glide.with(image).clear(image);
+        image.setImageDrawable(showsThumbnailFallback());
+        if (!showsCountdownItem.imageUrl.isEmpty()) loadImage(image, showsCountdownItem.imageUrl, showsCountdownItem.url);
+        showsNextOverlay.present(showsDisplayTitle(showsCountdownItem), showsCountdownDeadline - SystemClock.uptimeMillis());
+        syncShowsEndScreen();
         showsCountdownTick.run();
+    }
+
+    private void playShowsNextNow() {
+        NativeContentItem next = showsCountdownItem;
+        org.json.JSONObject queued = showsCountdownQueued;
+        if (next == null) return;
+        cancelShowsCountdown();
+        if (queued != null) playRelated(next, queued);
+        else dispatchShowsSelection(next);
+    }
+
+    private void dismissShowsNext() {
+        org.json.JSONObject queued = showsCountdownQueued;
+        showsCountdownCancelled = true;
+        cancelShowsCountdown();
+        if (queued != null) clearShowsNext(this, queued.toString());
+    }
+
+    private boolean showingShowsNext() {
+        return showsNextOverlay != null && showsNextOverlay.getVisibility() == View.VISIBLE;
+    }
+
+    private void syncShowsEndScreen() {
+        boolean ended = showingShowsNext();
+        showsNextOverlay.fullscreen(fullscreenChromeActive);
+        if (ended) {
+            if (showsLandscapeMotion != null) showsLandscapeMotion.visible(false);
+            if (fullscreenGestures != null) fullscreenGestures.cancel();
+            playerView.hideController();
+        }
+        fullscreenControls.suspend(!fullscreenChromeActive || ended);
+        playerView.setUseController(!fullscreenChromeActive && !ended);
+        playerView.setImportantForAccessibility(ended ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        updateSwipeEnabled();
     }
 
     private void cancelShowsCountdown() {
         if (showsNextOverlay != null) {
             showsNextOverlay.removeCallbacks(showsCountdownTick);
-            showsNextOverlay.setVisibility(View.GONE);
+            if (showingShowsNext()) {
+                showsNextOverlay.dismiss();
+                syncShowsEndScreen();
+            }
         }
         showsCountdownItem = null;
         showsCountdownQueued = null;
@@ -3372,6 +3330,7 @@ public class VideoDetailActivity extends Activity {
         boolean landscape = orientation == Configuration.ORIENTATION_LANDSCAPE;
         if (landscape) portraitFullscreen = false;
         boolean showsRail = showsOrigin && landscape;
+        if (showsOrigin && effects != null) effects.setShowsLandscape(showsRail);
         boolean fullscreen = !showsRail && ((landscape && !showsOrigin) ||
                 portraitFullscreen || rotatableFullscreen);
         boolean preserveShowsMotion = showsOrigin && ShowsWatchLaunch.isRunning(root);
@@ -3433,6 +3392,7 @@ public class VideoDetailActivity extends Activity {
             fullscreenControls.suspend(!fullscreen);
             if (fullscreenGestures != null) fullscreenGestures.cancel();
         }
+        if (showingShowsNext()) syncShowsEndScreen();
         if (!fullscreen) fullscreenOverlay.setVisibility(View.GONE);
         if (fullscreen) {
             updateFullscreenViewTitle(ZeroChillSocialRepository.videoViewsLabel(pageUrl));
@@ -3641,7 +3601,7 @@ public class VideoDetailActivity extends Activity {
         boolean enabled = getSharedPreferences("app_prefs", MODE_PRIVATE)
                 .getBoolean("swipe_down_minimize", true);
         playerContainer.setSwipeEnabled(
-                portrait && enabled && !minimizing && !rotatableFullscreen && !socialEntry
+                portrait && enabled && !minimizing && !rotatableFullscreen && !socialEntry && !showingShowsNext()
                         && !(player instanceof LegacyWatchPlayer)
         );
     }
@@ -3687,13 +3647,17 @@ public class VideoDetailActivity extends Activity {
     }
 
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
-        if (effects != null && !minimizing && effects.intercept(event, showsLandscapeMotion,
+        if (effects != null && !minimizing && !showingShowsNext() && effects.intercept(event, showsLandscapeMotion,
                 super::dispatchTouchEvent)) return true;
         return super.dispatchTouchEvent(event);
     }
 
     private void handleBack() {
         if (minimizing) return;
+        if (showingShowsNext()) {
+            dismissShowsNext();
+            return;
+        }
         if (showsLandscapeMotion != null && showsLandscapeMotion.isOpen()) {
             showsLandscapeMotion.open(false);
             return;
@@ -4142,7 +4106,8 @@ public class VideoDetailActivity extends Activity {
             showsCountdownItem = null;
             if (showsNextOverlay != null) {
                 showsNextOverlay.removeCallbacks(showsCountdownTick);
-                showsNextOverlay.setVisibility(View.GONE);
+                showsNextOverlay.dismiss();
+                syncShowsEndScreen();
             }
         }
         if (fullscreenGestures != null) fullscreenGestures.cancel();
@@ -4159,7 +4124,8 @@ public class VideoDetailActivity extends Activity {
             showsCountdownRemainingMs = Math.max(1L, showsCountdownDeadline - SystemClock.uptimeMillis());
             if (showsNextOverlay != null) {
                 showsNextOverlay.removeCallbacks(showsCountdownTick);
-                showsNextOverlay.setVisibility(View.GONE);
+                showsNextOverlay.dismiss();
+                syncShowsEndScreen();
             }
             showsCountdownDeadline = 0L;
             showsCountdownItem = null;

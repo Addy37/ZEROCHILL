@@ -94,6 +94,12 @@ final class PlayerEffects implements Player.Listener {
         sync();
     }
 
+    void setShowsLandscape(boolean landscape) {
+        // Shade the existing side fill without an extra compositing layer.
+        if (ambient.getForeground() instanceof android.graphics.drawable.ColorDrawable shade)
+            shade.setColor(landscape ? 0xBE000000 : 0x99000000);
+    }
+
     boolean ambientEnabled() { return enabled; }
 
     void toggleAmbient() {

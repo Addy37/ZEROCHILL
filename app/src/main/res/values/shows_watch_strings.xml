@@ -2,6 +2,7 @@
 <resources>
     <string name="shows_watch_up_next">Up next</string>
     <string name="shows_watch_countdown">Starting in %1$ds</string>
+    <string name="shows_play_now">Play now</string>
     <string name="shows_retry_video">Video unavailable · Tap to retry</string>
     <string name="shows_like">Like</string>
     <string name="shows_liked">Liked</string>

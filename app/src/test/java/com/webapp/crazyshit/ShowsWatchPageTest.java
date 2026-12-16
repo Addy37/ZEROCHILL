@@ -489,6 +489,81 @@ public class ShowsWatchPageTest {
         assertTrue(((java.util.ArrayDeque<?>) ReflectionHelpers.getField(activity, "relatedHistory")).isEmpty());
     }
 
+    @Test @Config(qualifiers = "w800dp-h360dp-land-mdpi")
+    public void endScreenReplacesTransportAndNeverMovesPictureWhileRotating() throws Exception {
+        NativeContentItem next = new NativeContentItem("media", "Episode 2 · Across the Valley and into the Mountains Before Dawn",
+                "https://example.test/2", "", "", "", "");
+        WatchProbe activity = probe(item("1"), next);
+        ReflectionHelpers.setField(activity, "recoveryResumed", true);
+        orient(activity, Configuration.ORIENTATION_LANDSCAPE);
+        render(activity, 800, 360, "shows-watch-before-end.png");
+        View surface = ReflectionHelpers.<PlayerView>getField(activity, "playerView").getVideoSurfaceView();
+        android.graphics.Rect original = bounds(surface);
+        View controls = ReflectionHelpers.getField(activity, "fullscreenOverlay");
+        controls.findViewById(R.id.shows_queue).performClick();
+        ReflectionHelpers.callInstanceMethod(activity, "startShowsCountdown");
+        ShowsUpNextView overlay = ReflectionHelpers.getField(activity, "showsNextOverlay");
+        overlay.animate().cancel();
+        overlay.setAlpha(1f);
+        render(activity, 800, 360, "shows-watch-end.png");
+        assertEquals(View.VISIBLE, overlay.getVisibility());
+        assertEquals(View.GONE, controls.getVisibility());
+        assertFalse(ReflectionHelpers.<ShowsLandscapeMotion>getField(activity,"showsLandscapeMotion").isOpen());
+        assertEquals(original, bounds(surface));
+        assertEquals(next.title, overlay.title.getText().toString());
+        assertTrue(overlay.artwork.getWidth() > 200);
+        assertTrue(overlay.play.getHeight() >= 48);
+        assertTrue(overlay.cancel.getLeft() > overlay.play.getRight());
+        assertTrue(overlay.title.getBottom() < overlay.play.getTop());
+        orient(activity, Configuration.ORIENTATION_PORTRAIT);
+        render(activity, 320, 650, "shows-watch-end-compact.png");
+        assertTrue(overlay.play.getBottom() <= overlay.getHeight());
+        assertTrue(overlay.cancel.getRight() <= overlay.getWidth());
+        assertTrue(overlay.title.getBottom() < overlay.play.getTop());
+        assertTrue(overlay.artwork.getWidth() > 0);
+        orient(activity, Configuration.ORIENTATION_LANDSCAPE);
+        render(activity, 640, 285, "shows-watch-end-rotated.png");
+        activity.onBackPressed();
+        assertEquals(View.GONE, overlay.getVisibility());
+        assertEquals(View.VISIBLE, controls.getVisibility());
+        assertFalse(activity.isFinishing());
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6));
+        assertNull(activity.dispatched);
+    }
+
+    @Test public void endScreenLargeTextKeepsActionsReachableOverShortVideo() throws Exception {
+        VideoDetailActivity activity = watch(item("1"), item("2"));
+        ShowsUpNextView end = ReflectionHelpers.getField(activity, "showsNextOverlay");
+        ReflectionHelpers.setField(activity, "recoveryResumed", true);
+        orient(activity, Configuration.ORIENTATION_PORTRAIT);
+        ReflectionHelpers.callInstanceMethod(activity, "startShowsCountdown");
+        end.animate().cancel();
+        end.setAlpha(1f);
+        end.tick(2500L);
+        for (int i = 0; i < end.getChildCount(); i++) {
+            if (end.getChildAt(i) instanceof android.widget.TextView label && label != end.title)
+                label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, label.getTextSize() * 1.35f);
+        }
+        render(activity, 320, 664, "shows-watch-end-large.png");
+        assertTrue(end.play.getHeight() >= 48);
+        assertTrue(end.play.getBottom() <= end.getHeight());
+        assertTrue(end.cancel.getLeft() > end.play.getRight());
+        assertTrue(end.title.getBottom() < end.play.getTop());
+    }
+
+    @Test public void playNowAdvancesOnceWithoutWaitingForTheTimer() {
+        WatchProbe activity = probe(item("1"), item("2"));
+        ReflectionHelpers.setField(activity, "recoveryResumed", true);
+        ReflectionHelpers.callInstanceMethod(activity, "startShowsCountdown");
+        ShowsUpNextView overlay = ReflectionHelpers.getField(activity, "showsNextOverlay");
+        overlay.play.performClick();
+        assertEquals(item("2").url, activity.dispatched.url);
+        activity.dispatched = null;
+        overlay.play.performClick();
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6));
+        assertNull(activity.dispatched);
+    }
+
     @Test public void countdownCanBeCancelledAndLastEpisodeHasNoCountdown() {
         WatchProbe activity = probe(item("1"), item("2"));
         ReflectionHelpers.setField(activity, "recoveryResumed", true);
@@ -513,10 +588,8 @@ public class ShowsWatchPageTest {
         ReflectionHelpers.callInstanceMethod(activity, "startShowsCountdown");
         NativeContentItem next = ReflectionHelpers.getField(activity, "showsCountdownItem");
         assertEquals(item("9").url, next.url);
-        android.widget.FrameLayout overlay = ReflectionHelpers.getField(activity, "showsNextOverlay");
-        LinearLayout content = (LinearLayout) overlay.getChildAt(0);
-        LinearLayout buttons = (LinearLayout) content.getChildAt(content.getChildCount() - 1);
-        buttons.getChildAt(buttons.getChildCount() - 1).performClick();
+        ShowsUpNextView overlay = ReflectionHelpers.getField(activity, "showsNextOverlay");
+        overlay.cancel.performClick();
         assertNull(VideoDetailActivity.pendingShowsNext(activity, item("1").url));
         assertNull(ReflectionHelpers.getField(activity, "showsCountdownItem"));
     }

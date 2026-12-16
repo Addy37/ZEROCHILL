@@ -132,10 +132,10 @@ final class ShowsFullscreenControls {
         remaining.setText("–:––");
         view.findViewById(R.id.shows_top_scrim).setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xD9000000, 0x72000000, Color.TRANSPARENT}));
+                new int[]{0xB8000000, 0x65000000, 0x20000000, Color.TRANSPARENT}));
         view.findViewById(R.id.shows_bottom_scrim).setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Color.TRANSPARENT, 0x85000000, 0xD9000000}));
+                new int[]{Color.TRANSPARENT, 0x1F000000, 0x60000000, 0xBC000000}));
         androidx.media3.ui.DefaultTimeBar bar = view.findViewById(androidx.media3.ui.R.id.exo_progress);
         bar.setUnplayedColor(0x55FFFFFF);
         bar.setBufferedColor(0xADFFFFFF);
@@ -394,7 +394,11 @@ final class ShowsFullscreenControls {
                 WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.systemBars());
         int bottom = FullscreenPlayerStyle.bottomInset(insets) + dp(4);
         if (insets != null) bottom = Math.max(bottom, edges.bottom + dp(4));
-        chrome.setPadding(edges.left, 0, edges.right, 0);
+        // The scrims and center transport follow the picture. Only interactive rows
+        // need to clear the cutout, including when the device rotates to the other side.
+        safeRow(R.id.player_top_controls, edges, 0);
+        safeRow(R.id.shows_action_row, edges, 0);
+        safeRow(R.id.shows_progress_row, edges, dp(8));
         if (drawer != null) drawer.insets(edges.left, edges.right, bottom);
         View center = view.findViewById(androidx.media3.ui.R.id.exo_center_controls);
         if (center.getParent() == chrome)
@@ -411,6 +415,12 @@ final class ShowsFullscreenControls {
         view.findViewById(R.id.shows_bottom_scrim).getLayoutParams().height =
                 dp(FullscreenPlayerStyle.BOTTOM_SCRIM_DP) + bottom + drawerHeight;
         chrome.requestLayout();
+    }
+
+    private void safeRow(int id, Insets edges, int gap) {
+        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) view.findViewById(id).getLayoutParams();
+        params.setMarginStart(edges.left + gap);
+        params.setMarginEnd(edges.right + gap);
     }
 
     private void setBottomMargin(int id, int margin) {
