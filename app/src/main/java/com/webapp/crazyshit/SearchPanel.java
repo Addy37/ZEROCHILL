@@ -937,6 +937,18 @@ final class SearchPanel {
 
     private void updateHints() {
         if (input == null) return;
+        // The live overlay can sit directly above a rotating, high-contrast wordmark.
+        // Keep the glass rim, but shield native text from the artwork under each pane.
+        if (overlay) {
+            int surface = ZeroChillUi.background(activity);
+            boolean shows = scope == Scope.SHOWS;
+            int tint = shows ? androidx.core.graphics.ColorUtils.setAlphaComponent(surface, 163)
+                    : Color.TRANSPARENT;
+            headerControls.setBackgroundColor(tint);
+            scopeScroll.setBackgroundColor(tint);
+            resultsControls.setBackgroundColor(shows
+                    ? androidx.core.graphics.ColorUtils.setAlphaComponent(surface, 206) : Color.TRANSPARENT);
+        }
         searchState.setTextSize(scope == Scope.SHOWS ? 13f : 11f);
         searchState.setMinHeight(scope == Scope.SHOWS ? dp(48) : 0);
         searchState.setGravity(android.view.Gravity.CENTER_VERTICAL);
