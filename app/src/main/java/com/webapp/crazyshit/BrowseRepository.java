@@ -297,7 +297,9 @@ public final class BrowseRepository {
             Matcher path = CATEGORY_PATH.matcher(uri.getPath());
             if (!path.matches()) return "";
             String slug = path.group(1).toLowerCase(Locale.ROOT);
-            if (slug.equals("crazyshit-productions") || slug.equals("memes")
+            // The live directory uses cs-productions for both its title and image links.
+            if (slug.equals("cs-productions") || slug.equals("crazyshit-productions")
+                    || slug.equals("memes")
                     || slug.equals(".") || slug.equals("..")) return "";
             return slug;
         } catch (IllegalArgumentException invalid) {
