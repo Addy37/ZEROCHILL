@@ -51,9 +51,21 @@ name: Spotlight search and private history
 - tapOn: "View all Creators"
 - assertNotVisible: "View all Creators"
 - assertVisible: "Blue Ridge.*"
+# An interrupted run may have left the fixture creator saved.
+- runFlow:
+    when:
+      visible: "Unfavorite Blue Ridge"
+    commands:
+      - tapOn: "Unfavorite Blue Ridge"
+- assertVisible: "Favorite Blue Ridge"
 - takeScreenshot: spotlight-onlyfap
+- tapOn: "Favorite Blue Ridge"
+- assertVisible: "Unfavorite Blue Ridge"
+- takeScreenshot: spotlight-onlyfap-saved
+- tapOn: "Unfavorite Blue Ridge"
+- assertVisible: "Favorite Blue Ridge"
 - tapOn: "Bunkr search"
-- assertVisible: "Ridge archives.*"
+- assertVisible: '(?s)Ridge archives.*\b1 file\b.*'
 - takeScreenshot: spotlight-bunkr
 # Pan the source strip, not the cards. The runner pins a 720 x 1600 viewport.
 - swipe:
@@ -76,6 +88,7 @@ name: Spotlight search and private history
 - assertVisible: "Ridge escapes.*"
 - takeScreenshot: spotlight-baddiehub
 - tapOn: "Library search"
+- assertVisible: "Favorite Cedar Ridge"
 - assertVisible: "North Ridge.*"
 - assertVisible: "West Ridge lookout.*"
 - takeScreenshot: spotlight-library
@@ -93,6 +106,19 @@ name: Spotlight search and private history
           duration: 500
 - tapOn: "All search"
 - assertVisible: "View all Shows"
+# The All tab renders paired album tiles independently of each source's list.
+- scrollUntilVisible:
+    element:
+      text: "Ridge archives.*"
+    direction: DOWN
+    centerElement: true
+- takeScreenshot: spotlight-all-bunkr
+- scrollUntilVisible:
+    element:
+      text: "Ridge photo journal.*"
+    direction: DOWN
+    centerElement: true
+- takeScreenshot: spotlight-all-erome
 - tapOn: "Clear search"
 - tapOn: "Pin search ridge"
 - assertVisible: "Unpin search ridge"

@@ -1,6 +1,8 @@
 package com.webapp.crazyshit;
 
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.WindowManager;
@@ -9,6 +11,7 @@ import androidx.activity.ComponentActivity;
 import androidx.activity.OnBackPressedCallback;
 
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -20,6 +23,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class SpotlightToolkitActivity extends ComponentActivity {
     private final AtomicBoolean failCreators = new AtomicBoolean(true);
     private final File[] covers = new File[6];
+    private final File[] albumCovers = new File[covers.length];
     private SearchPanel panel;
 
     @Override protected void onCreate(Bundle state) {
@@ -33,12 +37,31 @@ public final class SpotlightToolkitActivity extends ComponentActivity {
                     File file = new File(getCacheDir(), "spotlight-" + i + ".png");
                     if (!file.isFile()) Files.write(file.toPath(), ShowsJourney.cover(i));
                     covers[i] = file;
+                    albumCovers[i] = file;
                 }
+                // Bunkr starts at index 3, Erome at 5. Supply real wide, square and portrait PNGs.
+                albumCovers[4] = cropCover(covers[4], 270);
+                albumCovers[5] = cropCover(covers[5], 360);
+                albumCovers[0] = cropCover(covers[0], 270);
             } catch (IOException failure) {
                 throw new IllegalStateException("Could not prepare Spotlight artwork", failure);
             }
             runOnUiThread(() -> attach(state));
         }, "SpotlightFixtures").start();
+    }
+
+    private File cropCover(File wide, int width) throws IOException {
+        File file = new File(getCacheDir(), width + "-" + wide.getName());
+        if (file.isFile()) return file;
+        Bitmap source = BitmapFactory.decodeFile(wide.getPath());
+        Bitmap crop = Bitmap.createBitmap(source, (source.getWidth() - width) / 2, 0, width, source.getHeight());
+        try (FileOutputStream out = new FileOutputStream(file)) {
+            if (!crop.compress(Bitmap.CompressFormat.PNG, 100, out)) throw new IOException("Album cover");
+        } finally {
+            crop.recycle();
+            source.recycle();
+        }
+        return file;
     }
 
     private void attach(Bundle state) {
@@ -92,8 +115,8 @@ public final class SpotlightToolkitActivity extends ComponentActivity {
             }
             case "Library": {
                 // A word match must leave the prefix match from CrazyShit in the top slot.
-                List<NativeContentItem> saved = items(NativeContentItem.KIND_MEDIA, source, 0,
-                        "North Ridge", "High Ridge route");
+                List<NativeContentItem> saved = items(NativeContentItem.KIND_CREATOR, source, 4, "Cedar Ridge");
+                saved.addAll(items(NativeContentItem.KIND_MEDIA, source, 0, "North Ridge", "High Ridge route"));
                 saved.addAll(items(NativeContentItem.KIND_IMAGE, source, 2,
                         "West Ridge lookout", "Last light on the ridge"));
                 return saved;
@@ -105,15 +128,19 @@ public final class SpotlightToolkitActivity extends ComponentActivity {
 
     private List<NativeContentItem> items(String kind, String source, int offset, String... titles) throws IOException {
         List<NativeContentItem> items = new ArrayList<>();
+        boolean album = NativeContentItem.KIND_SERIES.equals(kind);
         for (int i = 0; i < titles.length; i++) {
             String url = "https://example.invalid/" + source + "/" + titles[i].replace(' ', '-');
-            File image = covers[(offset + i) % covers.length];
+            int index = (offset + i) % covers.length;
+            File image = album ? albumCovers[index] : covers[index];
+            // Only the first portrait supplies dimensions. Other covers exercise provider defaults.
+            float ratio = album && index == 4 ? 270f / 360 : 0f;
             String detail = "";
-            if (NativeContentItem.KIND_SERIES.equals(kind)) detail = (8 + i * 7) + " files";
+            if (album) detail = "Bunkr".equals(source) && i == 0 ? "1 files" : (8 + i * 7) + " files";
             if (NativeContentItem.KIND_MEDIA.equals(kind) && i != 1) detail = (i + 1) + ":24";
             NativeContentItem item = new NativeContentItem(kind, titles[i], url,
-                    NativeContentItem.KIND_CREATOR.equals(kind) ? "" : Uri.fromFile(image).toString(),
-                    "", source, "", detail);
+                    NativeContentItem.KIND_CREATOR.equals(kind) && !"Library".equals(source) ? "" : Uri.fromFile(image).toString(),
+                    "", source, "", detail, "", 0L, ratio);
             if (item.isCreator()) {
                 File cover = CreatorAvatarFallback.favoriteCoverFile(this,
                         CreatorAvatarFallback.favoriteSessionKeys(CreatorGallerySpec.from(item)));

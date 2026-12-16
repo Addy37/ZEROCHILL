@@ -61,9 +61,10 @@ fi
 "${device[@]}" install -r "$apk"
 "${device[@]}" shell am start -S -W -n "$component"
 app_pid=$("${device[@]}" shell pidof -s "$pkg")
-# The existing profile captures all toolkit package frames, scheduling and memory.
+# Include the extra favorite and album steps without changing the Shows profile.
+sed 's/^duration_ms: 90000$/duration_ms: 180000/' "$toolkit/perfetto/shows.pbtxt" > "$output/spotlight.pbtxt"
 trace_pid=$("${device[@]}" shell perfetto --background-wait --txt -c - -o "$trace" \
-  < "$toolkit/perfetto/shows.pbtxt" 2> "$output/perfetto-start.log")
+  < "$output/spotlight.pbtxt" 2> "$output/perfetto-start.log")
 [[ $trace_pid =~ ^[0-9]+$ ]]
 # Give the exit trap a chance to collect the current screen and trace if Maestro hangs.
 timeout --kill-after=20s 360s "${MAESTRO:-maestro}" --device "$serial" test \
