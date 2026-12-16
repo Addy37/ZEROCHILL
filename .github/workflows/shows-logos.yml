@@ -1,0 +1,22 @@
+name: Shows site masthead references
+on:
+  push:
+    branches: [feature/shows-polish-evidence]
+    paths: [tools/shows_logo_references.py, .github/workflows/shows-logos.yml]
+permissions:
+  contents: read
+jobs:
+  provider:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: pip install beautifulsoup4
+      - run: python3 tools/shows_logo_references.py
+      - uses: actions/upload-artifact@v4
+        with:
+          path: marks/
+          name: mastheads
+          retention-days: 1
