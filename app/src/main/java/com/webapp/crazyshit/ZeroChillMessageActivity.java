@@ -230,6 +230,12 @@ public final class ZeroChillMessageActivity extends Activity {
         header.addView(more, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
         SecondaryScreenChrome.header(header, title, true);
+        LibrarySocialStyle.header(header, title, subtitle);
+        header.setPadding(dp(4), dp(8), dp(8), dp(8));
+        labels.setMinimumHeight(dp(48));
+        labels.setGravity(Gravity.CENTER_VERTICAL);
+        avatar.setContentDescription("Open profile");
+        subtitle.setTextColor(AppearanceTheme.accent(this));
         root.addView(header, new LinearLayout.LayoutParams(-1, -2));
 
         recycler = new RecyclerView(this);
@@ -254,11 +260,12 @@ public final class ZeroChillMessageActivity extends Activity {
         threadState = new LinearLayout(this);
         threadState.setOrientation(LinearLayout.VERTICAL);
         threadState.setGravity(Gravity.CENTER);
-        threadState.setPadding(dp(24), dp(24), dp(24), dp(24));
+        threadState.setPadding(dp(20), dp(8), dp(20), dp(8));
         threadState.setVisibility(View.GONE);
         threadStateText = text("", 14, AppearanceTheme.secondaryText(ZeroChillMessageActivity.this), false);
         threadStateText.setGravity(Gravity.CENTER);
         threadStateText.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        LibrarySocialStyle.empty(threadStateText, R.drawable.ic_action_message);
         threadState.addView(threadStateText, new LinearLayout.LayoutParams(-1, -2));
         retryThread = text("Try again", 14, AppearanceTheme.primaryText(ZeroChillMessageActivity.this), true);
         ZeroChillUi.styleAction(retryThread, false);
@@ -267,21 +274,27 @@ public final class ZeroChillMessageActivity extends Activity {
         LinearLayout.LayoutParams retryParams = new LinearLayout.LayoutParams(-2, dp(48));
         retryParams.topMargin = dp(16);
         threadState.addView(retryThread, retryParams);
-        threadBody.addView(threadState, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+        android.widget.ScrollView stateScroll = new android.widget.ScrollView(this);
+        stateScroll.addView(threadState, new FrameLayout.LayoutParams(-1, -2));
+        // A hidden thread state has zero height, so this never intercepts the conversation.
+        threadBody.addView(stateScroll, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
 
         LinearLayout compose = new LinearLayout(this);
-        compose.setGravity(Gravity.BOTTOM | Gravity.CENTER_VERTICAL);
-        compose.setPadding(dp(10), dp(7), dp(10), dp(10));
-        compose.setBackgroundColor(AppearanceTheme.surface(this));
+        compose.setGravity(Gravity.BOTTOM);
+        compose.setBaselineAligned(false);
+        compose.setPadding(dp(8), dp(10), dp(8), dp(10));
+        compose.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {AppearanceTheme.background(this), AppearanceTheme.surface(this)}));
 
         composer = new ZeroChillEditText(this);
-        composer.setHint("Message @" + partnerId);
-        composer.setHintTextColor(Color.rgb(116, 122, 132));
+        composer.setHint("Message");
+        composer.setHintTextColor(AppearanceTheme.secondaryText(this));
         composer.setTextColor(AppearanceTheme.primaryText(this));
         composer.setTextSize(14);
-        composer.setMinLines(1);
         composer.setMaxLines(5);
-        composer.setPadding(dp(14), dp(10), dp(14), dp(10));
+        composer.setMinHeight(dp(48));
+        composer.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        composer.setPadding(dp(12), dp(10), dp(12), dp(10));
         composer.setFilters(new InputFilter[]{new InputFilter.LengthFilter(2000)});
         composer.setBackground(inputBackground());
         composer.setOnFocusChangeListener((view, hasFocus) -> {
@@ -295,7 +308,7 @@ public final class ZeroChillMessageActivity extends Activity {
 
         send = new ImageView(this);
         send.setImageResource(R.drawable.ic_action_send);
-        send.setColorFilter(Color.rgb(5, 19, 28));
+        send.setColorFilter(AppearanceTheme.onAccent(this));
         send.setPadding(dp(12), dp(12), dp(12), dp(12));
         send.setBackground(circle(AppearanceTheme.accent(ZeroChillMessageActivity.this)));
         send.setContentDescription("Send message");
@@ -306,7 +319,11 @@ public final class ZeroChillMessageActivity extends Activity {
         compose.addView(send, sendParams);
 
         attachment=new SocialMedia.Composer(this);
-        compose.addView(attachment.control,1);
+        attachment.control.setBackground(LibrarySocialStyle.card(this, false, 24));
+        ZeroChillMotion.installPressFeedback(attachment.control);
+        LinearLayout.LayoutParams attachParams = new LinearLayout.LayoutParams(dp(48), dp(48));
+        attachParams.setMarginEnd(dp(8));
+        compose.addView(attachment.control, 0, attachParams);
         attachment.changed=this::updateSendReady;
         attachment.enableKeyboard(composer, () -> !blockedByMe && !sending);
         composer.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int f){}public void onTextChanged(CharSequence s,int a,int b,int c){updateSendReady();}public void afterTextChanged(android.text.Editable e){}});
@@ -339,9 +356,9 @@ public final class ZeroChillMessageActivity extends Activity {
             AccountAvatarImages.track(avatar, profile.userId);
             String url = ZeroChillAccountRepository.avatarUrl(profile.avatarPath);
             if (url.isEmpty()) {
-                avatar.setImageResource(R.drawable.ic_more_account);
-                avatar.setPadding(dp(8), dp(8), dp(8), dp(8));
-                avatar.setColorFilter(AppearanceTheme.secondaryText(ZeroChillMessageActivity.this));
+                avatar.clearColorFilter();
+                avatar.setPadding(0, 0, 0, 0);
+                avatar.setImageDrawable(new LibrarySocialStyle.Initial(this, label));
             } else {
                 avatar.setPadding(0, 0, 0, 0);
                 avatar.clearColorFilter();
@@ -1043,8 +1060,15 @@ public final class ZeroChillMessageActivity extends Activity {
             LinearLayout outer=new LinearLayout(ZeroChillMessageActivity.this);outer.setOrientation(LinearLayout.VERTICAL);
             outer.setLayoutParams(new RecyclerView.LayoutParams(-1,-2));
             TextView separator = text("", 11, AppearanceTheme.mutedText(ZeroChillMessageActivity.this), false);
-            separator.setGravity(Gravity.CENTER);separator.setPadding(0,dp(10),0,dp(10));
-            outer.addView(separator,new LinearLayout.LayoutParams(-1,-2));outer.addView(row,new LinearLayout.LayoutParams(-1,-2));
+            separator.setGravity(Gravity.CENTER);
+            separator.setPadding(dp(12), dp(5), dp(12), dp(5));
+            separator.setTextColor(AppearanceTheme.secondaryText(ZeroChillMessageActivity.this));
+            separator.setBackground(LibrarySocialStyle.card(ZeroChillMessageActivity.this, false, 18));
+            LinearLayout.LayoutParams stamp = new LinearLayout.LayoutParams(-2, -2);
+            stamp.gravity = Gravity.CENTER_HORIZONTAL;
+            stamp.setMargins(0, dp(12), 0, dp(10));
+            outer.addView(separator, stamp);
+            outer.addView(row,new LinearLayout.LayoutParams(-1,-2));
 
             ImageView senderAvatar = new ImageView(ZeroChillMessageActivity.this);
             senderAvatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -1058,9 +1082,10 @@ public final class ZeroChillMessageActivity extends Activity {
 
             LinearLayout bubble = new LinearLayout(ZeroChillMessageActivity.this);
             bubble.setOrientation(LinearLayout.VERTICAL);
-            bubble.setPadding(dp(10), dp(6), dp(10), dp(5));
+            bubble.setPadding(dp(12), dp(9), dp(12), dp(7));
 
-            TextView body = text("", 14, AppearanceTheme.primaryText(ZeroChillMessageActivity.this), false);
+            TextView body = text("", 15, AppearanceTheme.primaryText(ZeroChillMessageActivity.this), false);
+            body.setLineSpacing(dp(1), 1f);
             body.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
             // Vertical LinearLayout defaults to MATCH_PARENT width. Its uniform-width
             // second pass freezes the first height while narrowing the text, clipping
@@ -1074,7 +1099,7 @@ public final class ZeroChillMessageActivity extends Activity {
             bubble.addView(media,new LinearLayout.LayoutParams(-2,-2));
             TextView reactions=text("",13,AppearanceTheme.accent(ZeroChillMessageActivity.this),false);
             bubble.addView(reactions,new LinearLayout.LayoutParams(-2,-2));
-            TextView time = text("", 10, AppearanceTheme.mutedText(ZeroChillMessageActivity.this), false);
+            TextView time = text("", 11, AppearanceTheme.mutedText(ZeroChillMessageActivity.this), false);
             time.setPadding(0, dp(4), 0, 0);
             LinearLayout.LayoutParams timeParams = new LinearLayout.LayoutParams(-2, -2);
             timeParams.gravity = Gravity.END;
@@ -1124,9 +1149,12 @@ public final class ZeroChillMessageActivity extends Activity {
                 holder.senderAvatar.setContentDescription(partner == null
                         ? "Sender profile" : "@" + partner.username + " profile");
                 if (url.isEmpty()) {
-                    holder.senderAvatar.setImageResource(R.drawable.ic_more_account);
-                    holder.senderAvatar.setPadding(dp(6), dp(6), dp(6), dp(6));
-                    holder.senderAvatar.setColorFilter(AppearanceTheme.secondaryText(ZeroChillMessageActivity.this));
+                    if (partner == null) {
+                        holder.senderAvatar.setImageResource(R.drawable.ic_more_account);
+                        holder.senderAvatar.setPadding(dp(6), dp(6), dp(6), dp(6));
+                        holder.senderAvatar.setColorFilter(AppearanceTheme.secondaryText(ZeroChillMessageActivity.this));
+                    } else holder.senderAvatar.setImageDrawable(new LibrarySocialStyle.Initial(
+                            ZeroChillMessageActivity.this, SocialUi.name(partner.displayName, partner.username)));
                 } else {
                     AccountAvatarImages.bind(holder.senderAvatar, partnerId, partner.avatarPath);
                 }
@@ -1234,7 +1262,9 @@ public final class ZeroChillMessageActivity extends Activity {
     private GradientDrawable messageBubble(boolean mine, boolean joinsPrevious, boolean joinsNext) {
         GradientDrawable background = new GradientDrawable();
         background.setColor(mine ? AppearanceTheme.floating(ZeroChillMessageActivity.this) : AppearanceTheme.surface(ZeroChillMessageActivity.this));
-        float round = dp(16);
+        background.setStroke(dp(1), androidx.core.graphics.ColorUtils.setAlphaComponent(
+                mine ? AppearanceTheme.accent(this) : Color.WHITE, mine ? 105 : 22));
+        float round = dp(18);
         float joined = dp(7);
         float top = joinsPrevious ? joined : round;
         float bottom = joinsNext ? joined : round;
@@ -1247,8 +1277,9 @@ public final class ZeroChillMessageActivity extends Activity {
     private GradientDrawable inputBackground() {
         GradientDrawable background = new GradientDrawable();
         background.setColor(AppearanceTheme.surface(ZeroChillMessageActivity.this));
-        background.setCornerRadius(dp(17));
-        background.setStroke(dp(1), AppearanceTheme.outline(ZeroChillMessageActivity.this));
+        background.setCornerRadius(dp(24));
+        background.setStroke(dp(1), androidx.core.graphics.ColorUtils.setAlphaComponent(
+                AppearanceTheme.accent(this), 85));
         return background;
     }
 

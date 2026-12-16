@@ -173,25 +173,57 @@ final class LibraryDestinationChrome {
         void save(android.os.Bundle state) { state.putBoolean("inline_search", open); }
     }
 
-    static void attachSummary(LinearLayout root, TextView count, Runnable sort, Runnable density) {
+    static void attachSummary(LinearLayout root, TextView count, int icon, Runnable sort, Runnable density) {
         Context context = root.getContext();
         LinearLayout row = new LinearLayout(context);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(context, 12), 0, dp(context, 8), 0);
+        row.setPadding(dp(context, 10), dp(context, 3), dp(context, 4), dp(context, 3));
+        row.setBackground(panel(context, 16, true));
+        ImageView mark = new ImageView(context);
+        mark.setImageResource(icon);
+        mark.setColorFilter(AppearanceTheme.accent(context));
+        mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        mark.setPadding(dp(context, 7), dp(context, 7), dp(context, 7), dp(context, 7));
+        mark.setBackground(BrowseUi.rounded(context, 0x8105090e, 12));
+        row.addView(mark, new LinearLayout.LayoutParams(dp(context, 34), dp(context, 34)));
         styleSummary(context, count);
-        count.setPadding(dp(context, 4), 0, dp(context, 4), 0);
+        count.setPadding(dp(context, 10), dp(context, 7), dp(context, 2), dp(context, 7));
         row.addView(count, new LinearLayout.LayoutParams(0, -2, 1));
         if (sort != null) {
-            TextView action = BrowseUi.action(context, "⇅", "Change sort order", v -> sort.run());
-            styleAction(action, context); action.setTextSize(22);
+            ImageView action = iconAction(context, R.drawable.ic_library_sort, "Change sort order", false, v -> sort.run());
             row.addView(action, new LinearLayout.LayoutParams(dp(context, 48), dp(context, 48)));
         }
         if (density != null) {
-            ImageView grid = iconAction(context, R.drawable.ic_more_view_style, "Change grid columns", true, v -> density.run());
+            ImageView grid = iconAction(context, R.drawable.ic_more_view_style, "Change grid columns", false, v -> density.run());
             row.addView(grid, new LinearLayout.LayoutParams(dp(context, 48), dp(context, 48)));
         }
-        row.setMinimumHeight(dp(context, 40));
-        root.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams margins = new LinearLayout.LayoutParams(-1, -2);
+        margins.setMargins(dp(context, 12), dp(context, 2), dp(context, 12), dp(context, 10));
+        root.addView(row, margins);
+    }
+
+    static GradientDrawable panel(Context context, int radius, boolean prominent) {
+        int accent = AppearanceTheme.accent(context);
+        int base = AppearanceTheme.surface(context);
+        GradientDrawable panel = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{
+                androidx.core.graphics.ColorUtils.blendARGB(base, accent, prominent ? .19f : .065f),
+                androidx.core.graphics.ColorUtils.blendARGB(base, OLED, .45f)});
+        panel.setCornerRadius(dp(context, radius));
+        panel.setStroke(dp(context, 1), androidx.core.graphics.ColorUtils.setAlphaComponent(accent, prominent ? 60 : 25));
+        return panel;
+    }
+
+    static void decorateEmpty(TextView empty, int icon) {
+        Context context = empty.getContext();
+        android.graphics.drawable.Drawable art = context.getDrawable(icon).mutate();
+        art.setTint(AppearanceTheme.accent(context));
+        int side = dp(context, 42);
+        art.setBounds(0, 0, side, side);
+        empty.setCompoundDrawables(null, art, null, null);
+        empty.setCompoundDrawablePadding(dp(context, 15));
+        empty.setGravity(Gravity.CENTER);
+        empty.setTextSize(15);
+        empty.setLineSpacing(0, 1.14f);
     }
 
     static String compactDate(long timestamp, long now) {
@@ -203,9 +235,10 @@ final class LibraryDestinationChrome {
     }
 
     static void styleSummary(Context context, TextView count) {
-        count.setTextColor(AppearanceTheme.secondaryText(context));
-        count.setTextSize(12);
-        count.setLetterSpacing(0.02f);
+        count.setTextColor(AppearanceTheme.primaryText(context));
+        count.setTextSize(13);
+        count.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        count.setLineSpacing(0, 1.1f);
     }
 
     static void styleEmpty(Context context, TextView empty) {
@@ -240,9 +273,13 @@ final class LibraryDestinationChrome {
     }
 
     static TextView sectionHeading(Context context, String value) {
-        TextView title = BrowseUi.text(context, value, 15, AppearanceTheme.secondaryText(context));
+        TextView title = BrowseUi.text(context, value, 18, AppearanceTheme.primaryText(context));
+        GradientDrawable bar = BrowseUi.rounded(context, AppearanceTheme.accent(context), 2);
+        bar.setBounds(0, 0, dp(context, 3), dp(context, 17));
+        title.setCompoundDrawablesRelative(bar, null, null, null);
+        title.setCompoundDrawablePadding(dp(context, 8));
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        title.setPadding(dp(context, 2), dp(context, 8), dp(context, 2), dp(context, 6));
+        title.setPadding(dp(context, 2), dp(context, 6), dp(context, 2), dp(context, 10));
         androidx.core.view.ViewCompat.setAccessibilityHeading(title, true);
         return title;
     }

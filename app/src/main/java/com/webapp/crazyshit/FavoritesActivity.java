@@ -239,7 +239,11 @@ public class FavoritesActivity extends Activity {
 
         count = BrowseUi.text(this, "", 12, BrowseUi.MUTED);
         count.setPadding(dp(16), dp(4), dp(16), dp(8));
-        LibraryDestinationChrome.attachSummary(root, count, () -> {
+        int sectionIcon = tab == TAB_CONTINUE ? R.drawable.ic_player_play
+                : tab == TAB_HISTORY ? R.drawable.ic_library_history
+                : !collectionId.isEmpty() ? R.drawable.ic_more_library
+                : mediaFavorites ? R.drawable.ic_action_heart_filled : R.drawable.ic_shittok_rail_bookmark_filled;
+        LibraryDestinationChrome.attachSummary(root, count, sectionIcon, () -> {
             ZeroChillUi.tap(count);
             oldestFirst = !oldestFirst; renderAllPages();
             ZeroChillToast.makeText(this, oldestFirst ? "Oldest first" : "Recent first", ZeroChillToast.LENGTH_SHORT).show();
@@ -281,7 +285,7 @@ public class FavoritesActivity extends Activity {
         sectionScroll[index] = scroll;
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(dp(10), dp(4), dp(10), dp(24));
+        list.setPadding(dp(12), dp(2), dp(12), dp(24));
         listContainers[index] = list;
         scroll.addView(list, new ScrollView.LayoutParams(-1, -2));
         page.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
@@ -503,7 +507,8 @@ public class FavoritesActivity extends Activity {
                     .format(new Date(item.lastWatched))
                     : "Watched";
         }
-        TextView detail = text(meta, 12, UiPalette.TEXT_MUTED);
+        TextView detail = text(meta, 12, item.complete ? AppearanceTheme.secondaryText(this)
+                : androidx.core.graphics.ColorUtils.blendARGB(AppearanceTheme.accent(this), Color.WHITE, .38f));
         detail.setMaxLines(1);
         detail.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(-1, -2);
@@ -517,6 +522,7 @@ public class FavoritesActivity extends Activity {
         wrapper.setOrientation(LinearLayout.VERTICAL);
         wrapper.setClickable(true);
         wrapper.setFocusable(true);
+        wrapper.setBackground(LibraryDestinationChrome.panel(this, 14, false));
         wrapper.setContentDescription("History item " + item.title);
         wrapper.setOnClickListener(v -> LibraryPlayback.openSaved(this,
                 item.content != null ? item.content
@@ -527,7 +533,12 @@ public class FavoritesActivity extends Activity {
         MaterialCardView card = uniformMediaCard();
         FrameLayout media = new FrameLayout(this);
         card.addView(media, new MaterialCardView.LayoutParams(-1, -1));
-        media.addView(makeThumbnail(item.pageUrl), new FrameLayout.LayoutParams(-1, -1));
+        FrameLayout thumb = makeThumbnail(item.pageUrl);
+        thumb.getChildAt(1).setVisibility(View.GONE);
+        media.addView(thumb, new FrameLayout.LayoutParams(-1, -1));
+        if (collectionColumns <= 3) addBadge(media, item.complete ? "Watched"
+                : item.durationMs > item.positionMs && item.positionMs > 0
+                ? formatTime(item.durationMs - item.positionMs) + " left" : "Play");
         if (!item.complete && item.durationMs > 0L) {
             addWatchProgress(media, item.progressPercent());
         }
@@ -535,22 +546,33 @@ public class FavoritesActivity extends Activity {
 
         TextView title = captionTitle(historyTitle(item));
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2);
-        titleParams.setMargins(dp(2), dp(6), dp(2), 0);
+        titleParams.setMargins(dp(9), dp(8), dp(9), 0);
         wrapper.addView(title, titleParams);
 
         String meta = item.lastWatched > 0L
                 ? (item.complete ? "Watched " : "Resume · ") + LibraryDestinationChrome.compactDate(item.lastWatched, System.currentTimeMillis())
                 : "Watched";
-        TextView detail = text(meta, 12, UiPalette.TEXT_MUTED);
+        TextView detail = text(meta, 12, item.complete ? AppearanceTheme.secondaryText(this)
+                : androidx.core.graphics.ColorUtils.blendARGB(AppearanceTheme.accent(this), Color.WHITE, .38f));
         detail.setMaxLines(1);
         detail.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(-1, -2);
-        detailParams.setMargins(dp(2), dp(2), dp(2), 0);
+        detailParams.setMargins(dp(9), dp(3), dp(9), dp(10));
         wrapper.addView(detail, detailParams);
 
         TextView more = LibraryOverlayActionCard.overflow(this, "Options for " + item.title);
         more.setOnClickListener(v -> showHistoryMenu(v, item, false));
         return LibraryOverlayActionCard.wrap(this, wrapper, more);
+    }
+
+    private void addBadge(FrameLayout media, String label) {
+        TextView badge = overlayPill(label);
+        badge.setSingleLine(true);
+        badge.setEllipsize(TextUtils.TruncateAt.END);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START);
+        lp.setMargins(dp(8), 0, dp(6), dp(12));
+        badge.setMinimumHeight(dp(24));
+        media.addView(badge, lp);
     }
 
     private void addWatchProgress(FrameLayout media, int percent) {
@@ -666,6 +688,7 @@ public class FavoritesActivity extends Activity {
         wrapper.setClickable(true);
         wrapper.setFocusable(true);
         if (!collectionId.isEmpty()) wrapper.setPadding(dp(2), 0, dp(2), 0);
+        else wrapper.setBackground(LibraryDestinationChrome.panel(this, 14, false));
         wrapper.setContentDescription((choosingCover ? "Use cover " : mediaFavorites ? "Favorite " : "Watch Later ") + item.title);
         wrapper.setOnClickListener(v -> {
             if (choosingCover) {
@@ -696,6 +719,12 @@ public class FavoritesActivity extends Activity {
         if (item.content != null && item.content.isImage() && thumbnail.getChildCount() > 1)
             thumbnail.getChildAt(1).setVisibility(View.GONE);
         media.addView(thumbnail, new FrameLayout.LayoutParams(-1, -1));
+        if (collectionId.isEmpty() && collectionColumns <= 3) {
+            thumbnail.getChildAt(1).setVisibility(View.GONE);
+            String source = LibraryMedia.source(item.content != null ? item.content
+                    : OnlyFapVideoMetadata.basic(item.title, item.url, ""), false);
+            addBadge(media, isPhoto(item) ? "Photo" : source.isEmpty() ? "Video" : source);
+        }
         wrapper.addView(card, new LinearLayout.LayoutParams(-1, -2));
 
         String label = LibraryBrowseGroups.readableTitle(item.content == null
@@ -703,7 +732,8 @@ public class FavoritesActivity extends Activity {
         TextView title = captionTitle(label);
         LinearLayout caption = new LinearLayout(this);
         caption.setOrientation(LinearLayout.VERTICAL);
-        caption.setPadding(dp(2), dp(6), dp(2), dp(9));
+        int inset = collectionId.isEmpty() ? dp(9) : dp(2);
+        caption.setPadding(inset, dp(8), inset, dp(10));
         caption.addView(title, new LinearLayout.LayoutParams(-1, -2));
         wrapper.addView(caption, new LinearLayout.LayoutParams(-1, -2));
         if (!choosingCover && mediaFavorites && item.content != null && item.content.isImage()) {
@@ -880,7 +910,7 @@ public class FavoritesActivity extends Activity {
                 row.addView(i + j < cards.size() ? cards.get(i + j) : new View(this), cell);
             }
             LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2);
-            rowParams.bottomMargin = dp(8);
+            rowParams.bottomMargin = dp(12);
             target.addView(row, rowParams);
         }
     }
@@ -904,8 +934,9 @@ public class FavoritesActivity extends Activity {
 
     private TextView captionTitle(String value) {
         TextView title = LibraryDestinationChrome.mediaCaption(this, value);
-        title.setMinLines(1);
+        title.setMinLines(collectionId.isEmpty() ? 2 : 1);
         title.setTextSize(collectionColumns >= 4 ? 12 : 14);
+        title.setLineSpacing(0, 1.08f);
         return title;
     }
 
@@ -917,7 +948,7 @@ public class FavoritesActivity extends Activity {
     }
 
     private TextView overlayPill(String value) {
-        TextView view = text(value, 9, Color.WHITE);
+        TextView view = text(value, 11, Color.WHITE);
         view.setGravity(Gravity.CENTER);
         view.setPadding(dp(8), 0, dp(8), 0);
         view.setBackground(rounded(Color.argb(180, 0, 0, 0), dp(12)));
@@ -1094,8 +1125,10 @@ public class FavoritesActivity extends Activity {
         symbol.setImageResource(tab == TAB_HISTORY || tab == TAB_CONTINUE
                 ? R.drawable.ic_library_history
                 : mediaFavorites && collectionId.isEmpty() ? R.drawable.ic_action_heart_outline : R.drawable.ic_more_library);
-        symbol.setColorFilter(AppearanceTheme.mutedText(this));
-        empty.addView(symbol, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        symbol.setColorFilter(AppearanceTheme.accent(this));
+        symbol.setBackground(LibraryDestinationChrome.panel(this, 22, true));
+        symbol.setPadding(dp(16), dp(16), dp(16), dp(16));
+        empty.addView(symbol, new LinearLayout.LayoutParams(dp(68), dp(68)));
         title.setPadding(0, dp(12), 0, 0);
         empty.addView(title);
         empty.addView(body);

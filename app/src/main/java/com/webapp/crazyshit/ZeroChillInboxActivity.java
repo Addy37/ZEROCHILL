@@ -176,9 +176,16 @@ public final class ZeroChillInboxActivity extends Activity {
         selectionActions.addView(selectAllAction);
         selectionActions.addView(deleteAction);
         selectionActions.addView(cancelAction);
-        header.addView(selectionActions, new LinearLayout.LayoutParams(-2, dp(48)));
         SecondaryScreenChrome.header(header, title, false);
+        LibrarySocialStyle.header(header, title, status);
+        header.setPadding(dp(6), dp(10), dp(12), dp(10));
+        composeAction.setBackground(LibrarySocialStyle.card(this, true, 24));
         root.addView(header, new LinearLayout.LayoutParams(-1, -2));
+        // Keep selection controls reachable without squeezing the count on a narrow phone.
+        for (int i = 0; i < selectionActions.getChildCount(); i++)
+            selectionActions.getChildAt(i).setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        selectionActions.setPadding(dp(8), 0, dp(8), dp(4));
+        root.addView(selectionActions, new LinearLayout.LayoutParams(-1, -2));
 
         progress = new ZeroChillProgressBar(this);
         ZeroChillUi.styleProgress(progress);
@@ -196,7 +203,10 @@ public final class ZeroChillInboxActivity extends Activity {
         empty.setGravity(Gravity.CENTER);
         empty.setPadding(dp(28), dp(54), dp(28), dp(24));
         empty.setVisibility(View.GONE);
-        root.addView(empty);
+        LibrarySocialStyle.empty(empty, R.drawable.ic_action_message);
+        LinearLayout.LayoutParams emptyParams = new LinearLayout.LayoutParams(-1, -2);
+        emptyParams.setMargins(dp(16), dp(12), dp(16), 0);
+        root.addView(empty, emptyParams);
 
         recycler = new RecyclerView(this);
         recycler.setLayoutManager(new LinearLayoutManager(this));
@@ -255,7 +265,7 @@ public final class ZeroChillInboxActivity extends Activity {
         for (ZeroChillSocialRepository.Conversation item : adapter.items) unreadCount += item.unreadCount;
         ZeroChillMessageBadgeStore.setUnreadCount(this, unreadCount);
         updateSelectionUi();
-        empty.setText("No conversations yet.\n\nTap + New to start a message.");
+        empty.setText("No conversations yet.\n\nTap the message icon to start a conversation.");
         empty.setOnClickListener(null);
         empty.setClickable(false);
         empty.setFocusable(false);
@@ -310,7 +320,8 @@ public final class ZeroChillInboxActivity extends Activity {
             status.setText("Tap conversations to change selection");
         } else {
             title.setText("Messages");
-            status.setText(unreadCount == 0 ? "ZEROCHILL DMs"
+            status.setTextColor(unreadCount == 0 ? AppearanceTheme.secondaryText(this) : AppearanceTheme.accent(this));
+            status.setText(unreadCount == 0 ? "Direct messages"
                     : unreadCount + (unreadCount == 1 ? " unread message" : " unread messages"));
         }
         selectionActions.setVisibility(selecting ? View.VISIBLE : View.GONE);
@@ -508,14 +519,10 @@ public final class ZeroChillInboxActivity extends Activity {
         loadInbox(); // Includes any message sent after each server cutoff.
     }
 
-    private Drawable conversationBackground(boolean selected) {
-        if (!selected) return ZeroChillUi.rounded(this, AppearanceTheme.surface(ZeroChillInboxActivity.this), AppearanceTheme.outline(ZeroChillInboxActivity.this), R.dimen.zc_radius_large);
-        return ZeroChillUi.rounded(
-                this,
-                AppearanceTheme.raised(ZeroChillInboxActivity.this),
-                AppearanceTheme.accent(ZeroChillInboxActivity.this),
-                R.dimen.zc_radius_large
-        );
+    private Drawable conversationBackground(boolean selected, boolean unread) {
+        android.graphics.drawable.GradientDrawable shape = LibrarySocialStyle.card(this, selected || unread, 18);
+        if (selected) shape.setStroke(dp(2), AppearanceTheme.accent(this));
+        return shape;
     }
 
     private Drawable selectionMarkBackground(boolean selected) {
@@ -562,8 +569,8 @@ public final class ZeroChillInboxActivity extends Activity {
             LinearLayout row = new LinearLayout(ZeroChillInboxActivity.this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(12), dp(10), dp(10), dp(10));
-            row.setBackground(conversationBackground(false));
+            row.setPadding(dp(14), dp(14), dp(14), dp(14));
+            ZeroChillMotion.installPressFeedback(row);
             row.setClickable(true);
             row.setFocusable(true);
             RecyclerView.LayoutParams params = new RecyclerView.LayoutParams(-1, -2);
@@ -578,20 +585,20 @@ public final class ZeroChillInboxActivity extends Activity {
             labels.setOrientation(LinearLayout.VERTICAL);
             labels.setPadding(dp(12), 0, dp(8), 0);
 
-            TextView name = BrowseUi.text(ZeroChillInboxActivity.this, "", 15, Color.WHITE);
+            TextView name = BrowseUi.text(ZeroChillInboxActivity.this, "", 16, AppearanceTheme.primaryText(ZeroChillInboxActivity.this));
             name.setTypeface(null, android.graphics.Typeface.BOLD);
             name.setSingleLine(true);
             name.setEllipsize(TextUtils.TruncateAt.END);
             labels.addView(name);
 
-            TextView preview = BrowseUi.text(ZeroChillInboxActivity.this, "", 12, BrowseUi.MUTED);
-            preview.setSingleLine(true);
+            TextView preview = BrowseUi.text(ZeroChillInboxActivity.this, "", 14, BrowseUi.MUTED);
+            preview.setMaxLines(2);
             preview.setEllipsize(TextUtils.TruncateAt.END);
             preview.setPadding(0, dp(3), 0, 0);
             labels.addView(preview);
 
             TextView time = BrowseUi.text(ZeroChillInboxActivity.this, "", 12, BrowseUi.MUTED);
-            time.setPadding(0, dp(3), 0, 0);
+            time.setPadding(0, dp(5), 0, 0);
             labels.addView(time);
             row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1f));
 
@@ -605,7 +612,8 @@ public final class ZeroChillInboxActivity extends Activity {
                     AppearanceTheme.accent(ZeroChillInboxActivity.this),
                     12
             ));
-            row.addView(unread, new LinearLayout.LayoutParams(-2, dp(24)));
+            unread.setMinHeight(dp(24));
+            row.addView(unread, new LinearLayout.LayoutParams(-2, -2));
 
             TextView selection = BrowseUi.text(ZeroChillInboxActivity.this, "", 14, Color.BLACK);
             selection.setTypeface(null, android.graphics.Typeface.BOLD);
@@ -632,9 +640,13 @@ public final class ZeroChillInboxActivity extends Activity {
             holder.unread.setText(item.unreadCount > 99 ? "99+" : String.valueOf(item.unreadCount));
             holder.selection.setVisibility(selecting ? View.VISIBLE : View.GONE);
             holder.selection.setText(selected ? "✓" : "");
-            holder.selection.setTextColor(selected ? Color.BLACK : AppearanceTheme.accent(ZeroChillInboxActivity.this));
+            holder.selection.setTextColor(selected ? AppearanceTheme.onAccent(ZeroChillInboxActivity.this) : AppearanceTheme.accent(ZeroChillInboxActivity.this));
             holder.selection.setBackground(selectionMarkBackground(selected));
-            holder.itemView.setBackground(conversationBackground(selected));
+            holder.itemView.setBackground(conversationBackground(selected, item.unreadCount > 0));
+            holder.preview.setTextColor(item.unreadCount > 0 ? AppearanceTheme.primaryText(ZeroChillInboxActivity.this)
+                    : AppearanceTheme.secondaryText(ZeroChillInboxActivity.this));
+            holder.time.setTextColor(item.unreadCount > 0 ? AppearanceTheme.accent(ZeroChillInboxActivity.this)
+                    : AppearanceTheme.secondaryText(ZeroChillInboxActivity.this));
             holder.itemView.setAlpha(1f);
             holder.itemView.setContentDescription(selecting
                     ? label + (selected ? ". Selected. Tap to deselect." : ". Tap to select.")
@@ -654,9 +666,9 @@ public final class ZeroChillInboxActivity extends Activity {
             AccountAvatarImages.track(holder.avatar, profile.userId);
             String avatarUrl = ZeroChillAccountRepository.avatarUrl(profile.avatarPath);
             if (avatarUrl.isEmpty()) {
-                holder.avatar.setImageResource(R.drawable.ic_more_account);
-                holder.avatar.setPadding(dp(12), dp(12), dp(12), dp(12));
-                holder.avatar.setColorFilter(AppearanceTheme.secondaryText(ZeroChillInboxActivity.this));
+                holder.avatar.clearColorFilter();
+                holder.avatar.setPadding(0, 0, 0, 0);
+                holder.avatar.setImageDrawable(new LibrarySocialStyle.Initial(ZeroChillInboxActivity.this, label));
             } else {
                 holder.avatar.setPadding(0, 0, 0, 0);
                 holder.avatar.clearColorFilter();

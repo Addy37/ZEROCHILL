@@ -303,11 +303,12 @@ object AppearanceComposeScreen {
         Card(
             modifier = modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = Surface),
-            border = BorderStroke(1.dp, Stroke),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = .17f)),
             shape = RoundedCornerShape(20.dp),
         ) {
             Column(
-                modifier = Modifier.padding(15.dp),
+                modifier = Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(
+                    MaterialTheme.colorScheme.primary.copy(alpha = .08f), Color.Transparent))).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(9.dp),
                 content = content,
             )
@@ -317,7 +318,7 @@ object AppearanceComposeScreen {
     @Composable
     private fun Heading(title: String, detail: String) {
         Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-        Text(detail, fontSize = 12.sp, color = Muted)
+        Text(detail, fontSize = 13.sp, lineHeight = 18.sp, color = Secondary)
     }
 
     @Composable
@@ -325,7 +326,7 @@ object AppearanceComposeScreen {
         Box(
             modifier = Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(17.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFF1D2632), Color(0xFF18252B), Surface)))
+                .background(Brush.linearGradient(listOf(accent.copy(alpha = .23f), accent.copy(alpha = .09f), Surface)))
                 .border(1.dp, Stroke, RoundedCornerShape(17.dp))
                 .padding(12.dp),
         ) {

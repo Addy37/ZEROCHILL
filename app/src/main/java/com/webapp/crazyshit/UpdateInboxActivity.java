@@ -247,6 +247,10 @@ public final class UpdateInboxActivity extends Activity {
         cleanupActions.addView(clearAll, new LinearLayout.LayoutParams(dp(48), dp(48)));
         header.addView(cleanupActions);
         SecondaryScreenChrome.header(header, title, false);
+        LibrarySocialStyle.header(header, title, count);
+        header.setPadding(dp(4), dp(10), dp(6), dp(8));
+        title.setTextSize(getResources().getConfiguration().screenWidthDp < 370 ? 20 : 23);
+        markAll.setBackground(LibrarySocialStyle.card(this, true, 24));
         root.addView(header, new LinearLayout.LayoutParams(-1, -2));
 
         LinearLayout filters = new LinearLayout(this);
@@ -262,7 +266,11 @@ public final class UpdateInboxActivity extends Activity {
         filters.addView(socialFilter, filterParams(1));
         filters.addView(creatorsFilter, filterParams(2));
         filters.addView(appFilter, filterParams(3));
-        root.addView(filters);
+        android.widget.HorizontalScrollView tabs = new android.widget.HorizontalScrollView(this);
+        tabs.setFillViewport(true);
+        tabs.setHorizontalScrollBarEnabled(false);
+        tabs.addView(filters, new android.widget.FrameLayout.LayoutParams(-2, -2));
+        root.addView(tabs, new LinearLayout.LayoutParams(-1, -2));
         followRequests = new FollowRequestInbox(this);
         LinearLayout.LayoutParams requestsParams = new LinearLayout.LayoutParams(-1, -2);
         requestsParams.setMargins(dp(16), 0, dp(16), dp(4));
@@ -272,7 +280,10 @@ public final class UpdateInboxActivity extends Activity {
         empty = BrowseUi.text(this, "", 15, BrowseUi.MUTED);
         empty.setGravity(Gravity.CENTER);
         empty.setPadding(dp(24), dp(48), dp(24), dp(24));
-        root.addView(empty);
+        LibrarySocialStyle.empty(empty, R.drawable.ic_secondary_read_all);
+        LinearLayout.LayoutParams emptyParams = new LinearLayout.LayoutParams(-1, -2);
+        emptyParams.setMargins(dp(16), dp(12), dp(16), 0);
+        root.addView(empty, emptyParams);
 
         recycler = new RecyclerView(this);
         GridLayoutManager grid = new GridLayoutManager(this, creatorGridColumns(
@@ -366,15 +377,17 @@ public final class UpdateInboxActivity extends Activity {
             if (historyReady) publishHistory();
             else showLoading();
         });
-        view.setTextSize(12);
+        view.setTextSize(13);
+        view.setMaxLines(1);
         view.setMinHeight(dp(48));
-        view.setPadding(dp(4), 0, dp(4), 0);
+        view.setMinWidth(dp(54));
+        view.setPadding(dp(11), dp(6), dp(11), dp(6));
         ZeroChillMotion.installPressFeedback(view);
         return view;
     }
 
     private LinearLayout.LayoutParams filterParams(int index) {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2, 1f);
         params.setMargins(index == 0 ? 0 : dp(2), 0, index == 3 ? 0 : dp(2), 0);
         return params;
     }
@@ -434,6 +447,7 @@ public final class UpdateInboxActivity extends Activity {
             if (activeFilter.isEmpty() || activeFilter.equals(entry.category)) items.add(entry);
         }
         adapter.replace(items);
+        count.setTextColor(unread == 0 ? AppearanceTheme.secondaryText(this) : AppearanceTheme.accent(this));
         count.setText(unread == 0
                 ? "You're caught up"
                 : unread + (unread == 1 ? " unread notification" : " unread notifications"));
@@ -492,8 +506,8 @@ public final class UpdateInboxActivity extends Activity {
         view.setTextColor(selected ? AppearanceTheme.onAccent(UpdateInboxActivity.this) : UiPalette.TEXT_SECONDARY);
         view.setBackground(new InsetDrawable(BrowseUi.rounded(
                 this,
-                selected ? AppearanceTheme.accent(UpdateInboxActivity.this) : UiPalette.SURFACE,
-                13
+                selected ? AppearanceTheme.accent(UpdateInboxActivity.this) : AppearanceTheme.raised(this),
+                22
         ), 0, dp(5), 0, dp(5)));
         view.setSelected(selected);
     }
@@ -669,7 +683,10 @@ public final class UpdateInboxActivity extends Activity {
 
             TextView section = BrowseUi.text(UpdateInboxActivity.this, "", 12, BrowseUi.MUTED);
             section.setTypeface(null, android.graphics.Typeface.BOLD);
-            section.setPadding(dp(2), dp(12), 0, dp(5));
+            section.setPadding(dp(4), dp(14), 0, dp(6));
+            section.setTextColor(AppearanceTheme.secondaryText(UpdateInboxActivity.this));
+            section.setTextSize(14);
+            androidx.core.view.ViewCompat.setAccessibilityHeading(section, true);
             section.setVisibility(View.GONE);
             shell.addView(section, new LinearLayout.LayoutParams(-1, -2));
 
@@ -677,12 +694,11 @@ public final class UpdateInboxActivity extends Activity {
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.TOP);
             row.setPadding(dp(10), dp(8), dp(7), dp(8));
-            row.setBackground(BrowseUi.rounded(UpdateInboxActivity.this, UiPalette.SURFACE, 14));
             row.setFocusable(true);
             row.setClickable(true);
             ZeroChillMotion.installPressFeedback(row);
             LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2);
-            rowParams.setMargins(0, dp(2), 0, dp(2));
+            rowParams.setMargins(0, dp(4), 0, dp(4));
             shell.addView(row, rowParams);
 
             ImageView avatar = new ImageView(UpdateInboxActivity.this);
@@ -804,9 +820,9 @@ public final class UpdateInboxActivity extends Activity {
             view.setTypeface(null, android.graphics.Typeface.BOLD);
             view.setMinWidth(dp(64));
             view.setPadding(dp(14), 0, dp(14), 0);
-            view.setBackground(new InsetDrawable(BrowseUi.rounded(
-                    UpdateInboxActivity.this, UiPalette.RAISED, 12
-            ), 0, dp(12), 0, dp(12)));
+            view.setTextColor(AppearanceTheme.primaryText(UpdateInboxActivity.this));
+            view.setBackground(new InsetDrawable(LibrarySocialStyle.card(UpdateInboxActivity.this,
+                    true, 18), 0, dp(6), 0, dp(6)));
             ZeroChillMotion.installPressFeedback(view);
             return view;
         }
@@ -847,7 +863,9 @@ public final class UpdateInboxActivity extends Activity {
                     && ZeroChillSocialRepository.SocialActivity.TYPE_REPLY.equals(entry.socialType);
 
             String section = entry.creatorItem == null ? sectionLabel(position) : "";
-            holder.row.setPadding(dp(entry.creatorItem == null ? 10 : 28), dp(creatorGroup ? 6 : 8), dp(7), dp(creatorGroup ? 6 : 8));
+            holder.row.setPadding(dp(12), dp(creatorGroup ? 9 : 13), dp(9), dp(creatorGroup ? 9 : 13));
+            holder.row.setBackground(LibrarySocialStyle.card(UpdateInboxActivity.this, !entry.read, 18));
+            holder.subtitle.setTextColor(AppearanceTheme.secondaryText(UpdateInboxActivity.this));
             holder.section.setText(section);
             holder.section.setVisibility(section.isEmpty() ? View.GONE : View.VISIBLE);
 

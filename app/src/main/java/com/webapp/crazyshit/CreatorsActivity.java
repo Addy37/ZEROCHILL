@@ -204,8 +204,7 @@ public final class CreatorsActivity extends Activity {
         header.getChildAt(0).setOnClickListener(v -> onBackPressed());
         count = BrowseUi.text(this, "", 12, BrowseUi.MUTED);
         count.setPadding(dp(16), dp(4), dp(16), dp(8));
-        LibraryDestinationChrome.styleSummary(this, count);
-        root.addView(count);
+        LibraryDestinationChrome.attachSummary(root, count, R.drawable.ic_more_account, null, null);
         LinearLayout filters = new LinearLayout(this);
         filters.setPadding(dp(12), 0, dp(12), dp(8));
         filters.setGravity(Gravity.CENTER_VERTICAL);
@@ -219,6 +218,7 @@ public final class CreatorsActivity extends Activity {
         empty.setGravity(Gravity.CENTER);
         empty.setPadding(dp(24), dp(32), dp(24), dp(24));
         LibraryDestinationChrome.styleEmpty(this, empty);
+        LibraryDestinationChrome.decorateEmpty(empty, R.drawable.ic_more_account);
         LinearLayout.LayoutParams emptyParams = new LinearLayout.LayoutParams(-1, -2);
         emptyParams.setMargins(dp(12), dp(6), dp(12), dp(12));
         root.addView(empty, emptyParams);
@@ -1238,13 +1238,15 @@ public final class CreatorsActivity extends Activity {
             wrapper.setPadding(0, 0, 0, 0);
             RecyclerView.LayoutParams params =
                     new RecyclerView.LayoutParams(-1, -2);
-            params.setMargins(dp(1), dp(1), dp(1), dp(1));
+            params.setMargins(dp(3), dp(3), dp(3), dp(4));
             wrapper.setLayoutParams(params);
             wrapper.setFocusable(true);
             wrapper.setClickable(true);
             ZeroChillMotion.installPressFeedback(wrapper);
 
             FrameLayout avatarFrame = new CreatorArtworkFrame(CreatorsActivity.this);
+            avatarFrame.setBackground(LibraryDestinationChrome.panel(CreatorsActivity.this, 13, false));
+            avatarFrame.setClipToOutline(true);
             wrapper.addView(avatarFrame, new LinearLayout.LayoutParams(-1, -2));
 
             CreatorAvatarImageView avatar = new CreatorAvatarImageView(CreatorsActivity.this);
@@ -1285,10 +1287,10 @@ public final class CreatorsActivity extends Activity {
             name.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout captionRow = new LinearLayout(CreatorsActivity.this);
             captionRow.setGravity(Gravity.CENTER_VERTICAL);
-            captionRow.setPaddingRelative(dp(7), dp(8), 0, 0);
+            captionRow.setPaddingRelative(dp(9), dp(14), 0, dp(2));
             captionRow.setBackground(new android.graphics.drawable.GradientDrawable(
                     android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{Color.TRANSPARENT, 0xE6000000}));
+                    new int[]{Color.TRANSPARENT, 0x9903060c, 0xf003060c}));
             name.setPadding(0, dp(6), 0, dp(6));
             captionRow.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
             captionRow.addView(more, new LinearLayout.LayoutParams(dp(36), dp(48)));

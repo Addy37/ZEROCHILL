@@ -4,6 +4,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -203,7 +205,7 @@ object SettingsComposeScreen {
                                 color = if (destructive) Color(0xFFFF9C9C) else accent,
                                 fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(start = 12.dp, bottom = 7.dp, top = 4.dp))
-                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Surface)) {
+                            Column(Modifier.fillMaxWidth().libraryPanel(if (destructive) Color(0xFFFF9C9C) else accent)) {
                                 items.forEachIndexed { index, item ->
                                     SettingRow(item, accent, destructive, Modifier.submenuEntrance(entrance, motionIndex + index, motion))
                                     if (index != items.lastIndex) SettingsDivider()
@@ -264,7 +266,7 @@ object SettingsComposeScreen {
                                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                                     placeholder = { Text("Search settings", color = Muted) },
                                     leadingIcon = { Icon(painterResource(R.drawable.ic_nav_search), null,
-                                        tint = Muted, modifier = Modifier.size(20.dp)) },
+                                        tint = accent, modifier = Modifier.size(20.dp)) },
                                     singleLine = true,
                                     shape = RoundedCornerShape(16.dp),
                                 )
@@ -349,8 +351,9 @@ object SettingsComposeScreen {
                 }
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)) {
                     if (!compact) {
-                        Column(Modifier.fillMaxWidth().heightIn(min = headerHeight)
-                            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 20.dp),
+                        Column(Modifier.fillMaxWidth().padding(bottom = 12.dp).heightIn(min = headerHeight)
+                            .libraryPanel(accent, true)
+                            .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 18.dp),
                             verticalArrangement = Arrangement.Bottom) {
                             Box(Modifier.size(44.dp).clip(RoundedCornerShape(15.dp))
                                 .background(accent.copy(alpha = .12f)), contentAlignment = Alignment.Center) {
@@ -389,7 +392,7 @@ object SettingsComposeScreen {
         val entrance = rememberSubmenuEntrance(motion, featured.size + rows.size)
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             featured.forEachIndexed { index, section ->
-                Box(Modifier.fillMaxWidth().submenuEntrance(entrance, index, motion).clip(RoundedCornerShape(22.dp)).background(Surface)) {
+                Box(Modifier.fillMaxWidth().submenuEntrance(entrance, index, motion).libraryPanel(accent, true).padding(horizontal = 5.dp)) {
                     HubRow("Your profile", section.summary, section.icon, accent) { open(section) }
                 }
             }
@@ -412,19 +415,32 @@ object SettingsComposeScreen {
         }
     }
 
+    private fun Modifier.libraryPanel(accent: Color, featured: Boolean = false): Modifier {
+        val shape = RoundedCornerShape(if (featured) 20.dp else 16.dp)
+        return clip(shape).background(Surface)
+            .background(Brush.linearGradient(listOf(
+                accent.copy(alpha = if (featured) .22f else .085f),
+                Color.Transparent, Black.copy(alpha = .3f))))
+            .border(1.dp, accent.copy(alpha = if (featured) .26f else .095f), shape)
+    }
+
     @Composable
     private fun CategoryCard(section: Section, accent: Color, modifier: Modifier, open: () -> Unit) {
         Column(
-            modifier = modifier.heightIn(min = 132.dp).clip(RoundedCornerShape(22.dp))
-                .background(Surface).clickable(onClick = open).padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(9.dp),
+            modifier = modifier.heightIn(min = 130.dp).libraryPanel(accent)
+                .clickable(onClick = open).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(accent.copy(alpha = .12f)),
-                contentAlignment = Alignment.Center) {
-                Icon(painterResource(section.icon), null, tint = accent, modifier = Modifier.size(22.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(Black.copy(alpha = .50f)),
+                    contentAlignment = Alignment.Center) {
+                    Icon(painterResource(section.icon), null, tint = accent, modifier = Modifier.size(22.dp))
+                }
+                Icon(painterResource(R.drawable.ic_more_chevron), null, tint = Muted, modifier = Modifier.size(17.dp))
             }
-            Text(section.title, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Text(section.summary, color = Secondary, fontSize = 12.sp, lineHeight = 16.sp)
+            Text(section.title, color = Ink, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold)
+            Text(section.summary, color = Secondary, fontSize = 13.sp, lineHeight = 17.sp)
         }
     }
 
@@ -450,7 +466,7 @@ object SettingsComposeScreen {
                 Text(title, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 Text(summary, color = Secondary, fontSize = 12.sp, lineHeight = 16.sp)
             }
-            Text("›", color = Muted, fontSize = 23.sp)
+            Icon(painterResource(R.drawable.ic_more_chevron), null, tint = accent, modifier = Modifier.size(18.dp))
         }
     }
 
@@ -498,7 +514,7 @@ object SettingsComposeScreen {
                     ),
                 )
             } else {
-                Text("›", fontSize = 25.sp, color = Muted)
+                Icon(painterResource(R.drawable.ic_more_chevron), null, tint = Muted, modifier = Modifier.size(18.dp))
             }
         }
     }

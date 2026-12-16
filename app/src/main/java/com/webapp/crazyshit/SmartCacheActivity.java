@@ -107,11 +107,11 @@ public final class SmartCacheActivity extends Activity {
         scroll.addView(body);
         LinearLayout overview = vertical();
         overview.setPadding(dp(14),dp(14),dp(14),dp(12));
-        overview.setBackground(ZeroChillUi.rounded(this, surface, AppearanceTheme.outline(this), R.dimen.zc_radius_large));
+        overview.setBackground(LibraryDestinationChrome.panel(this, 22, true));
         headline = text("Smart Cache", 16, ink, true);
         LinearLayout top=horizontal(); top.setGravity(Gravity.CENTER_VERTICAL);
         SmartCacheMascotView mascot=new SmartCacheMascotView(this);
-        top.addView(mascot,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        top.addView(mascot,new LinearLayout.LayoutParams(dp(56),dp(56)));
         LinearLayout info=vertical();info.setPadding(dp(10),0,dp(4),0);
         info.addView(headline);
         usage=text("Checking storage…",12,muted,false);info.addView(usage);
@@ -124,9 +124,12 @@ public final class SmartCacheActivity extends Activity {
         LinearLayout.LayoutParams ruleParams=new LinearLayout.LayoutParams(-1,dp(1));ruleParams.setMargins(0,dp(12),0,dp(10));overview.addView(rule,ruleParams);
         LinearLayout stats=horizontal();
         readyCount=text("—",27,accent,true);preparingCount=text("—",27,ink,true);
-        LinearLayout readyStat=vertical();readyStat.addView(readyCount);readyStat.addView(text("Ready to browse",12,muted,false));
-        LinearLayout preparingStat=vertical();preparingStat.addView(preparingCount);preparingStat.addView(text("Getting ready",12,muted,false));
-        stats.addView(readyStat,new LinearLayout.LayoutParams(0,-2,1));stats.addView(preparingStat,new LinearLayout.LayoutParams(0,-2,1));overview.addView(stats);
+        LinearLayout readyStat=statPanel();readyStat.addView(readyCount);readyStat.addView(text("Ready to browse",12,muted,false));
+        LinearLayout preparingStat=statPanel();preparingStat.addView(preparingCount);preparingStat.addView(text("Getting ready",12,muted,false));
+        LinearLayout.LayoutParams statSize = new LinearLayout.LayoutParams(0, -1, 1);
+        statSize.setMarginEnd(dp(8));
+        stats.addView(readyStat, statSize);
+        stats.addView(preparingStat, new LinearLayout.LayoutParams(0, -1, 1));overview.addView(stats);
         coverageStatus=text("Checking favorites…",13,muted,false);
         LinearLayout.LayoutParams coverageParams=new LinearLayout.LayoutParams(-1,-2);
         coverageParams.topMargin=dp(12);overview.addView(coverageStatus,coverageParams);
@@ -1164,9 +1167,16 @@ public final class SmartCacheActivity extends Activity {
 
     private LinearLayout vertical() { LinearLayout view = new LinearLayout(this); view.setOrientation(LinearLayout.VERTICAL); return view; }
     private LinearLayout horizontal() { LinearLayout view = new LinearLayout(this); view.setOrientation(LinearLayout.HORIZONTAL); return view; }
+    private LinearLayout statPanel() {
+        LinearLayout stat = vertical();
+        stat.setPadding(dp(12), dp(8), dp(8), dp(10));
+        stat.setBackground(BrowseUi.rounded(this, 0x8004060c, 14));
+        return stat;
+    }
+
     private LinearLayout card() {
         LinearLayout card = vertical();
-        card.setBackground(ZeroChillUi.rounded(this, surface, AppearanceTheme.outline(this), R.dimen.zc_radius_medium));
+        card.setBackground(LibraryDestinationChrome.panel(this, 16, false));
         card.setPadding(dp(12), dp(10), dp(12), dp(10));
         return card;
     }

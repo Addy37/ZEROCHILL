@@ -166,7 +166,7 @@ public final class FeedbackActivity extends Activity {
         label("Feedback type");
         LinearLayout types = new LinearLayout(this);
         types.setOrientation(LinearLayout.VERTICAL);
-        types.setBackground(rounded(SURFACE, 22));
+        types.setBackground(LibraryDestinationChrome.panel(this, 18, true));
         types.setPadding(dp(8), dp(6), dp(8), dp(6));
         MaterialButton feature = choice("Suggest a feature", "feature_request");
         MaterialButton bug = choice("Report a problem", "bug_report");
@@ -211,7 +211,7 @@ public final class FeedbackActivity extends Activity {
         label("Rating (optional)");
         LinearLayout stars = new LinearLayout(this);
         stars.setGravity(Gravity.CENTER);
-        stars.setBackground(rounded(SURFACE, 22));
+        stars.setBackground(LibraryDestinationChrome.panel(this, 18, false));
         stars.setPadding(dp(4), dp(6), dp(4), dp(6));
         for (int i = 1; i <= 5; i++) {
             final int rating = i;
@@ -286,7 +286,7 @@ public final class FeedbackActivity extends Activity {
     private void addDiagnosticsOptions() {
         diagnosticsOptions = new LinearLayout(this);
         diagnosticsOptions.setOrientation(LinearLayout.VERTICAL);
-        diagnosticsOptions.setBackground(rounded(SURFACE, 22));
+        diagnosticsOptions.setBackground(LibraryDestinationChrome.panel(this, 18, false));
         diagnosticsOptions.setPadding(dp(12), dp(6), dp(12), dp(8));
 
         includeDiagnostics = new ZeroChillCheckBox(this);
@@ -449,7 +449,7 @@ public final class FeedbackActivity extends Activity {
 
     private void addFeedbackCard(FeedbackRepository.FeedbackItem item) {
         MaterialCardView card = new MaterialCardView(this);
-        card.setCardBackgroundColor(SURFACE);
+        card.setCardBackgroundColor(AppearanceTheme.surface(this));
         card.setRadius(dp(22));
         card.setCardElevation(0);
         card.setStrokeColor(item.unreadCount > 0 ? AppearanceTheme.accent(this) : Color.rgb(45, 45, 51));

@@ -112,12 +112,13 @@ public final class DownloadedActivity extends Activity {
 
         count = BrowseUi.text(this, "", 12, BrowseUi.MUTED);
         count.setPadding(dp(16), dp(4), dp(16), dp(8));
-        LibraryDestinationChrome.attachSummary(root, count, null,
+        LibraryDestinationChrome.attachSummary(root, count, R.drawable.ic_library_offline, null,
                 () -> LibraryGridGesture.apply(recycler, LibraryGridGesture.next(galleryLayout.getSpanCount())));
 
         empty = new TextView(this);
         empty.setText("Loading downloads…");
         ZeroChillUi.styleEmpty(empty);
+        LibraryDestinationChrome.decorateEmpty(empty, R.drawable.ic_library_offline);
         androidx.core.view.ViewCompat.setAccessibilityLiveRegion(empty,
                 androidx.core.view.ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE);
         LinearLayout.LayoutParams emptyParams = new LinearLayout.LayoutParams(-1, -2);
@@ -304,6 +305,7 @@ public final class DownloadedActivity extends Activity {
         wrapper.setOrientation(LinearLayout.VERTICAL);
         wrapper.setClickable(true);
         wrapper.setFocusable(true);
+        wrapper.setBackground(LibraryDestinationChrome.panel(this, 16, false));
         wrapper.setContentDescription(entry.title + ". " + VideoDownloadStore.statusText(entry));
         wrapper.setOnClickListener(v -> VideoDownloadStore.open(this, entry));
         ZeroChillMotion.installPressFeedback(wrapper);
@@ -312,9 +314,12 @@ public final class DownloadedActivity extends Activity {
         card.setPortrait(Boolean.TRUE.equals(portraitDownloads.get(entry.id)));
         card.setUniform(galleryLayout != null && galleryLayout.getSpanCount() > 2);
         card.setCardBackgroundColor(UiPalette.SURFACE);
-        card.setRadius(dp(16));
         card.setCardElevation(0f);
         LibraryDestinationChrome.styleMediaCard(this, card);
+        card.setRadius(dp(14));
+        card.setClipToOutline(true);
+        card.setPreventCornerOverlap(false);
+        card.setUseCompatPadding(false);
 
         FrameLayout media = new FrameLayout(this);
         card.addView(media, new MaterialCardView.LayoutParams(-1, -1));
@@ -334,43 +339,48 @@ public final class DownloadedActivity extends Activity {
         int statusColor = entry.status == DownloadManager.STATUS_FAILED
                 ? Color.rgb(255, 130, 120)
                 : entry.status == DownloadManager.STATUS_SUCCESSFUL
-                ? AppearanceTheme.accent(this)
+                ? androidx.core.graphics.ColorUtils.blendARGB(AppearanceTheme.accent(this), Color.WHITE, .44f)
                 : Color.WHITE;
         TextView status = overlayPill(VideoDownloadStore.statusText(entry), statusColor);
         FrameLayout.LayoutParams statusParams =
-                new FrameLayout.LayoutParams(-2, dp(24), Gravity.TOP | Gravity.START);
-        statusParams.setMargins(dp(8), dp(8), 0, 0);
+                new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
+        statusParams.setMargins(dp(10), dp(10), dp(46), 0);
         media.addView(status, statusParams);
 
         TextView more = LibraryOverlayActionCard.overflow(this, "Download options for " + entry.title);
         more.setOnClickListener(v -> showDownloadMenu(v, entry));
 
         TextView title = text(OnlyFapVideoMetadata.displayTitle(entry.content == null
-                ? OnlyFapVideoMetadata.basic(entry.title, entry.pageUrl, entry.imageUrl) : entry.content), 13, Color.WHITE, true);
+                ? OnlyFapVideoMetadata.basic(entry.title, entry.pageUrl, entry.imageUrl) : entry.content), galleryLayout.getSpanCount() > 2 ? 13 : 16, Color.WHITE, true);
         title.setMaxLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
         FrameLayout.LayoutParams titleParams =
                 new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
-        titleParams.setMargins(dp(10), 0, dp(34), dp(10));
+        titleParams.setMargins(dp(12), 0, dp(10), dp(16));
         media.addView(title, titleParams);
 
         if (entry.status == DownloadManager.STATUS_RUNNING ||
                 entry.status == DownloadManager.STATUS_PENDING ||
                 entry.status == DownloadManager.STATUS_PAUSED) {
-            FrameLayout track = new FrameLayout(this);
-            track.setBackground(rounded(Color.argb(105, 255, 255, 255), dp(2)));
-            FrameLayout.LayoutParams trackParams =
-                    new FrameLayout.LayoutParams(-1, dp(3), Gravity.BOTTOM);
-            trackParams.setMargins(dp(8), 0, dp(8), dp(6));
-            media.addView(track, trackParams);
-
-            View fill = new View(this);
-            fill.setBackground(rounded(AppearanceTheme.accent(this), dp(2)));
-            int percent = entry.totalBytes > 0L
-                    ? (int) Math.min(100L, entry.downloadedBytes * 100L / entry.totalBytes)
-                    : 8;
-            int width = Math.max(dp(3), Math.round(dp(142) * (percent / 100f)));
-            track.addView(fill, new FrameLayout.LayoutParams(width, -1));
+            if (entry.totalBytes > 0) {
+                View track = new View(this);
+                track.setTag("library-download-progress");
+                android.graphics.drawable.ClipDrawable fill = new android.graphics.drawable.ClipDrawable(
+                        rounded(AppearanceTheme.accent(this), dp(2)), Gravity.START,
+                        android.graphics.drawable.ClipDrawable.HORIZONTAL);
+                track.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
+                        rounded(0x65ffffff, dp(2)), fill}));
+                fill.setLevel((int) Math.max(0, Math.min(10000, entry.downloadedBytes * 10000d / entry.totalBytes)));
+                FrameLayout.LayoutParams size = new FrameLayout.LayoutParams(-1, dp(4), Gravity.BOTTOM);
+                size.setMargins(dp(12), 0, dp(12), dp(7));
+                media.addView(track, size);
+            } else if (entry.status == DownloadManager.STATUS_RUNNING && ZeroChillMotion.animationsEnabled(this)) {
+                android.widget.ProgressBar loading = new android.widget.ProgressBar(this, null,
+                        android.R.attr.progressBarStyleHorizontal);
+                loading.setIndeterminate(true);
+                loading.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(AppearanceTheme.accent(this)));
+                media.addView(loading, new FrameLayout.LayoutParams(-1, dp(8), Gravity.BOTTOM));
+            }
         }
 
         wrapper.addView(card, new LinearLayout.LayoutParams(-1, -2));
@@ -381,15 +391,17 @@ public final class DownloadedActivity extends Activity {
         details.setMaxLines(1);
         details.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(-1, -2);
-        detailParams.setMargins(dp(3), dp(6), dp(3), dp(2));
+        detailParams.setMargins(dp(12), dp(8), dp(12), dp(10));
         wrapper.addView(details, detailParams);
         return LibraryOverlayActionCard.wrap(this, wrapper, more);
     }
 
     private TextView overlayPill(String value, int textColor) {
-        TextView view = text(value, 9, textColor, true);
+        TextView view = text(value, 11, textColor, true);
+        view.setMaxLines(2);
+        view.setEllipsize(TextUtils.TruncateAt.END);
         view.setGravity(Gravity.CENTER);
-        view.setPadding(dp(8), 0, dp(8), 0);
+        view.setPadding(dp(9), dp(5), dp(9), dp(5));
         view.setBackground(rounded(Color.argb(185, 0, 0, 0), dp(12)));
         return view;
     }
@@ -433,7 +445,7 @@ public final class DownloadedActivity extends Activity {
         FrameLayout frame = new FrameLayout(this);
         ImageView image = new ImageView(this);
         image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        image.setBackgroundColor(Color.BLACK);
+        image.setBackground(LibraryDestinationChrome.panel(this, 14, true));
         frame.addView(image, new FrameLayout.LayoutParams(-1, -1));
         if (!entry.imageUrl.isEmpty()) {
             Glide.with(this)
@@ -463,9 +475,10 @@ public final class DownloadedActivity extends Activity {
                     .into(image);
         } else {
             image.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-            image.setImageResource(R.drawable.ic_action_download);
+            image.setImageResource(entry.status == DownloadManager.STATUS_SUCCESSFUL
+                    ? R.drawable.ic_library_offline : R.drawable.ic_action_download);
             image.setColorFilter(AppearanceTheme.accent(this));
-            image.setPadding(dp(34), dp(18), dp(34), dp(18));
+            image.setPadding(dp(12), dp(12), dp(12), dp(12));
         }
         return frame;
     }

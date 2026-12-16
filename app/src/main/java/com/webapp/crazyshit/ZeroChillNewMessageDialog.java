@@ -30,12 +30,11 @@ final class ZeroChillNewMessageDialog {
         LinearLayout panel = new LinearLayout(activity);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(activity, 20), dp(activity, 20), dp(activity, 20), dp(activity, 18));
-        panel.setBackground(ZeroChillUi.rounded(
-                activity, AppearanceTheme.surface(activity), AppearanceTheme.outline(activity),
-                R.dimen.zc_radius_large));
+        panel.setBackground(LibrarySocialStyle.card(activity, true, 22));
 
-        TextView title = BrowseUi.text(activity, "NEW MESSAGE", 19, AppearanceTheme.primaryText(activity));
+        TextView title = BrowseUi.text(activity, "New message", 21, AppearanceTheme.primaryText(activity));
         title.setTypeface(null, android.graphics.Typeface.BOLD);
+        LibrarySocialStyle.icon(title, R.drawable.ic_action_message, 22, false);
         panel.addView(title);
 
         TextView info = BrowseUi.text(activity, "Find someone by their ZEROCHILL username.", 13,
@@ -58,7 +57,7 @@ final class ZeroChillNewMessageDialog {
                 R.dimen.zc_radius_medium));
         panel.addView(username, new LinearLayout.LayoutParams(-1, -2));
 
-        TextView search = BrowseUi.text(activity, "SEARCH USERNAMES", 14, AppearanceTheme.onAccent(activity));
+        TextView search = BrowseUi.text(activity, "Search usernames", 15, AppearanceTheme.onAccent(activity));
         search.setGravity(Gravity.CENTER);
         search.setTypeface(null, android.graphics.Typeface.BOLD);
         search.setBackground(ZeroChillUi.rounded(activity,
@@ -68,21 +67,23 @@ final class ZeroChillNewMessageDialog {
         search.setClickable(true);
         search.setContentDescription("Search ZEROCHILL usernames");
         ZeroChillMotion.installPressFeedback(search);
-        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(-1, dp(activity, 46));
+        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(-1, dp(activity, 48));
         searchParams.topMargin = dp(activity, 12);
         panel.addView(search, searchParams);
 
         TextView status = BrowseUi.text(activity, "Enter at least 2 characters and tap Search.", 12,
                 AppearanceTheme.secondaryText(activity));
         status.setPadding(0, dp(activity, 14), 0, dp(activity, 10));
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         panel.addView(status);
 
         ScrollView scroller = new ScrollView(activity);
         scroller.setFillViewport(false);
         LinearLayout results = new LinearLayout(activity);
         results.setOrientation(LinearLayout.VERTICAL);
-        scroller.addView(results);
-        panel.addView(scroller, new LinearLayout.LayoutParams(-1, dp(activity, 260)));
+        panel.addView(results, new LinearLayout.LayoutParams(-1, -2));
+        // Size the sheet to its contents, then scroll the whole form when the IME leaves little room.
+        scroller.addView(panel, new ScrollView.LayoutParams(-1, -2));
 
         View.OnClickListener lookup = v -> {
             final String term = username.getText().toString().trim().replaceFirst("^@", "")
@@ -133,7 +134,7 @@ final class ZeroChillNewMessageDialog {
             return true;
         });
 
-        dialog.setContentView(panel);
+        dialog.setContentView(scroller);
         dialog.show();
 
         Window window = dialog.getWindow();
@@ -161,9 +162,8 @@ final class ZeroChillNewMessageDialog {
             LinearLayout row = new LinearLayout(activity);
             row.setOrientation(LinearLayout.VERTICAL);
             row.setPadding(dp(activity, 14), dp(activity, 11), dp(activity, 14), dp(activity, 11));
-            row.setBackground(ZeroChillUi.rounded(activity,
-                    AppearanceTheme.raised(activity), AppearanceTheme.outline(activity),
-                    R.dimen.zc_radius_medium));
+            row.setMinimumHeight(dp(activity, 48));
+            row.setBackground(LibrarySocialStyle.card(activity, false, 16));
 
             String name = profile.displayName == null || profile.displayName.trim().isEmpty()
                     ? "@" + profile.username : profile.displayName;
