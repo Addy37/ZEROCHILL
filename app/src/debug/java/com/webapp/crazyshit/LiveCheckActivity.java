@@ -32,19 +32,14 @@ public class LiveCheckActivity extends Activity implements Application.ActivityL
         getApplication().registerActivityLifecycleCallbacks(this);
         new File(getFilesDir(),"review").mkdirs();
         startActivity(new android.content.Intent(this,NativeMainActivity.class));
-        after(8000,this::begin);
-    }
-    // Use the real Shows tab restoration path on the disposable AVD, so a
-    // different tab's video decoder never needs to start during inspection.
-    @Override public void onActivityPreCreated(Activity activity,Bundle bundle){
-        if(activity instanceof NativeMainActivity) try{
-            var f=NativeMainActivity.class.getDeclaredField("restoredPrimaryPage");
-            f.setAccessible(true); f.setInt(activity,MainPagerAdapter.PAGE_SERIES);
-        }catch(Exception failure){log("FAIL restoration");}
+        after(1800,this::begin);
     }
     void begin()throws Exception{
         main=(NativeMainActivity)active;
-        after(2500,()->{
+        var choose=NativeMainActivity.class.getDeclaredMethod("showPrimaryTabFromDock",int.class);
+        choose.setAccessible(true);
+        choose.invoke(main,MainPagerAdapter.PAGE_SERIES);
+        after(12000,()->{
             Object[] pages=(Object[])read(read(main,"primaryPagerAdapter"),"pages");
             hub=(ShowsHubView)read(pages[MainPagerAdapter.PAGE_SERIES],"showsHub");
             shot("top",this::startShelf);
@@ -64,7 +59,7 @@ public class LiveCheckActivity extends Activity implements Application.ActivityL
         },ui);
     }
     void startShelf()throws Exception{
-        if(row==shelves.length){log("DONE loaded="+loaded+" noItems="+missing);return;}
+        if(row==shelves.length){log((loaded>0?"DONE":"FAIL")+" loaded="+loaded+" noItems="+missing);return;}
         Object shelf=read(hub,shelves[row]);
         rail=(RecyclerView)read(shelf,"rail");
         View block=(View)read(shelf,"container");
