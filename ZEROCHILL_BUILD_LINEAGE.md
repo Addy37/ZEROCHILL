@@ -1,5 +1,17 @@
 # ZEROCHILL build lineage
 
+## ZEROCHILL 8.4.0 Beta 33 cinematic player phone candidate
+
+Draft PR #562 (`feature/cinematic-player`) continues #561 at
+`7edf0e0964f7b155744d06d089fb42470c0e9b69` including current main
+`01e999e33d24d40466a113a5ff812628b20a39ac`. Signed Beta 32 came from
+run `49911605028`, artifact `17053028028`, code `8039033`. The candidate
+uses `8.4.0-beta.33` and code `8039034`. Landscape controls and the optional
+queue overlay a fixed picture. Shows, Library and eligible creator videos
+can minimize to Live Dock. The handoff is account-bound and in memory.
+No backend, source configuration, signer or package changes. Fast Beta
+and a separate offline player journey are tracked on the PR. Phone review pending.
+
 ## ZEROCHILL 8.4.0 Beta 32 Live Dock and Appearance phone candidate
 
 Draft PR #561 (`feature/live-dock-studio`) continues #560 at
