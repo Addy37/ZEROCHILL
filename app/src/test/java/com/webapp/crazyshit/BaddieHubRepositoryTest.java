@@ -7,6 +7,46 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 public final class BaddieHubRepositoryTest {
+    private static BaddieHubRepository.Resolved player(String html) {
+        return BaddieHubRepository.parsePlayer(
+                org.jsoup.Jsoup.parse(html, "https://baddiehub.com/sample/"),
+                SourceConfig.defaultBaddieHub());
+    }
+
+    private static String inline(String markup) {
+        return "<div class='video-player'><div class='responsive-player'><iframe srcdoc=\""
+                + org.jsoup.nodes.Entities.escape(markup) + "\"></iframe></div></div>";
+    }
+
+    @Test public void currentInlinePlayerPreservesVideoQueryAndPoster() {
+        var result = player("<h1>Sample</h1>" + inline(
+                "<video controls poster='/poster.jpg'><source type='video/mp4' "
+                + "src='https://cdn.baddiehub.com/movie.mp4?token=a%2Bb&amp;v=1'></video>"));
+        assertEquals("Sample", result.title);
+        assertEquals("https://cdn.baddiehub.com/movie.mp4?token=a%2Bb&v=1", result.mediaUrl);
+        assertEquals("https://baddiehub.com/poster.jpg", result.posterUrl);
+    }
+
+    @Test public void inlinePlayerSkipsAdsUnsupportedSourcesAndUntrustedUrls() {
+        String unrelated = "<iframe srcdoc=\"<video src='/ad.mp4'></video>\"></iframe>";
+        String rejected = inline("<source src='/sound.mp4'><video>"
+                + "<source src='https://cdn.baddiehub.com.other.example/a.mp4'>"
+                + "<source src='https://untrusted@cdn.baddiehub.com/a.mp4'>"
+                + "<source src='http://cdn.baddiehub.com/a.mp4'>"
+                + "<source src='file:///tmp/a.mp4'><source src='/a.jpg'></video>");
+        assertEquals("", player(unrelated + rejected).mediaUrl);
+        var result = player(unrelated + rejected + inline(
+                "<video src='//cdn.baddiehub.com/next.mp4' poster='https://outside.example/p.jpg'></video>"));
+        assertEquals("https://cdn.baddiehub.com/next.mp4", result.mediaUrl);
+        assertEquals("", result.posterUrl);
+    }
+
+    @Test public void unusableInlinePlayerKeepsDirectVideoFallback() {
+        var result = player(inline("<video></video>") + "<picture><source src='/hero.webp'></picture>"
+                + "<video><source src='/direct.mp4'></video>");
+        assertEquals("https://baddiehub.com/direct.mp4", result.mediaUrl);
+    }
+
     private static java.util.List<NativeContentItem> directory(String html) {
         java.util.Map<String, NativeContentItem> rows = new java.util.LinkedHashMap<>();
         BaddieHubRepository.parseCategories(org.jsoup.Jsoup.parse(html, "https://baddiehub.com/categories/"),

@@ -731,11 +731,29 @@ final class BaddieHubRepository {
         SourceConfig.BaddieHub config = config(context);
         Document page = fetch(context, pageUrl, config.baseUrl, config);
         cacheRelated(pageUrl, page, config.cardLinksSelector);
+        return parsePlayer(page, config);
+    }
+
+    static Resolved parsePlayer(Document page, SourceConfig.BaddieHub config) {
         Element heading = page.selectFirst("h1");
         String title = clean(heading == null ? "" : heading.text());
         if (title.isEmpty()) title = clean(page.title());
-        Element direct = page.selectFirst(config.playableVideoSelector);
-        if (direct != null) {
+        // The current player embeds a document in srcdoc. Jsoup decodes the attribute
+        // once. Parse only its video markup, without loading frames or running scripts.
+        for (Element frame : page.select(".responsive-player iframe[srcdoc]")) {
+            String html = frame.attr("srcdoc");
+            if (html.isEmpty() || html.length() > 256 * 1024) continue;
+            Document player = Jsoup.parseBodyFragment(html, page.location());
+            for (Element source : player.select(config.playableVideoSelector)) {
+                Element video = source.closest("video");
+                if (video == null) continue;
+                String media = absolute(source, "src", page.location());
+                if (!trustedPlayerAsset(media, page.location()) || !isDirectVideo(media)) continue;
+                String poster = absolute(video, "poster", page.location());
+                return new Resolved(title, media, trustedPlayerAsset(poster, page.location()) ? poster : "");
+            }
+        }
+        for (Element direct : page.select(config.playableVideoSelector)) {
             String media = absolute(direct, "src", page.location());
             if (isDirectVideo(media)) return new Resolved(title, media, "");
         }
@@ -748,7 +766,21 @@ final class BaddieHubRepository {
         return new Resolved(title, "", "");
     }
 
-    private Resolved decodePlayer(String frameUrl, String title) {
+    private static boolean trustedPlayerAsset(String url, String pageUrl) {
+        try {
+            URI asset = URI.create(url);
+            String host = asset.getHost();
+            String origin = URI.create(pageUrl).getHost();
+            if (host == null || origin == null || !"https".equalsIgnoreCase(asset.getScheme())
+                    || asset.getRawUserInfo() != null || asset.getPort() != -1) return false;
+            String domain = origin.replaceFirst("(?i)^www[.]", "");
+            return host.equalsIgnoreCase(domain) || host.equalsIgnoreCase("cdn." + domain);
+        } catch (IllegalArgumentException invalid) {
+            return false;
+        }
+    }
+
+    private static Resolved decodePlayer(String frameUrl, String title) {
         try {
             String encoded = queryValue(URI.create(frameUrl).getRawQuery(), "q");
             if (encoded.isEmpty()) return new Resolved(title, "", "");
@@ -1030,7 +1062,7 @@ final class BaddieHubRepository {
         }
     }
 
-    private static final class Resolved {
+    static final class Resolved {
         final String title;
         final String mediaUrl;
         final String posterUrl;
