@@ -1,4 +1,4 @@
-name: ZEROCHILL 8.4.0 Beta 31 Spotlight artwork
+name: ZEROCHILL 8.4.0 Beta 32 Live Dock and Appearance
 
 on:
   pull_request:
@@ -14,39 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  scope:
-    if: >-
-      github.repository == 'Addy37/ZEROCHILL' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.head_ref == 'feature/spotlight-artwork' &&
-      (github.event.action != 'labeled' || github.event.label.name == 'full-validation')
-    runs-on: ubuntu-latest
-    outputs:
-      toolkit_only: ${{ steps.changes.outputs.toolkit_only }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Keep the signed Beta 31 artifact for toolkit-only follow-ups
-        id: changes
-        if: github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'fast-beta') && !contains(github.event.pull_request.labels.*.name, 'full-validation')
-        run: |
-          signed=5f9fca987bd77153c33bbab6dc3656dd8408a10e
-          workflow=.github/workflows/zerochill-8-4-beta-candidate.yml
-          # The version, build inputs and all Android steps must still match the signed job.
-          if git merge-base --is-ancestor "$signed" HEAD &&
-              diff -q <(git show "$signed:$workflow" | sed -n '/^    env:/,$p') <(sed -n '/^    env:/,$p' "$workflow") &&
-              git diff --quiet "$signed" HEAD -- . \
-              ':(exclude)tools/developer-toolkit/maestro/spotlight.yaml' \
-              ':(exclude).github/workflows/zerochill-8-4-beta-candidate.yml'; then
-            echo 'toolkit_only=true' >> "$GITHUB_OUTPUT"
-            echo 'Signed Beta 31 unchanged. See https://github.com/Addy37/ZEROCHILL/actions/runs/49897920986/artifacts/17047116138' >> "$GITHUB_STEP_SUMMARY"
-          fi
   android:
-    needs: scope
-    if: needs.scope.outputs.toolkit_only != 'true'
     name: Android ${{ matrix.variant }}
     strategy:
       fail-fast: false
@@ -57,17 +25,22 @@ jobs:
               !contains(github.event.pull_request.labels.*.name, 'full-validation') &&
               fromJSON('[{"variant":"Release","full":false}]') ||
               fromJSON('[{"variant":"Debug","full":true},{"variant":"Release","full":true}]') }}
+    if: >-
+      github.repository == 'Addy37/ZEROCHILL' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'feature/live-dock-studio' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'full-validation')
     runs-on: ubuntu-latest
     timeout-minutes: 65
     env:
-      APP_VERSION_NAME: '8.4.0-beta.31'
-      APP_VERSION_CODE: '8039032'
+      APP_VERSION_NAME: '8.4.0-beta.32'
+      APP_VERSION_CODE: '8039033'
       PREVIOUS_VERSION: '8.0.0'
       PREVIOUS_CODE: '8000000'
-      BETA_30_CODE: '8039031'
-      BETA_30_SHA: 'e4dc968867c7b07d449ad7a48d5f8d7ea80c87dd'
-      BETA_30_ARTIFACT: '17043615882'
-      BETA_30_ARCHIVE_SHA256: 'd749170ae6c67454f3a39c45ae811c2f40a1d1ae6e7e6118342b61875fe9e029'
+      BETA_31_CODE: '8039032'
+      BETA_31_SHA: '5f9fca987bd77153c33bbab6dc3656dd8408a10e'
+      BETA_31_ARTIFACT: '17047116138'
+      BETA_31_ARCHIVE_SHA256: '8dc3226ed2e518a427240c7d8024ec251b6c217eb58d5f157a00ea35ad5fc69f'
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
       ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref }}
       ZEROCHILL_V7_TRAFFIC: 'true'
@@ -86,11 +59,11 @@ jobs:
           persist-credentials: false
       - name: Verify source includes current main
         run: bash tools/verify-android-build-lineage.sh "$RUNNER_TEMP/BUILD_LINEAGE.txt"
-      - name: Verify the Beta 30 baseline is included
+      - name: Verify the Beta 31 baseline is included
         run: |
           git merge-base --is-ancestor fed460177c1f49aee6d8a3dd1c59d7a886437e3c "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor e6928c9783dfaafcd81164001f25523f5a9ff5a0 "$ZEROCHILL_SOURCE_SHA"
-          git merge-base --is-ancestor "$BETA_30_SHA" "$ZEROCHILL_SOURCE_SHA"
+          git merge-base --is-ancestor "$BETA_31_SHA" "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 3da3263c07362a742b411a3334092733f2f9eeed "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 5537a33fcd55f16011cca2fc296a467de7525402 "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 4ebd78d2b9cf0845cc9d97e8e13aa16ff7688733 "$ZEROCHILL_SOURCE_SHA"
@@ -175,30 +148,41 @@ jobs:
               }.items():
                   output.write(key + '=' + value + '\n')
           PY
-      - name: Run focused Spotlight regression tests and assemble
+      - name: Run focused Dock regression tests and assemble
         if: matrix.full == false
         run: >-
           gradle --no-daemon --console=plain --max-workers=3
           -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64
           :app:test${{ matrix.variant }}UnitTest
-          --tests 'com.webapp.crazyshit.Spotlight*Test'
-          --tests 'com.webapp.crazyshit.SearchScopeTest'
-          --tests 'com.webapp.crazyshit.SearchRecentGlassTest'
-          --tests 'com.webapp.crazyshit.SearchResultsPolishTest'
-          --tests 'com.webapp.crazyshit.AlbumSearchCardTest'
-          --tests 'com.webapp.crazyshit.SearchFloatingPresentationTest'
-          --tests 'com.webapp.crazyshit.SearchOverlayTest'
-          --tests 'com.webapp.crazyshit.SearchShitTokPauseTest'
-          --tests 'com.webapp.crazyshit.SearchPreferenceTest'
-          --tests 'com.webapp.crazyshit.SearchPaneGeometryTest'
-          --tests 'com.webapp.crazyshit.SearchTextContrastTest'
-          --tests 'com.webapp.crazyshit.SearchStateTest'
-          --tests 'com.webapp.crazyshit.LibrarySearchTest'
-          --tests 'com.webapp.crazyshit.ShowsSearchTest'
-          --tests 'com.webapp.crazyshit.BaddieHubSearchFallbackTest'
+          --tests 'com.webapp.crazyshit.Dock*Test'
+          --tests 'com.webapp.crazyshit.LiveDockTest'
+          --tests 'com.webapp.crazyshit.CacheDockTest'
+          --tests 'com.webapp.crazyshit.AppearanceThemeTest'
+          --tests 'com.webapp.crazyshit.HeaderGlassMaterialTest'
+          --tests 'com.webapp.crazyshit.DownloadProgressStripTest'
+          --tests 'com.webapp.crazyshit.BottomNavigation*Test'
+          --tests 'com.webapp.crazyshit.SettingsCompactSwitchTest'
+          --tests 'com.webapp.crazyshit.AccentCoverageTest'
+          --tests 'com.webapp.crazyshit.SettingsComposeScreenModelTest'
+          --tests 'com.webapp.crazyshit.PreferenceGlassSettingsTest'
+          --tests 'com.webapp.crazyshit.PreferenceGlassPanelTest'
+          --tests 'com.webapp.crazyshit.AppUpdaterDockTest'
+          --tests 'com.webapp.crazyshit.Navigation*Test'
+          --tests 'com.webapp.crazyshit.PrimaryTabNavigationTest'
+          --tests 'com.webapp.crazyshit.NavbarIconMotionTest'
+          --tests 'com.webapp.crazyshit.CreatorBackupTest'
+          --tests 'com.webapp.crazyshit.StartupWizard*Test'
           --tests 'com.webapp.crazyshit.ZeroChillDiagnosticsTest'
+          --tests 'com.webapp.crazyshit.ShowsEpisodeListTest'
+          --tests 'com.webapp.crazyshit.WhatsNewTest'
+          --tests 'com.webapp.crazyshit.DownloadIndicatorStateTest'
+          --tests 'com.webapp.crazyshit.SmartCacheDashboardPresentationTest'
+          --tests 'com.webapp.crazyshit.SmartCacheIdentityTest'
+          --tests 'com.webapp.crazyshit.*Backup*Test'
+          --tests 'com.webapp.crazyshit.GlassHeaderLayoutTest'
+          --tests 'com.webapp.crazyshit.ZeroChill*UiTest'
           :app:assemble${{ matrix.variant }}
-      - name: Report focused Spotlight test totals
+      - name: Report focused Dock test totals
         if: matrix.full == false
         run: |
           python3 - <<'PYTHON'
@@ -206,9 +190,9 @@ jobs:
           import xml.etree.ElementTree as ET
           suites = [ET.parse(path).getroot() for path in Path('app/build/test-results/testReleaseUnitTest').glob('TEST-*.xml')]
           totals = {key: sum(int(s.get(key, 0)) for s in suites) for key in ('tests', 'failures', 'errors', 'skipped')}
-          print("Spotlight test totals", len(suites), totals)
+          print("Dock test totals", len(suites), totals)
           if not totals['tests']:
-              raise SystemExit("Missing Spotlight test results")
+              raise SystemExit("Missing Dock test results")
           PYTHON
       - name: Run complete unit test suites for full validation
         if: matrix.full
@@ -234,30 +218,30 @@ jobs:
             --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
             --source-sha "$ZEROCHILL_SOURCE_SHA" --source-branch "$ZEROCHILL_SOURCE_BRANCH" \
             --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" \
-            --previous-version "$PREVIOUS_VERSION" --previous-code "$PREVIOUS_CODE" --approved-code "$BETA_30_CODE" --output candidate/VALIDATION.json
+            --previous-version "$PREVIOUS_VERSION" --previous-code "$PREVIOUS_CODE" --approved-code "$BETA_31_CODE" --output candidate/VALIDATION.json
           cp "$RUNNER_TEMP/BUILD_LINEAGE.txt" candidate/
           (cd candidate && sha256sum *.apk | tee SHA256SUMS.txt)
           printf 'CANDIDATE_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$apk" >> "$GITHUB_ENV"
       - name: Remove runner-only signing key
         if: always() && matrix.variant == 'Release'
         run: rm -f "$RUNNER_TEMP/zerochill-8-4-beta.jks"
-      - name: Verify the exact distributed Beta 30 APK
+      - name: Verify the exact distributed Beta 31 APK
         if: matrix.variant == 'Release' && matrix.full
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          archive="$RUNNER_TEMP/beta30.zip"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BETA_30_ARTIFACT/zip" > "$archive"
-          printf '%s  %s\n' "$BETA_30_ARCHIVE_SHA256" "$archive" | sha256sum -c -
-          baseline="$RUNNER_TEMP/beta30"
+          archive="$RUNNER_TEMP/beta31.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BETA_31_ARTIFACT/zip" > "$archive"
+          printf '%s  %s\n' "$BETA_31_ARCHIVE_SHA256" "$archive" | sha256sum -c -
+          baseline="$RUNNER_TEMP/beta31"
           unzip -q "$archive" -d "$baseline"
-          grep -Fx "BUILD_SHA=$BETA_30_SHA" "$baseline/BUILD_LINEAGE.txt"
+          grep -Fx "BUILD_SHA=$BETA_31_SHA" "$baseline/BUILD_LINEAGE.txt"
           (cd "$baseline" && sha256sum -c SHA256SUMS.txt)
           mapfile -t apks < <(find "$baseline" -maxdepth 1 -type f -name '*.apk')
           test "${#apks[@]}" -eq 1
 
-          printf 'BETA_30_APK=%s\n' "${apks[0]}" >> "$GITHUB_ENV"
+          printf 'BETA_31_APK=%s\n' "${apks[0]}" >> "$GITHUB_ENV"
       - name: Enable Android emulator acceleration
         if: matrix.variant == 'Release' && matrix.full
         run: |
@@ -278,7 +262,7 @@ jobs:
             if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 5))"; fi
           done
           exit 1
-      - name: Verify upgrades from stable and Beta 30
+      - name: Verify upgrades from stable and Beta 31
         if: matrix.variant == 'Release' && matrix.full
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
@@ -291,14 +275,14 @@ jobs:
           script: |
             python3 tools/verify_release_upgrade.py --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$PREVIOUS_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/stable
             adb uninstall com.addy37.crazyshitunofficial
-            python3 tools/verify_release_upgrade.py --previous "$BETA_30_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$BETA_30_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/beta30
+            python3 tools/verify_release_upgrade.py --previous "$BETA_31_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$BETA_31_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/beta31
       - name: Record validation level
         if: matrix.variant == 'Release'
         run: |
           if [ "${{ matrix.full }}" = true ]; then
-            echo "FULL: complete Debug/Release validation and stable/Beta 30 emulator upgrade tests required by workflow" > candidate/VALIDATION_LEVEL.txt
+            echo "FULL: complete Debug/Release validation and stable/Beta 31 emulator upgrade tests required by workflow" > candidate/VALIDATION_LEVEL.txt
           else
-            echo "FAST BETA: focused Spotlight tests, package/signer/version verification. Full suites and emulator upgrade tests deferred; NOT approved for stable publication." > candidate/VALIDATION_LEVEL.txt
+            echo "FAST BETA: focused Dock tests, package/signer/version verification. Full suites and emulator upgrade tests deferred; NOT approved for stable publication." > candidate/VALIDATION_LEVEL.txt
           fi
       - name: Upload verified signed APK
         if: matrix.variant == 'Release'
@@ -308,12 +292,12 @@ jobs:
           path: candidate/
           if-no-files-found: error
           retention-days: 14
-      - name: Upload Spotlight visual review (synthetic data)
+      - name: Upload Dock visual review (synthetic data)
         if: matrix.variant == 'Release'
         uses: actions/upload-artifact@v4
         with:
-          name: Spotlight-${{ env.APP_VERSION_NAME }}-fixture-review-${{ env.ZEROCHILL_SOURCE_SHA }}
+          name: Dock-${{ env.APP_VERSION_NAME }}-fixture-review-${{ env.ZEROCHILL_SOURCE_SHA }}
           path: |
-            app/build/reports/visual-tests/spotlight-*.png
+            app/build/reports/visual-tests/dock-*.png
           if-no-files-found: warn
           retention-days: 14

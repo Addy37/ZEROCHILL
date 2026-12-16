@@ -1,5 +1,17 @@
 # ZEROCHILL build lineage
 
+## ZEROCHILL 8.4.0 Beta 32 Live Dock and Appearance phone candidate
+
+Draft PR #561 (`feature/live-dock-studio`) continues #560 at
+`0894908292310b1ae0e442c10c9bcd93242e5abb` including main
+`01e999e33d24d40466a113a5ff812628b20a39ac`. Signed Beta 31 came from
+`5f9fca987bd77153c33bbab6dc3656dd8408a10e`, run `49897920986`,
+artifact `17047116138`, code `8039032`. The candidate uses `8.4.0-beta.32`
+and code `8039033`. It adds gesture controls and a shared dock preview with
+saved themes. Appearance preferences remain compatible and backups merge
+new theme entries. No provider, backend or signer changes. Fast Beta and
+separate offline Maestro checks are tracked on the PR. Phone approval pending.
+
 ## ZEROCHILL 8.4.0 Beta 31 Spotlight artwork phone candidate
 
 Draft PR #560 (`feature/spotlight-artwork`) continues #559 at
