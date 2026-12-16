@@ -1,4 +1,4 @@
-name: ZEROCHILL 8.4.0 Beta 19 Shows browsing and playback
+name: ZEROCHILL 8.4.0 Beta 20 Shows categories and BaddieHub playback
 
 on:
   pull_request:
@@ -33,14 +33,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 65
     env:
-      APP_VERSION_NAME: '8.4.0-beta.19'
-      APP_VERSION_CODE: '8039020'
+      APP_VERSION_NAME: '8.4.0-beta.20'
+      APP_VERSION_CODE: '8039021'
       PREVIOUS_VERSION: '8.0.0'
       PREVIOUS_CODE: '8000000'
-      BETA_18_CODE: '8039019'
-      BETA_18_SHA: '6eecbfc95ef74f3546abc0ac2ffc0d969183198c'
-      BETA_18_ARTIFACT: '16925121148'
-      BETA_18_ARCHIVE_SHA256: '6b99f9d15bc54c3e29087b90558fe365c8372c994f8aa1af8164e5534e6d504f'
+      BETA_19_CODE: '8039020'
+      BETA_19_SHA: '9eb64f6e823a8a840e27cd788cb37f1dbc2890a0'
+      BETA_19_ARTIFACT: '16949360001'
+      BETA_19_ARCHIVE_SHA256: '1818f168ea46d4eb1ae31f73b6df79d22ceb6bcfeb173518ccb54ffe3bb64a1f'
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
       ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref }}
       ZEROCHILL_V7_TRAFFIC: 'true'
@@ -59,10 +59,10 @@ jobs:
           persist-credentials: false
       - name: Verify source includes current main
         run: bash tools/verify-android-build-lineage.sh "$RUNNER_TEMP/BUILD_LINEAGE.txt"
-      - name: Verify the Beta 18 baseline is included
+      - name: Verify the Beta 19 baseline is included
         run: |
           git merge-base --is-ancestor fed460177c1f49aee6d8a3dd1c59d7a886437e3c "$ZEROCHILL_SOURCE_SHA"
-          git merge-base --is-ancestor "$BETA_18_SHA" "$ZEROCHILL_SOURCE_SHA"
+          git merge-base --is-ancestor "$BETA_19_SHA" "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 3da3263c07362a742b411a3334092733f2f9eeed "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 5537a33fcd55f16011cca2fc296a467de7525402 "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 4ebd78d2b9cf0845cc9d97e8e13aa16ff7688733 "$ZEROCHILL_SOURCE_SHA"
@@ -154,6 +154,7 @@ jobs:
           --tests 'com.webapp.crazyshit.ShowsArtCatalogTest'
           --tests 'com.webapp.crazyshit.ShowsSurfaceTest'
           --tests 'com.webapp.crazyshit.WebVideoSourceRepositoryTest'
+          --tests 'com.webapp.crazyshit.SearchOverlayTest'
           --tests 'com.webapp.crazyshit.BaddieHubRepositoryTest'
           --tests 'com.webapp.crazyshit.ShowsBaddieCoversTest'
           --tests 'com.webapp.crazyshit.ShowsPosterGalleryTest'
@@ -189,30 +190,30 @@ jobs:
             --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
             --source-sha "$ZEROCHILL_SOURCE_SHA" --source-branch "$ZEROCHILL_SOURCE_BRANCH" \
             --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" \
-            --previous-version "$PREVIOUS_VERSION" --previous-code "$PREVIOUS_CODE" --approved-code "$BETA_18_CODE" --output candidate/VALIDATION.json
+            --previous-version "$PREVIOUS_VERSION" --previous-code "$PREVIOUS_CODE" --approved-code "$BETA_19_CODE" --output candidate/VALIDATION.json
           cp "$RUNNER_TEMP/BUILD_LINEAGE.txt" candidate/
           (cd candidate && sha256sum *.apk | tee SHA256SUMS.txt)
           printf 'CANDIDATE_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$apk" >> "$GITHUB_ENV"
       - name: Remove runner-only signing key
         if: always() && matrix.variant == 'Release'
         run: rm -f "$RUNNER_TEMP/zerochill-8-4-beta.jks"
-      - name: Verify the exact distributed Beta 18 APK
+      - name: Verify the exact distributed Beta 19 APK
         if: matrix.variant == 'Release' && matrix.full
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          archive="$RUNNER_TEMP/beta18.zip"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BETA_18_ARTIFACT/zip" > "$archive"
-          printf '%s  %s\n' "$BETA_18_ARCHIVE_SHA256" "$archive" | sha256sum -c -
-          baseline="$RUNNER_TEMP/beta18"
+          archive="$RUNNER_TEMP/beta19.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BETA_19_ARTIFACT/zip" > "$archive"
+          printf '%s  %s\n' "$BETA_19_ARCHIVE_SHA256" "$archive" | sha256sum -c -
+          baseline="$RUNNER_TEMP/beta19"
           unzip -q "$archive" -d "$baseline"
-          grep -Fx "BUILD_SHA=$BETA_18_SHA" "$baseline/BUILD_LINEAGE.txt"
+          grep -Fx "BUILD_SHA=$BETA_19_SHA" "$baseline/BUILD_LINEAGE.txt"
           (cd "$baseline" && sha256sum -c SHA256SUMS.txt)
           mapfile -t apks < <(find "$baseline" -maxdepth 1 -type f -name '*.apk')
           test "${#apks[@]}" -eq 1
 
-          printf 'BETA_18_APK=%s\n' "${apks[0]}" >> "$GITHUB_ENV"
+          printf 'BETA_19_APK=%s\n' "${apks[0]}" >> "$GITHUB_ENV"
       - name: Enable Android emulator acceleration
         if: matrix.variant == 'Release' && matrix.full
         run: |
@@ -233,7 +234,7 @@ jobs:
             if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 5))"; fi
           done
           exit 1
-      - name: Verify upgrades from stable and Beta 18
+      - name: Verify upgrades from stable and Beta 19
         if: matrix.variant == 'Release' && matrix.full
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
@@ -246,12 +247,12 @@ jobs:
           script: |
             python3 tools/verify_release_upgrade.py --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$PREVIOUS_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/stable
             adb uninstall com.addy37.crazyshitunofficial
-            python3 tools/verify_release_upgrade.py --previous "$BETA_18_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$BETA_18_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/beta18
+            python3 tools/verify_release_upgrade.py --previous "$BETA_19_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$BETA_19_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/beta19
       - name: Record validation level
         if: matrix.variant == 'Release'
         run: |
           if [ "${{ matrix.full }}" = true ]; then
-            echo "FULL: complete Debug/Release validation and stable/Beta 18 emulator upgrade tests required by workflow" > candidate/VALIDATION_LEVEL.txt
+            echo "FULL: complete Debug/Release validation and stable/Beta 19 emulator upgrade tests required by workflow" > candidate/VALIDATION_LEVEL.txt
           else
             echo "FAST BETA: focused Shows tests, package/signer/version verification. Full suites and emulator upgrade tests deferred; NOT approved for stable publication." > candidate/VALIDATION_LEVEL.txt
           fi
