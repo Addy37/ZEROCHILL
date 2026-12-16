@@ -1,4 +1,4 @@
-name: ZEROCHILL 8.4.0 Beta 23 OnlyFap gallery and viewer
+name: ZEROCHILL 8.4.0 Beta 24 Library
 
 on:
   pull_request:
@@ -28,19 +28,19 @@ jobs:
     if: >-
       github.repository == 'Addy37/ZEROCHILL' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.head_ref == 'feature/onlyfap-gallery' &&
+      github.head_ref == 'feature/library-studio' &&
       (github.event.action != 'labeled' || github.event.label.name == 'full-validation')
     runs-on: ubuntu-latest
     timeout-minutes: 65
     env:
-      APP_VERSION_NAME: '8.4.0-beta.23'
-      APP_VERSION_CODE: '8039024'
+      APP_VERSION_NAME: '8.4.0-beta.24'
+      APP_VERSION_CODE: '8039025'
       PREVIOUS_VERSION: '8.0.0'
       PREVIOUS_CODE: '8000000'
-      BETA_22_CODE: '8039023'
-      BETA_22_SHA: '0e1b822916a63b877b9e813ea721a8224d211181'
-      BETA_22_ARTIFACT: '16959954663'
-      BETA_22_ARCHIVE_SHA256: 'c5dc76b74f423d53e3c3e475292d1d99111f3dc6ded36e3f288a4d582f3e0290'
+      BETA_23_CODE: '8039024'
+      BETA_23_SHA: '429b760f2bdc2bcf46adfb1e6049c162a372ffea'
+      BETA_23_ARTIFACT: '16963071998'
+      BETA_23_ARCHIVE_SHA256: 'f5ca442265461e903487e75575b8e7d87747cca757c24f0346e32a2aeb2cbdae'
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
       ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref }}
       ZEROCHILL_V7_TRAFFIC: 'true'
@@ -59,10 +59,10 @@ jobs:
           persist-credentials: false
       - name: Verify source includes current main
         run: bash tools/verify-android-build-lineage.sh "$RUNNER_TEMP/BUILD_LINEAGE.txt"
-      - name: Verify the Beta 22 baseline is included
+      - name: Verify the Beta 23 baseline is included
         run: |
           git merge-base --is-ancestor fed460177c1f49aee6d8a3dd1c59d7a886437e3c "$ZEROCHILL_SOURCE_SHA"
-          git merge-base --is-ancestor "$BETA_22_SHA" "$ZEROCHILL_SOURCE_SHA"
+          git merge-base --is-ancestor "$BETA_23_SHA" "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 3da3263c07362a742b411a3334092733f2f9eeed "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 5537a33fcd55f16011cca2fc296a467de7525402 "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 4ebd78d2b9cf0845cc9d97e8e13aa16ff7688733 "$ZEROCHILL_SOURCE_SHA"
@@ -139,40 +139,38 @@ jobs:
               }.items():
                   output.write(key + '=' + value + '\n')
           PY
-      - name: Run focused OnlyFap regression tests and assemble
+      - name: Run focused Library regression tests and assemble
         if: matrix.full == false
         run: >-
           gradle --no-daemon --console=plain --max-workers=3
           -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64
           :app:test${{ matrix.variant }}UnitTest
-          --tests 'com.webapp.crazyshit.BunkrGalleryHttpHeadersTest'
-          --tests 'com.webapp.crazyshit.BunkrGalleryMediaGuardTest'
-          --tests 'com.webapp.crazyshit.BunkrGalleryPlayableCacheTest'
-          --tests 'com.webapp.crazyshit.BunkrGalleryResolutionLifecycleTest'
-          --tests 'com.webapp.crazyshit.BunkrPlaybackRecoveryTest'
-          --tests 'com.webapp.crazyshit.CreatorGalleryHeaderLayoutTest'
-          --tests 'com.webapp.crazyshit.CreatorGalleryHeroTest'
-          --tests 'com.webapp.crazyshit.CreatorGalleryMotionTest'
-          --tests 'com.webapp.crazyshit.CreatorGalleryResolvedSessionTest'
-          --tests 'com.webapp.crazyshit.CreatorGalleryRevealIntegrationTest'
-          --tests 'com.webapp.crazyshit.CreatorGalleryTransitionTest'
-          --tests 'com.webapp.crazyshit.CreatorPlayerQolTest'
-          --tests 'com.webapp.crazyshit.GalleryMediaRevealTest'
-          --tests 'com.webapp.crazyshit.GalleryMediaTransitionTest'
-          --tests 'com.webapp.crazyshit.GallerySwipeTest'
-          --tests 'com.webapp.crazyshit.GalleryVideoAmbientTest'
-          --tests 'com.webapp.crazyshit.GalleryViewerLifecycleTest'
-          --tests 'com.webapp.crazyshit.GalleryViewerMenuPlacementTest'
-          --tests 'com.webapp.crazyshit.OnlyFapGalleryFavoritesTest'
-          --tests 'com.webapp.crazyshit.OnlyFapGalleryGlideTest'
-          --tests 'com.webapp.crazyshit.OnlyFapGalleryLayoutTest'
+          --tests 'com.webapp.crazyshit.LibraryBrowseGroupsTest'
+          --tests 'com.webapp.crazyshit.LibraryCollectionTest'
+          --tests 'com.webapp.crazyshit.LibraryDestinationChromeTest'
+          --tests 'com.webapp.crazyshit.LibraryDestinationInsetsTest'
+          --tests 'com.webapp.crazyshit.LibraryHeaderArtworkTest'
+          --tests 'com.webapp.crazyshit.LibraryMixedMediaGridTest'
+          --tests 'com.webapp.crazyshit.LibraryOverlayActionCardTest'
+          --tests 'com.webapp.crazyshit.LibraryPlaybackTest'
+          --tests 'com.webapp.crazyshit.LibraryProfileTest'
+          --tests 'com.webapp.crazyshit.LibrarySaveUndoTest'
+          --tests 'com.webapp.crazyshit.LibrarySearchTest'
+          --tests 'com.webapp.crazyshit.LibrarySocialHubTest'
+          --tests 'com.webapp.crazyshit.LibraryStackTest'
+          --tests 'com.webapp.crazyshit.LibraryStudioTest'
+          --tests 'com.webapp.crazyshit.LibrarySubmenuTest'
+          --tests 'com.webapp.crazyshit.LibraryThumbnailFitTest'
+          --tests 'com.webapp.crazyshit.MediaCollectionStoreTest'
+          --tests 'com.webapp.crazyshit.OnlyFapLibraryMetadataTest'
           --tests 'com.webapp.crazyshit.OnlyFapLibraryPlaybackTest'
-          --tests 'com.webapp.crazyshit.OnlyFapViewerChromeTest'
-          --tests 'com.webapp.crazyshit.OnlyFapViewerGesturesTest'
-          --tests 'com.webapp.crazyshit.OnlyFapViewerVisualTest'
-          --tests 'com.webapp.crazyshit.ProfileMediaViewerTest'
-          --tests 'com.webapp.crazyshit.ShitTokCreatorGalleryHandoffTest'
+          --tests 'com.webapp.crazyshit.PrimaryTabLibraryTest'
+          --tests 'com.webapp.crazyshit.PrimaryTabNavigationTest'
+          --tests 'com.webapp.crazyshit.SearchOverlayTest'
+          --tests 'com.webapp.crazyshit.SearchResultsPolishTest'
+          --tests 'com.webapp.crazyshit.SearchScopeTest'
           --tests 'com.webapp.crazyshit.ZeroChillDiagnosticsTest'
+          --tests 'com.webapp.crazyshit.ZeroChillLibraryNativeMenuTest'
           :app:assemble${{ matrix.variant }}
       - name: Run complete unit test suites for full validation
         if: matrix.full
@@ -198,30 +196,30 @@ jobs:
             --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
             --source-sha "$ZEROCHILL_SOURCE_SHA" --source-branch "$ZEROCHILL_SOURCE_BRANCH" \
             --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" \
-            --previous-version "$PREVIOUS_VERSION" --previous-code "$PREVIOUS_CODE" --approved-code "$BETA_22_CODE" --output candidate/VALIDATION.json
+            --previous-version "$PREVIOUS_VERSION" --previous-code "$PREVIOUS_CODE" --approved-code "$BETA_23_CODE" --output candidate/VALIDATION.json
           cp "$RUNNER_TEMP/BUILD_LINEAGE.txt" candidate/
           (cd candidate && sha256sum *.apk | tee SHA256SUMS.txt)
           printf 'CANDIDATE_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$apk" >> "$GITHUB_ENV"
       - name: Remove runner-only signing key
         if: always() && matrix.variant == 'Release'
         run: rm -f "$RUNNER_TEMP/zerochill-8-4-beta.jks"
-      - name: Verify the exact distributed Beta 22 APK
+      - name: Verify the exact distributed Beta 23 APK
         if: matrix.variant == 'Release' && matrix.full
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          archive="$RUNNER_TEMP/beta22.zip"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BETA_22_ARTIFACT/zip" > "$archive"
-          printf '%s  %s\n' "$BETA_22_ARCHIVE_SHA256" "$archive" | sha256sum -c -
-          baseline="$RUNNER_TEMP/beta22"
+          archive="$RUNNER_TEMP/beta23.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BETA_23_ARTIFACT/zip" > "$archive"
+          printf '%s  %s\n' "$BETA_23_ARCHIVE_SHA256" "$archive" | sha256sum -c -
+          baseline="$RUNNER_TEMP/beta23"
           unzip -q "$archive" -d "$baseline"
-          grep -Fx "BUILD_SHA=$BETA_22_SHA" "$baseline/BUILD_LINEAGE.txt"
+          grep -Fx "BUILD_SHA=$BETA_23_SHA" "$baseline/BUILD_LINEAGE.txt"
           (cd "$baseline" && sha256sum -c SHA256SUMS.txt)
           mapfile -t apks < <(find "$baseline" -maxdepth 1 -type f -name '*.apk')
           test "${#apks[@]}" -eq 1
 
-          printf 'BETA_22_APK=%s\n' "${apks[0]}" >> "$GITHUB_ENV"
+          printf 'BETA_23_APK=%s\n' "${apks[0]}" >> "$GITHUB_ENV"
       - name: Enable Android emulator acceleration
         if: matrix.variant == 'Release' && matrix.full
         run: |
@@ -242,7 +240,7 @@ jobs:
             if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 5))"; fi
           done
           exit 1
-      - name: Verify upgrades from stable and Beta 22
+      - name: Verify upgrades from stable and Beta 23
         if: matrix.variant == 'Release' && matrix.full
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
@@ -255,14 +253,14 @@ jobs:
           script: |
             python3 tools/verify_release_upgrade.py --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$PREVIOUS_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/stable
             adb uninstall com.addy37.crazyshitunofficial
-            python3 tools/verify_release_upgrade.py --previous "$BETA_22_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$BETA_22_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/beta22
+            python3 tools/verify_release_upgrade.py --previous "$BETA_23_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$BETA_23_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/beta23
       - name: Record validation level
         if: matrix.variant == 'Release'
         run: |
           if [ "${{ matrix.full }}" = true ]; then
-            echo "FULL: complete Debug/Release validation and stable/Beta 22 emulator upgrade tests required by workflow" > candidate/VALIDATION_LEVEL.txt
+            echo "FULL: complete Debug/Release validation and stable/Beta 23 emulator upgrade tests required by workflow" > candidate/VALIDATION_LEVEL.txt
           else
-            echo "FAST BETA: focused OnlyFap tests, package/signer/version verification. Full suites and emulator upgrade tests deferred; NOT approved for stable publication." > candidate/VALIDATION_LEVEL.txt
+            echo "FAST BETA: focused Library tests, package/signer/version verification. Full suites and emulator upgrade tests deferred; NOT approved for stable publication." > candidate/VALIDATION_LEVEL.txt
           fi
       - name: Upload verified signed APK
         if: matrix.variant == 'Release'
@@ -272,14 +270,12 @@ jobs:
           path: candidate/
           if-no-files-found: error
           retention-days: 14
-      - name: Upload OnlyFap visual review (synthetic artwork)
+      - name: Upload Library visual review (synthetic artwork)
         if: matrix.variant == 'Release'
         uses: actions/upload-artifact@v4
         with:
-          name: OnlyFap-${{ env.APP_VERSION_NAME }}-fixture-review-${{ env.ZEROCHILL_SOURCE_SHA }}
+          name: Library-${{ env.APP_VERSION_NAME }}-fixture-review-${{ env.ZEROCHILL_SOURCE_SHA }}
           path: |
-            app/build/reports/visual-tests/onlyfap-gallery-*.png
-            app/build/reports/visual-tests/onlyfap-profile-*.png
-            app/build/reports/visual-tests/onlyfap-viewer-*.png
+            app/build/reports/visual-tests/library-*.png
           if-no-files-found: warn
           retention-days: 14
