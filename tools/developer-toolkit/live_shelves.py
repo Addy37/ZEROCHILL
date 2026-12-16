@@ -44,8 +44,8 @@ def bounds(node):
 def snap(name):
     raw = subprocess.check_output(['adb', 'exec-out', 'screencap', '-p'], timeout=30)
     screen = Image.open(io.BytesIO(raw)).convert('RGB')
-    screen.thumbnail((648, 1440))
-    screen.save(out / (name + '.jpg'), quality=82)
+    screen.thumbnail((576, 1280))
+    screen.save(out / (name + '.jpg'), quality=79)
 
 
 def tap(node):
@@ -86,6 +86,23 @@ for page in range(12):
     nodes = tree()
     snap(f'home-{page:02d}')
     for index, name in enumerate(headings):
+        heading = next((n for n in nodes if label(n) == name), None)
+        if heading is None:
+            continue
+        # Bring both rows above the floating dock before moving horizontally.
+        # Short, deliberate drags avoid flinging past a heading on a fast AVD.
+        for _ in range(2):
+            top = bounds(heading)[1]
+            if top < height * .31:
+                break
+            delta = min(int(height * .45), top - int(height * .17))
+            start = int(height * .76)
+            shell('input', 'swipe', width//2, start, width//2, start-delta, 950)
+            time.sleep(.6)
+            nodes = tree()
+            heading = next((n for n in nodes if label(n) == name), None)
+            if heading is None or abs(bounds(heading)[1] - top) < 10:
+                break
         for step in range(32):
             cards = rail(nodes, name)
             if not cards:
@@ -96,15 +113,15 @@ for page in range(12):
             snap(f'shelf-{index}-{page}-{step:02d}')
             for card in cards:
                 key = (name, label(card))
-                if key in seen:
+                if key in seen or bounds(card)[3] > height - 175:
                     continue
-                seen.add(key)
                 tap(card)
                 time.sleep(2)
                 if 'NativeFeedBrowserActivity' not in shell('dumpsys', 'activity', 'activities').split('mResumedActivity')[-1][:800] and 'NativeFeedBrowserActivity' not in shell('dumpsys', 'window', 'windows').split('mCurrentFocus=')[-1][:250]:
-                    snap(f'unconfirmed-{len(seen):03d}')
+                    snap(f'unconfirmed-{index}-{page}-{step}')
                     if 'NativeFeedBrowserActivity' not in shell('dumpsys', 'activity', 'top'):
                         continue
+                seen.add(key)
                 detail = tree()
                 snap(f'detail-{len(seen):03d}')
                 with (out / 'index.tsv').open('a') as log:
@@ -123,6 +140,9 @@ for page in range(12):
     shell('input', 'swipe', width//2, int(height*.75), width//2, int(height*.32), 650)
     time.sleep(.9)
     if any(label(n) == headings[-1] for n in nodes) and rail(nodes, headings[-1]):
+        break
+    previous = [(label(n), bounds(n)) for n in nodes if label(n) in headings]
+    if previous and previous == [(label(n), bounds(n)) for n in tree() if label(n) in headings]:
         break
 if not seen:
     raise RuntimeError('No live collection cards reached')
