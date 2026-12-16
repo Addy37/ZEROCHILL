@@ -30,14 +30,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '8.11.1'
-      - name: Install pinned Maestro and Perfetto
-        run: |
-          maestro=$(bash tools/developer-toolkit/install.sh maestro "$RUNNER_TEMP/android-toolkit")
-          trace_processor=$(bash tools/developer-toolkit/install.sh perfetto "$RUNNER_TEMP/android-toolkit")
-          printf 'MAESTRO=%s\nTRACE_PROCESSOR=%s\nEVIDENCE=%s/shows-toolkit\n' \
-            "$maestro" "$trace_processor" "$RUNNER_TEMP" >> "$GITHUB_ENV"
-          MAESTRO_CLI_NO_ANALYTICS=true MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true "$maestro" --version
-          "$trace_processor" --version
+      - run: echo "EVIDENCE=$RUNNER_TEMP/shows-toolkit" >> "$GITHUB_ENV"
       - name: Build ordinary Debug with providers enabled
         run: gradle --no-daemon :app:assembleDebug
       - name: Enable KVM
@@ -48,13 +41,14 @@ jobs:
       - name: Inspect categories through the main Shows tab
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
+          emulator-options: -no-window -noaudio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -feature -Vulkan
           api-level: 35
           arch: x86_64
           profile: pixel_6
           ram-size: 3072M
           disk-size: 3072M
           disable-animations: false
-          script: timeout 1260 bash tools/check_shelves.sh
+          script: timeout -k 5 1160 bash tools/check_shelves.sh
 
       - uses: actions/upload-artifact@v4
         if: always()

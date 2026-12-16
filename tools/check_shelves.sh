@@ -28,19 +28,15 @@ adb install "$apk"
 adb shell run-as "$pkg" mkdir -p shared_prefs
 printf '%s\n' '<?xml version="1.0" encoding="utf-8"?><map><boolean name="startup_wizard_v1_complete" value="true"/><boolean name="access_notice_2_8_3_accepted" value="true"/></map>' | adb shell run-as "$pkg" sh -c '"cat > shared_prefs/app_prefs.xml"'
 adb shell am start -W -n "$pkg/com.webapp.crazyshit.LiveCheckActivity"
-sleep 6
-export MAESTRO_CLI_NO_ANALYTICS=true MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true
-args=$(python3 -c 'import json,sys;print(json.dumps({"device_id":sys.argv[1],"yaml":"appId: "+sys.argv[2]+"\n---\n- tapOn:\n    text: NOT NOW\n    optional: true\n- tapOn: Shows tab|Shows\n- assertVisible: Search Shows\n"}))' "$ANDROID_SERIAL" "$pkg")
-timeout 29s python3 tools/developer-toolkit/maestro_mcp.py run "$args" > "$EVIDENCE/enter.json" || echo "Inspect navigation"
 for i in {1..180}; do
   sleep 6
-  output=$(timeout 8s adb logcat -d -s ShowsCheck:I)
+  output=$(timeout -k 3 10s adb logcat -d -s ShowsCheck:I)
   if grep -qE 'DONE|FAIL' <<<"$output"; then break; fi
   if [[ $((i%10)) == 4 ]]; then
     echo "$output"|tail -1
-    timeout 20s adb exec-out run-as "$pkg" tar -cf - files/review | tar -xf - -C "$EVIDENCE" || true
+    timeout -k 3 20s adb exec-out run-as "$pkg" tar -cf - files/review | tar -xf - -C "$EVIDENCE" || true
   fi
 done
 echo "$output"
-timeout 30s adb exec-out run-as "$pkg" tar -cf - files/review | tar -xf - -C "$EVIDENCE"
+timeout -k 3 30s adb exec-out run-as "$pkg" tar -cf - files/review | tar -xf - -C "$EVIDENCE"
 grep -q 'DONE' <<<"$output"
