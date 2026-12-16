@@ -9,6 +9,12 @@ import android.view.View;
 /** Static gallery-shaped placeholders, shown only until the first media arrives. */
 final class CreatorGallerySkeleton extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private int columns = 2;
+
+    void setColumns(int count) {
+        columns = Math.max(1, count);
+        invalidate();
+    }
 
     CreatorGallerySkeleton(Context context) {
         super(context);
@@ -19,14 +25,15 @@ final class CreatorGallerySkeleton extends View {
 
     @Override protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        float gap = dp(6);
-        float width = (getWidth() - gap * 3) / 2f;
-        paint.setColor(Color.rgb(22, 27, 31));
-        for (int row = 0; row < 5; row++) {
-            for (int column = 0; column < 2; column++) {
-                float left = gap + column * (width + gap);
-                float top = gap + row * (width + gap);
-                canvas.drawRoundRect(left, top, left + width, top + width, dp(8), dp(8), paint);
+        float gutter = Math.max(1f, Math.round(dp(1)));
+        float width = (float) getWidth() / columns;
+        float height = Math.max(1, width * 1.30f);
+        paint.setColor(Color.rgb(20, 20, 23));
+        for (float top = 0; top < getHeight(); top += height) {
+            for (int column = 0; column < columns; column++) {
+                float left = column * width;
+                canvas.drawRect(left + gutter, top + gutter, left + width - gutter,
+                        top + height - gutter, paint);
             }
         }
     }

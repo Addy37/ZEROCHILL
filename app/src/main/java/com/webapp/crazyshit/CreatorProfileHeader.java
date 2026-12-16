@@ -315,9 +315,17 @@ final class CreatorProfileHeader extends LinearLayout {
         cacheChip.setContentDescription(start?"Prepare gallery in the background":label+", open Smart Cache");
         if(cacheChipStyled&&cacheChipStart==start)return;
         cacheChipStyled=true;cacheChipStart=start;
-        int fill = ColorUtils.blendARGB(0xff120f1b, accent, start ? .25f : .12f);
+        Drawable bolt = getContext().getDrawable(R.drawable.ic_smart_cache_bolt).mutate();
+        bolt.setBounds(0, 0, dp(18), dp(18));
+        bolt.setTint(ColorUtils.blendARGB(accent, Color.WHITE, .48f));
+        Drawable arrow = getContext().getDrawable(R.drawable.ic_more_chevron).mutate();
+        arrow.setBounds(0, 0, dp(16), dp(16));
+        cacheChip.setCompoundDrawablesRelative(bolt, null, arrow, null);
+        cacheChip.setCompoundDrawablePadding(dp(5));
         cacheChip.setTextColor(Color.WHITE);
-        GradientDrawable bg = BrowseUi.rounded(getContext(), fill, 24);
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] {
+                ColorUtils.blendARGB(0xff120f1b, accent, start ? .43f : .24f), 0xff15111e});
+        bg.setCornerRadius(dp(24));
         bg.setStroke(dp(1), ColorUtils.setAlphaComponent(accent, start ? 190 : 130));
         cacheChip.setBackground(new android.graphics.drawable.RippleDrawable(
                 android.content.res.ColorStateList.valueOf(0x33ffffff), bg, null));

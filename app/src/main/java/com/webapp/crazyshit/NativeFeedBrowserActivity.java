@@ -154,6 +154,8 @@ public class NativeFeedBrowserActivity extends Activity {
 
     private RecyclerView recycler;
     private ViewPager2 creatorTabsPager;
+    private CreatorGalleryControls galleryControls;
+    private boolean masonryGallery;
     private TabLayout creatorTabs;
     private CreatorProfileHeader creatorProfile;
     private CreatorGalleryReveal creatorGalleryReveal;
@@ -743,19 +745,9 @@ public class NativeFeedBrowserActivity extends Activity {
                 creatorAppBar.addView(notificationContext, notificationParams);
             }
 
-            creatorTabs = new TabLayout(this);
-            creatorTabs.setBackgroundColor(Color.BLACK);
-            creatorTabs.setSelectedTabIndicatorColor(AppearanceTheme.accent(this));
-            creatorTabs.setTabTextColors(AppearanceTheme.secondaryText(this), Color.WHITE);
-            creatorTabs.setTabIndicatorFullWidth(false);
-            creatorTabs.setTabRippleColor(android.content.res.ColorStateList.valueOf(
-                    androidx.core.graphics.ColorUtils.setAlphaComponent(AppearanceTheme.accent(this), 48)));
-            creatorTabs.setTabMode(TabLayout.MODE_FIXED);
-            creatorTabs.setTabGravity(TabLayout.GRAVITY_FILL);
-            creatorAppBar.addView(
-                    creatorTabs,
-                    new AppBarLayout.LayoutParams(-1, dp(48))
-            );
+            galleryControls = new CreatorGalleryControls(this, this::showGalleryLayouts);
+            creatorTabs = galleryControls.tabs;
+            creatorAppBar.addView(galleryControls, new AppBarLayout.LayoutParams(-1, -2));
 
             creatorAppBar.addOnOffsetChangedListener((appBar, verticalOffset) -> {
                 if (creatorProfile == null) return;
@@ -764,6 +756,11 @@ public class NativeFeedBrowserActivity extends Activity {
                         Math.abs(verticalOffset) / (float) Math.max(1, dp(
                                 CreatorProfileHeader.HERO_HEIGHT_DP - CreatorProfileHeader.OVERLAY_HEIGHT_DP))
                 );
+                // ScrollingViewBehavior sizes the body for the collapsed header. Center status
+                // views in the part of that body actually visible under the expanded header.
+                float statusOffset = -Math.max(0, appBar.getTotalScrollRange() + verticalOffset) / 2f;
+                if (this.progress != null) this.progress.setTranslationY(statusOffset);
+                if (empty != null) empty.setTranslationY(statusOffset);
                 creatorProfile.setAlpha(1f - progress);
                 creatorProfile.setExpanded(progress < .99f);
                 if(progress>.2f)dismissCacheTip();
@@ -1049,6 +1046,7 @@ public class NativeFeedBrowserActivity extends Activity {
 
         if (isCreatorGallery()) {
             gallerySkeleton = new CreatorGallerySkeleton(this);
+            gallerySkeleton.setColumns(creatorGalleryColumnCount());
             body.addView(gallerySkeleton, new FrameLayout.LayoutParams(-1, -1));
         }
         progress = isCreatorGallery()
@@ -1078,7 +1076,7 @@ public class NativeFeedBrowserActivity extends Activity {
             else if (showDetailsMode) reload();
             else openWebsite(baseUrl);
         });
-        if (ownsShowsDetailChrome()) {
+        if (ownsShowsDetailChrome() || isCreatorGallery()) {
             empty.setTextColor(AppearanceTheme.primaryText(this));
             empty.setLineSpacing(dp(6), 1f);
             empty.setBackground(BrowseUi.rounded(this, AppearanceTheme.surface(this), 16));
@@ -1556,8 +1554,9 @@ public class NativeFeedBrowserActivity extends Activity {
                 },
                 adaptiveAspectRatios
         );
+        galleryAdapter.setCreatorBadges(isCreatorGallery());
         galleryAdapter.setWideLandscapeRows(adaptiveAspectRatios && !creatorAvatarPickerMode
-                && (isCreatorGallery() || isMixedMediaAlbum()));
+                && ((isCreatorGallery() && !masonryGallery) || isMixedMediaAlbum()));
         if (galleryThumbnailPipeline == null) galleryThumbnailPipeline = new GalleryThumbnailPipeline(this);
         galleryAdapter.setThumbnailPipeline(galleryThumbnailPipeline);
         galleryAdapter.setPawchiveVideoPreviews(isCreatorGallery() && !creatorAvatarPickerMode
@@ -1575,6 +1574,9 @@ public class NativeFeedBrowserActivity extends Activity {
 
     private void buildCreatorTabs() {
         creatorGalleryColumns = savedCreatorGalleryColumnCount();
+        masonryGallery = creatorAvatarPickerMode || getSharedPreferences("app_prefs", MODE_PRIVATE)
+                .getBoolean("creator_gallery_masonry", false);
+        galleryControls.describeLayout(creatorGalleryColumns, masonryGallery);
         for (int index = 0; index < CREATOR_TAB_COUNT; index++) {
             creatorTabAdapters[index] = createBunkrGalleryAdapter(true);
             if (index == CREATOR_TAB_ALL) {
@@ -1598,9 +1600,7 @@ public class NativeFeedBrowserActivity extends Activity {
         creatorTabsMediator = new TabLayoutMediator(
                 creatorTabs,
                 creatorTabsPager,
-                (tab, position) -> tab.setText(position == CREATOR_TAB_PICTURES
-                        ? "Pictures"
-                        : position == CREATOR_TAB_VIDEOS ? "Videos" : "All")
+                (tab, position) -> galleryControls.bind(tab, position, -1)
         );
         creatorTabsMediator.attach();
         if (creatorAvatarPickerMode) {
@@ -1912,7 +1912,7 @@ public class NativeFeedBrowserActivity extends Activity {
         boolean hasIndex = GalleryIndexWorker.hasRecord(this, creatorGallerySessionKey, bunkrGallerySessionId);
         org.json.JSONObject task = hasIndex ? GalleryIndexWorker.record(this, creatorGallerySessionKey) : null;
         boolean visible=hasIndex||(!loading&&!restoringBrowser&&itemCount()>0);
-        String indexLabel=task==null?"⚡ Prepare gallery ›":GalleryIndexWorker.displayStatus(this,task);
+        String indexLabel=task==null?"Prepare gallery":GalleryIndexWorker.displayStatus(this,task);
         if(active&&task!=null){
             float fraction=SmartCachePresentation.fraction(task.optString("status"),task.optInt("ready"),task.optInt("total"));
             if(fraction>=0&&!SmartCachePolicy.enabled(this,SmartCachePolicy.PAUSED))
@@ -2369,13 +2369,13 @@ public class NativeFeedBrowserActivity extends Activity {
     private void updateCreatorTabLabels() {
         if (creatorTabs == null) return;
         updateCompactCacheAction();
-        String[] labels = {"All", "Pictures", "Videos"};
+        boolean loaded = itemCount() > 0 || endReached;
         for (int tab = 0; tab < CREATOR_TAB_COUNT; tab++) {
             TabLayout.Tab target = creatorTabs.getTabAt(tab);
             if (target == null) continue;
             BunkrGalleryAdapter galleryAdapter = creatorTabAdapters[tab];
             int count = galleryAdapter == null ? 0 : galleryAdapter.size();
-            target.setText(count > 0 ? labels[tab] + "  " + count : labels[tab]);
+            galleryControls.bind(target, tab, loaded ? count : -1);
         }
     }
 
@@ -3024,6 +3024,57 @@ public class NativeFeedBrowserActivity extends Activity {
         return "creator_gallery_columns_" + size + "_" + orientation;
     }
 
+    private void showGalleryLayouts(View anchor) {
+        ZeroChillMenu menu = new ZeroChillMenu(this, anchor);
+        int current = creatorGalleryColumnCount();
+        // One extra 2-column layout keeps wide media in its lane, avoiding holes above
+        // full-span rows. All modes retain the natural ratio and original item order.
+        for (int columns = creatorGalleryMinimumColumns(); columns <= creatorGalleryMaximumColumns(); columns++) {
+            boolean selected = current == columns && (columns != 2 || !masonryGallery);
+            if (columns != 2 || !creatorAvatarPickerMode)
+                menu.getMenu().add(Menu.NONE, columns, Menu.NONE,
+                        (selected ? "✓  " : "") + CreatorGalleryControls.layoutName(columns, false));
+            if (columns == 2)
+                menu.getMenu().add(Menu.NONE, 1, Menu.NONE,
+                        (current == 2 && masonryGallery ? "✓  " : "") + CreatorGalleryControls.layoutName(2, true));
+        }
+        int count = activeCreatorAdapter().size();
+        if (count >= 40) {
+            menu.getMenu().add(Menu.NONE, 10, Menu.NONE, "Jump to middle");
+            menu.getMenu().add(Menu.NONE, 11, Menu.NONE, "Jump to last loaded");
+        }
+        menu.setOnMenuItemClickListener(item -> {
+            int id = item.getItemId();
+            if (id == 10 || id == 11) {
+                RecyclerView list = activeCreatorRecycler();
+                int loaded = activeCreatorAdapter().size();
+                if (list != null && loaded > 0) {
+                    list.stopScroll();
+                    creatorAppBar.setExpanded(false, false);
+                    list.scrollToPosition(id == 10 ? loaded / 2 : loaded - 1);
+                }
+            } else {
+                chooseGalleryLayout(Math.max(2, id), id == 1);
+            }
+            return true;
+        });
+        menu.show();
+    }
+
+    private void chooseGalleryLayout(int columns, boolean masonry) {
+        if (columns == 2 && masonry != masonryGallery && !creatorAvatarPickerMode) {
+            masonryGallery = masonry;
+            getSharedPreferences("app_prefs", MODE_PRIVATE).edit()
+                    .putBoolean("creator_gallery_masonry", masonry).apply();
+            for (BunkrGalleryAdapter adapter : creatorTabAdapters)
+                if (adapter != null) adapter.setWideLandscapeRows(!masonry);
+        }
+        changeCreatorGalleryColumns(columns - creatorGalleryColumnCount());
+        galleryControls.describeLayout(creatorGalleryColumnCount(), masonryGallery);
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP,
+                ZeroChillDiagnostics.Event.MODE_CHANGED, masonry && columns == 2 ? 1 : columns);
+    }
+
     private void changeCreatorGalleryColumns(int delta) {
         int next = clamp(
                 creatorGalleryColumnCount() + delta,
@@ -3042,6 +3093,8 @@ public class NativeFeedBrowserActivity extends Activity {
             }
             return;
         }
+        galleryControls.describeLayout(next, masonryGallery);
+        if (gallerySkeleton != null) gallerySkeleton.setColumns(next);
         getSharedPreferences("app_prefs", MODE_PRIVATE)
                 .edit()
                 .putInt(creatorGalleryPreferenceKey(), next)
@@ -3053,7 +3106,13 @@ public class NativeFeedBrowserActivity extends Activity {
             updateCreatorGalleryOverlayDensity(creatorRecycler, next);
             if (manager instanceof StaggeredGridLayoutManager) {
                 StaggeredGridLayoutManager grid = (StaggeredGridLayoutManager) manager;
-                if (grid.getSpanCount() != next) grid.setSpanCount(next);
+                if (grid.getSpanCount() != next) {
+                    int position = visibleRange(grid)[0];
+                    View anchor = grid.findViewByPosition(position);
+                    int offset = anchor == null ? 0 : anchor.getTop() - creatorRecycler.getPaddingTop();
+                    grid.setSpanCount(next);
+                    if (anchor != null) grid.scrollToPositionWithOffset(position, offset);
+                }
             } else {
                 applyCreatorGalleryLayout(creatorRecycler);
             }

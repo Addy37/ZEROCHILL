@@ -836,6 +836,8 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
     private final Listener listener;
     private final boolean adaptiveAspectRatios;
     private boolean wideLandscapeRows;
+    private boolean creatorBadges;
+    private int mediaBadgeFill, mediaBadgeEdge;
     private int gridColumns = 2;
     private RecyclerView previewViewport;
     private androidx.core.view.OneShotPreDrawListener pendingFavoriteMove;
@@ -1194,6 +1196,19 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         return position < items.size() ? 0 : SKELETON_TYPE;
     }
 
+    void setCreatorBadges(boolean enabled) {
+        creatorBadges = enabled;
+        if (!enabled) return;
+        mediaBadgeFill = Color.argb(Math.round(178 + 62 * AppearanceTheme.menuTint(context)), 13, 10, 22);
+        mediaBadgeEdge = Color.argb(Math.round(92 * AppearanceTheme.glassEdge(context)), 255, 255, 255);
+    }
+
+    private GradientDrawable mediaBadge(View parent) {
+        GradientDrawable badge = BrowseUi.rounded(parent.getContext(), mediaBadgeFill, 18);
+        badge.setStroke(dp(parent, 1), mediaBadgeEdge);
+        return badge;
+    }
+
     @NonNull
     @Override
     public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
@@ -1231,13 +1246,13 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         tile.addView(unavailable, new FrameLayout.LayoutParams(-1, -1));
 
         FrameLayout source = new FrameLayout(parent.getContext());
-        source.setBackground(BrowseUi.rounded(
+        source.setBackground(creatorBadges ? mediaBadge(parent) : BrowseUi.rounded(
                 parent.getContext(),
                 Color.argb(215, 0, 0, 0),
                 7
         ));
         source.setElevation(dp(parent, 5));
-        source.setAlpha(0.85f);
+        source.setAlpha(creatorBadges ? 1f : 0.85f);
         FrameLayout.LayoutParams sourceParams = new FrameLayout.LayoutParams(
                 dp(parent, 26),
                 dp(parent, 26)
@@ -1286,7 +1301,8 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         ImageView favorite = new ImageView(parent.getContext());
         favorite.setImageResource(R.drawable.ic_action_heart_filled);
         favorite.setColorFilter(AppearanceTheme.accent(context));
-        favorite.setBackground(BrowseUi.rounded(parent.getContext(), Color.argb(160, 0, 0, 0), 16));
+        favorite.setBackground(creatorBadges ? mediaBadge(parent)
+                : BrowseUi.rounded(parent.getContext(), Color.argb(160, 0, 0, 0), 16));
         favorite.setPadding(dp(parent, 5), dp(parent, 5), dp(parent, 5), dp(parent, 5));
         favorite.setContentDescription("Favorited media");
         FrameLayout.LayoutParams favoriteParams = new FrameLayout.LayoutParams(dp(parent, 28), dp(parent, 28), Gravity.TOP | Gravity.START);
@@ -1298,10 +1314,8 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         LinearLayout play = new LinearLayout(parent.getContext());
         play.setOrientation(LinearLayout.HORIZONTAL);
         play.setGravity(Gravity.CENTER);
-        GradientDrawable playBackground = new GradientDrawable();
-        playBackground.setCornerRadius(dp(parent, 8));
-        playBackground.setColor(Color.argb(185, 0, 0, 0));
-        play.setBackground(playBackground);
+        play.setBackground(creatorBadges ? mediaBadge(parent)
+                : BrowseUi.rounded(parent.getContext(), Color.argb(185, 0, 0, 0), 8));
         play.setElevation(dp(parent, 5));
         FrameLayout.LayoutParams playParams = new FrameLayout.LayoutParams(
                 dp(parent, 42),
@@ -1339,7 +1353,8 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         gif.setIncludeFontPadding(false);
         gif.setGravity(Gravity.CENTER);
         gif.setPadding(dp(parent, 6), dp(parent, 4), dp(parent, 6), dp(parent, 4));
-        gif.setBackground(BrowseUi.rounded(parent.getContext(), Color.argb(215, 0, 0, 0), 7));
+        gif.setBackground(creatorBadges ? mediaBadge(parent)
+                : BrowseUi.rounded(parent.getContext(), Color.argb(215, 0, 0, 0), 7));
         gif.setElevation(dp(parent, 5));
         gif.setVisibility(View.GONE);
         FrameLayout.LayoutParams gifParams = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
@@ -2084,17 +2099,17 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
             holder.playDuration.setVisibility(View.GONE);
             holder.playDuration.setText("");
             holder.play.setPadding(0, 0, 0, 0);
-            int size = dp(holder.play, 42);
+            int size = dp(holder.play, creatorBadges ? 30 : 42);
             badge.width = size;
             badge.height = size;
             icon.width = size;
             icon.height = size;
-            holder.playIcon.setPadding(dp(holder.play, 11), dp(holder.play, 11),
-                    dp(holder.play, 9), dp(holder.play, 11));
+            int inset = dp(holder.play, creatorBadges ? 5 : 11);
+            holder.playIcon.setPadding(inset, inset, inset - dp(holder.play, 2), inset);
         } else {
             holder.playDuration.setText(duration);
             holder.playDuration.setVisibility(View.VISIBLE);
-            int padV = dp(holder.play, 4);
+            int padV = dp(holder.play, creatorBadges ? 5 : 4);
             holder.play.setPadding(dp(holder.play, 5), padV, dp(holder.play, 7), padV);
             badge.width = ViewGroup.LayoutParams.WRAP_CONTENT;
             badge.height = ViewGroup.LayoutParams.WRAP_CONTENT;
