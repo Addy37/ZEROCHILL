@@ -250,7 +250,12 @@ public class ZeroChillMessageThreadUiTest {
         adapter.bindViewHolder(holder, 2);
         assertEquals(Gravity.RIGHT, row.getGravity() & Gravity.HORIZONTAL_GRAVITY_MASK);
         assertEquals(View.GONE, avatar.getVisibility());
-        assertEquals(AppearanceTheme.floating(activity), ((GradientDrawable) bubble.getBackground()).getColor().getDefaultColor());
+        int[] outgoing = ((GradientDrawable) bubble.getBackground()).getColors();
+        assertNotNull(outgoing);
+        assertEquals(2, outgoing.length);
+        assertNotEquals(outgoing[0], outgoing[1]);
+        for (int color : outgoing)
+            assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(body.getCurrentTextColor(), color) >= 4.5);
         assertEquals(AppearanceTheme.primaryText(activity), body.getCurrentTextColor());
         assertEquals(View.GONE, time.getVisibility());
         adapter.bindViewHolder(holder, 3);
@@ -265,6 +270,21 @@ public class ZeroChillMessageThreadUiTest {
         assertEquals(View.VISIBLE, avatar.getVisibility());
         assertEquals(View.VISIBLE, time.getVisibility());
         assertEquals("Another incoming message", body.getText().toString());
+    }
+
+    @Test public void sentMessageContrastIsReadableAcrossAllSavedAccents() throws Exception {
+        ZeroChillMessageActivity activity = shell();
+        for (AppearanceTheme.Accent accent : AppearanceTheme.Accent.values()) {
+            AppearanceTheme.setAccent(activity, accent);
+            int[] gradient = MessageThreadArt.outgoing(activity);
+            int timestamp = androidx.core.graphics.ColorUtils.blendARGB(
+                    AppearanceTheme.accent(activity), android.graphics.Color.WHITE, .88f);
+            for (int color : gradient) {
+                assertTrue(accent.name(), androidx.core.graphics.ColorUtils.calculateContrast(
+                        AppearanceTheme.primaryText(activity), color) >= 4.5);
+                assertTrue(accent.name(), androidx.core.graphics.ColorUtils.calculateContrast(timestamp, color) >= 4.5);
+            }
+        }
     }
 
     @Test public void sentMessageUpsertKeepsCompleteBodyAndNewestPosition() throws Exception {

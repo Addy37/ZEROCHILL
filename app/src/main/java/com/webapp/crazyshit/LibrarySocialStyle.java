@@ -79,17 +79,34 @@ final class LibrarySocialStyle {
             String name = label.trim();
             if (name.startsWith("@")) name = name.substring(1);
             letter = name.isEmpty() ? "?" : new String(Character.toChars(Character.toUpperCase(name.codePointAt(0))));
-            tint = AppearanceTheme.accent(context);
+            float[] hsv = new float[3];
+            Color.colorToHSV(AppearanceTheme.accent(context), hsv);
+            hsv[0] = (hsv[0] + Math.floorMod(name.hashCode(), 133) - 66 + 360) % 360;
+            hsv[1] = Math.max(.42f, hsv[1] * .7f);
+            hsv[2] = 1f;
+            tint = Color.HSVToColor(hsv);
             paint.setTextAlign(Paint.Align.CENTER);
             paint.setTypeface(Typeface.DEFAULT_BOLD);
+        }
+
+        private android.graphics.Shader fill;
+
+        @Override protected void onBoundsChange(android.graphics.Rect bounds) {
+            if (!bounds.isEmpty()) fill = new android.graphics.LinearGradient(bounds.left, bounds.top,
+                    bounds.right, bounds.bottom, new int[]{
+                    ColorUtils.blendARGB(tint, Color.WHITE, .1f),
+                    ColorUtils.blendARGB(tint, Color.BLACK, .47f),
+                    ColorUtils.blendARGB(tint, Color.BLACK, .85f)}, new float[]{0, .52f, 1f},
+                    android.graphics.Shader.TileMode.CLAMP);
         }
 
         @Override public void draw(Canvas canvas) {
             float x = getBounds().exactCenterX(), y = getBounds().exactCenterY();
             float radius = Math.min(getBounds().width(), getBounds().height()) / 2f;
-            paint.setColor(ColorUtils.blendARGB(Color.BLACK, tint, .30f));
+            paint.setShader(fill);
             canvas.drawCircle(x, y, radius, paint);
-            paint.setColor(ColorUtils.blendARGB(tint, Color.WHITE, .60f));
+            paint.setShader(null);
+            paint.setColor(Color.WHITE);
             paint.setTextSize(radius * .84f);
             canvas.drawText(letter, x, y - (paint.ascent() + paint.descent()) * .5f, paint);
         }

@@ -14,7 +14,6 @@ import android.text.Spannable;
 import android.text.SpannableStringBuilder;
 import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
-import android.text.style.RelativeSizeSpan;
 import android.text.style.StyleSpan;
 import android.view.Gravity;
 import android.view.View;
@@ -212,51 +211,25 @@ public final class UpdateInboxActivity extends Activity {
     private void buildUi() {
         LinearLayout root = BrowseUi.screen(this);
 
-        LinearLayout header = new LinearLayout(this);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(12), dp(8), dp(12), dp(4));
-
         TextView back = BrowseUi.action(this, "‹", "Back", v -> finish());
         SecondaryScreenChrome.back(back, false);
-        header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
-
-        LinearLayout titles = new LinearLayout(this);
-        titles.setOrientation(LinearLayout.VERTICAL);
-        titles.setPadding(dp(4), 0, dp(4), 0);
-        TextView title = BrowseUi.text(this, "Notifications", 24, UiPalette.TEXT_PRIMARY);
-        title.setTypeface(null, android.graphics.Typeface.BOLD);
-        titles.addView(title);
-        count = BrowseUi.text(this, "", 12, BrowseUi.MUTED);
-        titles.addView(count);
-        header.addView(titles, new LinearLayout.LayoutParams(0, -2, 1f));
-
+        TextView title = BrowseUi.text(this, "Notifications", 28, UiPalette.TEXT_PRIMARY);
+        count = BrowseUi.text(this, "", 14, BrowseUi.MUTED);
         markAll = BrowseUi.action(this, "Read all", "Mark all notifications read", v -> {
             UpdateInboxStore.markAllRead(this);
             render();
         });
-        markAll.setTextSize(12);
         ZeroChillMotion.installPressFeedback(markAll);
-        LinearLayout cleanupActions = new LinearLayout(this);
-        cleanupActions.setOrientation(LinearLayout.HORIZONTAL);
-        SecondaryScreenChrome.icon(markAll, R.drawable.ic_secondary_read_all, "Mark all notifications read", true);
-        cleanupActions.addView(markAll, new LinearLayout.LayoutParams(dp(48), dp(48)));
         clearAll = BrowseUi.action(this, "Clear All", "Clear all local notification history", v -> confirmClearAll());
-        clearAll.setTextSize(12);
         ZeroChillMotion.installPressFeedback(clearAll);
         SecondaryScreenChrome.icon(clearAll, R.drawable.ic_secondary_clear, "Clear all local notification history", false);
-        cleanupActions.addView(clearAll, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        header.addView(cleanupActions);
-        SecondaryScreenChrome.header(header, title, false);
-        LibrarySocialStyle.header(header, title, count);
-        header.setPadding(dp(4), dp(10), dp(6), dp(8));
-        title.setTextSize(getResources().getConfiguration().screenWidthDp < 370 ? 20 : 23);
-        markAll.setBackground(LibrarySocialStyle.card(this, true, 24));
+        SocialInboxHeader header = new SocialInboxHeader(this, false, back, title, count, markAll, clearAll);
         root.addView(header, new LinearLayout.LayoutParams(-1, -2));
 
         LinearLayout filters = new LinearLayout(this);
         filters.setOrientation(LinearLayout.HORIZONTAL);
         filters.setGravity(Gravity.CENTER);
-        filters.setPadding(dp(12), dp(4), dp(12), dp(8));
+        filters.setPadding(dp(10), 0, dp(10), 0);
 
         allFilter = filter("All", FILTER_ALL);
         socialFilter = filter("Social", FILTER_SOCIAL);
@@ -273,7 +246,7 @@ public final class UpdateInboxActivity extends Activity {
         root.addView(tabs, new LinearLayout.LayoutParams(-1, -2));
         followRequests = new FollowRequestInbox(this);
         LinearLayout.LayoutParams requestsParams = new LinearLayout.LayoutParams(-1, -2);
-        requestsParams.setMargins(dp(16), 0, dp(16), dp(4));
+        requestsParams.setMargins(dp(16), dp(6), dp(16), dp(6));
         root.addView(followRequests.view(), requestsParams);
         followRequests.setVisible(activeFilter.isEmpty() || FILTER_SOCIAL.equals(activeFilter));
 
@@ -377,11 +350,11 @@ public final class UpdateInboxActivity extends Activity {
             if (historyReady) publishHistory();
             else showLoading();
         });
-        view.setTextSize(13);
+        view.setTextSize(14);
         view.setMaxLines(1);
         view.setMinHeight(dp(48));
-        view.setMinWidth(dp(54));
-        view.setPadding(dp(11), dp(6), dp(11), dp(6));
+        view.setMinWidth(dp(48));
+        view.setPadding(dp(9), dp(6), dp(9), dp(6));
         ZeroChillMotion.installPressFeedback(view);
         return view;
     }
@@ -503,12 +476,19 @@ public final class UpdateInboxActivity extends Activity {
     }
 
     private void styleFilter(TextView view, boolean selected) {
-        view.setTextColor(selected ? AppearanceTheme.onAccent(UpdateInboxActivity.this) : UiPalette.TEXT_SECONDARY);
-        view.setBackground(new InsetDrawable(BrowseUi.rounded(
-                this,
-                selected ? AppearanceTheme.accent(UpdateInboxActivity.this) : AppearanceTheme.raised(this),
-                22
-        ), 0, dp(5), 0, dp(5)));
+        int accent = AppearanceTheme.accent(this);
+        view.setTextColor(selected ? AppearanceTheme.primaryText(this) : AppearanceTheme.secondaryText(this));
+        view.setTypeface(null, selected ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+        android.graphics.drawable.GradientDrawable line = new android.graphics.drawable.GradientDrawable();
+        line.setColor(selected ? accent : AppearanceTheme.outline(this));
+        line.setCornerRadius(dp(2));
+        android.graphics.drawable.LayerDrawable track = new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[]{line});
+        int inset = selected ? dp(10) : 0;
+        track.setLayerInset(0, inset, 0, inset, 0);
+        track.setLayerGravity(0, Gravity.BOTTOM | Gravity.FILL_HORIZONTAL);
+        track.setLayerHeight(0, dp(selected ? 3 : 1));
+        view.setBackground(track);
         view.setSelected(selected);
     }
 
@@ -677,15 +657,13 @@ public final class UpdateInboxActivity extends Activity {
             if (viewType == 1) return createMediaTile();
             LinearLayout shell = new LinearLayout(UpdateInboxActivity.this);
             shell.setOrientation(LinearLayout.VERTICAL);
-            shell.setPadding(dp(10), 0, dp(10), 0);
             RecyclerView.LayoutParams shellParams = new RecyclerView.LayoutParams(-1, -2);
             shell.setLayoutParams(shellParams);
 
-            TextView section = BrowseUi.text(UpdateInboxActivity.this, "", 12, BrowseUi.MUTED);
+            TextView section = BrowseUi.text(UpdateInboxActivity.this, "", 17, AppearanceTheme.primaryText(UpdateInboxActivity.this));
             section.setTypeface(null, android.graphics.Typeface.BOLD);
-            section.setPadding(dp(4), dp(14), 0, dp(6));
-            section.setTextColor(AppearanceTheme.secondaryText(UpdateInboxActivity.this));
-            section.setTextSize(14);
+            section.setPadding(dp(16), dp(15), 0, dp(6));
+            section.setLetterSpacing(-.018f);
             androidx.core.view.ViewCompat.setAccessibilityHeading(section, true);
             section.setVisibility(View.GONE);
             shell.addView(section, new LinearLayout.LayoutParams(-1, -2));
@@ -693,31 +671,37 @@ public final class UpdateInboxActivity extends Activity {
             LinearLayout row = new LinearLayout(UpdateInboxActivity.this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.TOP);
-            row.setPadding(dp(10), dp(8), dp(7), dp(8));
+            row.setPadding(dp(16), dp(14), dp(16), dp(12));
             row.setFocusable(true);
             row.setClickable(true);
             ZeroChillMotion.installPressFeedback(row);
-            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2);
-            rowParams.setMargins(0, dp(4), 0, dp(4));
-            shell.addView(row, rowParams);
+            shell.addView(row, new LinearLayout.LayoutParams(-1, -2));
 
-            ImageView avatar = new ImageView(UpdateInboxActivity.this);
-            avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            avatar.setClipToOutline(true);
-            avatar.setBackground(BrowseUi.rounded(UpdateInboxActivity.this, BrowseUi.SURFACE, 28));
+            View divider = new View(UpdateInboxActivity.this);
+            divider.setBackgroundColor(0x22ffffff);
+            LinearLayout.LayoutParams line = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1) / 2));
+            line.setMarginStart(dp(84));
+            line.setMarginEnd(dp(16));
+            shell.addView(divider, line);
+
+            NotificationAvatar avatar = new NotificationAvatar(UpdateInboxActivity.this);
             row.addView(avatar, new LinearLayout.LayoutParams(dp(56), dp(56)));
 
             LinearLayout labels = new LinearLayout(UpdateInboxActivity.this);
             labels.setOrientation(LinearLayout.VERTICAL);
-            labels.setPadding(dp(12), dp(1), dp(5), 0);
+            labels.setPaddingRelative(dp(12), 0, dp(7), 0);
+            labels.setMinimumHeight(dp(52));
             row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1f));
 
-            TextView title = BrowseUi.text(UpdateInboxActivity.this, "", 15, Color.WHITE);
-            title.setMaxLines(2);
+            TextView title = BrowseUi.text(UpdateInboxActivity.this, "", 15, AppearanceTheme.primaryText(UpdateInboxActivity.this));
+            title.setLetterSpacing(-.01f);
+            title.setLineSpacing(dp(1), 1f);
+            title.setMaxLines(getResources().getConfiguration().fontScale > 1.2f ? 4 : 2);
             title.setEllipsize(TextUtils.TruncateAt.END);
             labels.addView(title, new LinearLayout.LayoutParams(-1, -2));
 
-            TextView subtitle = BrowseUi.text(UpdateInboxActivity.this, "", 13, BrowseUi.MUTED);
+            TextView subtitle = BrowseUi.text(UpdateInboxActivity.this, "", 14, AppearanceTheme.secondaryText(UpdateInboxActivity.this));
+            subtitle.setLineSpacing(dp(1), 1f);
             subtitle.setMaxLines(2);
             subtitle.setEllipsize(TextUtils.TruncateAt.END);
             subtitle.setPadding(0, dp(4), 0, 0);
@@ -740,26 +724,34 @@ public final class UpdateInboxActivity extends Activity {
             actions.addView(like, actionPillParams());
 
             android.widget.FrameLayout trailing = new android.widget.FrameLayout(UpdateInboxActivity.this);
-            LinearLayout.LayoutParams trailingParams = new LinearLayout.LayoutParams(dp(72), dp(68));
-            row.addView(trailing, trailingParams);
+            row.addView(trailing, new LinearLayout.LayoutParams(-2, -2));
+
+            TextView time = BrowseUi.text(UpdateInboxActivity.this, "", 12, AppearanceTheme.secondaryText(UpdateInboxActivity.this));
+            time.setMaxLines(1);
+            time.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+            time.setMinimumHeight(dp(20));
+            // Reserve the unread marker even after it fades so the title does not reflow.
+            time.setPaddingRelative(0, 0, dp(14), 0);
+            trailing.addView(time, new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END));
 
             ImageView previewThree = previewThumb();
             ImageView previewTwo = previewThumb();
-            trailing.addView(previewThree, previewParams(dp(10)));
-            trailing.addView(previewTwo, previewParams(dp(5)));
+            trailing.addView(previewThree, previewParams(time, dp(10)));
+            trailing.addView(previewTwo, previewParams(time, dp(5)));
             ImageView thumbnail = previewThumb();
             ZeroChillMotion.installPressFeedback(thumbnail);
-            trailing.addView(thumbnail, previewParams(0));
+            trailing.addView(thumbnail, previewParams(time, 0));
 
             View unread = new View(UpdateInboxActivity.this);
             unread.setBackground(circle(AppearanceTheme.accent(UpdateInboxActivity.this)));
             android.widget.FrameLayout.LayoutParams dotParams =
-                    new android.widget.FrameLayout.LayoutParams(dp(9), dp(9), Gravity.TOP | Gravity.END);
-            dotParams.setMargins(0, dp(1), dp(1), 0);
+                    new android.widget.FrameLayout.LayoutParams(dp(8), dp(8), Gravity.TOP | Gravity.END);
+            dotParams.topMargin = dp(6);
+            unread.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             trailing.addView(unread, dotParams);
 
-            return new Holder(shell, row, section, avatar, title, subtitle, actions, reply, like,
-                    trailing, thumbnail, previewTwo, previewThree, unread);
+            return new Holder(shell, row, section, avatar, title, subtitle, time, actions, reply, like,
+                    thumbnail, previewTwo, previewThree, unread);
         }
 
         private Holder createMediaTile() {
@@ -819,10 +811,10 @@ public final class UpdateInboxActivity extends Activity {
             view.setGravity(Gravity.CENTER);
             view.setTypeface(null, android.graphics.Typeface.BOLD);
             view.setMinWidth(dp(64));
-            view.setPadding(dp(14), 0, dp(14), 0);
+            view.setPadding(dp(12), 0, dp(12), 0);
             view.setTextColor(AppearanceTheme.primaryText(UpdateInboxActivity.this));
-            view.setBackground(new InsetDrawable(LibrarySocialStyle.card(UpdateInboxActivity.this,
-                    true, 18), 0, dp(6), 0, dp(6)));
+            view.setBackground(new InsetDrawable(BrowseUi.rounded(UpdateInboxActivity.this,
+                    0xff191c23, 18), 0, dp(7), 0, dp(7)));
             ZeroChillMotion.installPressFeedback(view);
             return view;
         }
@@ -862,10 +854,12 @@ public final class UpdateInboxActivity extends Activity {
             boolean replyNotification = social
                     && ZeroChillSocialRepository.SocialActivity.TYPE_REPLY.equals(entry.socialType);
 
-            String section = entry.creatorItem == null ? sectionLabel(position) : "";
-            holder.row.setPadding(dp(12), dp(creatorGroup ? 9 : 13), dp(9), dp(creatorGroup ? 9 : 13));
-            holder.row.setBackground(LibrarySocialStyle.card(UpdateInboxActivity.this, !entry.read, 18));
-            holder.subtitle.setTextColor(AppearanceTheme.secondaryText(UpdateInboxActivity.this));
+            String section = sectionLabel(position);
+            ((NotificationAvatar) holder.avatar).setEvent(NotificationAvatar.Event.of(entry));
+            holder.time.setText(relativeTime(entry.timestamp));
+            holder.time.setTextColor(entry.read ? AppearanceTheme.mutedText(UpdateInboxActivity.this)
+                    : AppearanceTheme.secondaryText(UpdateInboxActivity.this));
+            holder.row.setBackground(entry.read ? null : holder.highlight);
             holder.section.setText(section);
             holder.section.setVisibility(section.isEmpty() ? View.GONE : View.VISIBLE);
 
@@ -896,8 +890,9 @@ public final class UpdateInboxActivity extends Activity {
                     && entry.read && entry.id.equals(holder.boundId)
                     && holder.unread.getVisibility() == View.VISIBLE;
             holder.unread.animate().cancel();
-            holder.unread.setVisibility(entry.read && !becameRead ? View.INVISIBLE : View.VISIBLE);
-            if (becameRead && ZeroChillMotion.animationsEnabled(UpdateInboxActivity.this)) {
+            boolean fadeRead = becameRead && ZeroChillMotion.animationsEnabled(UpdateInboxActivity.this);
+            holder.unread.setVisibility(entry.read && !fadeRead ? View.INVISIBLE : View.VISIBLE);
+            if (fadeRead) {
                 holder.unread.animate().alpha(0f).scaleX(0.4f).scaleY(0.4f)
                         .setDuration(ZeroChillMotion.QUICK_MS)
                         .withEndAction(() -> holder.unread.setVisibility(View.INVISIBLE)).start();
@@ -909,7 +904,7 @@ public final class UpdateInboxActivity extends Activity {
             holder.boundId = entry.id;
             holder.row.setAlpha(1f);
             holder.row.setContentDescription(
-                    styledTitle(entry).toString() + ". " + entry.subtitle
+                    holder.title.getText().toString() + ". " + holder.subtitle.getText() + ". " + holder.time.getText()
                             + (entry.read ? ". Read." : ". Unread notification.")
             );
             holder.row.setOnClickListener(creatorGroup ? null : v -> open(entry));
@@ -1080,11 +1075,12 @@ public final class UpdateInboxActivity extends Activity {
 
         private CharSequence styledTitle(UpdateInboxStore.Entry entry) {
             SpannableStringBuilder text = new SpannableStringBuilder();
-            String time = relativeTime(entry.timestamp);
             if (UpdateInboxStore.CATEGORY_SOCIAL.equals(entry.category)) {
                 String actor = socialActor(entry);
                 String action = ZeroChillSocialRepository.SocialActivity.TYPE_FOLLOW_APPROVED.equals(entry.socialType)
                         ? " approved your follow request"
+                        : ZeroChillSocialRepository.SocialActivity.TYPE_FOLLOW_REQUEST.equals(entry.socialType)
+                        ? " requested to follow you"
                         : ZeroChillSocialRepository.SocialActivity.TYPE_FOLLOW.equals(entry.socialType)
                         ? " followed you" : ZeroChillSocialRepository.SocialActivity.TYPE_REPLY.equals(entry.socialType)
                         ? " replied to your comment" : " liked your comment";
@@ -1096,7 +1092,9 @@ public final class UpdateInboxActivity extends Activity {
                         text.length(),
                         Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
                 );
+                int actionStart = text.length();
                 text.append(action);
+                text.setSpan(new ForegroundColorSpan(0xffd4d9e3), actionStart, text.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
             } else {
                 int start = text.length();
                 text.append(entry.title);
@@ -1107,41 +1105,22 @@ public final class UpdateInboxActivity extends Activity {
                         Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
                 );
             }
-            if (!time.isEmpty()) {
-                int timeStart = text.length();
-                text.append("  ").append(time);
-                text.setSpan(
-                        new ForegroundColorSpan(BrowseUi.MUTED),
-                        timeStart,
-                        text.length(),
-                        Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
-                );
-                text.setSpan(
-                        new RelativeSizeSpan(0.80f),
-                        timeStart,
-                        text.length(),
-                        Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
-                );
-            }
             return text;
         }
 
         private String detailText(UpdateInboxStore.Entry entry) {
-            String detail = entry.subtitle == null ? "" : entry.subtitle.trim();
-            return detail;
+            return entry.subtitle == null ? "" : entry.subtitle.trim();
         }
 
         private void bindAvatar(ImageView avatar, UpdateInboxStore.Entry entry) {
-            AccountAvatarImages.track(avatar, UpdateInboxStore.CATEGORY_SOCIAL.equals(entry.category) ? entry.actorId : "");
             if (UpdateInboxStore.CATEGORY_SOCIAL.equals(entry.category)) {
-                AccountAvatarImages.bindUrl(avatar, entry.actorId, entry.avatarUrl);
+                ((NotificationAvatar) avatar).member(entry.actorId, socialActor(entry), entry.avatarUrl);
                 return;
             }
+            AccountAvatarImages.track(avatar, "");
             Glide.with(avatar).clear(avatar);
             int fallback = UpdateInboxStore.CATEGORY_ONLYFAP.equals(entry.category)
                     ? R.drawable.ic_zerochill_devil
-                    : UpdateInboxStore.CATEGORY_SOCIAL.equals(entry.category)
-                    ? R.drawable.ic_more_account
                     : R.drawable.ic_more_update;
             avatar.setImageResource(fallback);
 
@@ -1166,9 +1145,10 @@ public final class UpdateInboxActivity extends Activity {
             return image;
         }
 
-        private android.widget.FrameLayout.LayoutParams previewParams(int endMargin) {
+        private android.widget.FrameLayout.LayoutParams previewParams(TextView time, int endMargin) {
             android.widget.FrameLayout.LayoutParams params =
-                    new android.widget.FrameLayout.LayoutParams(dp(64), dp(64), Gravity.END | Gravity.CENTER_VERTICAL);
+                    new android.widget.FrameLayout.LayoutParams(dp(56), dp(56), Gravity.END | Gravity.TOP);
+            params.topMargin = Math.max(dp(24), time.getLineHeight() + dp(8));
             params.setMarginEnd(endMargin);
             return params;
         }
@@ -1220,15 +1200,11 @@ public final class UpdateInboxActivity extends Activity {
                 else open(entry);
             } : null);
             boolean layered = stack.size() > 1;
-            LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) holder.trailing.getLayoutParams();
-            params.width = show ? dp(layered ? 86 : 72) : dp(14);
-            params.height = dp(show ? 68 : 52);
-            holder.trailing.setLayoutParams(params);
-            bindPreview(holder.thumbnail, show ? stack.get(0) : "", show ? referers.get(0) : "", dp(layered ? 56 : 64));
+            bindPreview(holder.thumbnail, show ? stack.get(0) : "", show ? referers.get(0) : "", dp(layered ? 50 : 56));
             bindPreview(holder.previewTwo, stack.size() > 1 ? stack.get(1) : "",
-                    stack.size() > 1 ? referers.get(1) : "", dp(56));
+                    stack.size() > 1 ? referers.get(1) : "", dp(50));
             bindPreview(holder.previewThree, stack.size() > 2 ? stack.get(2) : "",
-                    stack.size() > 2 ? referers.get(2) : "", dp(56));
+                    stack.size() > 2 ? referers.get(2) : "", dp(50));
         }
 
         private void bindPreview(ImageView image, String imageUrl, String referer, int size) {
@@ -1332,11 +1308,11 @@ public final class UpdateInboxActivity extends Activity {
             final TextView section;
             final ImageView avatar;
             final TextView title;
-            final TextView subtitle;
+            final TextView subtitle, time;
+            final android.graphics.drawable.GradientDrawable highlight;
             final LinearLayout actions;
             final TextView reply;
             final TextView like;
-            final android.widget.FrameLayout trailing;
             final ImageView thumbnail;
             final ImageView previewTwo;
             final ImageView previewThree;
@@ -1349,8 +1325,8 @@ public final class UpdateInboxActivity extends Activity {
                 this.avatar = image;
                 this.unread = unread;
                 this.videoBadge = video;
-                row = null; section = null; title = null; subtitle = null; actions = null;
-                reply = null; like = null; trailing = null; thumbnail = null;
+                row = null; section = null; title = null; subtitle = null; time = null; highlight = null; actions = null;
+                reply = null; like = null; thumbnail = null;
                 previewTwo = null; previewThree = null;
             }
 
@@ -1361,10 +1337,10 @@ public final class UpdateInboxActivity extends Activity {
                     ImageView avatar,
                     TextView title,
                     TextView subtitle,
+                    TextView time,
                     LinearLayout actions,
                     TextView reply,
                     TextView like,
-                    android.widget.FrameLayout trailing,
                     ImageView thumbnail,
                     ImageView previewTwo,
                     ImageView previewThree,
@@ -1376,10 +1352,18 @@ public final class UpdateInboxActivity extends Activity {
                 this.avatar = avatar;
                 this.title = title;
                 this.subtitle = subtitle;
+                this.time = time;
+                int accent = AppearanceTheme.accent(UpdateInboxActivity.this);
+                boolean rtl = getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+                highlight = new android.graphics.drawable.GradientDrawable(rtl
+                        ? android.graphics.drawable.GradientDrawable.Orientation.RIGHT_LEFT
+                        : android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                        new int[]{androidx.core.graphics.ColorUtils.setAlphaComponent(accent, 32),
+                                androidx.core.graphics.ColorUtils.setAlphaComponent(accent, 12),
+                                androidx.core.graphics.ColorUtils.setAlphaComponent(accent, 0)});
                 this.actions = actions;
                 this.reply = reply;
                 this.like = like;
-                this.trailing = trailing;
                 this.thumbnail = thumbnail;
                 this.previewTwo = previewTwo;
                 this.previewThree = previewThree;

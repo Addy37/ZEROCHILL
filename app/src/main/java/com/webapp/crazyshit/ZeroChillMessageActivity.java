@@ -5,6 +5,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
+import androidx.core.graphics.ColorUtils;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -92,6 +94,7 @@ public final class ZeroChillMessageActivity extends Activity {
     private LinearLayout selectionActions;
     private ZeroChillSocialRepository.DirectMessage selectedMessage;
     private android.widget.PopupWindow reactionPopup;
+    private int[] outgoingColors;
     private ImageView avatar;
     private TextView title;
     private TextView subtitle;
@@ -180,6 +183,7 @@ public final class ZeroChillMessageActivity extends Activity {
     }
 
     private void buildUi() {
+        outgoingColors = MessageThreadArt.outgoing(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(AppearanceTheme.background(this));
@@ -203,7 +207,13 @@ public final class ZeroChillMessageActivity extends Activity {
         avatar.setPadding(dp(8), dp(8), dp(8), dp(8));
         avatar.setColorFilter(AppearanceTheme.secondaryText(ZeroChillMessageActivity.this));
         avatar.setOnClickListener(v -> openProfile());
-        header.addView(avatar, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        avatar.setBackground(circle(AppearanceTheme.surface(this)));
+        avatar.setClipToOutline(true);
+        GradientDrawable halo = circle(Color.TRANSPARENT);
+        halo.setStroke(dp(2), ColorUtils.setAlphaComponent(AppearanceTheme.accent(this), 185));
+        avatar.setForeground(halo);
+        ZeroChillMotion.installPressFeedback(avatar);
+        header.addView(avatar, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
         LinearLayout labels = new LinearLayout(this);
         labels.setOrientation(LinearLayout.VERTICAL);
@@ -231,6 +241,8 @@ public final class ZeroChillMessageActivity extends Activity {
 
         SecondaryScreenChrome.header(header, title, true);
         LibrarySocialStyle.header(header, title, subtitle);
+        title.setTextSize(19);
+        more.setBackground(new InsetDrawable(LibrarySocialStyle.card(this, false, 24), dp(4)));
         header.setPadding(dp(4), dp(8), dp(8), dp(8));
         labels.setMinimumHeight(dp(48));
         labels.setGravity(Gravity.CENTER_VERTICAL);
@@ -249,6 +261,7 @@ public final class ZeroChillMessageActivity extends Activity {
         recycler.setAdapter(adapter);
         recycler.addOnScrollListener(new RecyclerView.OnScrollListener(){@Override public void onScrollStateChanged(RecyclerView r,int state){if(state!=RecyclerView.SCROLL_STATE_IDLE)clearSelection();}});
         FrameLayout threadBody = new FrameLayout(this);
+        threadBody.setBackground(new MessageThreadArt.Wallpaper(this, 0));
         threadBody.addView(recycler, new FrameLayout.LayoutParams(-1, -1));
         root.addView(threadBody, new LinearLayout.LayoutParams(-1, 0, 1f));
 
@@ -282,9 +295,7 @@ public final class ZeroChillMessageActivity extends Activity {
         LinearLayout compose = new LinearLayout(this);
         compose.setGravity(Gravity.BOTTOM);
         compose.setBaselineAligned(false);
-        compose.setPadding(dp(8), dp(10), dp(8), dp(10));
-        compose.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[] {AppearanceTheme.background(this), AppearanceTheme.surface(this)}));
+        styleComposer(compose, false);
 
         composer = new ZeroChillEditText(this);
         composer.setHint("Message");
@@ -294,10 +305,11 @@ public final class ZeroChillMessageActivity extends Activity {
         composer.setMaxLines(5);
         composer.setMinHeight(dp(48));
         composer.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-        composer.setPadding(dp(12), dp(10), dp(12), dp(10));
+        composer.setBackground(null);
+        composer.setPadding(dp(7), dp(10), dp(7), dp(10));
         composer.setFilters(new InputFilter[]{new InputFilter.LengthFilter(2000)});
-        composer.setBackground(inputBackground());
         composer.setOnFocusChangeListener((view, hasFocus) -> {
+            styleComposer(compose, hasFocus);
             if (!hasFocus) return;
             recycler.postDelayed(() -> {
                 int count = adapter == null ? 0 : adapter.getItemCount();
@@ -307,22 +319,23 @@ public final class ZeroChillMessageActivity extends Activity {
         compose.addView(composer, new LinearLayout.LayoutParams(0, -2, 1f));
 
         send = new ImageView(this);
-        send.setImageResource(R.drawable.ic_action_send);
+        send.setImageResource(R.drawable.ic_comment_send);
         send.setColorFilter(AppearanceTheme.onAccent(this));
         send.setPadding(dp(12), dp(12), dp(12), dp(12));
-        send.setBackground(circle(AppearanceTheme.accent(ZeroChillMessageActivity.this)));
+        send.setBackground(MessageThreadArt.button(this, 24));
         send.setContentDescription("Send message");
         send.setOnClickListener(v -> sendMessage());
         ZeroChillMotion.installPressFeedback(send);
         LinearLayout.LayoutParams sendParams = new LinearLayout.LayoutParams(dp(48), dp(48));
-        sendParams.setMarginStart(dp(8));
+        sendParams.setMarginStart(dp(4));
         compose.addView(send, sendParams);
 
         attachment=new SocialMedia.Composer(this);
-        attachment.control.setBackground(LibrarySocialStyle.card(this, false, 24));
+        attachment.control.setBackground(new InsetDrawable(LibrarySocialStyle.card(this, true, 24), dp(3)));
+        attachment.control.setTextColor(ColorUtils.blendARGB(AppearanceTheme.accent(this), Color.WHITE, .38f));
         ZeroChillMotion.installPressFeedback(attachment.control);
         LinearLayout.LayoutParams attachParams = new LinearLayout.LayoutParams(dp(48), dp(48));
-        attachParams.setMarginEnd(dp(8));
+        attachParams.setMarginEnd(dp(4));
         compose.addView(attachment.control, 0, attachParams);
         attachment.changed=this::updateSendReady;
         attachment.enableKeyboard(composer, () -> !blockedByMe && !sending);
@@ -351,7 +364,8 @@ public final class ZeroChillMessageActivity extends Activity {
                     ? "@" + profile.username
                     : profile.displayName;
             if(selectedMessage==null)title.setText(label);
-            subtitle.setText("@" + profile.username);
+            subtitle.setText(profile.displayName.isEmpty() ? "Direct message" : "@" + profile.username);
+            avatar.setContentDescription("Open " + label + " profile");
             composer.setHint("Message @" + profile.username);
             AccountAvatarImages.track(avatar, profile.userId);
             String url = ZeroChillAccountRepository.avatarUrl(profile.avatarPath);
@@ -597,7 +611,7 @@ public final class ZeroChillMessageActivity extends Activity {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(5), dp(3), dp(5), dp(5));
-        panel.setBackground(inputBackground());
+        panel.setBackground(LibrarySocialStyle.card(this, true, 22));
         LinearLayout choices = new LinearLayout(this);
         choices.setGravity(Gravity.CENTER);
         panel.addView(choices, new LinearLayout.LayoutParams(-1, dp(48)));
@@ -1062,6 +1076,8 @@ public final class ZeroChillMessageActivity extends Activity {
             TextView separator = text("", 11, AppearanceTheme.mutedText(ZeroChillMessageActivity.this), false);
             separator.setGravity(Gravity.CENTER);
             separator.setPadding(dp(12), dp(5), dp(12), dp(5));
+            separator.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            separator.setLetterSpacing(.025f);
             separator.setTextColor(AppearanceTheme.secondaryText(ZeroChillMessageActivity.this));
             separator.setBackground(LibrarySocialStyle.card(ZeroChillMessageActivity.this, false, 18));
             LinearLayout.LayoutParams stamp = new LinearLayout.LayoutParams(-2, -2);
@@ -1072,20 +1088,21 @@ public final class ZeroChillMessageActivity extends Activity {
 
             ImageView senderAvatar = new ImageView(ZeroChillMessageActivity.this);
             senderAvatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            senderAvatar.setBackground(circle(Color.rgb(24, 27, 33)));
+            senderAvatar.setBackground(circle(AppearanceTheme.raised(ZeroChillMessageActivity.this)));
             senderAvatar.setClipToOutline(true);
             senderAvatar.setOnClickListener(v -> openProfile());
-            LinearLayout.LayoutParams avatarParams = new LinearLayout.LayoutParams(dp(28), dp(28));
+            LinearLayout.LayoutParams avatarParams = new LinearLayout.LayoutParams(dp(30), dp(30));
             avatarParams.setMarginEnd(dp(7));
             avatarParams.bottomMargin = dp(2);
             row.addView(senderAvatar, avatarParams);
 
             LinearLayout bubble = new LinearLayout(ZeroChillMessageActivity.this);
             bubble.setOrientation(LinearLayout.VERTICAL);
-            bubble.setPadding(dp(12), dp(9), dp(12), dp(7));
+            bubble.setPadding(dp(14), dp(10), dp(14), dp(8));
 
-            TextView body = text("", 15, AppearanceTheme.primaryText(ZeroChillMessageActivity.this), false);
+            TextView body = text("", 16, AppearanceTheme.primaryText(ZeroChillMessageActivity.this), false);
             body.setLineSpacing(dp(1), 1f);
+            body.setLetterSpacing(-.01f);
             body.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
             // Vertical LinearLayout defaults to MATCH_PARENT width. Its uniform-width
             // second pass freezes the first height while narrowing the text, clipping
@@ -1098,9 +1115,13 @@ public final class ZeroChillMessageActivity extends Activity {
             ImageView media=SocialMedia.inline(ZeroChillMessageActivity.this,"","",true);
             bubble.addView(media,new LinearLayout.LayoutParams(-2,-2));
             TextView reactions=text("",13,AppearanceTheme.accent(ZeroChillMessageActivity.this),false);
-            bubble.addView(reactions,new LinearLayout.LayoutParams(-2,-2));
+            reactions.setPadding(dp(7), dp(4), dp(7), dp(4));
+            reactions.setBackground(BrowseUi.rounded(ZeroChillMessageActivity.this, 0x62000000, 15));
+            LinearLayout.LayoutParams badges = new LinearLayout.LayoutParams(-2, -2);
+            badges.topMargin = dp(5);
+            bubble.addView(reactions, badges);
             TextView time = text("", 11, AppearanceTheme.mutedText(ZeroChillMessageActivity.this), false);
-            time.setPadding(0, dp(4), 0, 0);
+            time.setPadding(0, dp(3), 0, 0);
             LinearLayout.LayoutParams timeParams = new LinearLayout.LayoutParams(-2, -2);
             timeParams.gravity = Gravity.END;
             bubble.addView(time, timeParams);
@@ -1160,7 +1181,7 @@ public final class ZeroChillMessageActivity extends Activity {
                 }
             }
             LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) row.getLayoutParams();
-            params.topMargin = dp(joinsPrevious ? 1 : 5);
+            params.topMargin = dp(joinsPrevious ? 3 : 7);
             params.bottomMargin = dp(joinsNext ? 0 : 2);
             row.setLayoutParams(params);
             int width = recycler.getWidth() > 0 ? recycler.getWidth()
@@ -1168,13 +1189,16 @@ public final class ZeroChillMessageActivity extends Activity {
             int available = width - recycler.getPaddingLeft() - recycler.getPaddingRight();
             // Leave an opposite-side gutter even for long/unbroken text on narrow phones.
             int bodyWidth = Math.max(dp(48), Math.min(dp(280),
-                    (int) (available * 0.76f) - dp(24) - (incoming ? dp(35) : 0)));
+                    (int) (available * .81f) - dp(28) - (incoming ? dp(37) : 0)));
             holder.body.setMaxWidth(bodyWidth);
             holder.time.setMaxWidth(bodyWidth);
             GradientDrawable background=messageBubble(!incoming,joinsPrevious,joinsNext);
             if(selectedMessage!=null&&selectedMessage.id.equals(item.id)){background.setColor(AppearanceTheme.selectionSurface(ZeroChillMessageActivity.this));background.setStroke(dp(2),AppearanceTheme.accent(ZeroChillMessageActivity.this));}
             holder.bubble.setBackground(background);
             int accent = AppearanceTheme.accent(ZeroChillMessageActivity.this);
+            if (!incoming) accent = ColorUtils.blendARGB(accent, Color.WHITE, .88f);
+            holder.reactions.setTextColor(incoming ? AppearanceTheme.primaryText(ZeroChillMessageActivity.this) : accent);
+            holder.reactions.setMaxWidth(bodyWidth);
             SharedContentReference.Message share = item.sharedVideo == null && item.attachmentPath.isEmpty()
                     ? SharedContentReference.decode(item.body) : null;
             String shareNote = share == null ? item.sharedNote : share.note;
@@ -1221,7 +1245,7 @@ public final class ZeroChillMessageActivity extends Activity {
             if (settled) holder.bubble.animate().alpha(1f).setDuration(ZeroChillMotion.duration(ZeroChillMessageActivity.this, ZeroChillMotion.QUICK_MS)).start();
             holder.boundId = item.id;
             holder.wasPending = item.pending;
-            holder.time.setTextColor(incoming ? AppearanceTheme.mutedText(ZeroChillMessageActivity.this) : AppearanceTheme.secondaryText(ZeroChillMessageActivity.this));
+            holder.time.setTextColor(incoming ? AppearanceTheme.secondaryText(ZeroChillMessageActivity.this) : accent);
             String description = item.sharedVideo == null ? ZeroChillVideoCard.preview(item.body)
                     : "Shared video · " + item.sharedVideo.title;
             if (!shareNote.isEmpty()) description += ". " + shareNote;
@@ -1260,27 +1284,31 @@ public final class ZeroChillMessageActivity extends Activity {
     }
 
     private GradientDrawable messageBubble(boolean mine, boolean joinsPrevious, boolean joinsNext) {
-        GradientDrawable background = new GradientDrawable();
-        background.setColor(mine ? AppearanceTheme.floating(ZeroChillMessageActivity.this) : AppearanceTheme.surface(ZeroChillMessageActivity.this));
-        background.setStroke(dp(1), androidx.core.graphics.ColorUtils.setAlphaComponent(
-                mine ? AppearanceTheme.accent(this) : Color.WHITE, mine ? 105 : 22));
-        float round = dp(18);
-        float joined = dp(7);
+        GradientDrawable background = mine
+                ? new GradientDrawable(GradientDrawable.Orientation.TL_BR, outgoingColors)
+                : new GradientDrawable();
+        if (!mine) background.setColor(AppearanceTheme.surface(this));
+        background.setStroke(dp(1), ColorUtils.setAlphaComponent(
+                mine ? AppearanceTheme.accent(this) : Color.WHITE, mine ? 137 : 32));
+        float round = dp(21);
+        float joined = dp(8);
         float top = joinsPrevious ? joined : round;
-        float bottom = joinsNext ? joined : round;
+        float bottom = joinsNext ? joined : dp(5);
         background.setCornerRadii(mine
                 ? new float[]{round, round, top, top, bottom, bottom, round, round}
                 : new float[]{top, top, round, round, round, round, bottom, bottom});
         return background;
     }
 
-    private GradientDrawable inputBackground() {
-        GradientDrawable background = new GradientDrawable();
-        background.setColor(AppearanceTheme.surface(ZeroChillMessageActivity.this));
-        background.setCornerRadius(dp(24));
-        background.setStroke(dp(1), androidx.core.graphics.ColorUtils.setAlphaComponent(
-                AppearanceTheme.accent(this), 85));
-        return background;
+    private void styleComposer(LinearLayout compose, boolean focused) {
+        int accent = AppearanceTheme.accent(this);
+        GradientDrawable shell = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{
+                ColorUtils.blendARGB(AppearanceTheme.surface(this), accent, .11f),
+                AppearanceTheme.surface(this), AppearanceTheme.raised(this)});
+        shell.setCornerRadius(dp(30));
+        shell.setStroke(dp(1), ColorUtils.setAlphaComponent(accent, focused ? 210 : 85));
+        compose.setBackground(new InsetDrawable(shell, dp(6), dp(4), dp(6), dp(6)));
+        compose.setPadding(dp(12), dp(10), dp(12), dp(12));
     }
 
     private GradientDrawable circle(int color) {
