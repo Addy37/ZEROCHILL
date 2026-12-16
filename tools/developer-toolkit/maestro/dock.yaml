@@ -1,0 +1,71 @@
+appId: com.addy37.crazyshitunofficial.dev.toolkit
+name: Live Dock controls and Appearance persistence
+---
+- assertVisible: "(?s).*Alpine passage.*"
+- assertVisible: "Pause"
+- takeScreenshot: dock-playing
+- tapOn: "Pause"
+- assertVisible: "Play"
+- takeScreenshot: dock-paused
+- tapOn: "Save clip"
+- tapOn: "Undo"
+- assertVisible: "Play"
+# The measured center of the activity row keeps this separate from the tab drag area.
+- swipe:
+    start: "59%, ${ROW_Y}%"
+    end: "20%, ${ROW_Y}%"
+    duration: 410
+- assertVisible: "(?s).*37 of 64.*"
+- takeScreenshot: dock-cache
+- longPressOn:
+    point: "40%, ${ROW_Y}%"
+- assertVisible: "Live Dock"
+- assertVisible: "(?s).*Alpine passage.*"
+- assertVisible: "(?s).*37 of 64.*"
+- takeScreenshot: dock-controls
+- tapOn: "Appearance"
+- assertVisible: "Themes"
+- takeScreenshot: studio-themes
+- tapOn: "Preview player"
+- tapOn: "Midnight"
+- takeScreenshot: studio-midnight
+- tapOn: "Afterglow"
+- takeScreenshot: studio-afterglow
+- scrollUntilVisible:
+    element:
+      text: "Custom color"
+    direction: DOWN
+    visibilityPercentage: 80
+- tapOn: "Custom color"
+- tapOn: "Saturation and brightness"
+- takeScreenshot: studio-color
+- tapOn: "Use color"
+- tapOn: "Dock"
+- tapOn: "Solid"
+- tapOn: "Preview download"
+- takeScreenshot: studio-solid
+- tapOn: "Neon"
+- tapOn: "Preview cache"
+- takeScreenshot: studio-neon
+- tapOn: "Glass"
+- tapOn: "Preview message"
+- takeScreenshot: studio-glass
+- tapOn: "Motion"
+- tapOn: "Preview undo"
+- takeScreenshot: studio-motion
+- tapOn: "Preview tabs"
+- tapOn: "Themes"
+- tapOn: "Save theme"
+- tapOn: "Theme name"
+- inputText: "Summit"
+- hideKeyboard
+- tapOn: "Save"
+- assertNotVisible: "Save"
+- tapOn: "Apply"
+- pressKey: Back
+- assertVisible: "(?s).*Alpine passage.*"
+- assertVisible: "Play"
+- takeScreenshot: dock-applied
+- tapOn: "Queue download"
+- assertVisible: "Cancel"
+- takeScreenshot: dock-download
