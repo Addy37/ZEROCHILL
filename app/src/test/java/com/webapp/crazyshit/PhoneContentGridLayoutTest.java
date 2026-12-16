@@ -192,7 +192,7 @@ public class PhoneContentGridLayoutTest {
     private void checkShowCard(RecyclerView.ViewHolder holder) {
         ImageView image = ReflectionHelpers.getField(holder, "image");
         assertEquals(ImageView.ScaleType.CENTER_CROP, image.getScaleType());
-        assertEquals(16f / 9f, image.getWidth() / (float) image.getHeight(), 0.02f);
+        assertEquals(128f / 178f, image.getWidth() / (float) image.getHeight(), 0.02f);
         checkIntegrated(holder, image);
     }
 
