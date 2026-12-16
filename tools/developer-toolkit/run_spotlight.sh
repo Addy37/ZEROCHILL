@@ -57,7 +57,8 @@ app_pid=$("${device[@]}" shell pidof -s "$pkg")
 trace_pid=$("${device[@]}" shell perfetto --background-wait --txt -c - -o "$trace" \
   < "$toolkit/perfetto/shows.pbtxt" 2> "$output/perfetto-start.log")
 [[ $trace_pid =~ ^[0-9]+$ ]]
-"${MAESTRO:-maestro}" --device "$serial" test \
+# Give the exit trap a chance to collect the current screen and trace if Maestro hangs.
+timeout --kill-after=20s 360s "${MAESTRO:-maestro}" --device "$serial" test \
   --format junit --output "$output/spotlight.xml" --debug-output "$output/maestro-debug" \
   --test-output-dir "$output/screens" "$toolkit/maestro/spotlight.yaml" | tee "$output/maestro.log"
 stop_trace
