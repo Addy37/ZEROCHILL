@@ -3,6 +3,8 @@ package com.webapp.crazyshit;
 import android.app.Application;
 import android.content.Intent;
 import android.graphics.Insets;
+import android.graphics.drawable.GradientDrawable;
+import android.widget.ImageView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -108,6 +110,73 @@ public class CreatorGalleryHeaderLayoutTest {
         controller.pause().stop().destroy();
         ResponsiveFitmentController.release(browser);
         OledImmersiveUiController.detach(browser);
+    }
+
+    @Test @Config(sdk = 35)
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    public void sharedProfileKeepsTheFullTitleRowAndStableCacheActionAtPhoneWidths() throws Exception {
+        assertProfileAtPhoneWidths("Alexandra Rivera Monroe", "");
+        org.robolectric.RuntimeEnvironment.setFontScale(1.3f);
+        try {
+            assertProfileAtPhoneWidths("ALEX RIVERA MONROE", "-large");
+        } finally {
+            org.robolectric.RuntimeEnvironment.setFontScale(1f);
+        }
+    }
+
+    private void assertProfileAtPhoneWidths(String title, String suffix) throws Exception {
+        Intent intent = new Intent().putExtra(NativeFeedBrowserActivity.EXTRA_TITLE, title)
+                .putExtra(NativeFeedBrowserActivity.EXTRA_BUNKR_CREATOR_QUERY, "x")
+                .putExtra(NativeFeedBrowserActivity.EXTRA_FAPELLO_PROFILE_URL,
+                        "https://fapello.com/fixture-1/");
+        ActivityController<OnlyFapGalleryActivity> controller =
+                Robolectric.buildActivity(OnlyFapGalleryActivity.class, intent);
+        OnlyFapGalleryActivity browser = controller.get();
+        ReflectionHelpers.setField(browser, "io", new NoProviderWork());
+        controller.setup();
+        try {
+            View root = ((ViewGroup) browser.findViewById(android.R.id.content)).getChildAt(0);
+            CreatorProfileHeader header = ReflectionHelpers.getField(browser, "creatorProfile");
+            ImageView banner = ReflectionHelpers.getField(header, "banner");
+            // Bright synthetic artwork exercises the real scrim without a provider request.
+            banner.setImageDrawable(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[] {0xff402653, 0xffbd7a9c, 0xffffba77, 0xff3b2267}));
+            TextView name = header.findViewWithTag("creator_profile_title");
+            View favorite = header.findViewWithTag("creator_favorite");
+            View avatar = header.findViewWithTag("creator_profile_avatar");
+            View share = findDescription(header, "Share creator gallery");
+            assertNotNull(share);
+            for (int width : new int[]{320, 411}) {
+                header.renderCacheChip("", false, false);
+                root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(760, View.MeasureSpec.EXACTLY));
+                root.layout(0, 0, width, 760);
+                int[] initial = new int[2];
+                name.getLocationInWindow(initial);
+                header.renderCacheChip("⚡ Prepare gallery ›", true, true);
+                ZeroChillPublicProfileUiTest.capture(root, "onlyfap-profile-" + width + suffix + ".png", width, 760);
+                int[] ready = new int[2];
+                name.getLocationInWindow(ready);
+                assertArrayEquals(initial, ready);
+                assertEquals(title, name.getText().toString());
+                assertTrue(name.getWidth() >= width - 32);
+                assertEquals(0, name.getLayout().getEllipsisCount(name.getLineCount() - 1));
+                assertTrue(avatar.getClipToOutline());
+                assertTrue(favorite.getHeight() >= 48 && favorite.getWidth() >= 48);
+                assertTrue(share.getHeight() >= 48 && share.getWidth() >= 48);
+                assertTrue(share.getRight() < favorite.getLeft());
+                assertTrue(favorite.getRight() <= ((View) favorite.getParent()).getWidth());
+                TextView cache = (TextView) findDescription(header, "Prepare gallery in the background");
+                assertEquals("⚡ Prepare gallery ›", cache.getText().toString());
+                assertEquals(0, cache.getLayout().getEllipsisCount(0));
+                assertTrue(cache.getHeight() >= 48);
+                assertEquals(android.graphics.Color.WHITE, cache.getCurrentTextColor());
+            }
+        } finally {
+            controller.pause().stop().destroy();
+            ResponsiveFitmentController.release(browser);
+            OledImmersiveUiController.detach(browser);
+        }
     }
 
     @Test public void restoredEmptyGalleryUsesExact404AndRetryLeavesOldSessionIntact() throws Exception {

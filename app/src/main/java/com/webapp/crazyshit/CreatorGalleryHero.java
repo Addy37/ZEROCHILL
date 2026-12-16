@@ -159,13 +159,16 @@ final class CreatorGalleryHero {
                     visible = next;
                     pending = null;
                     displayedUrl = photo.url;
-                    boolean replacingSeed = seeded;
+                    boolean firstPhoto = outgoing.owner == null && !seeded;
                     seeded = false;
-                    if ((outgoing.owner != null || replacingSeed) && ZeroChillMotion.animationsEnabled(context)) {
+                    if (ZeroChillMotion.animationsEnabled(context)) {
+                        // Show the first image immediately, then soften its arrival over the scrim.
+                        // Later changes crossfade from the fully-owned previous photo.
                         retiring = outgoing;
-                        next.view.setAlpha(0f);
-                        fade = android.animation.ValueAnimator.ofFloat(0f, 1f);
-                        fade.setDuration(200L);
+                        float start = firstPhoto ? .4f : 0f;
+                        next.view.setAlpha(start);
+                        fade = android.animation.ValueAnimator.ofFloat(start, 1f);
+                        fade.setDuration(firstPhoto ? ZeroChillMotion.QUICK_MS : 200L);
                         fade.setInterpolator(ZeroChillMotion.EASE_OUT);
                         fade.addUpdateListener(a -> next.view.setAlpha((float) a.getAnimatedValue()));
                         fade.addListener(new android.animation.AnimatorListenerAdapter() {

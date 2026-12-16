@@ -746,7 +746,10 @@ public class NativeFeedBrowserActivity extends Activity {
             creatorTabs = new TabLayout(this);
             creatorTabs.setBackgroundColor(Color.BLACK);
             creatorTabs.setSelectedTabIndicatorColor(AppearanceTheme.accent(this));
-            creatorTabs.setTabTextColors(Color.rgb(174, 174, 182), AppearanceTheme.accent(this));
+            creatorTabs.setTabTextColors(AppearanceTheme.secondaryText(this), Color.WHITE);
+            creatorTabs.setTabIndicatorFullWidth(false);
+            creatorTabs.setTabRippleColor(android.content.res.ColorStateList.valueOf(
+                    androidx.core.graphics.ColorUtils.setAlphaComponent(AppearanceTheme.accent(this), 48)));
             creatorTabs.setTabMode(TabLayout.MODE_FIXED);
             creatorTabs.setTabGravity(TabLayout.GRAVITY_FILL);
             creatorAppBar.addView(
@@ -770,7 +773,7 @@ public class NativeFeedBrowserActivity extends Activity {
                     compactCreatorIdentity.setVisibility(showFavorite?View.VISIBLE:View.INVISIBLE);
                     compactCreatorAvatar.setVisibility(showFavorite?View.VISIBLE:View.GONE);
                     if(compactGalleryOptions!=null)compactGalleryOptions.setVisibility(showFavorite?View.VISIBLE:View.GONE);
-                    creatorToolbar.setBackgroundColor(showFavorite?Color.argb(245,12,14,18):Color.TRANSPARENT);
+                    creatorToolbar.setBackgroundColor(showFavorite ? 0xfa100c18 : Color.TRANSPARENT);
                     updateCompactCacheAction();
                 }
                 if (showFavorite && compactCreatorFavorite.getVisibility() != View.VISIBLE) {
@@ -1111,7 +1114,9 @@ public class NativeFeedBrowserActivity extends Activity {
         toolbar.setTag("creator_gallery_overlay");
         toolbar.setBackgroundColor(Color.TRANSPARENT);
         View back = toolbar.getChildAt(0);
-        back.setBackground(BrowseUi.rounded(this, Color.argb(190, 12, 14, 18), 24));
+        android.graphics.drawable.GradientDrawable backSurface = BrowseUi.rounded(this, 0xdc140e21, 24);
+        backSurface.setStroke(dp(1), 0x48ffffff);
+        back.setBackground(backSurface);
         ZeroChillMotion.installPressFeedback(back);
         root.addView(toolbar, new FrameLayout.LayoutParams(-1, dp(CreatorProfileHeader.OVERLAY_HEIGHT_DP), Gravity.TOP));
         return root;
@@ -4063,6 +4068,8 @@ public class NativeFeedBrowserActivity extends Activity {
                 int viewType
         ) {
             RecyclerView page = createRecycler();
+            // Creator media already has a 1dp gutter. Keep it flush with the tab indicator.
+            page.setPadding(0, 0, 0, page.getPaddingBottom());
             page.setLayoutParams(new RecyclerView.LayoutParams(-1, -1));
             page.setAdapter(creatorTabAdapters[viewType]);
             creatorTabRecyclers[viewType] = page;

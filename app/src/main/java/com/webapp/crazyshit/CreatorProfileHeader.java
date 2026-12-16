@@ -3,7 +3,7 @@ package com.webapp.crazyshit;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
@@ -11,6 +11,8 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+
+import androidx.core.graphics.ColorUtils;
 
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.model.GlideUrl;
@@ -26,6 +28,9 @@ final class CreatorProfileHeader extends LinearLayout {
     private final NativeContentItem creator;
     private final CreatorCatalog.FavoriteGroup artworkGroup;
     private final TextView favorite;
+    private final LinearLayout actions;
+    private final GradientDrawable wash = new GradientDrawable();
+    private final int accent;
     static final int HERO_HEIGHT_DP = 336;
     static final int OVERLAY_HEIGHT_DP = 56;
     private final ImageView banner;
@@ -47,6 +52,16 @@ final class CreatorProfileHeader extends LinearLayout {
     private android.content.SharedPreferences favoritePreferences;
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener favoriteListener =
             (prefs, key) -> refresh();
+
+    private final View.AccessibilityDelegate favoriteToggle = new View.AccessibilityDelegate() {
+        @Override public void onInitializeAccessibilityNodeInfo(
+                View host, android.view.accessibility.AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(host, info);
+            info.setClassName(android.widget.ToggleButton.class.getName());
+            info.setCheckable(true);
+            info.setChecked(host.isSelected());
+        }
+    };
 
     CreatorProfileHeader(Context context, String title, String query, String url) {
         this(context, title, query, url, "");
@@ -109,12 +124,13 @@ final class CreatorProfileHeader extends LinearLayout {
                 CreatorMergeUi.findManualGroup(context, galleryCacheKey);
         artworkGroup = mergedGroup == null ? CreatorCoverArtwork.singleGroup(creator) : mergedGroup;
 
+        accent = AppearanceTheme.accent(context);
         FrameLayout hero = new FrameLayout(context);
-        hero.setBackgroundColor(Color.rgb(13, 15, 18));
+        hero.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[] {ColorUtils.blendARGB(0xff181026, accent, .17f), 0xff180e2a, Color.BLACK}));
 
         banner = new ImageView(context);
         banner.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        banner.setImageDrawable(new ColorDrawable(Color.rgb(13, 15, 18)));
         banner.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         FrameLayout artwork = new FrameLayout(context);
         hero.addView(artwork, new FrameLayout.LayoutParams(-1, -1));
@@ -127,45 +143,55 @@ final class CreatorProfileHeader extends LinearLayout {
 
         View shade = new View(context);
         shade.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        GradientDrawable heroShade = new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[] {
-                        Color.argb(20, 0, 0, 0),
-                        Color.argb(72, 0, 0, 0),
-                        Color.argb(242, 0, 0, 0)
-                }
-        );
-        shade.setBackground(heroShade);
+        wash.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
+        tintArtwork(null);
+        shade.setBackground(wash);
         hero.addView(shade, new FrameLayout.LayoutParams(-1, -1));
 
+        // The avatar and actions straddle the artwork fade above a full-width name.
+        // Even a shared, favorited profile gets the same space for its title.
         LinearLayout identity = new LinearLayout(context);
-        identity.setOrientation(HORIZONTAL);
-        identity.setGravity(Gravity.BOTTOM | Gravity.CENTER_VERTICAL);
-        identity.setPadding(dp(16), dp(16), dp(16), dp(14));
+        identity.setOrientation(VERTICAL);
+        identity.setPadding(dp(16), 0, dp(16), dp(6));
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        identity.addView(row, new LayoutParams(-1, -2));
 
-        ImageView avatar = new ImageView(context);
-        avatar.setBackground(BrowseUi.rounded(context, BrowseUi.SURFACE, 30));
+        ImageView avatar = new CreatorAvatarImageView(context);
+        avatar.setTag("creator_profile_avatar");
+        avatar.setBackground(BrowseUi.rounded(context, BrowseUi.SURFACE, 36));
         avatar.setClipToOutline(true);
         avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
         avatar.setImageResource(R.drawable.ic_more_account);
         avatar.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        FrameLayout cacheAvatarFrame=new FrameLayout(context);
-        FrameLayout.LayoutParams avatarParams=new FrameLayout.LayoutParams(dp(52),dp(52),Gravity.CENTER);
-        cacheAvatarFrame.addView(avatar,avatarParams);
-        cacheRing=new SmartCacheIndicator(context,true);
-        cacheAvatarFrame.addView(cacheRing,new FrameLayout.LayoutParams(-1,-1));
-        identity.addView(cacheAvatarFrame,new LayoutParams(dp(60),dp(60)));
+        FrameLayout cacheAvatarFrame = new FrameLayout(context);
+        // Reserve the outer 4dp for actual Smart Cache progress.
+        cacheAvatarFrame.setBackground(BrowseUi.rounded(context, Color.BLACK, 42));
+        View halo = new View(context);
+        halo.setBackground(OnlyFapEditorial.ring(context));
+        cacheAvatarFrame.addView(halo, new FrameLayout.LayoutParams(dp(76), dp(76), Gravity.CENTER));
+        cacheAvatarFrame.addView(avatar, new FrameLayout.LayoutParams(dp(72), dp(72), Gravity.CENTER));
+        cacheRing = new SmartCacheIndicator(context, true);
+        cacheAvatarFrame.addView(cacheRing, new FrameLayout.LayoutParams(-1, -1));
+        row.addView(cacheAvatarFrame, new LayoutParams(dp(84), dp(84)));
 
-        LinearLayout labels = new LinearLayout(context);
-        labels.setOrientation(VERTICAL);
-        labels.setGravity(Gravity.BOTTOM);
-        labels.setPadding(dp(12), 0, dp(10), dp(2));
+        actions = new LinearLayout(context);
+        actions.setOrientation(HORIZONTAL);
+        actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        actions.setPaddingRelative(dp(8), 0, 0, 0);
+        row.addView(actions, new LayoutParams(0, -2, 1f));
 
         TextView name = BrowseUi.text(context, title, 28, Color.WHITE);
-        name.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        name.setTag("creator_profile_title");
+        OnlyFapEditorial.name(name);
+        name.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        name.setPadding(dp(2), dp(6), dp(4), dp(2));
+        name.setShadowLayer(dp(5), 0, dp(1), Color.BLACK);
+        androidx.core.view.ViewCompat.setAccessibilityHeading(name, true);
         name.setMaxLines(2);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        labels.addView(name, new LayoutParams(-1, -2));
+        identity.addView(name, new LayoutParams(-1, -2));
 
         LinearLayout meta = new LinearLayout(context);
         meta.setOrientation(HORIZONTAL);
@@ -193,31 +219,29 @@ final class CreatorProfileHeader extends LinearLayout {
             mergeParams.setMarginStart(dp(7));
             meta.addView(mergeBadge, mergeParams);
         }
-        labels.addView(meta, new LayoutParams(-1, -2));
+        // Reserve the same height for loading metadata and the ready cache action.
+        if (mergedGroup == null) meta.setMinimumHeight(dp(48));
+        identity.addView(meta, new LayoutParams(-1, -2));
         creatorMeta=meta;
         plainCreator=mergedGroup==null;
         cacheChip=BrowseUi.text(context,"",12,AppearanceTheme.accent(context));
         cacheChip.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
         cacheChip.setGravity(Gravity.CENTER);
-        cacheChip.setSingleLine(true);
+        cacheChip.setMaxLines(1);
         cacheChip.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        cacheChip.setPadding(dp(9),dp(5),dp(9),dp(5));
-        cacheChip.setMinHeight(dp(36));
+        cacheChip.setMinHeight(dp(48));
         cacheChip.setFocusable(true);
         cacheChip.setVisibility(GONE);
-        LayoutParams chipParams=new LayoutParams(-2,-2);
-        chipParams.topMargin=dp(3);
-        labels.addView(cacheChip,chipParams);
+        identity.addView(cacheChip, new LayoutParams(-2, -2));
         ZeroChillMotion.installPressFeedback(cacheChip);
 
-        identity.addView(labels, new LayoutParams(0, -2, 1f));
-
-        favorite = BrowseUi.action(context, "", "Favorite creator", v -> {
-            toggleFavorite();
-        });
+        favorite = BrowseUi.action(context, "", "Favorite creator", v -> toggleFavorite());
         favorite.setTextSize(13);
+        favorite.setSingleLine(true);
+        favorite.setEllipsize(android.text.TextUtils.TruncateAt.END);
         favorite.setTag("creator_favorite");
-        identity.addView(favorite, new LayoutParams(-2, dp(46)));
+        favorite.setAccessibilityDelegate(favoriteToggle);
+        actions.addView(favorite, new LayoutParams(-2, dp(48)));
 
         FrameLayout.LayoutParams identityParams = new FrameLayout.LayoutParams(-1, -2);
         identityParams.gravity = Gravity.BOTTOM;
@@ -243,10 +267,10 @@ final class CreatorProfileHeader extends LinearLayout {
 
     void bindShare() {
         if (SharedContentReference.fromItem(creator) == null) return;
-        LinearLayout row = (LinearLayout) favorite.getParent();
         ImageView share = new ImageView(getContext());
         share.setImageResource(R.drawable.ic_action_share);
-        share.setColorFilter(AppearanceTheme.primaryText(getContext()));
+        share.setColorFilter(Color.WHITE);
+        share.setBackground(floatingAction(false));
         share.setPadding(dp(12), dp(12), dp(12), dp(12));
         share.setContentDescription("Share creator gallery");
         share.setFocusable(true);
@@ -255,7 +279,26 @@ final class CreatorProfileHeader extends LinearLayout {
                 ShitTokShareSheet.share((android.app.Activity) getContext(), creator);
         });
         ZeroChillMotion.installPressFeedback(share);
-        row.addView(share, new LayoutParams(dp(46), dp(46)));
+        LayoutParams shareParams = new LayoutParams(dp(48), dp(48));
+        shareParams.setMarginEnd(dp(8));
+        actions.addView(share, 0, shareParams);
+    }
+
+    private Drawable floatingAction(boolean selected) {
+        int fill = selected ? accent : ColorUtils.setAlphaComponent(0xff140e21,
+                Math.round(184 + 68 * AppearanceTheme.menuTint(getContext())));
+        GradientDrawable shape = BrowseUi.rounded(getContext(), fill, 24);
+        shape.setStroke(dp(1), selected ? accent : 0x48ffffff);
+        return new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x33ffffff), shape, null);
+    }
+
+    /** Tint the scrim from the already bound avatar, leaving controls in the user's accent. */
+    private void tintArtwork(Drawable artwork) {
+        int tint = OnlyFapEditorial.tone(getContext(), artwork);
+        int midnight = ColorUtils.blendARGB(0xff150b26, tint, .23f);
+        wash.setColors(new int[] {0x50000000, Color.TRANSPARENT, 0x16000000,
+                ColorUtils.setAlphaComponent(midnight, 108), 0xef040208, Color.BLACK});
     }
 
     TextView cacheAction(Runnable click) {
@@ -272,14 +315,13 @@ final class CreatorProfileHeader extends LinearLayout {
         cacheChip.setContentDescription(start?"Prepare gallery in the background":label+", open Smart Cache");
         if(cacheChipStyled&&cacheChipStart==start)return;
         cacheChipStyled=true;cacheChipStart=start;
-        int accent=AppearanceTheme.accent(getContext());
-        int fill=start?accent:androidx.core.graphics.ColorUtils.blendARGB(Color.rgb(12,19,26),accent,.16f);
-        // The creator hero always has a dark scrim, even when the app uses a light theme.
-        cacheChip.setTextColor(start?AppearanceTheme.onAccent(getContext()):Color.WHITE);
-        GradientDrawable bg=BrowseUi.rounded(getContext(),fill,18);
-        bg.setStroke(dp(1),start?accent:androidx.core.graphics.ColorUtils.setAlphaComponent(accent,150));
+        int fill = ColorUtils.blendARGB(0xff120f1b, accent, start ? .25f : .12f);
+        cacheChip.setTextColor(Color.WHITE);
+        GradientDrawable bg = BrowseUi.rounded(getContext(), fill, 24);
+        bg.setStroke(dp(1), ColorUtils.setAlphaComponent(accent, start ? 190 : 130));
         cacheChip.setBackground(new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(start?0x33000000:0x33ffffff),bg,null));
+                android.content.res.ColorStateList.valueOf(0x33ffffff), bg, null));
+        cacheChip.setPadding(dp(14), dp(4), dp(14), dp(4));
     }
 
     private void loadOnlyHavenHero(String query, String selectedUrl, java.util.List<String> aliases) {
@@ -349,21 +391,14 @@ final class CreatorProfileHeader extends LinearLayout {
     private void loadAvatar(ImageView avatar) {
         CreatorCoverArtwork.bind(avatar, artworkGroup,
                 CreatorCoverArtwork.localOverride(getContext(), creator),
-                true, true, "gallery-header-avatar", () -> !detached, null);
+                true, true, "gallery-header-avatar", () -> !detached,
+                avatar == compactAvatar ? null : this::tintArtwork);
     }
 
     void bindCompactFavorite(FrameLayout action,FrameLayout avatarAction) {
         compactFavorite = action;
         action.setFocusable(true);
-        action.setAccessibilityDelegate(new View.AccessibilityDelegate() {
-            @Override public void onInitializeAccessibilityNodeInfo(
-                    View host, android.view.accessibility.AccessibilityNodeInfo info) {
-                super.onInitializeAccessibilityNodeInfo(host, info);
-                info.setClassName(android.widget.ToggleButton.class.getName());
-                info.setCheckable(true);
-                info.setChecked(host.isSelected());
-            }
-        });
+        action.setAccessibilityDelegate(favoriteToggle);
 
         FrameLayout ring = new FrameLayout(getContext());
         ring.setTag("creator_favorite_ring");
@@ -373,7 +408,7 @@ final class CreatorProfileHeader extends LinearLayout {
         ring.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         avatarAction.addView(ring,new FrameLayout.LayoutParams(dp(36),dp(36),Gravity.CENTER));
 
-        compactAvatar = new ImageView(getContext());
+        compactAvatar = new CreatorAvatarImageView(getContext());
         compactAvatar.setTag("creator_favorite_avatar");
         compactAvatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
         compactAvatar.setBackground(BrowseUi.rounded(getContext(), BrowseUi.SURFACE, 16));
@@ -416,11 +451,7 @@ final class CreatorProfileHeader extends LinearLayout {
         boolean saved = CreatorFavoriteStore.contains(getContext(), creator);
         favorite.setText(saved ? "★  Favorited" : "☆  Favorite");
         favorite.setTextColor(saved ? AppearanceTheme.onAccent(getContext()) : Color.WHITE);
-        favorite.setBackground(BrowseUi.rounded(
-                getContext(),
-                saved ? AppearanceTheme.accent(getContext()) : Color.argb(190, 20, 24, 29),
-                23
-        ));
+        favorite.setBackground(floatingAction(saved));
         String description = (saved ? "Unfavorite " : "Favorite ") + creator.title;
         favorite.setContentDescription(description);
         favorite.setSelected(saved);
