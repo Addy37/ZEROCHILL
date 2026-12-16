@@ -93,9 +93,30 @@ class ShowsScreenshotTest {
         }
     }
 
+    @Test fun narrowShelfHeadings() {
+        Robolectric.buildActivity(ShowsToolkitActivity::class.java).setup().use { controller ->
+            val host = controller.get()
+            val rows = android.widget.LinearLayout(host)
+            rows.orientation = android.widget.LinearLayout.VERTICAL
+            rows.setBackgroundColor(android.graphics.Color.BLACK)
+            rows.setPadding(16, 8, 16, 8)
+            for (name in ShowsShelfHeading.values()) {
+                checkNotNull(ShowsWordmark.decode(host.resources, name.artwork))
+                val heading = name.create(host)
+                check(heading.text.toString() == name.title && heading.isAccessibilityHeading)
+                rows.addView(heading, android.widget.LinearLayout.LayoutParams(-1, -2).apply {
+                    setMargins(0, 6, 0, 6)
+                })
+            }
+            capture(rows, "shows-shelf-headings", 288, 650, false)
+        }
+    }
+
     @Test fun home() {
         Robolectric.buildActivity(ShowsToolkitActivity::class.java).setup().use { controller ->
             val host = controller.get()
+            ShowsWordmark.decode(host.resources, ShowsShelfHeading.CRAZY_CATEGORIES.artwork)
+            ShowsWordmark.decode(host.resources, ShowsShelfHeading.BADDIEHUB.artwork)
             val hub = ShowsHubView(host, {}, {}, {})
             hub.setRetry {}
             capture(hub, "shows-loading", 393, 852)

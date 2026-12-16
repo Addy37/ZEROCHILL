@@ -437,29 +437,14 @@ final class ShowsHubView extends FrameLayout {
         body.addView(loadingLabel, loadingParams);
 
         continueShelf = addContinueShelf();
-        thisWeekShelf = addShelf(
-                "This Week",
-                "Videos from the source homepages",
-                false,
-                weeklyListener,
-                true,
-                false
-        );
+        thisWeekShelf = addShelf(ShowsShelfHeading.WEEK, false);
         thisWeekShelf.rail.setId(R.id.shows_weekly_rail);
-        crazyShelf = addShelf("CrazyShit Shows", "Series and recurring collections", true);
-        efuktShelf = addShelf("EFukt Series", "Browse EFukt by series", false);
-        categoryShelf = addShelf("CrazyShit Categories", "Jump into a type of content", false);
-        kaoticCategoryShelf = addShelf("Kaotic Categories", "Browse Kaotic by category", false);
-        baddieHubCategoryShelf = addShelf(
-                "BaddieHub Categories",
-                "Browse BaddieHub by category",
-                true
-        );
-        xMegaDriveCategoryShelf = addShelf(
-                "XMegaDrive",
-                "Browse XMegaDrive by category",
-                true
-        );
+        crazyShelf = addShelf(ShowsShelfHeading.CRAZY_SHOWS, true);
+        efuktShelf = addShelf(ShowsShelfHeading.EFUKT, false);
+        categoryShelf = addShelf(ShowsShelfHeading.CRAZY_CATEGORIES, false);
+        kaoticCategoryShelf = addShelf(ShowsShelfHeading.KAOTIC, false);
+        baddieHubCategoryShelf = addShelf(ShowsShelfHeading.BADDIEHUB, true);
+        xMegaDriveCategoryShelf = addShelf(ShowsShelfHeading.XMEGA, true);
 
         directoryStatus = text("", 14f, themeAccent());
         directoryStatus.setGravity(Gravity.CENTER);
@@ -1352,15 +1337,7 @@ final class ShowsHubView extends FrameLayout {
         heading.setOrientation(LinearLayout.VERTICAL);
         heading.setPadding(0, 0, 0, dp(7));
 
-        TextView titleView = text("Continue Watching", 19f, AppearanceTheme.primaryText(getContext()));
-        ZeroChillTypography.apply(titleView, ZeroChillTypography.Role.SECTION);
-        titleView.setTextSize(19f);
-        titleView.setTypeface(null, android.graphics.Typeface.BOLD);
-        titleView.setMaxLines(2);
-        titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        titleView.setBackground(null);
-        titleView.setPadding(0, 0, 0, 0);
-        heading.addView(titleView, new LinearLayout.LayoutParams(-1, -2));
+        heading.addView(ShowsShelfHeading.CONTINUE.create(getContext()), new LinearLayout.LayoutParams(-1, -2));
         TextView subtitle = text("Pick up where you stopped", 12f,
                 AppearanceTheme.secondaryText(getContext()));
         subtitle.setSingleLine(true);
@@ -1388,18 +1365,10 @@ final class ShowsHubView extends FrameLayout {
         return new ContinueShelf(block, rail, adapter);
     }
 
-    private Shelf addShelf(String title, String subtitle, boolean portraitCards) {
-        return addShelf(title, subtitle, portraitCards, listener, false, true);
-    }
-
-    private Shelf addShelf(
-            String title,
-            String subtitle,
-            boolean portraitCards,
-            Listener clickListener,
-            boolean showSource,
-            boolean collection
-    ) {
+    private Shelf addShelf(ShowsShelfHeading name, boolean portraitCards) {
+        boolean showSource = name == ShowsShelfHeading.WEEK;
+        boolean collection = !showSource;
+        Listener clickListener = showSource ? weeklyListener : listener;
         LinearLayout block = new LinearLayout(getContext());
         block.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams blockParams = new LinearLayout.LayoutParams(-1, -2);
@@ -1410,27 +1379,10 @@ final class ShowsHubView extends FrameLayout {
         heading.setOrientation(LinearLayout.VERTICAL);
         heading.setPadding(0, 0, 0, dp(7));
 
+        heading.addView(name.create(getContext()), new LinearLayout.LayoutParams(-1, -2));
         if (showSource) {
-            // This Week is a rotating feed. Only its masthead is fixed, never the headlines.
-            ShowsWordmark.Label masthead = new ShowsWordmark.Label(getContext());
-            masthead.setText(title);
-            masthead.setTextColor(AppearanceTheme.primaryText(getContext()));
-            masthead.setTypeface(null, android.graphics.Typeface.BOLD);
-            masthead.setTextSize(19f);
-            masthead.design(R.drawable.show_weekly_wide);
-            heading.addView(masthead, new LinearLayout.LayoutParams(dp(126), dp(36)));
-        } else {
-            TextView titleView = text(title, 19f, AppearanceTheme.primaryText(getContext()));
-            ZeroChillTypography.apply(titleView, ZeroChillTypography.Role.SECTION);
-            titleView.setTextSize(19f);
-            titleView.setTypeface(null, android.graphics.Typeface.BOLD);
-            titleView.setMaxLines(2);
-            titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            heading.addView(titleView);
-        }
-
-        if (showSource) {
-            TextView subtitleView = text(subtitle, 11f, AppearanceTheme.secondaryText(getContext()));
+            TextView subtitleView = text("Videos from the source homepages", 11f,
+                    AppearanceTheme.secondaryText(getContext()));
             subtitleView.setMaxLines(2);
             subtitleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(-1, -2);

@@ -34,6 +34,7 @@ final class ShowsWordmark implements View.OnAttachStateChangeListener {
 
     private final View view;
     private final RectF bounds = new RectF();
+    private boolean alignStart;
     private int resource;
     private Bitmap bitmap;
     private Runnable pending;
@@ -104,6 +105,7 @@ final class ShowsWordmark implements View.OnAttachStateChangeListener {
         if (shelf) scale *= h > w ? .88f : .77f;
         float width = scale * bitmap.getWidth(), height = scale * bitmap.getHeight();
         float x = (w - width) / 2;
+        if (alignStart) x = view.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? w - width : 0f;
         float inset = Math.min(h * .085f, w * .072f);
         float y = !shelf ? (h - height) / 2 : top ? inset : h - height - inset;
         bounds.set(x, y, x + width, y + height);
@@ -117,6 +119,11 @@ final class ShowsWordmark implements View.OnAttachStateChangeListener {
         Label(Context context) { super(context); }
 
         void design(int resource) { art.bind(resource); }
+
+        void designHeading(int resource) {
+            art.alignStart = true;
+            art.bind(resource);
+        }
 
         @Override protected void onDraw(Canvas canvas) {
             if (art.ready()) art.draw(canvas, getWidth(), getHeight(), false, false);
