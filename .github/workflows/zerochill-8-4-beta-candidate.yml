@@ -14,7 +14,39 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  scope:
+    if: >-
+      github.repository == 'Addy37/ZEROCHILL' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'feature/spotlight-artwork' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'full-validation')
+    runs-on: ubuntu-latest
+    outputs:
+      toolkit_only: ${{ steps.changes.outputs.toolkit_only }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Keep the signed Beta 31 artifact for toolkit-only follow-ups
+        id: changes
+        if: github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'fast-beta') && !contains(github.event.pull_request.labels.*.name, 'full-validation')
+        run: |
+          signed=5f9fca987bd77153c33bbab6dc3656dd8408a10e
+          workflow=.github/workflows/zerochill-8-4-beta-candidate.yml
+          # The version, build inputs and all Android steps must still match the signed job.
+          if git merge-base --is-ancestor "$signed" HEAD &&
+              diff -q <(git show "$signed:$workflow" | sed -n '/^    env:/,$p') <(sed -n '/^    env:/,$p' "$workflow") &&
+              git diff --quiet "$signed" HEAD -- . \
+              ':(exclude)tools/developer-toolkit/maestro/spotlight.yaml' \
+              ':(exclude).github/workflows/zerochill-8-4-beta-candidate.yml'; then
+            echo 'toolkit_only=true' >> "$GITHUB_OUTPUT"
+            echo 'Signed Beta 31 unchanged. See https://github.com/Addy37/ZEROCHILL/actions/runs/49897920986/artifacts/17047116138' >> "$GITHUB_STEP_SUMMARY"
+          fi
   android:
+    needs: scope
+    if: needs.scope.outputs.toolkit_only != 'true'
     name: Android ${{ matrix.variant }}
     strategy:
       fail-fast: false
@@ -25,11 +57,6 @@ jobs:
               !contains(github.event.pull_request.labels.*.name, 'full-validation') &&
               fromJSON('[{"variant":"Release","full":false}]') ||
               fromJSON('[{"variant":"Debug","full":true},{"variant":"Release","full":true}]') }}
-    if: >-
-      github.repository == 'Addy37/ZEROCHILL' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.head_ref == 'feature/spotlight-artwork' &&
-      (github.event.action != 'labeled' || github.event.label.name == 'full-validation')
     runs-on: ubuntu-latest
     timeout-minutes: 65
     env:

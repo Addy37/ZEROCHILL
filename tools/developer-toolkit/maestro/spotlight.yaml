@@ -67,10 +67,11 @@ name: Spotlight search and private history
 - tapOn: "Bunkr search"
 - assertVisible: '(?s)Ridge archives.*\b1 file\b.*'
 - takeScreenshot: spotlight-bunkr
-# Pan the source strip, not the cards. The runner pins a 720 x 1600 viewport.
+# At 720 x 1600 the strip spans y=168..238 or 211..281 with different
+# status bar insets. y=224 is inside both. A swipe in the gap dismisses Spotlight.
 - swipe:
-    start: 84%, 15%
-    end: 30%, 15%
+    start: 84%, 14%
+    end: 30%, 14%
     duration: 750
 - tapOn: "Erome search"
 - assertVisible: "Ridge photo journal.*"
@@ -80,8 +81,8 @@ name: Spotlight search and private history
 - assertVisible: "Ridge adventures.*"
 - takeScreenshot: spotlight-xmegadrive
 - swipe:
-    start: 88%, 15%
-    end: 10%, 15%
+    start: 88%, 14%
+    end: 10%, 14%
     duration: 500
 - tapOn: "BaddieHub search"
 - assertVisible: "Ridge road.*"
@@ -93,16 +94,16 @@ name: Spotlight search and private history
 - assertVisible: "West Ridge lookout.*"
 - takeScreenshot: spotlight-library
 - swipe:
-    start: 8%, 15%
-    end: 92%, 15%
+    start: 8%, 14%
+    end: 92%, 14%
     duration: 500
 - runFlow:
     when:
       notVisible: "All search"
     commands:
       - swipe:
-          start: 8%, 15%
-          end: 92%, 15%
+          start: 8%, 14%
+          end: 92%, 14%
           duration: 500
 - tapOn: "All search"
 - assertVisible: "View all Shows"
