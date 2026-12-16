@@ -4,9 +4,20 @@ name: Cinematic playback, Up next and Live Dock round trips
 # The 40s local clip starts paused at 9s. The host checks Media3 independently.
 - tapOn: "Watch show"
 - assertVisible: "(?s).*Dawn trail.*"
+# Android 14 shows its fullscreen tutorial over the first launch.
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      visible: "(?i)got it"
+    commands:
+      - tapOn: "(?i)got it"
 - takeScreenshot: shows-portrait
-- tapOn:
-    point: "46%, 16%"
+- runFlow:
+    when:
+      notVisible: "Minimize to Live Dock"
+    commands:
+      - tapOn:
+          point: "46%, 16%"
 - assertVisible: "Minimize to Live Dock"
 - takeScreenshot: shows-transport
 - tapOn: "Fullscreen"

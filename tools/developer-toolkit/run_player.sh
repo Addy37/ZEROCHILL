@@ -55,6 +55,8 @@ if [[ ${GITHUB_ACTIONS:-} == true ]]; then
       "${device[@]}" shell pm disable-user --user 0 "$launcher"
     fi
   done
+  # Use the same one-time fullscreen tutorial setting as the Shows fixture.
+  "${device[@]}" shell settings put secure immersive_mode_confirmations confirmed
   "${device[@]}" shell wm size 720x1600
   "${device[@]}" shell wm density 280
 fi
