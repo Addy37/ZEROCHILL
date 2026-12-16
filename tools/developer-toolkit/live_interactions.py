@@ -31,22 +31,50 @@ def visit(name, commands, seconds=1):
     return ok and captured
 
 
-if not visit('search', '''- tapOn: "Search Shows"
+dismiss = """- runFlow:
+    when:
+      visible: "NOT NOW"
+    commands:
+      - tapOn: "NOT NOW"
+- runFlow:
+    when:
+      visible: "Wait"
+    commands:
+      - tapOn: "Wait"
+"""
+if not visit('search', dismiss + """- tapOn: "Search Shows"
 - assertVisible: "Close search"
 - inputText: "funny"
-- hideKeyboard''', 9):
+- hideKeyboard""", 9):
     raise RuntimeError('Inspect search capture')
-if not visit('menu', '''- tapOn: "Close search"
+if not visit('menu', dismiss + '''- tapOn: "Close search"
+- runFlow:
+    when:
+      visible: "NOT NOW"
+    commands:
+      - tapOn: "NOT NOW"
 - tapOn: "More Shows options"'''):
     raise RuntimeError('Inspect menu capture')
-if not visit('category', '''- pressKey: Back
+if not visit('category', dismiss + """- runFlow:
+    when:
+      notVisible: "Search Shows"
+    commands:
+      - pressKey: Back
+- runFlow:
+    when:
+      notVisible: "Search Shows"
+    commands:
+      - tapOn: "Shows tab|Shows"
+- assertVisible: "Search Shows"
 - scrollUntilVisible:
     element:
       text: "CrazyShit Categories"
     direction: DOWN
     centerElement: true
-    timeout: 30000
-- tapOn: "Open Funny"''', 6):
+    timeout: 65000
+- tapOn: "Open Funny"
+- assertVisible: "Share Funny"
+""", 6):
     raise RuntimeError('Inspect category capture')
 if visit('share', '- tapOn: "Share Funny"\n- assertVisible: "Close share menu"'):
     visit('return-from-share', '- pressKey: Back')

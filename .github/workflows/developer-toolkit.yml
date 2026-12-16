@@ -5,6 +5,7 @@ on:
     branches: [feature/shows-polish-evidence]
     paths:
       - tools/developer-toolkit/live_shelves.py
+      - tools/developer-toolkit/live_interactions.py
       - tools/developer-toolkit/live_shows.sh
       - tools/developer-toolkit/run_shows.sh
       - tools/developer-toolkit/maestro/*.yaml
@@ -202,11 +203,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        build: ${{ github.event_name == 'push' && fromJSON('["beta18"]') || inputs.suite == 'live-shelves' && fromJSON('["beta18","candidate"]') || fromJSON('["candidate"]') }}
+        build: ${{ inputs.suite == 'live-shelves' && fromJSON('["beta18","candidate"]') || fromJSON('["candidate"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      LIVE_MODE: ${{ (github.event_name == 'push' || inputs.suite == 'live-shelves') && 'shelves' || 'interactions' }}
+      LIVE_MODE: ${{ inputs.suite == 'live-shelves' && 'shelves' || 'interactions' }}
       ANALYTICS_ENDPOINT: ""
       ANALYTICS_V2_ENDPOINT: ""
     steps:
