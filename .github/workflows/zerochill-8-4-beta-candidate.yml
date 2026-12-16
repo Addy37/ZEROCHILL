@@ -43,6 +43,7 @@ jobs:
               ':(exclude)tools/developer-toolkit/CheckPlayerFrames.java' \
               ':(exclude)tools/developer-toolkit/maestro/player.yaml' \
               ':(exclude)tools/developer-toolkit/run_player.sh' \
+              ':(exclude)app/src/debug/assets/player-mp4v.mp4' \
               ':(exclude)app/src/toolkit/java/com/webapp/crazyshit/PlayerJourney.java' \
               ':(exclude).github/workflows/zerochill-8-4-beta-candidate.yml'; then
             echo 'toolkit_only=true' >> "$GITHUB_OUTPUT"

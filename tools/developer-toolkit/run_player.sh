@@ -59,7 +59,7 @@ if [[ ${GITHUB_ACTIONS:-} == true ]]; then
   "${device[@]}" shell wm density 280
 fi
 "${device[@]}" install -r "$apk"
-"${device[@]}" shell am start -S -W -n "$component" --ez player true
+"${device[@]}" shell am start -S -W -n "$component" --ez player true --ez h264 "${PLAYER_H264:-false}"
 app_pid=$("${device[@]}" shell pidof -s "$pkg")
 player_log() { "${device[@]}" logcat -d --pid="$app_pid" -s PlayerToolkit:I > "$output/playback.log"; }
 for attempt in {1..30}; do
@@ -117,7 +117,8 @@ grep -q 'PASS gallery playback advanced with Pause video visible' "$output/playb
 
 # A working clock can conceal a broken emulator graphics buffer. Check the captured pixels too.
 frames=()
-for name in shows-landscape.png shows-landscape-queue.png shows-playing.png library-transport.png gallery-reopened.jpg gallery-playing.png; do
+for name in shows-landscape.png shows-landscape-queue.png shows-reopened.png shows-playing.png \
+    library-transport.png library-reopened.png gallery-portrait.png gallery-reopened.jpg gallery-playing.png; do
   frame=$(find "$output/screens" -type f -name "$name" -print -quit)
   test -s "$frame"
   frames+=("$frame")

@@ -34,8 +34,9 @@ import java.util.Collections;
 final class PlayerJourney implements Application.ActivityLifecycleCallbacks {
     static final int REQUEST = 43;
     private static final String TAG = "PlayerToolkit";
-    private static final String CLIP = "file:///android_asset/search-probe.mp4";
-    private static final String STREAM = "https://example.invalid/gallery/clip.mp4";
+    private final String asset;
+    private final String clipUri;
+    private final String stream;
     private static final String CREATOR = "Northbound";
     private static final long POSITION = 9_000L;
     private final Activity host;
@@ -45,6 +46,13 @@ final class PlayerJourney implements Application.ActivityLifecycleCallbacks {
 
     PlayerJourney(Activity host) {
         this.host = host;
+        // The API 35 goldfish H.264 decoder can report a rendered frame but lose the
+        // graphics buffer. Exercise the same pattern with Android's MPEG-4 decoder by
+        // default. Keep the original H.264 path for comparisons, with distinct cache keys.
+        // ffmpeg -i search-probe.mp4 -an -c:v mpeg4 -bf 0 -g 45 -q:v 10 -movflags +faststart player-mp4v.mp4
+        asset = host.getIntent().getBooleanExtra("h264", false) ? "search-probe.mp4" : "player-mp4v.mp4";
+        clipUri = "file:///android_asset/" + asset;
+        stream = "https://example.invalid/gallery/" + asset;
         host.getApplication().registerActivityLifecycleCallbacks(this);
     }
 
@@ -54,7 +62,7 @@ final class PlayerJourney implements Application.ActivityLifecycleCallbacks {
         File rotated = new File(host.getCacheDir(), "player-landscape.mp4");
         MediaExtractor input = new MediaExtractor();
         MediaMuxer output = new MediaMuxer(rotated.getPath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
-        try (AssetFileDescriptor file = host.getAssets().openFd("search-probe.mp4")) {
+        try (AssetFileDescriptor file = host.getAssets().openFd(asset)) {
             input.setDataSource(file.getFileDescriptor(), file.getStartOffset(), file.getLength());
             input.selectTrack(0);
             output.setOrientationHint(90);
@@ -79,13 +87,13 @@ final class PlayerJourney implements Application.ActivityLifecycleCallbacks {
         GalleryVideoCache.factory(host, new DefaultHttpDataSource.Factory());
         CacheDataSource cache = new CacheDataSource.Factory().setCache(GalleryVideoCache.existing())
                 .setUpstreamDataSourceFactory(() -> new AssetDataSource(host)).createDataSource();
-        DataSpec source = new DataSpec.Builder().setUri(CLIP).setKey(STREAM).build();
+        DataSpec source = new DataSpec.Builder().setUri(clipUri).setKey(stream).build();
         new CacheWriter(cache, source, null, null).cache();
         String key = CreatorGallerySpec.sessionKey(CREATOR, "", CREATOR, null, null, null);
         session = BunkrGallerySessionStore.createCreator(CREATOR, "", key);
         NativeContentItem clip = item("Night crossing", 4);
         BunkrGallerySessionStore.append(session, Collections.singletonList(clip), 1, true);
-        BunkrGallerySessionStore.setResolvedVideo(session, clip.url, STREAM, clip.url);
+        BunkrGallerySessionStore.setResolvedVideo(session, clip.url, stream, clip.url);
     }
 
     private NativeContentItem item(String title, int id) {
@@ -105,14 +113,14 @@ final class PlayerJourney implements Application.ActivityLifecycleCallbacks {
         }));
         triggers.addView(BrowseUi.action(host, "Library clip", "Library clip", v ->
                 launch(MainPagerAdapter.PAGE_LIBRARY,
-                        detail(VideoDetailActivity.class, item("Lake reflections", 5), CLIP)
+                        detail(VideoDetailActivity.class, item("Lake reflections", 5), clipUri)
                                 .putExtra(VideoDetailActivity.EXTRA_LIBRARY_CONTEXT, true))));
         triggers.addView(BrowseUi.action(host, "Creator clip", "Creator clip", v ->
                 launch(MainPagerAdapter.PAGE_ONLYFAP, new Intent(host, BunkrGalleryActivity.class)
                         .putExtra(BunkrGalleryActivity.EXTRA_CREATOR_QUERY, CREATOR)
                         .putExtra(BunkrGalleryActivity.EXTRA_SESSION_ID, session)
                         .putExtra(BunkrGalleryActivity.EXTRA_INITIAL_URL, item("Night crossing", 4).url))));
-        Log.i(TAG, "Fixtures ready");
+        Log.i(TAG, "Fixtures ready " + asset);
     }
 
     private Intent detail(Class<?> target, NativeContentItem clip, String file) {
