@@ -43,6 +43,9 @@ finish() {
   if [[ -n $app_pid ]]; then
     "${device[@]}" logcat -d --pid="$app_pid" > "$output/app-logcat.txt"
     "${device[@]}" shell dumpsys gfxinfo "$pkg" > "$output/gfxinfo.txt"
+    if (( result != 0 )); then
+      grep -E 'ShitTokToolkit|AndroidRuntime' "$output/app-logcat.txt" | tail -35
+    fi
   fi
   if (( result != 0 )); then "${device[@]}" exec-out screencap -p > "$output/screens/failure.png"; fi
   exit "$result"
@@ -68,13 +71,16 @@ wait_for_log() {
 wait_for_log 'READY'
 y=$(sed -n 's/.*scrubY=\([0-9]*\).*/\1/p' "$output/playback.log" | tail -1)
 (( y > 65 && y < 100 ))
+# Maestro validates swipe points before expanding environment variables.
+sed -e "s/\${SCRUB_Y}/$y/g" -e "s/\${END_Y}/$((y - 6))/g" \
+  "$toolkit/maestro/shittok-gestures.yaml" > "$output/shittok-gestures.yaml"
 # The existing trace config follows the isolated toolkit package regardless of the mounted tab.
 trace_pid=$("${device[@]}" shell perfetto --background-wait --txt -c - -o "$trace" \
   < "$toolkit/perfetto/shows.pbtxt" 2> "$output/perfetto-start.log")
 [[ $trace_pid =~ ^[0-9]+$ ]]
-"${MAESTRO:-maestro}" --device "$serial" test -e SCRUB_Y="$y" -e END_Y="$((y - 6))" \
+"${MAESTRO:-maestro}" --device "$serial" test \
   --format junit --output "$output/gestures.xml" --debug-output "$output/maestro-debug" \
-  --test-output-dir "$output/screens" "$toolkit/maestro/shittok-gestures.yaml" | tee "$output/maestro.log"
+  --test-output-dir "$output/screens" "$output/shittok-gestures.yaml" | tee "$output/maestro.log"
 wait_for_log 'PASS paused return'
 grep -q 'PASS relative seek' "$output/playback.log"
 grep -q 'PASS cancelled pull' "$output/playback.log"
