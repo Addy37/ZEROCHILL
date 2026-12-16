@@ -8,5 +8,9 @@
             android:exported="true"
             android:screenOrientation="portrait"
             android:theme="@style/Theme.CrazyShit" />
+        <activity android:name="com.webapp.crazyshit.ShitTokToolkitActivity"
+            android:exported="true"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.CrazyShit" />
     </application>
 </manifest>

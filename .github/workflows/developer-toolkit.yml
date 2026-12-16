@@ -6,7 +6,7 @@ on:
       suite:
         description: Checks to run
         type: choice
-        options: [all, visual, device, compare-device, live-shelves, live-interactions]
+        options: [all, visual, device, compare-device, shittok, live-shelves, live-interactions]
         default: all
       visual_mode:
         description: Roborazzi mode (record uploads proposed reference images)
@@ -93,9 +93,9 @@ jobs:
 
   device:
     if: >-
-      (github.event_name == 'workflow_dispatch' && contains(fromJSON('["device","compare-device","all"]'), inputs.suite)) ||
+      (github.event_name == 'workflow_dispatch' && contains(fromJSON('["device","compare-device","all","shittok"]'), inputs.suite)) ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
-      contains(fromJSON('["feature/zerochill-developer-toolkit","feature/shows-polish"]'), github.head_ref))
+      contains(fromJSON('["feature/zerochill-developer-toolkit","feature/shows-polish","feature/shittok-gestures"]'), github.head_ref))
     strategy:
       fail-fast: false
       matrix:
@@ -103,6 +103,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
+      SCENARIO: ${{ (inputs.suite == 'shittok' || github.head_ref == 'feature/shittok-gestures') && 'shittok' || 'shows' }}
       ANALYTICS_ENDPOINT: ""
       ANALYTICS_V2_ENDPOINT: ""
     steps:
@@ -129,7 +130,7 @@ jobs:
         run: |
           maestro=$(bash tools/developer-toolkit/install.sh maestro "$RUNNER_TEMP/android-toolkit")
           trace_processor=$(bash tools/developer-toolkit/install.sh perfetto "$RUNNER_TEMP/android-toolkit")
-          printf 'MAESTRO=%s\nTRACE_PROCESSOR=%s\nEVIDENCE=%s/shows-toolkit\n' \
+          printf 'MAESTRO=%s\nTRACE_PROCESSOR=%s\nEVIDENCE=%s/device-toolkit\n' \
             "$maestro" "$trace_processor" "$RUNNER_TEMP" >> "$GITHUB_ENV"
           MAESTRO_CLI_NO_ANALYTICS=true MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true "$maestro" --version
           "$trace_processor" --version
@@ -140,7 +141,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Exercise Shows through Maestro and MCP while collecting a Perfetto trace
+      - name: Exercise ${{ env.SCENARIO }} through Maestro and MCP while collecting a Perfetto trace
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 35
@@ -149,7 +150,7 @@ jobs:
           ram-size: 4096M
           disk-size: 4096M
           disable-animations: false
-          script: bash tools/developer-toolkit/run_shows.sh app/build/outputs/apk/debug/app-debug.apk "$EVIDENCE"
+          script: bash tools/developer-toolkit/run_${{ env.SCENARIO }}.sh app/build/outputs/apk/debug/app-debug.apk "$EVIDENCE"
       - name: Summarize trace and validate signal coverage
         run: |
           python3 - <<'PY'
@@ -159,7 +160,7 @@ jobs:
 
           reports = Path(os.environ["EVIDENCE"]) / "perfetto"
           with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as summary:
-              print("## Shows emulator trace", file=summary)
+              print(f"## {os.environ['SCENARIO']} emulator trace", file=summary)
               for path in sorted(reports.glob("*.csv")):
                   report = path.read_text()
                   print(f"{path.stem}\n{report}")
@@ -167,24 +168,25 @@ jobs:
           def rows(name):
               with (reports / f"{name}.csv").open() as report:
                   return list(csv.DictReader(report))
-          assert int(rows("frames")[0]["frames"]) > 0, "Trace contains no Shows frame timing"
-          assert rows("memory"), "Trace contains no Shows memory samples"
-          assert rows("scheduling"), "Trace contains no Shows scheduling samples"
-          assert rows("sections"), "Trace contains no Shows picker markers"
+          assert int(rows("frames")[0]["frames"]) > 0, "Trace contains no app frame timing"
+          assert rows("memory"), "Trace contains no app memory samples"
+          assert rows("scheduling"), "Trace contains no app scheduling samples"
+          if os.environ["SCENARIO"] == "shows":
+              assert rows("sections"), "Trace contains no app picker markers"
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: shows-trace-${{ matrix.build }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/shows-toolkit/shows.pftrace
+          name: ${{ env.SCENARIO }}-trace-${{ matrix.build }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/device-toolkit/${{ env.SCENARIO }}.pftrace
           retention-days: 7
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: shows-device-evidence-${{ matrix.build }}-${{ github.run_attempt }}
+          name: ${{ env.SCENARIO }}-device-evidence-${{ matrix.build }}-${{ github.run_attempt }}
           path: |
-            ${{ runner.temp }}/shows-toolkit/
-            !${{ runner.temp }}/shows-toolkit/*.pftrace
+            ${{ runner.temp }}/device-toolkit/
+            !${{ runner.temp }}/device-toolkit/*.pftrace
           retention-days: 7
 
   live:

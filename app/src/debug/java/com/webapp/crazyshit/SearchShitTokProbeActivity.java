@@ -77,7 +77,7 @@ public final class SearchShitTokProbeActivity extends Activity {
                     swipeProbe ? "Kaotic" : "", ""));
             Map<String, CrazyShitRepository.StreamInfo> cache = field(feed, "streamCache");
             String mediaUrl = "https://example.invalid/local-search-probe.mp4";
-            seedVideoCache(mediaUrl);
+            seedVideoCache(this, mediaUrl);
             cache.put(url, new CrazyShitRepository.StreamInfo(mediaUrl, url, "Local video"));
             if (pruneProbe) for (NativeContentItem history : items)
                 cache.put(history.url, new CrazyShitRepository.StreamInfo(mediaUrl, history.url, history.title));
@@ -86,7 +86,7 @@ public final class SearchShitTokProbeActivity extends Activity {
                 for (int i = 1; i <= 16; i++) {
                     String page = url + "/" + i;
                     String media = "https://example.invalid/overdrive-" + i + ".mp4";
-                    seedVideoCache(media);
+                    seedVideoCache(this, media);
                     // Same synthetic provider marker as ShitTokContinuityTest. Unknown hosts fail Chaos admission.
                     NativeContentItem clip = new NativeContentItem(NativeContentItem.KIND_MEDIA,
                             "Local " + i, page, "", "", "Kaotic", "");
@@ -209,15 +209,15 @@ public final class SearchShitTokProbeActivity extends Activity {
         });
     }
 
-    private void seedVideoCache(String mediaUrl) throws Exception {
+    static void seedVideoCache(android.content.Context context, String mediaUrl) throws Exception {
         byte[] bytes;
-        try (java.io.InputStream input = getAssets().open("search-probe.mp4");
+        try (java.io.InputStream input = context.getAssets().open("search-probe.mp4");
                 java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream()) {
             byte[] buffer = new byte[8192];
             for (int count; (count = input.read(buffer)) != -1;) output.write(buffer, 0, count);
             bytes = output.toByteArray();
         }
-        androidx.media3.datasource.cache.Cache cache = ShitTokMediaCache.get(this);
+        androidx.media3.datasource.cache.Cache cache = ShitTokMediaCache.get(context);
         androidx.media3.datasource.cache.CacheDataSource source = new androidx.media3.datasource.cache.CacheDataSource.Factory()
                 .setCache(cache)
                 .setUpstreamDataSourceFactory(() -> new androidx.media3.datasource.ByteArrayDataSource(bytes))

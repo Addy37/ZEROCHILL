@@ -82,3 +82,11 @@ bash tools/developer-toolkit/trace_report.sh path/to/shows.pftrace /tmp/shows-re
 - `memory.csv` summarizes sampled process memory counters. `meminfo.txt` adds an end-of-run memory breakdown.
 - `scheduling.csv` shows CPU time by thread. `sections.csv` reports the toolkit markers for correlation with frame timing.
 - Keep full traces and screenshots in scoped development artifacts. The pilot collects synthetic fixture activity and uses no backend credentials.
+
+## ShitTok gesture check
+
+The `shittok` device scenario uses the isolated, offline toolkit package. With a disposable emulator, the same environment as the Shows device job and the toolkit Debug APK, run
+`bash tools/developer-toolkit/run_shittok.sh app/build/outputs/apk/debug/app-debug.apk "$EVIDENCE"`.
+Maestro drags away from the progress line, cancels a short creator pull, opens a prepared gallery and returns. The host checks the actual Media3 position and pause state. MCP then swipes to the next clip. The optional recording runs separately from the Perfetto trace. The trace describes this emulator and fixture only.
+
+For the portrait playback, scrub and creator pull pixels, use the Roborazzi command above with `--tests '*.ShitTokScreenshotTest'`. The background is a synthetic gradient behind production controls. The preview can fall back to time alone when a frame cannot be extracted.

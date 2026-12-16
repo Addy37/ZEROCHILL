@@ -1,0 +1,27 @@
+appId: com.addy37.crazyshitunofficial.dev.toolkit
+name: ShitTok relative seek and creator gesture
+---
+- assertVisible: "Open Nova Arc gallery"
+- takeScreenshot: shittok-paused
+# Start away from the playhead, then drift above the row while moving horizontally.
+- swipe:
+    start: "45%, ${SCRUB_Y}%"
+    end: "75%, ${END_Y}%"
+    duration: 950
+- assertVisible: "Open Nova Arc gallery"
+- takeScreenshot: shittok-after-seek
+# Pull short of the threshold. The current clip must still own the next gesture.
+- swipe:
+    start: 82%, 30%
+    end: 76%, 30%
+    duration: 420
+- assertVisible: "Open Nova Arc gallery"
+- swipe:
+    start: 82%, 30%
+    end: 22%, 30%
+    duration: 650
+- assertVisible: "Photo, Nova Arc 1.*"
+- takeScreenshot: shittok-creator
+- pressKey: Back
+- assertVisible: "Open Nova Arc gallery"
+- takeScreenshot: shittok-back
