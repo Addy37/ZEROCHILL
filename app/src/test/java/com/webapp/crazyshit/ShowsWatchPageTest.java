@@ -358,6 +358,33 @@ public class ShowsWatchPageTest {
         return new android.graphics.Rect(xy[0], xy[1], xy[0]+target.getWidth(), xy[1]+target.getHeight());
     }
 
+    @Test public void enteringFullscreenWhilePausedSynchronizesTheThumbWithTheClock() {
+        VideoDetailActivity activity = probe(item("1"), item("2"));
+        orient(activity, Configuration.ORIENTATION_PORTRAIT);
+        Player engine = new androidx.media3.common.SimpleBasePlayer(Looper.getMainLooper()) {
+            @Override protected State getState() {
+                return new State.Builder()
+                        .setAvailableCommands(new Player.Commands.Builder().addAllCommands().build())
+                        .setPlaylist(java.util.Collections.singletonList(new MediaItemData.Builder("clip")
+                                .setDurationUs(40_000_000L).setIsSeekable(true).build()))
+                        .setContentPositionMs(9_000L)
+                        .setPlaybackState(Player.STATE_READY)
+                        .build();
+            }
+        };
+        androidx.media3.ui.PlayerControlView overlay = ReflectionHelpers.getField(activity, "fullscreenOverlay");
+        overlay.setPlayer(engine);
+        ReflectionHelpers.<ShowsFullscreenControls>getField(activity, "fullscreenControls").bind(engine);
+        FullscreenTimeBar bar = overlay.findViewById(androidx.media3.ui.R.id.exo_progress);
+        // The portrait controller owns playback until rotation. A hidden bar can still be at zero.
+        bar.setPosition(0);
+        orient(activity, Configuration.ORIENTATION_LANDSCAPE);
+        assertEquals("0:09", ((android.widget.TextView) overlay.findViewById(
+                androidx.media3.ui.R.id.exo_position)).getText().toString());
+        assertEquals(9_000L, (long) ReflectionHelpers.<Long>getField(bar, "position"));
+        assertEquals(40_000L, (long) ReflectionHelpers.<Long>getField(bar, "duration"));
+    }
+
     @Test public void seekingHasALargeTargetAndCancelRestoresUnobstructedVideo() throws Exception {
         VideoDetailActivity activity = watch(item("1"), item("2"));
         orient(activity, Configuration.ORIENTATION_PORTRAIT);

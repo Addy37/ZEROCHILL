@@ -3427,7 +3427,8 @@ public class VideoDetailActivity extends Activity {
         boolean changed = fullscreenChromeActive != fullscreen;
         fullscreenChromeActive = fullscreen;
         playerView.setUseController(!fullscreen);
-        if (fullscreen && changed) fullscreenOverlay.setVisibility(View.VISIBLE);
+        // Media3 refreshes the paused timeline only when show() reveals a hidden view.
+        // Setting VISIBLE here would leave the thumb at its last pre-rotation position.
         if (changed) {
             fullscreenControls.suspend(!fullscreen);
             if (fullscreenGestures != null) fullscreenGestures.cancel();
