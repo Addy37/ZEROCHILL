@@ -74,8 +74,13 @@ public final class ShitTokToolkitActivity extends ComponentActivity {
             List<NativeContentItem> clips = new ArrayList<>();
             for (int i = 0; i < names.length; i++) {
                 SearchShitTokProbeActivity.seedVideoCache(this, media(i));
+                // Following records the creator independently of the media provider. Use an
+                // enabled source for both clips, with the real 240 x 480 test video geometry.
                 NativeContentItem clip = new NativeContentItem(NativeContentItem.KIND_MEDIA,
-                        names[i], "https://example.invalid/clip/" + i, "", "", "OnlyHaven", "", "", names[i]);
+                        names[i], "https://example.invalid/clip/" + i, "", "", "Bunkr", "", "", names[i], 0L, .5f);
+                if (!FollowingInventory.available(FollowingInventory.source(clip))
+                        || !ShitTokOrientation.eligible(clip.aspectRatioHint))
+                    throw new AssertionError("Ineligible Following fixture at index " + i);
                 clips.add(clip);
                 CreatorGallerySpec spec = spec(clip);
                 String id = BunkrGallerySessionStore.createCreator(spec.query, clip.url, spec.sessionKey);
@@ -102,7 +107,8 @@ public final class ShitTokToolkitActivity extends ComponentActivity {
     }
 
     private static CreatorGallerySpec spec(NativeContentItem clip) {
-        return CreatorGallerySpec.from(ShitTokCreatorMetadata.creatorIdentity(null, clip));
+        return CreatorGallerySpec.from(new NativeContentItem(NativeContentItem.KIND_CREATOR,
+                clip.title, "", "", "", clip.url, "", "ShitTok creator", clip.searchQuery));
     }
 
     private static String media(int index) { return "https://example.invalid/fixture-" + index + ".mp4"; }
@@ -149,6 +155,7 @@ public final class ShitTokToolkitActivity extends ComponentActivity {
             long position = player.getCurrentPosition();
             if (!owner.isUserPaused(FIRST) || player.getPlayWhenReady() || pager.getCurrentItem() != 0
                     || Math.abs(position - leaving) > 500) throw new AssertionError("Lost pause or position on Back");
+            if (!pager.isUserInputEnabled()) throw new AssertionError("Pager stayed locked after Back");
             Log.i(TAG, "PASS paused returnMs=" + position);
             leaving = -1;
         }
