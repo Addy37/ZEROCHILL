@@ -1,5 +1,18 @@
 # ZEROCHILL build lineage
 
+## ZEROCHILL 8.4.0 Beta 29 Spotlight phone candidate
+
+Draft PR #558 (`feature/spotlight-3`) follows the approved Beta 28 in #557
+at `484d80717c2cdda4bf4bb20cc1fb359b97602729`, including current main
+`01e999e33d24d40466a113a5ff812628b20a39ac`. The Beta 28 baseline is
+run `49841795670`, artifact `17019534052`, code `8039029`. Beta 29 uses
+`8.4.0-beta.29` and code `8039030`. All uses local suggestions until
+submission. Existing tabs retain live search. Spotlight reads legacy
+recents and adds device-local source tags, pins, recent creator shortcuts
+and a private session toggle. The PR tracks signed candidate verification
+and a separate offline emulator run. No provider, backend or signer changes.
+Phone approval and stable publication remain separate decisions.
+
 ## ZEROCHILL 8.4.0 Beta 28 Following phone candidate
 
 Draft PR #557 (`feature/following-rotation`) continues #556 at
