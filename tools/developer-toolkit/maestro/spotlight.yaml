@@ -1,0 +1,63 @@
+appId: com.addy37.crazyshitunofficial.dev.toolkit
+name: Spotlight search and private history
+---
+- assertVisible: "All search"
+# Repeated runs on a disposable AVD can retain the previous fixture pin.
+- runFlow:
+    when:
+      visible: "Unpin search ridge"
+    commands:
+      - tapOn: "Unpin search ridge"
+- tapOn: "Search all sources"
+- takeScreenshot: spotlight-start
+- inputText: "ridge"
+- pressKey: Enter
+# One fixture provider fails once. Independent results stay usable during retry.
+- assertVisible: "Retry Creators"
+- assertVisible: "Ridge after rain"
+- takeScreenshot: spotlight-retry
+- tapOn: "Retry Creators"
+- assertVisible: "View all Creators"
+- assertVisible: "Ridge after rain"
+- assertNotVisible: "Retry Creators"
+- takeScreenshot: spotlight-all
+- longPressOn: "Ridge after rain"
+- assertVisible: "Watch Later"
+- takeScreenshot: spotlight-actions
+- pressKey: Back
+- assertNotVisible: "Watch Later"
+- tapOn: "View all Shows"
+- assertVisible: "Shows.*12.*"
+- assertNotVisible: "View all Shows"
+- takeScreenshot: spotlight-shows
+- swipe:
+    start: 52%, 76%
+    end: 52%, 32%
+    duration: 500
+- assertVisible: "Ridge from the air.*"
+- assertNotVisible: "Shows.*12.*"
+- takeScreenshot: spotlight-scrolled
+- tapOn: "All search"
+- assertVisible: "View all Creators"
+- assertVisible: "View all Shows"
+# A return to the same scoped results must keep the lower rows in view.
+- tapOn: "Shows search"
+- assertVisible: "Ridge from the air.*"
+- assertNotVisible: "Shows.*12.*"
+- takeScreenshot: spotlight-scroll-return
+- tapOn: "All search"
+- assertVisible: "View all Shows"
+- tapOn: "Clear search"
+- tapOn: "Pin search ridge"
+- assertVisible: "Unpin search ridge"
+- takeScreenshot: spotlight-pinned
+- tapOn: "Private search"
+- assertNotVisible: "Search again for ridge"
+- tapOn: "Search all sources"
+- inputText: "dusk"
+- pressKey: Enter
+- assertVisible: "Dusk trails"
+- assertNotVisible: "Ridge after rain"
+- takeScreenshot: spotlight-private
+- pressKey: Back
+- assertNotVisible: "Dusk trails"

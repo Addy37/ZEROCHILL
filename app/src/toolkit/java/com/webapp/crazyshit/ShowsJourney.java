@@ -110,7 +110,7 @@ final class ShowsJourney implements Application.ActivityLifecycleCallbacks {
         if (a == host) host.getApplication().unregisterActivityLifecycleCallbacks(this);
     }
 
-    private static byte[] cover(int i) {
+    static byte[] cover(int i) {
         Bitmap bitmap = Bitmap.createBitmap(640, 360, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);

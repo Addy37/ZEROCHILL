@@ -1,0 +1,112 @@
+package com.webapp.crazyshit;
+
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.view.WindowManager;
+
+import androidx.activity.ComponentActivity;
+import androidx.activity.OnBackPressedCallback;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/** Only the provider responses are simulated. The real panel owns input, results and history. */
+public final class SpotlightToolkitActivity extends ComponentActivity {
+    private final AtomicBoolean failCreators = new AtomicBoolean(true);
+    private final File[] covers = new File[6];
+    private SearchPanel panel;
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        ZeroChillUi.applySystemBars(this);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        new Thread(() -> {
+            RemoteSourceConfigManager.initialize(this);
+            try {
+                for (int i = 0; i < covers.length; i++) {
+                    File file = new File(getCacheDir(), "spotlight-" + i + ".png");
+                    if (!file.isFile()) Files.write(file.toPath(), ShowsJourney.cover(i));
+                    covers[i] = file;
+                }
+            } catch (IOException failure) {
+                throw new IllegalStateException("Could not prepare Spotlight artwork", failure);
+            }
+            runOnUiThread(() -> attach(state));
+        }, "SpotlightFixtures").start();
+    }
+
+    private void attach(Bundle state) {
+        if (isFinishing() || isDestroyed()) return;
+        panel = new SearchPanel(this, new Intent().putExtra("scope", "all"), false, this::finish);
+        panel.setProviderForTests(this::search);
+        panel.create(state);
+        setContentView(panel.view);
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed() { panel.back(); }
+        });
+        if (state == null) panel.focus();
+    }
+
+    private List<NativeContentItem> search(String source, String query) throws IOException {
+        if ("dusk".equalsIgnoreCase(query) && "CrazyShit".equals(source))
+            return items(NativeContentItem.KIND_MEDIA, source, 4, "Dusk trails");
+        if (!"ridge".equalsIgnoreCase(query)) return Collections.emptyList();
+        switch (source) {
+            case "Creators":
+                if (failCreators.getAndSet(false)) throw new IOException("Simulated first lookup failure");
+                return items(NativeContentItem.KIND_CREATOR, source, 1, "Blue Ridge", "Nova Ridge", "Sky Ridge");
+            case "CrazyShit":
+                return items(NativeContentItem.KIND_MEDIA, source, 0,
+                        "Ridge after rain", "Ridge crossing", "Ridge at sunrise", "Ridge lines");
+            case "EFukt":
+                return items(NativeContentItem.KIND_MEDIA, source, 4,
+                        "Ridge storm", "Ridge reflections", "Ridge hike", "Ridge at midnight");
+            case "Kaotic":
+                return items(NativeContentItem.KIND_MEDIA, source, 2,
+                        "Ridge rescue", "Ridge lookout", "Ridge from the air", "Ridge in winter");
+            case "Erome":
+                return items(NativeContentItem.KIND_SERIES, source, 5, "Ridge photo journal", "Ridge album");
+            default:
+                return Collections.emptyList();
+        }
+    }
+
+    private List<NativeContentItem> items(String kind, String source, int offset, String... titles) throws IOException {
+        List<NativeContentItem> items = new ArrayList<>();
+        for (int i = 0; i < titles.length; i++) {
+            String url = "https://example.invalid/" + source + "/" + titles[i].replace(' ', '-');
+            File image = covers[(offset + i) % covers.length];
+            NativeContentItem item = new NativeContentItem(kind, titles[i], url,
+                    NativeContentItem.KIND_CREATOR.equals(kind) ? "" : Uri.fromFile(image).toString(), "", source, "");
+            if (item.isCreator()) {
+                File cover = CreatorAvatarFallback.favoriteCoverFile(this,
+                        CreatorAvatarFallback.favoriteSessionKeys(CreatorGallerySpec.from(item)));
+                Files.createDirectories(cover.getParentFile().toPath());
+                if (!cover.isFile()) Files.copy(image.toPath(), cover.toPath());
+            }
+            items.add(item);
+        }
+        return items;
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (panel != null) panel.resume();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        if (panel != null) panel.save(state);
+        super.onSaveInstanceState(state);
+    }
+
+    @Override protected void onDestroy() {
+        if (panel != null) panel.close();
+        super.onDestroy();
+    }
+}
