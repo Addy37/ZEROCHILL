@@ -265,6 +265,106 @@ public class ShitTokContinuityTest {
             assertEquals(2, (int) ReflectionHelpers.callInstanceMethod(f.feed, "usableUpcomingCount"));
         }
     }
+    @Test public void delayedFollowingPeerBreaksStreakOnlyAfterIdleAndKeepsPausedLease() {
+        try (Fixture f = new Fixture()) {
+            configureFollowing(f, "current", "early1", "early2");
+            ZeroChillDiagnostics.initialize(f.host.get().getApplication());
+            ZeroChillDiagnostics.setDetailed(f.host.get(), true);
+            Map<String, CreatorGallerySpec> owners = ReflectionHelpers.getField(f.feed, "followingCreators");
+            owners.put(item("peer").url, creator("Peer"));
+            f.owner.setUserPaused(item("current").url, true);
+            int token = f.owner.token(item("current").url), prepares = f.engines.get(0).prepares;
+            f.candidates("peer");
+            ReflectionHelpers.setField(f.feed, "userPaging", true);
+            call(f.feed, "wakeForwardContinuity");
+            f.io.tasks.removeFirst().run();
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertEquals(List.of("current", "early1", "early2"), titles(f));
+            ReflectionHelpers.callInstanceMethod(f.feed, "handlePagerScrollState", from(int.class, ViewPager2.SCROLL_STATE_IDLE));
+            assertEquals(List.of("current", "peer", "early1", "early2"), titles(f));
+            String report = ZeroChillDiagnostics.report(ZeroChillDiagnostics.Area.SHITTOK);
+            assertTrue(report.contains("FOLLOWING_MOVES value=1"));
+            assertFalse(report.contains("fixture.invalid"));
+            assertFalse(report.contains("Peer"));
+            assertEquals(3, (int) ReflectionHelpers.callInstanceMethod(f.feed, "usableUpcomingCount"));
+            assertEquals(0, (int) ReflectionHelpers.getField(f.feed, "selectedPosition"));
+            assertTrue(f.owner.isUserPaused(item("current").url));
+            assertEquals(token, f.owner.token(item("current").url));
+            assertEquals(prepares, f.engines.get(0).prepares);
+        }
+    }
+
+    @Test public void followingBackSwipeKeepsVisitedPagesAndSkipsUnresolvedAlternatives() {
+        try (Fixture f = new Fixture()) {
+            configureFollowing(f, "current", "visited", "early", "peer");
+            Map<String, CreatorGallerySpec> owners = ReflectionHelpers.getField(f.feed, "followingCreators");
+            owners.put(item("peer").url, creator("Peer"));
+            ViewPager2 pager = ReflectionHelpers.getField(f.feed, "pager");
+            pager.getAdapter().notifyDataSetChanged();
+            pager.setCurrentItem(1, false);
+            assertEquals(1, (int) ReflectionHelpers.getField(f.feed, "selectedPosition"));
+            pager.setCurrentItem(0, false);
+            assertEquals(0, (int) ReflectionHelpers.getField(f.feed, "selectedPosition"));
+            f.cache.remove(item("peer").url);
+            call(f.feed, "sequenceFilteredFuture");
+            assertEquals(List.of("current", "visited", "early", "peer"), titles(f));
+            Map<String, CrazyShitRepository.StreamInfo> startup =
+                    ReflectionHelpers.getStaticField(ChaosStartupPreloader.class, "RESOLVED");
+            startup.put(item("peer").url, stream(item("peer")));
+            ReflectionHelpers.setField(f.feed, "sourceRequestsEnabled", true);
+            ReflectionHelpers.setField(f.feed, "continuityWorkNeeded", true);
+            ReflectionHelpers.callInstanceMethod(f.feed, "resolveAt", from(int.class, 3));
+            f.io.tasks.removeFirst().run();
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            call(f.feed, "maintainContinuity");
+            assertEquals(List.of("current", "visited", "peer", "early"), titles(f));
+        }
+    }
+
+    @Test public void followingReserveChecksCreatorVarietyAndStopsAtOneBatch() {
+        try (Fixture f = new Fixture()) {
+            configureFollowing(f, "current");
+            ReflectionHelpers.setField(f.feed, "followingFavoriteNames", Set.of("one", "two"));
+            Deque<NativeContentItem> pending = ReflectionHelpers.getField(f.feed, "orientationPending");
+            Map<String, CreatorGallerySpec> owners = ReflectionHelpers.getField(f.feed, "followingCreators");
+            CreatorGallerySpec first = owners.get(item("current").url);
+            for (int i = 0; i < 6; i++) {
+                pending.add(item("early" + i));
+                owners.put(item("early" + i).url, first);
+            }
+            assertTrue((boolean) ReflectionHelpers.callInstanceMethod(f.feed, "needsFollowingReserve"));
+            owners.put(item("early5").url, creator("Peer"));
+            assertFalse((boolean) ReflectionHelpers.callInstanceMethod(f.feed, "needsFollowingReserve"));
+            owners.put(item("early5").url, first);
+            List<NativeContentItem> raw = ReflectionHelpers.getField(f.feed, "followingReady");
+            for (int i = 6; i < FollowingInventory.BATCH_SIZE; i++) raw.add(item("early" + i));
+            assertFalse((boolean) ReflectionHelpers.callInstanceMethod(f.feed, "needsFollowingReserve"));
+        }
+    }
+
+    private static List<String> titles(Fixture f) {
+        return f.items.stream().map(clip -> clip.title).collect(java.util.stream.Collectors.toList());
+    }
+
+    private static CreatorGallerySpec creator(String name) {
+        return CreatorGallerySpec.from(new NativeContentItem("creator", name, "https://fapello.com/" + name + "/",
+                "", "", "", "", "Fapello", name));
+    }
+
+    private static void configureFollowing(Fixture f, String... clips) {
+        ShitTokCategoryStrip.Tab.select(f.host.get(), ShitTokCategoryStrip.Tab.FOLLOWING);
+        ReflectionHelpers.setField(f.feed, "queuePreference", ContentPreference.FOLLOWING);
+        ReflectionHelpers.setField(f.feed, "followingState", FollowingInventory.State.EMPTY);
+        Map<String, CreatorGallerySpec> owners = ReflectionHelpers.getField(f.feed, "followingCreators");
+        CreatorGallerySpec first = creator("First");
+        for (String id : clips) {
+            NativeContentItem clip = item(id);
+            owners.put(clip.url, first);
+            if (!id.equals("current")) f.items.add(clip);
+            f.cache.put(clip.url, stream(clip));
+        }
+    }
+
     @Test public void unresolvedOrFailedPagesDoNotCountAsRunwayAndFailedPageIsRemoved() {
         try (Fixture f = new Fixture()) {
             NativeContentItem bad = item("bad"), good = item("good");
