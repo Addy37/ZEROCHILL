@@ -21,6 +21,28 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(application = Application.class, sdk = 35)
 public class SearchOverlayTest {
+    @Test public void showsOverlayShieldsResultsFromShelfTextAndReleasesTintOnScopeChange() {
+        var host = Robolectric.buildActivity(Activity.class).setup();
+        SearchGlassOwner owner = new SearchGlassOwner(host.get());
+        SearchPanel panel = new SearchPanel(host.get(), new Intent(), true, () -> {});
+        panel.create(null);
+        try {
+            View rows = ReflectionHelpers.getField(panel, "resultsControls");
+            int tint = ((android.graphics.drawable.ColorDrawable) rows.getBackground()).getColor();
+            int overWhite = androidx.core.graphics.ColorUtils.compositeColors(tint, android.graphics.Color.WHITE);
+            assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(
+                    android.graphics.Color.WHITE, overWhite) >= 4.5);
+            ReflectionHelpers.setField(panel, "scope", SearchPanel.Scope.LIBRARY);
+            ReflectionHelpers.callInstanceMethod(panel, "updateHints");
+            assertEquals(android.graphics.Color.TRANSPARENT,
+                    ((android.graphics.drawable.ColorDrawable) rows.getBackground()).getColor());
+        } finally {
+            panel.close();
+            owner.close();
+            host.pause().stop().destroy();
+        }
+    }
+
     @Test public void activationTypingClearAndBackPreserveUnderlyingView() {
         ActivityController<Activity> host = Robolectric.buildActivity(Activity.class).create().start().resume().visible();
         Activity activity = host.get();
