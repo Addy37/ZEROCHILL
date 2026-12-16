@@ -1,4 +1,4 @@
-name: ZEROCHILL 8.4.0 Beta 21 Shows portrait shelves
+name: ZEROCHILL 8.4.0 Beta 22 OnlyFap creator discovery
 
 on:
   pull_request:
@@ -28,19 +28,19 @@ jobs:
     if: >-
       github.repository == 'Addy37/ZEROCHILL' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.head_ref == 'feature/shows-polish' &&
+      github.head_ref == 'feature/onlyfap-editorial' &&
       (github.event.action != 'labeled' || github.event.label.name == 'full-validation')
     runs-on: ubuntu-latest
     timeout-minutes: 65
     env:
-      APP_VERSION_NAME: '8.4.0-beta.21'
-      APP_VERSION_CODE: '8039022'
+      APP_VERSION_NAME: '8.4.0-beta.22'
+      APP_VERSION_CODE: '8039023'
       PREVIOUS_VERSION: '8.0.0'
       PREVIOUS_CODE: '8000000'
-      BETA_20_CODE: '8039021'
-      BETA_20_SHA: '0e14cf3fdad1648a6ca38f8616a4627ff28d3351'
-      BETA_20_ARTIFACT: '16952918343'
-      BETA_20_ARCHIVE_SHA256: 'd344f1e173aa7bd0a1c590715585a4aed5e0f3c6fd1124ecfa6514aec756d523'
+      BETA_21_CODE: '8039022'
+      BETA_21_SHA: '6b73ca884c4aed05b5982274c66b8fdff585839d'
+      BETA_21_ARTIFACT: '16960310354'
+      BETA_21_ARCHIVE_SHA256: '69ebc60d8cc12d868dba4bb68af5fb0e2f786a40392ad2cf3e97452a7d78aa8a'
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
       ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref }}
       ZEROCHILL_V7_TRAFFIC: 'true'
@@ -59,10 +59,10 @@ jobs:
           persist-credentials: false
       - name: Verify source includes current main
         run: bash tools/verify-android-build-lineage.sh "$RUNNER_TEMP/BUILD_LINEAGE.txt"
-      - name: Verify the Beta 20 baseline is included
+      - name: Verify the Beta 21 baseline is included
         run: |
           git merge-base --is-ancestor fed460177c1f49aee6d8a3dd1c59d7a886437e3c "$ZEROCHILL_SOURCE_SHA"
-          git merge-base --is-ancestor "$BETA_20_SHA" "$ZEROCHILL_SOURCE_SHA"
+          git merge-base --is-ancestor "$BETA_21_SHA" "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 3da3263c07362a742b411a3334092733f2f9eeed "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 5537a33fcd55f16011cca2fc296a467de7525402 "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 4ebd78d2b9cf0845cc9d97e8e13aa16ff7688733 "$ZEROCHILL_SOURCE_SHA"
@@ -139,32 +139,39 @@ jobs:
               }.items():
                   output.write(key + '=' + value + '\n')
           PY
-      - name: Run focused Shows regression tests and assemble
+      - name: Run focused OnlyFap regression tests and assemble
         if: matrix.full == false
         run: >-
           gradle --no-daemon --console=plain --max-workers=3
           -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64
           :app:test${{ matrix.variant }}UnitTest
-          --tests 'com.webapp.crazyshit.SeriesArtworkTest'
-          --tests 'com.webapp.crazyshit.BrowseRepositoryTest'
-          --tests 'com.webapp.crazyshit.ShowsEpisodeRangesTest'
-          --tests 'com.webapp.crazyshit.ShowsWatchPageTest'
-          --tests 'com.webapp.crazyshit.ShowsWatchSessionTest'
-          --tests 'com.webapp.crazyshit.ShowsTitleArtTest'
-          --tests 'com.webapp.crazyshit.ShowsArtCatalogTest'
-          --tests 'com.webapp.crazyshit.ShowsSurfaceTest'
-          --tests 'com.webapp.crazyshit.WebVideoSourceRepositoryTest'
-          --tests 'com.webapp.crazyshit.SearchOverlayTest'
-          --tests 'com.webapp.crazyshit.BaddieHubRepositoryTest'
-          --tests 'com.webapp.crazyshit.ShowsBaddieCoversTest'
-          --tests 'com.webapp.crazyshit.ShowsPosterGalleryTest'
-          --tests 'com.webapp.crazyshit.ShowsShelfArtworkTest'
-          --tests 'com.webapp.crazyshit.ShowsHubStateTest'
-          --tests 'com.webapp.crazyshit.ShowsHeroDesignTest'
+          --tests 'com.webapp.crazyshit.OnlyFapShelfHeadingTest'
+          --tests 'com.webapp.crazyshit.CreatorGalleryHeaderLayoutTest'
+          --tests 'com.webapp.crazyshit.OnlyFapHeroDesignTest'
+          --tests 'com.webapp.crazyshit.OnlyFapFavoriteAvatarTest'
+          --tests 'com.webapp.crazyshit.OnlyFapHomeShelfTest'
+          --tests 'com.webapp.crazyshit.OnlyFapGenderShelvesTest'
+          --tests 'com.webapp.crazyshit.OnlyFapFilteredHeroTest'
           --tests 'com.webapp.crazyshit.PhoneContentGridLayoutTest'
+          --tests 'com.webapp.crazyshit.OnlyFapHeroBitmapLifecycleTest'
+          --tests 'com.webapp.crazyshit.OnlyFapHeroStartupTest'
+          --tests 'com.webapp.crazyshit.ShitTokShareSheetTest'
+          --tests 'com.webapp.crazyshit.OnlyFapEditorialTest'
+          --tests 'com.webapp.crazyshit.CreatorGalleryHeroTest'
+          --tests 'com.webapp.crazyshit.CreatorGalleryMotionTest'
+          --tests 'com.webapp.crazyshit.CreatorGalleryTransitionTest'
+          --tests 'com.webapp.crazyshit.CreatorGalleryRevealIntegrationTest'
+          --tests 'com.webapp.crazyshit.CreatorPlayerQolTest'
+          --tests 'com.webapp.crazyshit.OnlyFapGalleryLayoutTest'
+          --tests 'com.webapp.crazyshit.OnlyFapGalleryFavoritesTest'
+          --tests 'com.webapp.crazyshit.OnlyFapHomeArtworkQueueTest'
+          --tests 'com.webapp.crazyshit.OnlyFapPortraitRecoveryTest'
+          --tests 'com.webapp.crazyshit.OnlyFapHeroRotationTest'
+          --tests 'com.webapp.crazyshit.OnlyFapHeroIndicatorsTest'
+          --tests 'com.webapp.crazyshit.OnlyFapDiscoveryTest'
+          --tests 'com.webapp.crazyshit.OnlyFapDiscoverLifecycleTest'
+          --tests 'com.webapp.crazyshit.ShitTokCreatorGalleryHandoffTest'
           --tests 'com.webapp.crazyshit.PrimaryTabWarmupTest'
-          --tests 'com.webapp.crazyshit.ShowsDetailOledTest'
-          --tests 'com.webapp.crazyshit.ShowsEpisodeListTest'
           :app:assemble${{ matrix.variant }}
       - name: Run complete unit test suites for full validation
         if: matrix.full
@@ -190,30 +197,30 @@ jobs:
             --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
             --source-sha "$ZEROCHILL_SOURCE_SHA" --source-branch "$ZEROCHILL_SOURCE_BRANCH" \
             --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" \
-            --previous-version "$PREVIOUS_VERSION" --previous-code "$PREVIOUS_CODE" --approved-code "$BETA_20_CODE" --output candidate/VALIDATION.json
+            --previous-version "$PREVIOUS_VERSION" --previous-code "$PREVIOUS_CODE" --approved-code "$BETA_21_CODE" --output candidate/VALIDATION.json
           cp "$RUNNER_TEMP/BUILD_LINEAGE.txt" candidate/
           (cd candidate && sha256sum *.apk | tee SHA256SUMS.txt)
           printf 'CANDIDATE_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$apk" >> "$GITHUB_ENV"
       - name: Remove runner-only signing key
         if: always() && matrix.variant == 'Release'
         run: rm -f "$RUNNER_TEMP/zerochill-8-4-beta.jks"
-      - name: Verify the exact distributed Beta 20 APK
+      - name: Verify the exact distributed Beta 21 APK
         if: matrix.variant == 'Release' && matrix.full
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          archive="$RUNNER_TEMP/beta20.zip"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BETA_20_ARTIFACT/zip" > "$archive"
-          printf '%s  %s\n' "$BETA_20_ARCHIVE_SHA256" "$archive" | sha256sum -c -
-          baseline="$RUNNER_TEMP/beta20"
+          archive="$RUNNER_TEMP/beta21.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BETA_21_ARTIFACT/zip" > "$archive"
+          printf '%s  %s\n' "$BETA_21_ARCHIVE_SHA256" "$archive" | sha256sum -c -
+          baseline="$RUNNER_TEMP/beta21"
           unzip -q "$archive" -d "$baseline"
-          grep -Fx "BUILD_SHA=$BETA_20_SHA" "$baseline/BUILD_LINEAGE.txt"
+          grep -Fx "BUILD_SHA=$BETA_21_SHA" "$baseline/BUILD_LINEAGE.txt"
           (cd "$baseline" && sha256sum -c SHA256SUMS.txt)
           mapfile -t apks < <(find "$baseline" -maxdepth 1 -type f -name '*.apk')
           test "${#apks[@]}" -eq 1
 
-          printf 'BETA_20_APK=%s\n' "${apks[0]}" >> "$GITHUB_ENV"
+          printf 'BETA_21_APK=%s\n' "${apks[0]}" >> "$GITHUB_ENV"
       - name: Enable Android emulator acceleration
         if: matrix.variant == 'Release' && matrix.full
         run: |
@@ -234,7 +241,7 @@ jobs:
             if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 5))"; fi
           done
           exit 1
-      - name: Verify upgrades from stable and Beta 20
+      - name: Verify upgrades from stable and Beta 21
         if: matrix.variant == 'Release' && matrix.full
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
@@ -247,14 +254,14 @@ jobs:
           script: |
             python3 tools/verify_release_upgrade.py --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$PREVIOUS_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/stable
             adb uninstall com.addy37.crazyshitunofficial
-            python3 tools/verify_release_upgrade.py --previous "$BETA_20_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$BETA_20_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/beta20
+            python3 tools/verify_release_upgrade.py --previous "$BETA_21_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$BETA_21_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/beta21
       - name: Record validation level
         if: matrix.variant == 'Release'
         run: |
           if [ "${{ matrix.full }}" = true ]; then
-            echo "FULL: complete Debug/Release validation and stable/Beta 20 emulator upgrade tests required by workflow" > candidate/VALIDATION_LEVEL.txt
+            echo "FULL: complete Debug/Release validation and stable/Beta 21 emulator upgrade tests required by workflow" > candidate/VALIDATION_LEVEL.txt
           else
-            echo "FAST BETA: focused Shows tests, package/signer/version verification. Full suites and emulator upgrade tests deferred; NOT approved for stable publication." > candidate/VALIDATION_LEVEL.txt
+            echo "FAST BETA: focused OnlyFap tests, package/signer/version verification. Full suites and emulator upgrade tests deferred; NOT approved for stable publication." > candidate/VALIDATION_LEVEL.txt
           fi
       - name: Upload verified signed APK
         if: matrix.variant == 'Release'
@@ -263,4 +270,16 @@ jobs:
           name: ZeroChill-${{ env.APP_VERSION_NAME }}-${{ matrix.full && 'full' || 'fast' }}-signed-${{ env.ZEROCHILL_SOURCE_SHA }}
           path: candidate/
           if-no-files-found: error
+          retention-days: 14
+      - name: Upload OnlyFap visual review (synthetic artwork)
+        if: matrix.variant == 'Release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: OnlyFap-${{ env.APP_VERSION_NAME }}-fixture-review-${{ env.ZEROCHILL_SOURCE_SHA }}
+          path: |
+            app/build/reports/visual-tests/onlyfap-home-*.png
+            app/build/reports/visual-tests/onlyfap-profile-*.png
+            app/build/reports/visual-tests/onlyfap-waiting.png
+            app/build/reports/visual-tests/onlyfap-actions.png
+          if-no-files-found: warn
           retention-days: 14
