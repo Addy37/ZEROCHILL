@@ -124,40 +124,41 @@ class ShowsScreenshotTest {
             capture(hub, "shows-retry", 393, 852)
             fun category(title: String, hostName: String) = NativeContentItem("category", title,
                 "https://$hostName/category/" + title.lowercase().replace(" ", "-"), "", "", "", "")
-            val wide = listOf("Funny", "Gallery Dumps", "WTF", "Verified User Submissions")
+            val crazy = listOf("Funny", "Gallery Dumps", "WTF", "Verified User Submissions")
                 .map { category(it, "crazyshit.com") }
-            val portrait = listOf("Outdoor", "Only Fans", "Muscle")
+            val baddie = listOf("Outdoor", "Only Fans", "Muscle")
                 .map { category(it, "baddiehub.com") }
-            (wide + portrait).forEach {
-                for (banner in if (it == wide[1]) listOf(false, true) else listOf(false)) {
+            (crazy + baddie).forEach {
+                for (banner in if (it == crazy[1]) listOf(false, true) else listOf(false)) {
                     val id = ShowsArtCatalog.lookup(it.url, it.title, banner)
                     check(id != 0)
                     ShowsWordmark.decode(host.resources, id)
                 }
             }
-            hub.setCategories(wide)
-            hub.setBaddieHubCategories(portrait)
+            hub.setCategories(crazy)
+            hub.setBaddieHubCategories(baddie)
             hub.finishLoading()
-            ReflectionHelpers.setField(hub, "heroItems", wide)
+            ReflectionHelpers.setField(hub, "heroItems", crazy)
             ReflectionHelpers.callInstanceMethod<Unit>(hub, "showHero",
                 ReflectionHelpers.ClassParameter.from(Int::class.javaPrimitiveType, 1),
                 ReflectionHelpers.ClassParameter.from(Boolean::class.javaPrimitiveType, false))
             ReflectionHelpers.getField<ImageView>(hub, "heroImage")
                 .setImageBitmap(ShowsPosterGalleryTest.artwork(1, false))
             hub.measure(View.MeasureSpec.makeMeasureSpec(393, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(1130, View.MeasureSpec.EXACTLY))
-            hub.layout(0, 0, 393, 1130)
-            for ((field, tall) in listOf("categoryShelf" to false, "baddieHubCategoryShelf" to true)) {
+                View.MeasureSpec.makeMeasureSpec(1330, View.MeasureSpec.EXACTLY))
+            hub.layout(0, 0, 393, 1330)
+            // Keep landscape source art on the first rail to exercise portrait cropping.
+            for ((field, portraitSource) in listOf("categoryShelf" to false, "baddieHubCategoryShelf" to true)) {
                 val shelf = ReflectionHelpers.getField<Any>(hub, field)
                 val rail = ReflectionHelpers.getField<RecyclerView>(shelf, "rail")
                 check(rail.childCount >= 3)
                 for (i in 0 until rail.childCount) {
                     val holder = rail.getChildViewHolder(rail.getChildAt(i))
                     ReflectionHelpers.getField<ImageView>(holder, "image")
-                        .setImageBitmap(ShowsPosterGalleryTest.artwork(i % 6, tall))
+                        .setImageBitmap(ShowsPosterGalleryTest.artwork(i % 6, portraitSource))
                 }
             }
-            capture(hub, "shows-shelves", 393, 1130)
+            capture(hub, "shows-shelves", 393, 1330)
         }
     }
 
