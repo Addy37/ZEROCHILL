@@ -14,4 +14,4 @@ jobs:
         with:
           persist-credentials: false
       - run: pip install beautifulsoup4
-      - run: python3 tools/shows_provider_check.py
+      - run: python3 tools/portrait_lookup.py
