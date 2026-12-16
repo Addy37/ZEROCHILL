@@ -61,7 +61,7 @@ public class ShitTokScrubInteractionTest {
             ReflectionHelpers.setField(f.selected, "stream", null);
             SeekBar bar = ReflectionHelpers.getField(f.selected, "seekBar");
             long down = SystemClock.uptimeMillis();
-            float w = bar.getWidth();
+            float w = ((ShitTokSeekBar) bar).trackWidth();
             f.selectedPlayer.positionMs = 1000;
             f.selectedPlayer.durationMs = 5000;
             ShitTokInteractionUiTest.event(bar, down, MotionEvent.ACTION_DOWN, w * .6f, 4);
@@ -95,6 +95,25 @@ public class ShitTokScrubInteractionTest {
                 assertEquals(0, f.selectedPlayer.seeks);
                 assertTrue(f.selectedPlayer.readyToPlay);
             }
+        }
+    }
+
+    @Test public void tapsAtPaintedEndpointsAndBackgroundDuringDrag() {
+        try (var f = ShitTokInteractionUiTest.fixture()) {
+            ReflectionHelpers.setField(f.selected, "stream", null);
+            ShitTokSeekBar bar = ReflectionHelpers.getField(f.selected, "seekBar");
+            ShitTokInteractionUiTest.tap(bar, bar.trackInset(), 48);
+            assertEquals(0, f.selectedPlayer.seekPosition);
+            ShitTokInteractionUiTest.tap(bar, bar.getWidth() - bar.trackInset(), 48);
+            assertEquals(f.selectedPlayer.durationMs, f.selectedPlayer.seekPosition);
+            long down = SystemClock.uptimeMillis();
+            ShitTokInteractionUiTest.event(bar, down, MotionEvent.ACTION_DOWN, 80, 40);
+            ShitTokInteractionUiTest.event(bar, down, MotionEvent.ACTION_MOVE, 200, 40);
+            assertTrue(ReflectionHelpers.getField(f.selected, "scrubbing"));
+            int plays = f.selectedPlayer.plays;
+            f.feed.onHostPause();
+            assertEquals(plays, f.selectedPlayer.plays);
+            assertEquals(2, f.selectedPlayer.seeks);
         }
     }
 

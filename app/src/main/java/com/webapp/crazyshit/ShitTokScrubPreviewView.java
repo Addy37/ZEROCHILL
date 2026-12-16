@@ -49,7 +49,7 @@ final class ShitTokScrubPreviewView extends LinearLayout {
         time.setTextSize(26);
         time.setFontFeatureSettings("tnum");
         time.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        time.setSingleLine(true);
+        time.setMaxLines(1);
         time.setMinHeight(dp(32));
         time.setGravity(Gravity.CENTER);
         time.setPadding(dp(14), dp(6), dp(14), dp(6));

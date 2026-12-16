@@ -5,7 +5,7 @@ Use this as a starting index, not an exhaustive inventory or evidence of current
 | Task | Start with | Required policy / checks |
 |---|---|---|
 | Appearance, shared controls, menus, sheets | AppearanceTheme, UiPalette, ZeroChillTypography, ZeroChillUi, ZeroChillMotion, SecondaryScreenChrome, LibraryDestinationChrome, ZeroChillMenu, ZeroChillComposeMenu | docs/engineering/ui.md; relevant accents, glass, motion, insets |
-| ShitTok, Your Mix, Following | ChaosFeedView, ShitTokCategoryStrip, ShitTokMixSheet, ShitTokHorizontalSwipe, ShitTokPlaybackOwner | UI policy; preserve independent feed state, tap-only creator entry, playback |
+| ShitTok, Your Mix, Following | ChaosFeedView, ShitTokCategoryStrip, ShitTokMixSheet, ShitTokHorizontalSwipe, ShitTokPlaybackOwner | UI policy; preserve independent feed state, creator button and right-side swipe, playback |
 | Shows | ShowsHubView, ShowsWatchLaunch, VideoDetailActivity, EmbeddedBrowseArtwork | UI policy; artwork identity, episode and Back behavior |
 | OnlyFap, creator galleries | OnlyFapHubView, NativeFeedBrowserActivity, GalleryThumbnailPipeline, BunkrGalleryAdapter, BunkrGalleryActivity | UI policy; viewport ownership, gallery return, source and playback state |
 | Playback, transitions, cache | ShitTokPlaybackOwner, ShitTokTransitionSnapshotStore, VideoDetailActivity, NativeMiniPlayer, GalleryVideoCache, ShitTokMediaCache | UI policy; lifecycle, memory, audio owner, explicit pause and fallbacks |

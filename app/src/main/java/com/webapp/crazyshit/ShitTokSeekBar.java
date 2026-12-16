@@ -41,9 +41,12 @@ final class ShitTokSeekBar extends SeekBar {
         transition.start();
     }
 
+    int trackInset() { return Math.round(6 * density); }
+    int trackWidth() { return getWidth() - 2 * trackInset(); }
+
     @Override protected void onDraw(Canvas canvas) {
         if (!portrait) { super.onDraw(canvas); return; }
-        float inset = 6 * density;
+        float inset = trackInset();
         float y = getHeight() - 8 * density;
         float start = inset, end = getWidth() - inset;
         if (end <= start) return;
