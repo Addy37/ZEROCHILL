@@ -95,7 +95,7 @@ jobs:
     if: >-
       (github.event_name == 'workflow_dispatch' && contains(fromJSON('["device","compare-device","all","shittok"]'), inputs.suite)) ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
-      contains(fromJSON('["feature/zerochill-developer-toolkit","feature/shows-polish","feature/shittok-gestures"]'), github.head_ref))
+      contains(fromJSON('["feature/zerochill-developer-toolkit","feature/shows-polish","feature/shittok-gestures","feature/following-rotation"]'), github.head_ref))
     strategy:
       fail-fast: false
       matrix:
@@ -103,7 +103,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
-      SCENARIO: ${{ (inputs.suite == 'shittok' || github.head_ref == 'feature/shittok-gestures') && 'shittok' || 'shows' }}
+      SCENARIO: ${{ (inputs.suite == 'shittok' || github.head_ref == 'feature/shittok-gestures' || github.head_ref == 'feature/following-rotation') && 'shittok' || 'shows' }}
       ANALYTICS_ENDPOINT: ""
       ANALYTICS_V2_ENDPOINT: ""
     steps:

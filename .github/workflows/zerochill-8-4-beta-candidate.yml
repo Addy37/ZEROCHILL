@@ -1,4 +1,4 @@
-name: ZEROCHILL 8.4.0 Beta 27 ShitTok gestures
+name: ZEROCHILL 8.4.0 Beta 28 Following creator rotation
 
 on:
   pull_request:
@@ -14,39 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  scope:
-    if: >-
-      github.repository == 'Addy37/ZEROCHILL' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.head_ref == 'feature/shittok-gestures' &&
-      (github.event.action != 'labeled' || github.event.label.name == 'full-validation')
-    runs-on: ubuntu-latest
-    outputs:
-      toolkit_only: ${{ steps.changes.outputs.toolkit_only }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Keep the signed Beta 27 artifact for toolkit-only follow-ups
-        id: changes
-        if: github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'fast-beta') && !contains(github.event.pull_request.labels.*.name, 'full-validation')
-        run: |
-          signed=e447be91815f518f9b759812d9bb7f754e02a65f
-          workflow=.github/workflows/zerochill-8-4-beta-candidate.yml
-          # The version, build inputs and all Android steps must still match the signed job.
-          if git merge-base --is-ancestor "$signed" HEAD &&
-              diff -q <(git show "$signed:$workflow" | sed -n '/^    env:/,$p') <(sed -n '/^    env:/,$p' "$workflow") &&
-              git diff --quiet "$signed" HEAD -- . \
-              ':(exclude)app/src/toolkit/**' ':(exclude)app/src/toolkitTest/**' \
-              ':(exclude)tools/developer-toolkit/**' ':(exclude).github/workflows/zerochill-8-4-beta-candidate.yml'; then
-            echo 'toolkit_only=true' >> "$GITHUB_OUTPUT"
-            echo 'Signed Beta 27 unchanged. See https://github.com/Addy37/ZEROCHILL/actions/runs/49832009945/artifacts/17017371048' >> "$GITHUB_STEP_SUMMARY"
-          fi
   android:
-    needs: scope
-    if: needs.scope.outputs.toolkit_only != 'true'
     name: Android ${{ matrix.variant }}
     strategy:
       fail-fast: false
@@ -57,17 +25,22 @@ jobs:
               !contains(github.event.pull_request.labels.*.name, 'full-validation') &&
               fromJSON('[{"variant":"Release","full":false}]') ||
               fromJSON('[{"variant":"Debug","full":true},{"variant":"Release","full":true}]') }}
+    if: >-
+      github.repository == 'Addy37/ZEROCHILL' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'feature/following-rotation' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'full-validation')
     runs-on: ubuntu-latest
     timeout-minutes: 65
     env:
-      APP_VERSION_NAME: '8.4.0-beta.27'
-      APP_VERSION_CODE: '8039028'
+      APP_VERSION_NAME: '8.4.0-beta.28'
+      APP_VERSION_CODE: '8039029'
       PREVIOUS_VERSION: '8.0.0'
       PREVIOUS_CODE: '8000000'
-      BETA_26_CODE: '8039027'
-      BETA_26_SHA: '0efb3d1ae79db9a9e268dfcfc6c845db4ee9c3a8'
-      BETA_26_ARTIFACT: '17006656810'
-      BETA_26_ARCHIVE_SHA256: '84b0d780706f6b502491b9c49dd529f6c8983ad893a881e62d80806c245a3fb4'
+      BETA_27_CODE: '8039028'
+      BETA_27_SHA: 'e447be91815f518f9b759812d9bb7f754e02a65f'
+      BETA_27_ARTIFACT: '17017371048'
+      BETA_27_ARCHIVE_SHA256: '227bd89e0fb0d8fe5773dedefd1cbc8c8e8d0ee18ed9a286ad973a3fe085bc1b'
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
       ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref }}
       ZEROCHILL_V7_TRAFFIC: 'true'
@@ -86,10 +59,11 @@ jobs:
           persist-credentials: false
       - name: Verify source includes current main
         run: bash tools/verify-android-build-lineage.sh "$RUNNER_TEMP/BUILD_LINEAGE.txt"
-      - name: Verify the Beta 26 baseline is included
+      - name: Verify the Beta 27 baseline is included
         run: |
           git merge-base --is-ancestor fed460177c1f49aee6d8a3dd1c59d7a886437e3c "$ZEROCHILL_SOURCE_SHA"
-          git merge-base --is-ancestor "$BETA_26_SHA" "$ZEROCHILL_SOURCE_SHA"
+          git merge-base --is-ancestor e6928c9783dfaafcd81164001f25523f5a9ff5a0 "$ZEROCHILL_SOURCE_SHA"
+          git merge-base --is-ancestor "$BETA_27_SHA" "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 3da3263c07362a742b411a3334092733f2f9eeed "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 5537a33fcd55f16011cca2fc296a467de7525402 "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 4ebd78d2b9cf0845cc9d97e8e13aa16ff7688733 "$ZEROCHILL_SOURCE_SHA"
@@ -172,6 +146,13 @@ jobs:
           gradle --no-daemon --console=plain --max-workers=3
           -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64
           :app:test${{ matrix.variant }}UnitTest
+          --tests 'com.webapp.crazyshit.FollowingInventoryTest'
+          --tests 'com.webapp.crazyshit.ShitTokContinuityTest'
+          --tests 'com.webapp.crazyshit.ShitTokFeedSessionStoreTest'
+          --tests 'com.webapp.crazyshit.ShitTokCategoryPrebufferTest'
+          --tests 'com.webapp.crazyshit.ShitTokCreatorDiversityTest'
+          --tests 'com.webapp.crazyshit.ContentPreferenceTest'
+          --tests 'com.webapp.crazyshit.ShitTokOrientationAdmissionTest'
           --tests 'com.webapp.crazyshit.ShitTokHorizontalSwipeTest'
           --tests 'com.webapp.crazyshit.ShitTokSwipeStartTest'
           --tests 'com.webapp.crazyshit.ShitTokInteractionUiTest'
@@ -225,30 +206,30 @@ jobs:
             --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
             --source-sha "$ZEROCHILL_SOURCE_SHA" --source-branch "$ZEROCHILL_SOURCE_BRANCH" \
             --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" \
-            --previous-version "$PREVIOUS_VERSION" --previous-code "$PREVIOUS_CODE" --approved-code "$BETA_26_CODE" --output candidate/VALIDATION.json
+            --previous-version "$PREVIOUS_VERSION" --previous-code "$PREVIOUS_CODE" --approved-code "$BETA_27_CODE" --output candidate/VALIDATION.json
           cp "$RUNNER_TEMP/BUILD_LINEAGE.txt" candidate/
           (cd candidate && sha256sum *.apk | tee SHA256SUMS.txt)
           printf 'CANDIDATE_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$apk" >> "$GITHUB_ENV"
       - name: Remove runner-only signing key
         if: always() && matrix.variant == 'Release'
         run: rm -f "$RUNNER_TEMP/zerochill-8-4-beta.jks"
-      - name: Verify the exact distributed Beta 26 APK
+      - name: Verify the exact distributed Beta 27 APK
         if: matrix.variant == 'Release' && matrix.full
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          archive="$RUNNER_TEMP/beta26.zip"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BETA_26_ARTIFACT/zip" > "$archive"
-          printf '%s  %s\n' "$BETA_26_ARCHIVE_SHA256" "$archive" | sha256sum -c -
-          baseline="$RUNNER_TEMP/beta26"
+          archive="$RUNNER_TEMP/beta27.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BETA_27_ARTIFACT/zip" > "$archive"
+          printf '%s  %s\n' "$BETA_27_ARCHIVE_SHA256" "$archive" | sha256sum -c -
+          baseline="$RUNNER_TEMP/beta27"
           unzip -q "$archive" -d "$baseline"
-          grep -Fx "BUILD_SHA=$BETA_26_SHA" "$baseline/BUILD_LINEAGE.txt"
+          grep -Fx "BUILD_SHA=$BETA_27_SHA" "$baseline/BUILD_LINEAGE.txt"
           (cd "$baseline" && sha256sum -c SHA256SUMS.txt)
           mapfile -t apks < <(find "$baseline" -maxdepth 1 -type f -name '*.apk')
           test "${#apks[@]}" -eq 1
 
-          printf 'BETA_26_APK=%s\n' "${apks[0]}" >> "$GITHUB_ENV"
+          printf 'BETA_27_APK=%s\n' "${apks[0]}" >> "$GITHUB_ENV"
       - name: Enable Android emulator acceleration
         if: matrix.variant == 'Release' && matrix.full
         run: |
@@ -269,7 +250,7 @@ jobs:
             if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 5))"; fi
           done
           exit 1
-      - name: Verify upgrades from stable and Beta 26
+      - name: Verify upgrades from stable and Beta 27
         if: matrix.variant == 'Release' && matrix.full
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
@@ -282,12 +263,12 @@ jobs:
           script: |
             python3 tools/verify_release_upgrade.py --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$PREVIOUS_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/stable
             adb uninstall com.addy37.crazyshitunofficial
-            python3 tools/verify_release_upgrade.py --previous "$BETA_26_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$BETA_26_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/beta26
+            python3 tools/verify_release_upgrade.py --previous "$BETA_27_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$BETA_27_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/beta27
       - name: Record validation level
         if: matrix.variant == 'Release'
         run: |
           if [ "${{ matrix.full }}" = true ]; then
-            echo "FULL: complete Debug/Release validation and stable/Beta 26 emulator upgrade tests required by workflow" > candidate/VALIDATION_LEVEL.txt
+            echo "FULL: complete Debug/Release validation and stable/Beta 27 emulator upgrade tests required by workflow" > candidate/VALIDATION_LEVEL.txt
           else
             echo "FAST BETA: focused ShitTok tests, package/signer/version verification. Full suites and emulator upgrade tests deferred; NOT approved for stable publication." > candidate/VALIDATION_LEVEL.txt
           fi

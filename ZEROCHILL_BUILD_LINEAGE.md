@@ -1,5 +1,17 @@
 # ZEROCHILL build lineage
 
+## ZEROCHILL 8.4.0 Beta 28 Following phone candidate
+
+Draft PR #557 (`feature/following-rotation`) continues #556 at
+`e6928c9783dfaafcd81164001f25523f5a9ff5a0`, including main at
+`01e999e33d24d40466a113a5ff812628b20a39ac`. The signed Beta 27 baseline
+is `e447be91815f518f9b759812d9bb7f754e02a65f`, run `49832009945`,
+artifact `17017371048`, code `8039028`. Beta 28 uses `8.4.0-beta.28`
+and code `8039029`. Following spaces playable upcoming clips across creator
+arrivals while retaining the current player and swipe history. The PR records
+the candidate and separate offline device checks. No provider, backend, data
+format or signing changes. Phone review and stable publication remain separate.
+
 ## ZEROCHILL 8.4.0 Beta 27 ShitTok phone candidate
 
 Draft PR #556 starts at the approved Beta 26 from #555, commit
