@@ -204,6 +204,11 @@ final class BunkrGalleryPagerAdapter
         return raw instanceof Holder ? (Holder) raw : null;
     }
 
+    boolean canDismiss(int position) {
+        Holder holder = attachedHolder(position);
+        return holder != null && !holder.image.isZoomed() && !holder.controls.isVisible();
+    }
+
     boolean hasUsableArtwork(int position) {
         Holder holder = attachedHolder(position);
         return holder != null && holder.hasUsableImage;
@@ -321,7 +326,8 @@ final class BunkrGalleryPagerAdapter
         else resolvedUrls.put(item.url, mediaUrl);
         loading.remove(item.url);
         failed.remove(item.url);
-        notifyItemChanged(position);
+        // Video URLs point at streams. The visible poster is unchanged.
+        notifyItemChanged(position, item.isVideo() ? STATE_PAYLOAD : null);
     }
 
     String resolvedUrl(int position) {
@@ -520,6 +526,8 @@ final class BunkrGalleryPagerAdapter
     public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
         FrameLayout root = new FrameLayout(parent.getContext());
         root.setLayoutParams(new RecyclerView.LayoutParams(-1, -1));
+        // A photo matte must not promote the whole page into the shared-element transition.
+        root.setTransitionGroup(false);
 
         ZoomableImageView image = new ZoomableImageView(parent.getContext());
         image.setBackground(null);
@@ -550,18 +558,20 @@ final class BunkrGalleryPagerAdapter
         playerView.findViewById(R.id.player_menu).setOnClickListener(listener::onVideoMenu);
         root.addView(image, new FrameLayout.LayoutParams(-1, -1));
 
-        TextView play = new TextView(parent.getContext());
-        play.setText("▶");
-        play.setTextColor(Color.WHITE);
-        play.setTextSize(30);
-        play.setGravity(Gravity.CENTER);
+        android.widget.ImageButton play = new android.widget.ImageButton(parent.getContext());
+        play.setContentDescription("Play video");
+        play.setImageResource(R.drawable.ic_player_play);
+        play.setColorFilter(Color.WHITE);
+        int inset = dp(parent, 14);
+        play.setPadding(inset, inset, inset, inset);
         GradientDrawable playBackground = new GradientDrawable();
         playBackground.setShape(GradientDrawable.OVAL);
-        playBackground.setColor(Color.argb(190, 0, 0, 0));
+        playBackground.setColor(0xc8101018);
+        playBackground.setStroke(dp(parent, 1), 0x65ffffff);
         play.setBackground(playBackground);
         FrameLayout.LayoutParams playParams = new FrameLayout.LayoutParams(
-                dp(parent, 62),
-                dp(parent, 62)
+                dp(parent, 56),
+                dp(parent, 56)
         );
         playParams.gravity = Gravity.CENTER;
         root.addView(play, playParams);
@@ -598,6 +608,7 @@ final class BunkrGalleryPagerAdapter
         if (!sameItem) {
             holder.clearAmbient();
             holder.reveal.cancelAndSettle();
+            holder.itemView.setBackground(null);
             holder.boundUrl = item.url;
             holder.requestedImageUrl = "";
             holder.imageLoading = false;
@@ -695,6 +706,8 @@ final class BunkrGalleryPagerAdapter
                                 if (holder.imageRequest != request || !item.url.equals(holder.boundUrl)) return true;
                                 holder.imageLoading = false;
                                 holder.hasUsableImage = true;
+                                if (item.isImage() && unifiedVideoChrome && !sharedMessagePlayback)
+                                    holder.itemView.setBackground(photoMatte(holder.itemView.getContext(), resource));
                                 if (sharedMessagePlayback) holder.image.post(() -> deliverSharedElement(holder, item));
                                 GalleryDiagnostics.imageReady(fullImage ? "viewer_original" : "viewer_preview",
                                         item, preview, resource.getIntrinsicWidth(), resource.getIntrinsicHeight());
@@ -909,6 +922,22 @@ final class BunkrGalleryPagerAdapter
         return items.size();
     }
 
+    // Use the already decoded still. No second Glide request, live blur or full-size bitmap copy.
+    static Drawable photoMatte(Context context, Drawable resource) {
+        if (!(resource instanceof android.graphics.drawable.BitmapDrawable image)
+                || AppearanceTheme.glassPreset(context) == AppearanceTheme.GlassPreset.OFF) return null;
+        android.graphics.Bitmap bitmap = image.getBitmap();
+        if (bitmap == null || bitmap.isRecycled() || bitmap.getConfig() == android.graphics.Bitmap.Config.HARDWARE)
+            return null;
+        int x = bitmap.getWidth() / 2;
+        int y = bitmap.getHeight() / 6;
+        int upper = bitmap.getPixel(x, y);
+        int lower = bitmap.getPixel(x, bitmap.getHeight() - 1 - y);
+        return new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{
+                androidx.core.graphics.ColorUtils.blendARGB(Color.BLACK, upper, .23f), Color.BLACK,
+                androidx.core.graphics.ColorUtils.blendARGB(Color.BLACK, lower, .18f)});
+    }
+
     private Object imageModel(NativeContentItem item, String url) {
         if (item.isImage() && PawchiveRepository.isDeliveryFor(item.url, url))
             return PawchiveOriginalImageLoader.model(context, item.url, url);
@@ -968,7 +997,7 @@ final class BunkrGalleryPagerAdapter
         final PlayerView playerView;
         final ShowsFullscreenControls controls;
         final FullscreenVideoGestures gestures;
-        final TextView play;
+        final View play;
         final GalleryVideoLoadingView loadingDots;
         final TextView failure;
         final BunkrMaintenanceUi.Badge maintenance;
@@ -984,7 +1013,7 @@ final class BunkrGalleryPagerAdapter
                 View root,
                 ZoomableImageView image,
                 PlayerView playerView,
-                TextView play,
+                View play,
                 GalleryVideoLoadingView loadingDots,
                 TextView failure,
                 ShowsFullscreenControls controls,

@@ -36,7 +36,7 @@ final class ZeroChillDiagnostics {
         JOB_ITEMS, JOB_PREVIEWS, JOB_TOTAL, DOWNLOAD_QUEUED, DOWNLOAD_STATE, STORAGE_BLOCK,
         LIBRARY_REFRESH, HTTP_RESULT, APP_CREATED, APP_RESUMED, APP_PAUSED, CONFIG_VERSION,
         CONFIG_ORIGIN, CONFIG_FAILED, PLAYBACK_STATE, AUTH_STATE, ARTWORK_OMITTED,
-        SEARCH_CACHE_HIT, SEARCH_FAILURE, SOURCE_ELAPSED;
+        SEARCH_CACHE_HIT, SEARCH_FAILURE, SOURCE_ELAPSED, GALLERY_FIRST_FRAME_MS;
 
         boolean checkpoint() { return ordinal() >= SEARCH_STARTED.ordinal(); }
     }
@@ -64,7 +64,8 @@ final class ZeroChillDiagnostics {
             if (stage != null) line.append(' ').append(stage);
             if (reason != null) line.append(' ').append(reason);
             if (http >= 100 && http <= 599) line.append(" HTTP ").append(http);
-            if (event.checkpoint()) line.append(" value=").append(value);
+            if (event == Event.GALLERY_FIRST_FRAME_MS) line.append(" ms=").append(value);
+            else if (event.checkpoint()) line.append(" value=").append(value);
             else if (value != 0) line.append(area == Area.PERFORMANCE ? " ms=" :
                     area == Area.CACHE ? " retries=" : " code=").append(value);
             if (count > 1) line.append(" x").append(count);

@@ -241,6 +241,42 @@ public class OnlyFapViewerChromeTest {
         ShadowLooper.idleMainLooper(3300L, TimeUnit.MILLISECONDS); assertEquals(1, actions.hide);
         dock.dispose(); host.finish();
     }
+    @Test public void positionClockSleepsOnPausedVideoAndPhotosAndRestartsOnPlay() {
+        Activity host = Robolectric.buildActivity(Activity.class).setup().get();
+        OnlyFapViewerChrome dock = new OnlyFapViewerChrome(host, new Actions());
+        host.setContentView(dock);
+        dock.updateMedia("clip", "Clip", 2, 4, true);
+        int[] reads = {0};
+        boolean[] playing = {false};
+        Player.Listener[] listener = {null};
+        Player player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class[]{Player.class}, (proxy, method, args) -> {
+            switch (method.getName()) {
+                case "getDuration": return 90000L;
+                case "getCurrentPosition": reads[0]++; return 9000L;
+                case "getPlayWhenReady": return playing[0];
+                case "getPlaybackState": return Player.STATE_READY;
+                case "isCommandAvailable": return true;
+                case "addListener": listener[0] = (Player.Listener) args[0]; return null;
+                default: return null;
+            }
+        });
+        dock.updatePlayer(player);
+        int paused = reads[0];
+        ShadowLooper.idleMainLooper(1000L, TimeUnit.MILLISECONDS);
+        assertEquals(paused, reads[0]);
+        playing[0] = true;
+        listener[0].onEvents(player, null);
+        int started = reads[0];
+        ShadowLooper.idleMainLooper(1000L, TimeUnit.MILLISECONDS);
+        assertTrue(reads[0] > started);
+        dock.updateMedia("photo", "Photo", 3, 4, false);
+        int photo = reads[0];
+        ShadowLooper.idleMainLooper(1000L, TimeUnit.MILLISECONDS);
+        assertEquals(photo, reads[0]);
+        dock.dispose();
+        host.finish();
+    }
+
     @Test public void clockSupportsHoursAndNativeDockFitsSmallLandscape() {
         assertEquals("0:00", OnlyFapViewerChrome.clock(-1)); assertEquals("1:01:01", OnlyFapViewerChrome.clock(3661000));
         Activity host = Robolectric.buildActivity(Activity.class).setup().get();

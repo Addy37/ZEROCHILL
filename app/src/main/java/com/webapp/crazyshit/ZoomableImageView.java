@@ -108,6 +108,8 @@ final class ZoomableImageView extends ImageView {
         if (!enabled) resetZoom();
     }
 
+    boolean isZoomed() { return zoom > MIN_SCALE + .01f || scaleDetector.isInProgress(); }
+
     void resetZoom() {
         cancelZoomAnimation();
         zoom = MIN_SCALE;
