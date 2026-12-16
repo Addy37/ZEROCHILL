@@ -4,8 +4,12 @@ import android.app.Activity;
 import android.app.Application;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
+import android.view.View;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.ListView;
+
+import androidx.recyclerview.widget.RecyclerView;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -80,6 +84,49 @@ public class SpotlightCreatorsTest {
             assertEquals(linked.creatorProfileUrls, selected.creatorProfileUrls);
             assertEquals(CreatorFavoriteStore.key(linked), CreatorFavoriteStore.key(selected));
             assertEquals(FAPELLO, linked.url);
+        }
+    }
+
+    @Test public void creatorLeadFollowsQueryAndInsertionsWithoutRebindingItsCover() {
+        try (var host = Robolectric.buildActivity(Activity.class).setup()) {
+            Activity activity = host.get();
+            activity.setTheme(R.style.Theme_CrazyShit);
+            OnlyFapCreatorSearchAdapter adapter = new OnlyFapCreatorSearchAdapter(item -> {});
+            NativeContentItem creator = creator(HAVEN);
+            adapter.replace(Collections.singletonList(creator));
+            var holder = adapter.onCreateViewHolder(new FrameLayout(activity), 0);
+            adapter.onBindViewHolder(holder, 0);
+            FrameLayout cover = (FrameLayout) holder.avatar.getParent();
+            assertEquals(View.GONE, holder.lead.getVisibility());
+            assertTrue(cover.getLayoutParams().width < cover.getLayoutParams().height);
+            assertSame(cover, holder.favorite.getParent());
+            assertSame(cover, holder.cacheIndicator.getParent());
+            assertEquals(ImageView.ScaleType.CENTER_CROP, holder.avatar.getScaleType());
+            Object binding = holder.avatar.getTag(R.id.zc_creator_cover_binding);
+            assertNotNull(binding);
+            List<Object> changes = new ArrayList<>();
+            adapter.registerAdapterDataObserver(new RecyclerView.AdapterDataObserver() {
+                @Override public void onItemRangeChanged(int start, int count, Object payload) {
+                    changes.add(payload);
+                }
+            });
+            adapter.setQuery("sample");
+            assertEquals(1, changes.size());
+            adapter.onBindViewHolder(holder, 0, changes);
+            assertEquals(View.VISIBLE, holder.lead.getVisibility());
+            assertTrue(holder.card.getContentDescription().toString().contains("Best match"));
+            assertSame(binding, holder.avatar.getTag(R.id.zc_creator_cover_binding));
+            int leadWidth = cover.getLayoutParams().width;
+
+            changes.clear();
+            adapter.replace(Arrays.asList(creator(FAPELLO), creator));
+            assertFalse("Former first row must lose the label after insertion", changes.isEmpty());
+            adapter.onBindViewHolder(holder, 1);
+            assertEquals(View.GONE, holder.lead.getVisibility());
+            assertTrue(cover.getLayoutParams().width < leadWidth);
+            assertSame(binding, holder.avatar.getTag(R.id.zc_creator_cover_binding));
+            adapter.onViewRecycled(holder);
+            assertNull(holder.avatar.getTag(R.id.zc_creator_cover_binding));
         }
     }
 

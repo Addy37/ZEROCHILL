@@ -114,7 +114,7 @@ public class SpotlightActionsTest {
                         : ((GlobalSearchAdapter.CardHolder) holder).title;
                 TextView provider = row ? ((GlobalSearchAdapter.ResultHolder) holder).provider
                         : ((GlobalSearchAdapter.CardHolder) holder).provider;
-                assertEquals("Kaotic", provider.getText().toString());
+                assertEquals(row ? "Kaotic  ·  Category" : "Kaotic", provider.getText().toString());
                 assertNotNull(provider.getCompoundDrawablesRelative()[0]);
                 assertEquals(1, ((Spanned) title.getText()).getSpans(0, title.length(), ForegroundColorSpan.class).length);
                 adapter.setQuery("other");

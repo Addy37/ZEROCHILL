@@ -2,7 +2,6 @@ package com.webapp.crazyshit;
 
 import android.app.Activity;
 import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Parcelable;
 import android.text.TextUtils;
@@ -162,7 +161,7 @@ final class SpotlightResults {
     private final LinearLayoutManager layout;
     private final ResultsAdapter adapter = new ResultsAdapter();
     private final Map<NativeContentItem, Integer> scores = new IdentityHashMap<>();
-    private final int accent, surface;
+    private final int accent;
     private List<Row> rows = Collections.emptyList();
     private List<Section> sources = Collections.emptyList();
     private String query = "";
@@ -172,8 +171,7 @@ final class SpotlightResults {
     SpotlightResults(Activity activity, Listener listener) {
         this.activity = activity;
         this.listener = listener;
-        surface = AppearanceTheme.surface(activity);
-        accent = ColorUtils.blendARGB(AppearanceTheme.accent(activity), Color.WHITE, .24f);
+        accent = SpotlightChrome.accent(activity);
         list = new RecyclerView(activity);
         layout = new LinearLayoutManager(activity);
         list.setLayoutManager(layout);
@@ -429,11 +427,7 @@ final class SpotlightResults {
         LinearLayout info = column();
         info.setPadding(dp(12), dp(2), dp(4), dp(2));
         if (hero) {
-            TextView best = text("BEST MATCH", Role.MICRO, 1);
-            best.setTextColor(accent);
-            best.setLetterSpacing(.11f);
-            best.setPadding(0, 0, 0, dp(5));
-            info.addView(best);
+            info.addView(SpotlightChrome.matchLabel(activity));
         }
         TextView title = text(SpotlightMatch.highlight(activity, item.title, query), Role.CONTENT, hero ? 3 : 2);
         if (hero) title.setTextSize(18);
@@ -493,13 +487,7 @@ final class SpotlightResults {
     }
 
     private void interactive(LinearLayout view, Hit hit, boolean featured) {
-        GradientDrawable fill = BrowseUi.rounded(activity, surface, 14);
-        if (featured) {
-            fill.setOrientation(GradientDrawable.Orientation.TL_BR);
-            fill.setColors(new int[]{ColorUtils.blendARGB(surface, accent, .23f), surface});
-            fill.setStroke(dp(1), ColorUtils.setAlphaComponent(accent, 92));
-        }
-        view.setBackground(fill);
+        view.setBackground(SpotlightChrome.resultSurface(activity, featured));
         view.setClipToOutline(true);
         view.setForeground(ZeroChillUi.ripple(activity, null, R.dimen.zc_radius_medium));
         view.setFocusable(true);

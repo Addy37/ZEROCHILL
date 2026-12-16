@@ -1,6 +1,7 @@
 package com.webapp.crazyshit;
 
 import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.drawable.InsetDrawable;
 import android.net.Uri;
@@ -86,6 +87,8 @@ final class OnlyFapCreatorSearchAdapter
 
             @Override
             public boolean areContentsTheSame(int oldPosition, int newPosition) {
+                // A source can return a better result ahead of an already visible creator.
+                if (!portraitGrid && (oldPosition == 0) != (newPosition == 0)) return false;
                 NativeContentItem a = old.get(oldPosition);
                 NativeContentItem b = replacement.get(newPosition);
                 return a.title.equals(b.title) && a.url.equals(b.url) &&
@@ -196,99 +199,99 @@ final class OnlyFapCreatorSearchAdapter
 
     private Holder createRow(ViewGroup parent) {
         Context context = parent.getContext();
-
         MaterialCardView card = new MaterialCardView(context);
-        card.setCardBackgroundColor(Color.TRANSPARENT);
-        card.setTag(R.id.zerochill_surface_styled, true);
-        card.setCardElevation(0f);
-        card.setForeground(new SearchResultDivider(context));
-        card.setRadius(0);
-        card.setStrokeWidth(0);
-        card.setStrokeColor(ZeroChillUi.color(context, R.color.zc_divider));
-        card.setRippleColor(android.content.res.ColorStateList.valueOf(
-                ZeroChillUi.color(context, R.color.zc_cyan_container)));
-        card.setClickable(true);
-        card.setFocusable(true);
-
-        RecyclerView.LayoutParams cardParams =
-                new RecyclerView.LayoutParams(-1, -2);
-        cardParams.setMargins(0, 0, 0, 0);
-        card.setLayoutParams(cardParams);
-        card.setMinimumHeight(dp(context, 104));
-
         LinearLayout row = new LinearLayout(context);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setMinimumHeight(BrowseUi.dp(row.getContext(), 104));
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(
-                dp(context, 10),
-                dp(context, 9),
-                dp(context, 9),
-                dp(context, 9)
-        );
+        SpotlightChrome.cardRow(card, row);
+        card.setMinimumHeight(dp(context, 108));
         card.addView(row, new MaterialCardView.LayoutParams(-1, -2));
 
-        ImageView avatar = new ImageView(context);
-        avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        avatar.setBackground(BrowseUi.rounded(context, ZeroChillUi.color(context, R.color.zc_surface_pressed), 36));
-        avatar.setClipToOutline(true);
-        avatar.setContentDescription(null);
-        FrameLayout avatarFrame=new FrameLayout(context);
-        avatarFrame.addView(avatar,new FrameLayout.LayoutParams(-1,-1));
-        row.addView(avatarFrame,new LinearLayout.LayoutParams(dp(context,72),dp(context,72)));
+        FrameLayout artwork = new FrameLayout(context);
+        artwork.setBackground(BrowseUi.rounded(context, AppearanceTheme.raised(context), 10));
+        artwork.setClipToOutline(true);
+        row.addView(artwork, new LinearLayout.LayoutParams(dp(context, 72), dp(context, 96)));
+        ImageView fallback = new ImageView(context);
+        fallback.setImageResource(R.drawable.ic_nav_onlyfap);
+        fallback.setColorFilter(AppearanceTheme.mutedText(context));
+        artwork.addView(fallback, new FrameLayout.LayoutParams(dp(context, 24), dp(context, 24), Gravity.CENTER));
+        ImageView cover = new CreatorAvatarImageView(context);
+        cover.setBackground(BrowseUi.rounded(context, Color.TRANSPARENT, 10));
+        cover.setClipToOutline(true);
+        artwork.addView(cover, new FrameLayout.LayoutParams(-1, -1));
+
+        TextView favorite = SearchResultFavorites.create(context);
+        favorite.setBackground(new InsetDrawable(BrowseUi.rounded(context, 0xC0000000, 18), dp(context, 6)));
+        favorite.setPadding(0, 0, 0, 0);
+        artwork.addView(favorite, new FrameLayout.LayoutParams(dp(context, 48), dp(context, 48),
+                Gravity.TOP | Gravity.END));
+        SmartCacheIndicator indicator = new SmartCacheIndicator(context, true);
+        indicator.setCompactRing();
+        indicator.setBackground(BrowseUi.rounded(context, 0xB0000000, 15));
+        FrameLayout.LayoutParams ring = new FrameLayout.LayoutParams(dp(context, 30), dp(context, 30),
+                Gravity.BOTTOM | Gravity.START);
+        ring.setMarginStart(dp(context, 4));
+        ring.bottomMargin = dp(context, 4);
+        artwork.addView(indicator, ring);
 
         LinearLayout copy = new LinearLayout(context);
         copy.setOrientation(LinearLayout.VERTICAL);
         copy.setGravity(Gravity.CENTER_VERTICAL);
-        copy.setPadding(dp(context, 11), 0, dp(context, 8), 0);
+        copy.setPaddingRelative(dp(context, 12), dp(context, 2), dp(context, 4), dp(context, 2));
         row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1f));
-
+        TextView lead = SpotlightChrome.matchLabel(context);
+        copy.addView(lead, new LinearLayout.LayoutParams(-1, -2));
         TextView name = new TextView(context);
-        name.setTextColor(Color.WHITE);
-        name.setTextSize(17f);
-        name.setTypeface(null, android.graphics.Typeface.BOLD);
-        name.setMaxLines(2);
+        ZeroChillTypography.apply(name, ZeroChillTypography.Role.CONTENT);
         name.setEllipsize(TextUtils.TruncateAt.END);
         copy.addView(name, new LinearLayout.LayoutParams(-1, -2));
-        TextView badge = sourceBadge(copy);
 
         TextView handle = new TextView(context);
-        handle.setTextColor(ZeroChillUi.color(context, R.color.zc_text_muted));
-        handle.setTextSize(13.5f);
+        ZeroChillTypography.apply(handle, ZeroChillTypography.Role.SUPPORT);
         handle.setSingleLine(true);
         handle.setEllipsize(TextUtils.TruncateAt.END);
         copy.addView(handle, new LinearLayout.LayoutParams(-1, -2));
-
+        TextView badge = sourceBadge(copy);
         TextView meta = new TextView(context);
-        meta.setTextColor(ZeroChillUi.color(context, R.color.zc_text_secondary));
-        meta.setTextSize(13.5f);
+        ZeroChillTypography.apply(meta, ZeroChillTypography.Role.META);
         meta.setMaxLines(2);
         meta.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(-1, -2);
-        metaParams.topMargin = dp(context, 3);
-        copy.addView(meta, metaParams);
+        copy.addView(meta, new LinearLayout.LayoutParams(-1, -2));
 
         FrameLayout previewFrame = new FrameLayout(context);
-        previewFrame.setBackground(BrowseUi.rounded(context,
-                ZeroChillUi.color(context, R.color.zc_surface_pressed), 12));
-        LinearLayout.LayoutParams previewParams =
-                new LinearLayout.LayoutParams(dp(context, 112), -1);
-        previewFrame.setVisibility(android.view.View.GONE);
-        row.addView(previewFrame, previewParams);
-
+        previewFrame.setVisibility(View.GONE);
+        row.addView(previewFrame);
         ImageView preview = new ImageView(context);
-        preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        preview.setContentDescription(null);
-        previewFrame.addView(preview, new FrameLayout.LayoutParams(-1, -1));
-
-        TextView favorite = SearchResultFavorites.create(context);
-        row.addView(favorite, new LinearLayout.LayoutParams(dp(context, 48), dp(context, 48)));
-        SearchTextContrast.apply(card);
-        SmartCacheIndicator indicator = new SmartCacheIndicator(context,true);
-        avatarFrame.addView(indicator,new FrameLayout.LayoutParams(-1,-1));
-        Holder holder = new Holder(card, avatar, preview, name, badge, handle, meta, favorite);
+        previewFrame.addView(preview);
+        Holder holder = new Holder(card, cover, preview, name, badge, handle, meta, favorite);
         holder.cacheIndicator = indicator;
+        holder.row = row;
+        holder.lead = lead;
         return holder;
+    }
+
+    private void describe(Holder holder, NativeContentItem item, Map<OnlyFapSearchSource, String> profiles) {
+        holder.card.setContentDescription(item.title + ", OnlyFap creator"
+                + (profiles.isEmpty() ? "" : ", " + SpotlightCreators.sources(profiles))
+                + (holder.meta.length() == 0 ? "" : ", " + holder.meta.getText())
+                + (!holder.portrait && holder.lead.getVisibility() == View.VISIBLE ? ", Best match" : ""));
+    }
+
+    private void bindTitle(Holder holder, NativeContentItem item, int position) {
+        Context context = holder.name.getContext();
+        holder.name.setText(SpotlightMatch.highlight(context, item.title, query));
+        if (holder.portrait) return;
+        boolean featured = position == 0 && SpotlightChrome.best(query, item);
+        SpotlightChrome.bindRow(holder.row, holder.lead, holder.name, featured);
+        Configuration config = context.getResources().getConfiguration();
+        boolean compact = config.screenWidthDp < 360 || config.fontScale > 1.25f;
+        int width = dp(context, featured ? (compact ? 80 : 96) : 72);
+        int height = dp(context, featured ? (compact ? 110 : 132) : 96);
+        View artwork = (View) holder.avatar.getParent();
+        ViewGroup.LayoutParams params = artwork.getLayoutParams();
+        if (params.width != width || params.height != height) {
+            params.width = width;
+            params.height = height;
+            artwork.setLayoutParams(params);
+        }
     }
 
     private static TextView sourceBadge(LinearLayout copy) {
@@ -325,7 +328,8 @@ final class OnlyFapCreatorSearchAdapter
     @Override
     public void onBindViewHolder(@NonNull Holder holder, int position, @NonNull List<Object> payloads) {
         if (!payloads.isEmpty() && payloads.get(0) == HIGHLIGHT && holder.bound == items.get(position)) {
-            holder.name.setText(SpotlightMatch.highlight(holder.name.getContext(), holder.bound.title, query));
+            bindTitle(holder, holder.bound, position);
+            describe(holder, holder.bound, SpotlightCreators.choices(holder.bound));
         } else {
             onBindViewHolder(holder, position);
         }
@@ -339,7 +343,7 @@ final class OnlyFapCreatorSearchAdapter
         holder.cacheIndicator.bind(profiles.isEmpty() ? "" : CreatorGallerySpec.from(item).sessionKey);
         String key = creatorKey(item);
         fades.bind(holder.card, key);
-        holder.name.setText(SpotlightMatch.highlight(holder.name.getContext(), item.title, query));
+        bindTitle(holder, item, position);
         bindSource(holder.badge, item, profiles);
         String handle = creatorHandle(item);
         holder.handle.setText(handle);
@@ -350,9 +354,7 @@ final class OnlyFapCreatorSearchAdapter
             metadata = metadata.isEmpty() ? status : status + " · " + metadata;
         holder.meta.setText(metadata);
         holder.meta.setVisibility(metadata.isEmpty() ? View.GONE : View.VISIBLE);
-        holder.card.setContentDescription(item.title + ", OnlyFap creator"
-                + (profiles.isEmpty() ? "" : ", " + SpotlightCreators.sources(profiles))
-                + (metadata.isEmpty() ? "" : ", " + metadata));
+        describe(holder, item, profiles);
         holder.card.setOnClickListener(v -> open.accept(item));
         SearchResultFavorites.bind(holder.favorite, holder.card, item, () -> open.accept(item));
         if (holder.warm != null) holder.card.removeCallbacks(holder.warm);
@@ -373,7 +375,7 @@ final class OnlyFapCreatorSearchAdapter
                 ((GlobalSearchAdapter.RatioImage) holder.avatar).setRatio(hinted);
             }
             holder.imageUrl = binding;
-            load(holder.avatar, item, !holder.portrait, () -> binding.equals(holder.imageUrl));
+            load(holder.avatar, item, holder.portrait, () -> binding.equals(holder.imageUrl));
         }
     }
 
@@ -414,12 +416,13 @@ final class OnlyFapCreatorSearchAdapter
         return items.size();
     }
 
-    private void load(ImageView target, NativeContentItem item, boolean circle,
+    private void load(ImageView target, NativeContentItem item, boolean grid,
                       java.util.function.BooleanSupplier current) {
         CreatorAvatarOverrideStore.Override custom = CreatorCoverArtwork.localOverride(target.getContext(), item);
-        CreatorCoverArtwork.bind(target, CreatorCoverArtwork.singleGroup(item), custom, circle, true,
-                circle ? "creator-search-avatar" : "creator-search-preview", current, resource -> {
-                    if (!circle && resource != null && target instanceof GlobalSearchAdapter.RatioImage) {
+        // Both layouts use rectangular covers. The row already has a centered fallback under its image.
+        CreatorCoverArtwork.bind(target, CreatorCoverArtwork.singleGroup(item), custom, false, grid,
+                "creator-search-preview", current, resource -> {
+                    if (resource != null && target instanceof GlobalSearchAdapter.RatioImage) {
                         float ratio = BunkrGalleryAdapter.displayedTileAspect(item.url, item.aspectRatioHint,
                                 resource.getIntrinsicWidth(), resource.getIntrinsicHeight());
                         if (ratio > 0f && current.getAsBoolean())
@@ -480,6 +483,8 @@ final class OnlyFapCreatorSearchAdapter
         Runnable warm;
         NativeContentItem bound;
         boolean portrait;
+        LinearLayout row;
+        TextView lead;
         SmartCacheIndicator cacheIndicator;
 
         Holder(
