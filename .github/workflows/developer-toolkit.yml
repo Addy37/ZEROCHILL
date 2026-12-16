@@ -95,7 +95,7 @@ jobs:
     if: >-
       (github.event_name == 'workflow_dispatch' && contains(fromJSON('["device","compare-device","all","shittok","spotlight"]'), inputs.suite)) ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
-      contains(fromJSON('["feature/zerochill-developer-toolkit","feature/shows-polish","feature/shittok-gestures","feature/following-rotation","feature/spotlight-3","feature/spotlight-tabs"]'), github.head_ref))
+      contains(fromJSON('["feature/zerochill-developer-toolkit","feature/shows-polish","feature/shittok-gestures","feature/following-rotation","feature/spotlight-3","feature/spotlight-tabs","feature/spotlight-artwork"]'), github.head_ref))
     strategy:
       fail-fast: false
       matrix:
@@ -104,7 +104,7 @@ jobs:
     timeout-minutes: 35
     env:
       SCENARIO: >-
-        ${{ (inputs.suite == 'spotlight' || github.head_ref == 'feature/spotlight-3' || github.head_ref == 'feature/spotlight-tabs') && 'spotlight' ||
+        ${{ (inputs.suite == 'spotlight' || github.head_ref == 'feature/spotlight-3' || github.head_ref == 'feature/spotlight-tabs' || github.head_ref == 'feature/spotlight-artwork') && 'spotlight' ||
         (inputs.suite == 'shittok' || github.head_ref == 'feature/shittok-gestures' || github.head_ref == 'feature/following-rotation') && 'shittok' || 'shows' }}
       ANALYTICS_ENDPOINT: ""
       ANALYTICS_V2_ENDPOINT: ""
@@ -120,7 +120,7 @@ jobs:
           git restore --source=6eecbfc95ef74f3546abc0ac2ffc0d969183198c -- app/src/main
           # Keep the original Shows host. Beta 18 predates the other test hosts' APIs.
           git restore --source=01ecfed654474e94dd662dc909cfec86d61ea578 -- app/src/toolkit
-      - run: bash tools/developer-toolkit/central.sh
+      - run: bash tools/developer-toolkit/central.sh ${{ env.SCENARIO == 'spotlight' && '--mirror' || '' }}
       - uses: actions/setup-java@v5
         with:
           distribution: temurin

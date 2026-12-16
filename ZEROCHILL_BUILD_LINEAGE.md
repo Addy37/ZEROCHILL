@@ -1,5 +1,16 @@
 # ZEROCHILL build lineage
 
+## ZEROCHILL 8.4.0 Beta 31 Spotlight artwork phone candidate
+
+Draft PR #560 (`feature/spotlight-artwork`) continues #559 at
+`d00d225a00a76798886b71ed3fb082856df7c6a2` including main
+`01e999e33d24d40466a113a5ff812628b20a39ac`. Signed Beta 30 came from
+`e4dc968867c7b07d449ad7a48d5f8d7ea80c87dd`, run `49888808701`,
+artifact `17043615882`, code `8039031`. The candidate uses `8.4.0-beta.31`
+and code `8039032`. It fits album covers and moves creator favorites off
+the artwork. The PR tracks Fast Beta and separate offline Maestro evidence.
+No provider, backend, storage or signer changes. Phone approval pending.
+
 ## ZEROCHILL 8.4.0 Beta 30 Spotlight tabs phone candidate
 
 Draft PR #559 (`feature/spotlight-tabs`) continues the approved Beta 29 in #558
