@@ -25,6 +25,13 @@ for cat in cats[:2]:
         try:
             doc=soup(fetch(page,s))
             print("direct",len(doc.select(cfg['selectors']['playableVideo'])),"frames",len(doc.select(cfg['selectors']['playableFrame'])))
+            print('body',len(str(doc)),doc.body.get('class',[])[:5] if doc.body else None)
+            for node in doc.select('iframe, video, source, [class*="player"], [id*="player"]')[:10]:
+                print(node.name,str(node.get('class'))[:60],list(node.attrs)[:12],[(k,urlsplit(node[k]).hostname,urlsplit(node[k]).path[-14:]) for k in ['src','data-src'] if node.get(k)])
+            print('tokens',[(k,str(doc).count(k)) for k in ['.mp4','player-x','.m3u8','iframe','base64','atob','<video']])
+            for script in doc.select('script:not([src])'):
+                if re.search(r'player|mp4|m3u8|iframe|video',script.get_text(),re.I):
+                    print("script",len(script.get_text()),re.findall(r'\b[\w$]{2,32}(?=\s*[:=(])',script.get_text())[:25])
             for f in doc.select(cfg['selectors']['playableFrame'])[:1]:
                 payload=base64.b64decode(parse_qs(urlsplit(f['src']).query)['q'][0].replace(' ','+')).decode()
                 tag=parse_qs(payload).get('tag',[unquote(payload)])[0]
