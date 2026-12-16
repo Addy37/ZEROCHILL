@@ -5,18 +5,23 @@ from bs4 import BeautifulSoup
 import pathlib,re
 out=pathlib.Path("marks")
 out.mkdir(exist_ok=True)
-for source in ('crazyshit','efukt','kaotic','baddiehub','xmegadrive'):
+for source in ('crazyshit','efukt'):
     try:
         root=CONFIG.get(source,{}).get('baseUrl') or 'https://'+ ('www.' if source=='xmegadrive' else '')+source+'.com/'
         doc=BeautifulSoup(fetch(root,source),'html.parser')
         seen=set()
-        for tag in doc.select('img, [class*=logo], [id*=logo], link[rel=stylesheet]'):
-            path=tag.get('src') or tag.get('data-src') or tag.get('href') or ''
-            if 'logo' not in str(tag.get('class',''))+str(tag.get('id',''))+path and not tag.find_parent(class_=re.compile('logo')): continue
-            if not path and tag.name!='img':
-                print(source,tag.name,tag.get('class'),tag.get('id'),tag.get_text(strip=True)[:21])
-                continue
-            u=urljoin(root,path)
+        paths=[]
+        for link in doc.select('link[rel=stylesheet]')[:10]:
+            path=urljoin(root,link['href'])
+            if urlsplit(path).hostname not in (source+'.com','www.'+source+'.com','static.'+source+'.com'): continue
+            try: css=fetch(path,source)
+            except Exception: continue
+            files=re.findall(r"url\(['\"]?([^)'\"]+)",css)
+            print(source,urlsplit(path).path, [urlsplit(f).path[-34:] for f in files if 'logo' in f or 'sprite' in f][:6])
+            paths += [urljoin(path,f) for f in files if 'logo' in f or 'sprite' in f]
+        for tag in doc.select('header img, a[href="/"] img, img[src*=logo]')[:5]:
+            paths.append(urljoin(root,tag.get('src','')))
+        for u in paths:
             parts=urlsplit(u)
             if u in seen or not re.search(r'\.(png|svg|webp|jpe?g|gif)$',parts.path,re.I): continue
             seen.add(u)
