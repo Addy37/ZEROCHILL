@@ -40,13 +40,21 @@ finish() {
   if (( result != 0 )); then "${device[@]}" exec-out screencap -p > "$output/screens/failure.png"; fi
   stop_trace || result=1
   if [[ -n $app_pid ]]; then
-    "${device[@]}" logcat -d --pid="$app_pid" >> "$output/app-logcat.txt"
+    timeout 12s "${device[@]}" logcat -d --pid="$app_pid" >> "$output/app-logcat.txt"
   fi
   exit "$result"
 }
 trap finish EXIT
 
 if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+  # Match the live Shows and upgrade checks on the disposable AVD. Quickstep's
+  # first-boot ANR dialog can obscure a healthy Spotlight activity.
+  for launcher in com.android.launcher3 com.google.android.apps.nexuslauncher; do
+    if "${device[@]}" shell pm list packages "$launcher" | grep -Fxq "package:$launcher"; then
+      "${device[@]}" shell am force-stop "$launcher"
+      "${device[@]}" shell pm disable-user --user 0 "$launcher"
+    fi
+  done
   "${device[@]}" shell wm size 720x1600
   "${device[@]}" shell wm density 280
 fi

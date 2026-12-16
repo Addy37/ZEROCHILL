@@ -155,6 +155,12 @@ jobs:
           ram-size: 4096M
           disk-size: 4096M
           disable-animations: false
+          # Use the release emulator's graphics backend for Spotlight. The indirect
+          # renderer reported a color buffer error before the emulator disconnected.
+          emulator-options: >-
+            ${{ env.SCENARIO == 'spotlight'
+                && '-no-window -gpu swangle -no-snapshot -noaudio -no-boot-anim'
+                || '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim' }}
           script: bash tools/developer-toolkit/run_${{ env.SCENARIO }}.sh app/build/outputs/apk/debug/app-debug.apk "$EVIDENCE"
       - name: Summarize trace and validate signal coverage
         run: |
