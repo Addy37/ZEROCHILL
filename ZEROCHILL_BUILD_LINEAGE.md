@@ -1,5 +1,16 @@
 # ZEROCHILL build lineage
 
+## ZEROCHILL 8.4.0 Beta 35 Shows end screen phone candidate
+
+Draft PR #562 (`feature/cinematic-player`) follows the tested Beta 34
+`e7ee3831ff0304658de44d90f4523837523ddfcb`, run `49922502305`,
+artifact `17055454989`, code `8039035`. The new candidate uses
+`8.4.0-beta.35` and code `8039036`. Shows now shades the full screen
+through the cutout and replaces the controls with a responsive five-second
+Up next view at completion. Package, signer, providers and storage stay
+unchanged. Fast Beta and the separate player journey remain on the PR.
+Phone review pending.
+
 ## ZEROCHILL 8.4.0 Beta 34 cinematic player phone candidate
 
 Draft PR #562 (`feature/cinematic-player`) continues signed Beta 33 at
