@@ -2,9 +2,11 @@ package com.webapp.crazyshit;
 
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.drawable.InsetDrawable;
 import android.net.Uri;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -16,33 +18,30 @@ import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.bumptech.glide.Glide;
-import com.bumptech.glide.load.engine.DiskCacheStrategy;
-import com.bumptech.glide.load.model.GlideUrl;
-import com.bumptech.glide.load.model.LazyHeaders;
-import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions;
 import com.google.android.material.card.MaterialCardView;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
-/**
- * Compact creator cards used by contextual OnlyFap search.
- *
- * The layout mirrors OnlyHaven's dense creator-result treatment while keeping
- * ZEROCHILL's black/electric-blue visual language.
- */
+/** Creator rows and natural-ratio grid tiles for Spotlight's OnlyFap scope. */
 final class OnlyFapCreatorSearchAdapter
         extends RecyclerView.Adapter<OnlyFapCreatorSearchAdapter.Holder> {
 
-    private static final String USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 " +
-            "(KHTML, like Gecko) Chrome/139.0 Mobile Safari/537.36";
-
+    private static final Object HIGHLIGHT = new Object();
     private final Consumer<NativeContentItem> open;
     private final SearchResultFades fades = new SearchResultFades();
+    private String query = "";
     private boolean portraitGrid;
     void resetEntrance() { fades.reset(); }
+
+    void setQuery(String value) {
+        String next = value == null ? "" : value.trim();
+        if (query.equals(next)) return;
+        query = next;
+        if (!items.isEmpty()) notifyItemRangeChanged(0, items.size(), HIGHLIGHT);
+    }
 
     void setPortraitGrid(boolean grid) {
         if (portraitGrid == grid) return;
@@ -162,6 +161,7 @@ final class OnlyFapCreatorSearchAdapter
         name.setMaxLines(2);
         name.setEllipsize(TextUtils.TruncateAt.END);
         copy.addView(name, new LinearLayout.LayoutParams(-1, -2));
+        TextView badge = sourceBadge(copy);
         TextView handle = new TextView(context);
         handle.setTextColor(ZeroChillUi.color(context, R.color.zc_text_muted));
         handle.setTextSize(12f);
@@ -171,12 +171,16 @@ final class OnlyFapCreatorSearchAdapter
         TextView meta = new TextView(context);
         meta.setTextColor(ZeroChillUi.color(context, R.color.zc_text_secondary));
         meta.setTextSize(12f);
-        meta.setMaxLines(1);
+        meta.setMaxLines(2);
         meta.setEllipsize(TextUtils.TruncateAt.END);
         copy.addView(meta, new LinearLayout.LayoutParams(-1, -2));
         column.addView(copy, new LinearLayout.LayoutParams(-1, -2));
         TextView favorite = SearchResultFavorites.create(context);
-        favorite.setVisibility(android.view.View.GONE);
+        favorite.setBackground(new InsetDrawable(BrowseUi.rounded(context, 0xC0000000, 18),
+                dp(context, 6)));
+        favorite.setPadding(0, 0, 0, 0);
+        portraitFrame.addView(favorite, new FrameLayout.LayoutParams(dp(context, 48), dp(context, 48),
+                Gravity.BOTTOM | Gravity.END));
         ImageView preview = new ImageView(context);
         preview.setVisibility(android.view.View.GONE);
         SearchTextContrast.apply(card);
@@ -184,7 +188,7 @@ final class OnlyFapCreatorSearchAdapter
         FrameLayout.LayoutParams ringParams=new FrameLayout.LayoutParams(dp(context,40),dp(context,40),Gravity.TOP|Gravity.END);
         ringParams.setMargins(0,dp(context,5),dp(context,5),0);
         portraitFrame.addView(indicator,ringParams);
-        Holder holder = new Holder(card, portrait, preview, name, handle, meta, favorite);
+        Holder holder = new Holder(card, portrait, preview, name, badge, handle, meta, favorite);
         holder.cacheIndicator = indicator;
         holder.portrait = true;
         return holder;
@@ -239,19 +243,6 @@ final class OnlyFapCreatorSearchAdapter
         copy.setPadding(dp(context, 11), 0, dp(context, 8), 0);
         row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        TextView badge = new TextView(context);
-        badge.setText("OnlyFap");
-        badge.setTextColor(AppearanceTheme.accent(context));
-        badge.setTextSize(10.5f);
-        badge.setTypeface(null, android.graphics.Typeface.BOLD);
-        badge.setGravity(Gravity.CENTER);
-        badge.setBackground(BrowseUi.rounded(context, UiPalette.RAISED, 8));
-        LinearLayout.LayoutParams badgeParams =
-                new LinearLayout.LayoutParams(-2, dp(context, 20));
-        badgeParams.bottomMargin = dp(context, 4);
-        badge.setPadding(dp(context, 6), 0, dp(context, 6), 0);
-        copy.addView(badge, badgeParams);
-
         TextView name = new TextView(context);
         name.setTextColor(Color.WHITE);
         name.setTextSize(17f);
@@ -259,6 +250,7 @@ final class OnlyFapCreatorSearchAdapter
         name.setMaxLines(2);
         name.setEllipsize(TextUtils.TruncateAt.END);
         copy.addView(name, new LinearLayout.LayoutParams(-1, -2));
+        TextView badge = sourceBadge(copy);
 
         TextView handle = new TextView(context);
         handle.setTextColor(ZeroChillUi.color(context, R.color.zc_text_muted));
@@ -270,7 +262,7 @@ final class OnlyFapCreatorSearchAdapter
         TextView meta = new TextView(context);
         meta.setTextColor(ZeroChillUi.color(context, R.color.zc_text_secondary));
         meta.setTextSize(13.5f);
-        meta.setMaxLines(1);
+        meta.setMaxLines(2);
         meta.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(-1, -2);
         metaParams.topMargin = dp(context, 3);
@@ -294,30 +286,79 @@ final class OnlyFapCreatorSearchAdapter
         SearchTextContrast.apply(card);
         SmartCacheIndicator indicator = new SmartCacheIndicator(context,true);
         avatarFrame.addView(indicator,new FrameLayout.LayoutParams(-1,-1));
-        Holder holder = new Holder(card, avatar, preview, name, handle, meta, favorite);
+        Holder holder = new Holder(card, avatar, preview, name, badge, handle, meta, favorite);
         holder.cacheIndicator = indicator;
         return holder;
+    }
+
+    private static TextView sourceBadge(LinearLayout copy) {
+        Context context = copy.getContext();
+        TextView badge = BrowseUi.text(context, "", 12, AppearanceTheme.accent(context));
+        badge.setTypeface(null, android.graphics.Typeface.BOLD);
+        badge.setGravity(Gravity.CENTER);
+        badge.setMaxLines(2);
+        badge.setEllipsize(TextUtils.TruncateAt.END);
+        copy.addView(badge, new LinearLayout.LayoutParams(-2, -2));
+        return badge;
+    }
+
+    private void bindSource(TextView badge, NativeContentItem item,
+                            Map<OnlyFapSearchSource, String> profiles) {
+        Context context = badge.getContext();
+        boolean multiple = profiles.size() > 1;
+        badge.setText(SpotlightCreators.badge(profiles));
+        badge.setContentDescription(multiple ? "Choose source for " + item.title : null);
+        badge.setOnClickListener(multiple ? v -> SpotlightCreators.showSources(
+                ShitTokShareSheet.activity(v), item, open) : null);
+        badge.setClickable(multiple);
+        badge.setFocusable(multiple);
+        // Expand the hit area without making the visual chip compete with the title.
+        int inset = dp(context, multiple ? 10 : 3);
+        badge.setMinHeight(dp(context, multiple ? 48 : 28));
+        badge.setTextColor(multiple ? AppearanceTheme.accent(context) : AppearanceTheme.secondaryText(context));
+        InsetDrawable chip = new InsetDrawable(BrowseUi.rounded(context,
+                AppearanceTheme.raised(context), 8), 0, inset, 0, inset);
+        badge.setBackground(multiple ? ZeroChillUi.ripple(context, chip, R.dimen.zc_radius_small) : chip);
+        badge.setPadding(dp(context, 8), inset, dp(context, 8), inset);
+    }
+
+    @Override
+    public void onBindViewHolder(@NonNull Holder holder, int position, @NonNull List<Object> payloads) {
+        if (!payloads.isEmpty() && payloads.get(0) == HIGHLIGHT && holder.bound == items.get(position)) {
+            holder.name.setText(SpotlightMatch.highlight(holder.name.getContext(), holder.bound.title, query));
+        } else {
+            onBindViewHolder(holder, position);
+        }
     }
 
     @Override
     public void onBindViewHolder(@NonNull Holder holder, int position) {
         NativeContentItem item = items.get(position);
         holder.bound = item;
-        holder.cacheIndicator.bind(OnlyFapCreatorResults.unresolved(item) ? "" : CreatorGallerySpec.from(item).sessionKey);
-        fades.bind(holder.card, creatorKey(item));
-        holder.name.setText(item.title);
-        holder.handle.setText(creatorHandle(item));
-        String status = availabilityLabels.get(creatorKey(item));
-        String metadata = metaText(item);
-        holder.meta.setText(status == null || status.equals(metadata) ? metadata
-                : status + " · " + metadata);
-        holder.card.setContentDescription(item.title + ", OnlyFap creator");
+        Map<OnlyFapSearchSource, String> profiles = SpotlightCreators.choices(item);
+        holder.cacheIndicator.bind(profiles.isEmpty() ? "" : CreatorGallerySpec.from(item).sessionKey);
+        String key = creatorKey(item);
+        fades.bind(holder.card, key);
+        holder.name.setText(SpotlightMatch.highlight(holder.name.getContext(), item.title, query));
+        bindSource(holder.badge, item, profiles);
+        String handle = creatorHandle(item);
+        holder.handle.setText(handle);
+        holder.handle.setVisibility(handle.isEmpty() ? View.GONE : View.VISIBLE);
+        String status = availabilityLabels.get(key);
+        String metadata = metaText(item, profiles);
+        if (status != null && !status.equals(metadata))
+            metadata = metadata.isEmpty() ? status : status + " · " + metadata;
+        holder.meta.setText(metadata);
+        holder.meta.setVisibility(metadata.isEmpty() ? View.GONE : View.VISIBLE);
+        holder.card.setContentDescription(item.title + ", OnlyFap creator"
+                + (profiles.isEmpty() ? "" : ", " + SpotlightCreators.sources(profiles))
+                + (metadata.isEmpty() ? "" : ", " + metadata));
         holder.card.setOnClickListener(v -> open.accept(item));
-        SearchResultFavorites.bind(holder.favorite, holder.card, item);
+        SearchResultFavorites.bind(holder.favorite, holder.card, item, () -> open.accept(item));
         if (holder.warm != null) holder.card.removeCallbacks(holder.warm);
         holder.warm = () -> {
             if (holder.bound != item || !holder.card.isAttachedToWindow()
-                    || OnlyFapCreatorResults.unresolved(item)) return;
+                    || profiles.isEmpty()) return;
             CreatorGalleryPreloader.warm(holder.card.getContext(), item,
                     position < 3 ? CreatorGalleryPreloader.PRIORITY_HIGH
                             : CreatorGalleryPreloader.PRIORITY_NORMAL);
@@ -325,15 +366,12 @@ final class OnlyFapCreatorSearchAdapter
         // Do not launch speculative gallery setup in the category layout traversal.
         holder.card.postDelayed(holder.warm, 220L);
 
-        if (holder.portrait && holder.avatar instanceof GlobalSearchAdapter.RatioImage) {
-            holder.card.setRadius(0f);
-            SearchCardStyle.clipThumbnail(holder.avatar, 16);
-            float hinted = item.aspectRatioHint > 0f ? item.aspectRatioHint : 1f;
-            ((GlobalSearchAdapter.RatioImage) holder.avatar).setRatio(hinted);
-        }
-
         String binding = CreatorAvatarFallback.bindingKey(item);
         if (!binding.equals(holder.imageUrl)) {
+            if (holder.portrait && holder.avatar instanceof GlobalSearchAdapter.RatioImage) {
+                float hinted = item.aspectRatioHint > 0f ? item.aspectRatioHint : 1f;
+                ((GlobalSearchAdapter.RatioImage) holder.avatar).setRatio(hinted);
+            }
             holder.imageUrl = binding;
             load(holder.avatar, item, !holder.portrait, () -> binding.equals(holder.imageUrl));
         }
@@ -365,7 +403,9 @@ final class OnlyFapCreatorSearchAdapter
         holder.imageUrl = null;
         holder.card.setOnClickListener(null);
         holder.card.setOnLongClickListener(null);
+        holder.badge.setOnClickListener(null);
         holder.favorite.setOnClickListener(null);
+        holder.favorite.setTag(null);
         super.onViewRecycled(holder);
     }
 
@@ -401,20 +441,21 @@ final class OnlyFapCreatorSearchAdapter
             }
         }
         String query = item.searchQuery == null ? "" : item.searchQuery.trim();
-        if (!query.isEmpty() && !query.equalsIgnoreCase(item.title)) {
+        if (!query.isEmpty() && !query.startsWith("pawchive:") && !query.equalsIgnoreCase(item.title)) {
             return "@" + query.replace(" ", "");
         }
-        return "Creator";
+        return "";
     }
 
-    private String metaText(NativeContentItem item) {
-        List<String> sources = OnlyFapSearchSource.labels(item);
-        if (sources.size() > 1) return String.join(" · ", sources);
+    private String metaText(NativeContentItem item, Map<OnlyFapSearchSource, String> profiles) {
+        if (profiles.isEmpty()) return "Name match · Profile not confirmed";
         String description = item.description == null ? "" : item.description.trim();
+        for (OnlyFapSearchSource source : profiles.keySet())
+            if (source.label.equalsIgnoreCase(description)) description = "";
         if (!description.isEmpty()) return description;
         String views = item.views == null ? "" : item.views.trim();
         if (!views.isEmpty()) return views + " posts";
-        return OnlyFapCreatorResults.unresolved(item) ? "Name match · Profile not confirmed" : "Open unified gallery";
+        return "";
     }
 
     private String creatorKey(NativeContentItem item) {
@@ -431,6 +472,7 @@ final class OnlyFapCreatorSearchAdapter
         final ImageView avatar;
         final ImageView preview;
         final TextView name;
+        final TextView badge;
         final TextView handle;
         final TextView meta;
         final TextView favorite;
@@ -445,6 +487,7 @@ final class OnlyFapCreatorSearchAdapter
                 ImageView avatar,
                 ImageView preview,
                 TextView name,
+                TextView badge,
                 TextView handle,
                 TextView meta,
                 TextView favorite
@@ -454,6 +497,7 @@ final class OnlyFapCreatorSearchAdapter
             this.avatar = avatar;
             this.preview = preview;
             this.name = name;
+            this.badge = badge;
             this.handle = handle;
             this.meta = meta;
             this.favorite = favorite;

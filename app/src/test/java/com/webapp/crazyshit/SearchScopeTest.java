@@ -211,14 +211,13 @@ public class SearchScopeTest {
         QuietBaddie.lastQuery = "";
     }
 
-    @Test public void tabsAreExactlyTheSixContentAreas() {
+    @Test public void allAndSevenContentAreas() {
         SearchPanel panel = open();
         try {
             List<String> labels = labels(panel);
             assertEquals(Arrays.asList(
-                    "Shows", "OnlyFap", "Bunkr", "Erome", "XMegaDrive", "BaddieHub", "Library"), labels);
+                    "All", "Shows", "OnlyFap", "Bunkr", "Erome", "XMegaDrive", "BaddieHub", "Library"), labels);
             assertEquals(SearchPanel.SCOPE_LABELS, labels);
-            assertFalse(labels.contains("All"));
             assertFalse(labels.contains("ShitTok"));
             assertFalse(labels.contains("CrazyShit"));
             assertFalse(labels.contains("EFukt"));
