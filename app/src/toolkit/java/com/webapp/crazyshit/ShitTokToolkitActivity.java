@@ -24,11 +24,13 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
-/** Two local Following clips in the real feed. The toolkit manifest removes INTERNET. */
+/** Two local creators reaching the real Following feed in waves. The manifest removes INTERNET. */
 @androidx.media3.common.util.UnstableApi
 public final class ShitTokToolkitActivity extends ComponentActivity {
     private static final String TAG = "ShitTokToolkit";
@@ -36,6 +38,7 @@ public final class ShitTokToolkitActivity extends ComponentActivity {
     private ChaosFeedView feed;
     private ViewPager2 pager;
     private ShitTokPlaybackOwner owner;
+    private final List<NativeContentItem> clips = new ArrayList<>();
     private long start = -1, leaving = -1;
     private boolean seeded;
 
@@ -91,18 +94,18 @@ public final class ShitTokToolkitActivity extends ComponentActivity {
                 offline.getJSONObject("sources").getJSONObject("onlyhaven").put("enabled", false);
                 RemoteSourceConfigManager.applyRemoteForTests(this, offline.toString());
             }
-            String[] names = {"Nova Arc", "Blue Ridge"};
-            List<NativeContentItem> clips = new ArrayList<>();
+            String[] names = {"Nova Arc", "Nova Arc", "Blue Ridge"};
             for (int i = 0; i < names.length; i++) {
                 SearchShitTokProbeActivity.seedVideoCache(this, media(i));
                 // Following records the creator independently of the media provider. Use an
-                // enabled source for both clips, with the real 240 x 480 test video geometry.
+                // enabled source for every clip, with the real 240 x 480 test video geometry.
                 NativeContentItem clip = new NativeContentItem(NativeContentItem.KIND_MEDIA,
                         names[i], "https://example.invalid/clip/" + i, "", "", "Bunkr", "", "", names[i], 0L, .5f);
                 if (!FollowingInventory.available(FollowingInventory.source(clip))
                         || !ShitTokOrientation.eligible(clip.aspectRatioHint))
                     throw new AssertionError("Ineligible Following fixture at index " + i);
                 clips.add(clip);
+                if (i == 1) continue; // Both Nova Arc clips share the first gallery.
                 CreatorGallerySpec spec = spec(clip);
                 String id = BunkrGallerySessionStore.createCreator(spec.query, clip.url, spec.sessionKey);
                 List<NativeContentItem> photos = new ArrayList<>();
@@ -121,7 +124,7 @@ public final class ShitTokToolkitActivity extends ComponentActivity {
                 BunkrGallerySessionStore.recordCreatorBatch(this, id, photos, true,
                         new JSONObject().put("query", spec.query));
             }
-            runOnUiThread(() -> startFeed(clips));
+            runOnUiThread(this::startFeed);
         } catch (Exception failure) {
             throw new IllegalStateException("Failed to seed ShitTok fixtures", failure);
         }
@@ -134,20 +137,34 @@ public final class ShitTokToolkitActivity extends ComponentActivity {
 
     private static String media(int index) { return "https://example.invalid/fixture-" + index + ".mp4"; }
 
-    private void startFeed(List<NativeContentItem> clips) {
+    private void startFeed() {
         if (isDestroyed() || isFinishing()) return;
-        List<NativeContentItem> items = field(feed, "items");
-        Map<String, CreatorGallerySpec> creators = field(feed, "followingCreators");
-        Map<String, CrazyShitRepository.StreamInfo> cache = field(feed, "streamCache");
-        for (NativeContentItem clip : clips) {
-            creators.put(clip.url, spec(clip));
-            cache.put(clip.url, new CrazyShitRepository.StreamInfo(media(items.size()), clip.url, clip.title));
-            items.add(clip);
-        }
-        pager.getAdapter().notifyItemRangeInserted(0, clips.size());
+        admit(0, 2);
         seeded = true;
         feed.setActive(true);
         observeFrame(SystemClock.uptimeMillis() + 15000);
+    }
+
+    private void admit(int first, int end) {
+        Map<String, CreatorGallerySpec> creators = field(feed, "followingCreators");
+        Map<String, CrazyShitRepository.StreamInfo> cache = field(feed, "streamCache");
+        for (int i = first; i < end; i++) {
+            NativeContentItem clip = clips.get(i);
+            creators.put(clip.url, i == 1 ? creators.get(FIRST) : spec(clip));
+            cache.put(clip.url, new CrazyShitRepository.StreamInfo(media(i), clip.url, clip.title));
+        }
+        try {
+            Method append = ChaosFeedView.class.getDeclaredMethod("appendUnique", List.class);
+            append.setAccessible(true);
+            append.invoke(feed, clips.subList(first, end));
+            List<NativeContentItem> items = field(feed, "items");
+            if (items.size() != end) throw new AssertionError("Following fixture lost an admitted clip");
+            Method publish = ChaosFeedView.class.getDeclaredMethod("publishAdmission", int.class, int.class);
+            publish.setAccessible(true);
+            publish.invoke(feed, first, end - first);
+        } catch (ReflectiveOperationException failure) {
+            throw new AssertionError(failure);
+        }
     }
 
     private void observeFrame(long deadline) {
@@ -168,6 +185,13 @@ public final class ShitTokToolkitActivity extends ComponentActivity {
             // Pause via the production tap handler so CLI startup time cannot skew the relative seek.
             screen.performClick();
             start = player.getCurrentPosition();
+            // A second creator arrives after A0 has rendered and A1 is already queued.
+            admit(2, 3);
+            List<NativeContentItem> items = field(feed, "items");
+            if (!items.equals(Arrays.asList(clips.get(0), clips.get(2), clips.get(1)))
+                    || pager.getCurrentItem() != 0 || !owner.isUserPaused(FIRST) || owner.player(FIRST) != player)
+                throw new AssertionError("Expected A0, B, A1 with A0 still paused");
+            Log.i(TAG, "PASS Following rotation A0 B A1");
             int height = getWindowManager().getCurrentWindowMetrics().getBounds().height();
             // Start below any overlapping caption hitboxes and above the visible line.
             int y = Math.round(100f * (bounds.bottom - bounds.height() / 3f) / height);

@@ -87,6 +87,6 @@ bash tools/developer-toolkit/trace_report.sh path/to/shows.pftrace /tmp/shows-re
 
 The `shittok` device scenario uses the isolated, offline toolkit package. With a disposable emulator, the same environment as the Shows device job and the toolkit Debug APK, run
 `bash tools/developer-toolkit/run_shittok.sh app/build/outputs/apk/debug/app-debug.apk "$EVIDENCE"`.
-Maestro drags away from the progress line, cancels a short creator pull, opens a prepared gallery and returns. The host checks the actual Media3 position and pause state. MCP then swipes to the next clip. The optional recording runs separately from the Perfetto trace. The trace describes this emulator and fixture only.
+The host admits two clips from one creator. After the first frame, it pauses playback and adds a second creator through the production Following queue. It verifies the order A0, B, A1 and checks that the same player stays paused. Maestro then scrubs, cancels a short creator pull, opens a prepared gallery and returns. The host checks the actual Media3 position and pause state. MCP swipes to the second creator. The optional recording runs separately from the Perfetto trace. The trace describes this emulator and fixture only.
 
 For the portrait playback, scrub and creator pull pixels, use the Roborazzi command above with `--tests '*.ShitTokScreenshotTest'`. The background is a synthetic gradient behind production controls. The preview can fall back to time alone when a frame cannot be extracted.

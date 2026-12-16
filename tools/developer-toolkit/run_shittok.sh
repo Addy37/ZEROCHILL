@@ -69,6 +69,7 @@ wait_for_log() {
   return 1
 }
 wait_for_log 'READY'
+grep -q 'PASS Following rotation A0 B A1' "$output/playback.log"
 y=$(sed -n 's/.*scrubY=\([0-9]*\).*/\1/p' "$output/playback.log" | tail -1)
 (( y > 65 && y < 100 ))
 # Maestro validates swipe points before expanding environment variables.
@@ -87,7 +88,7 @@ grep -q 'PASS cancelled pull' "$output/playback.log"
 cat "$output/playback.log"
 stop_trace
 
-# After Back, use Maestro MCP to make sure vertical paging is unlocked on the same feed.
+# After Back, the first vertical swipe must reach late-arriving Blue Ridge ahead of Nova Arc's second clip.
 mcp=(timeout 90s python3 "$toolkit/maestro_mcp.py")
 printf -v flow 'appId: %s\n---\n- swipe:\n    start: 50%%, 70%%\n    end: 50%%, 22%%\n    duration: 420\n- assertVisible: "Open Blue Ridge gallery"\n' "$pkg"
 arg=$(python3 -c 'import json,sys;print(json.dumps(dict(device_id=sys.argv[1],yaml=sys.argv[2])))' "$serial" "$flow")
