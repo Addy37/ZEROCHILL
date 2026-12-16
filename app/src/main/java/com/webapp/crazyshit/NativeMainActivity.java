@@ -656,6 +656,13 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         sourceParams.setMarginEnd(sourceGap);
         bar.addView(shitTokSourceSelector, sourceParams);
 
+        libraryPrivacy = LibraryDestinationChrome.iconAction(this, R.drawable.ic_action_hide,
+                "Hide Library and enable discreet mode", false, v -> {
+                    if (primaryPagerAdapter != null) primaryPagerAdapter.hideLibrary();
+                });
+        libraryPrivacy.setVisibility(View.GONE);
+        bar.addView(libraryPrivacy, new LinearLayout.LayoutParams(actionWidth, dp(48)));
+
         ImageView search = new ImageView(this);
         headerSearchControl = search;
         search.setImageResource(R.drawable.ic_nav_search);
@@ -706,6 +713,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
 
     private SearchPanel searchPanel;
     private View headerSearchControl;
+    private ImageView libraryPrivacy;
     private boolean searchClosing;
     private View searchOrigin;
     private View searchOriginBar;
@@ -744,6 +752,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         Intent intent = isOnlyFapSearchContext()
                 ? SearchActivity.createBunkrSearch(this)
                 : new Intent(this, SearchActivity.class);
+        if (currentPrimaryPage() == MainPagerAdapter.PAGE_LIBRARY) intent.putExtra("scope", "library");
         if (searchOrigin == null) searchOrigin = isOnlyFapSearchContext() || showsOwnsHeader()
                 ? visibleSearchControl(shell) : headerSearchControl;
         if (searchOrigin == null) searchOrigin = headerSearchControl;
@@ -836,6 +845,8 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         }
         if (renderedPrimaryPage >= 0 && renderedPrimaryPage != position) ZeroChillDiagnostics.navigation();
         renderedPrimaryPage = position;
+        if (libraryPrivacy != null) libraryPrivacy.setVisibility(
+                position == MainPagerAdapter.PAGE_LIBRARY ? View.VISIBLE : View.GONE);
         // Library already presents the current account in its profile header.
         if (headerProfileAvatar != null) headerProfileAvatar.setProfileInContent(
                 position == MainPagerAdapter.PAGE_LIBRARY);

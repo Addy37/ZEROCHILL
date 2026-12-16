@@ -115,12 +115,13 @@ public class LibraryProfileTest {
         Map<String, Runnable> work = new LinkedHashMap<>(); view.setWorkScheduler(work::put);
         try {
             view.setSocialActive(true); publish(view, work);
-            assertNotNull(view.findViewWithTag("Liked Videos"));
+            assertNotNull(view.findViewWithTag("Your Media"));
             assertNotNull(text(view, "A liked video"));
             assertNotNull(view.findViewWithTag("library-collection-watch-later"));
             SocialContentContextStore.confirmLike(activity, owner, url, false);
             shadowOf(Looper.getMainLooper()).idle(); publish(view, work);
-            assertNull(view.findViewWithTag("Liked Videos"));
+            assertNull(text(view, "A liked video"));
+            assertNotNull(text(view, "Saved separately"));
             assertEquals(1, FavoriteStore.load(activity).size());
             assertTrue(PlaybackHistoryStore.load(activity).isEmpty());
         } finally { view.close(); }
@@ -293,7 +294,7 @@ public class LibraryProfileTest {
             view.setSocialActive(true); publish(view, work);
             android.widget.LinearLayout media = ReflectionHelpers.getField(view, "mediaContent");
             assertEquals("Favorite Creators", media.getChildAt(0).getTag());
-            assertEquals("Liked Videos", media.getChildAt(1).getTag());
+            assertEquals("Your Media", media.getChildAt(1).getTag());
             ViewGroup creators = (ViewGroup) view.findViewWithTag("Favorite Creators");
             android.widget.HorizontalScrollView scroll = (android.widget.HorizontalScrollView) creators.getChildAt(1);
             ViewGroup rail = (ViewGroup) scroll.getChildAt(0);
@@ -301,9 +302,9 @@ public class LibraryProfileTest {
             for (int i = 0; i < rail.getChildCount(); i++) {
                 ViewGroup wrapper = (ViewGroup) rail.getChildAt(i);
                 com.google.android.material.card.MaterialCardView avatar = (com.google.android.material.card.MaterialCardView) wrapper.getChildAt(0);
-                assertEquals(BrowseUi.dp(activity, 72), avatar.getLayoutParams().width);
+                assertEquals(BrowseUi.dp(activity, 80), avatar.getLayoutParams().width);
                 assertEquals(avatar.getLayoutParams().width, avatar.getLayoutParams().height);
-                assertEquals(BrowseUi.dp(activity, 36), avatar.getRadius(), 0.1f);
+                assertEquals(BrowseUi.dp(activity, 40), avatar.getRadius(), 0.1f);
             }
             layoutLibrary(view, 320, 800);
             saveRender(view, "library-single-avatar-rail");
@@ -346,10 +347,10 @@ public class LibraryProfileTest {
                 Thread.sleep(10);
             }
             layoutLibrary(view, 320, 800);
-            for (String section : new String[]{"Liked Videos"}) {
+            for (String section : new String[]{"Your Media"}) {
                 ViewGroup shell = (ViewGroup) view.findViewWithTag(section);
                 assertNotNull(section, shell);
-                LibraryMediaRows rows = (LibraryMediaRows) shell.getChildAt(1);
+                LibraryMediaRows rows = (LibraryMediaRows) shell.getChildAt(2);
                 assertEquals(section + " portrait count", 1, row(rows, 0).getChildCount());
                 assertEquals(section + " landscape count", 1, row(rows, 1).getChildCount());
                 assertTrue(row(rows, 0).getChildAt(0).getHeight() > row(rows, 0).getChildAt(0).getWidth());
@@ -358,7 +359,7 @@ public class LibraryProfileTest {
             for (String section : new String[]{"Downloads", "Watch Later", "History", "Favorites"})
                 assertNull(view.findViewWithTag(section));
             assertNotNull(view.findViewWithTag("library-collection"));
-            saveRender((View) view.findViewWithTag("Liked Videos"), "library-orientation-likes");
+            saveRender((View) view.findViewWithTag("Your Media"), "library-orientation-likes");
             assertEquals(savedBefore, activity.getSharedPreferences("watch_later", 0).getString("items", ""));
             assertEquals(historyBefore, activity.getSharedPreferences("playback_history", 0).getString("items", ""));
             assertEquals(2, SocialContentContextStore.likedVideos(activity, owner).size());

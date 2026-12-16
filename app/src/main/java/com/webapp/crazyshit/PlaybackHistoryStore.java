@@ -335,7 +335,7 @@ public final class PlaybackHistoryStore {
                 PawchiveRepository.isDirectMedia(pageUrl);
     }
 
-    private static boolean isContinueCandidate(Item item) {
+    static boolean isContinueCandidate(Item item) {
         if (item == null || item.complete) return false;
         if (item.positionMs < MIN_CONTINUE_MS) return false;
         return item.durationMs <= 0L || !isComplete(item.positionMs, item.durationMs);

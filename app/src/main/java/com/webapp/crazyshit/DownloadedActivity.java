@@ -65,6 +65,7 @@ public final class DownloadedActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         LibraryDestinationChrome.prepareWindow(this);
+        LibraryPrivacy.protectDestination(this);
         buildUi();
         if (state != null) {
             restoredScroll = state.getParcelable("scroll");
@@ -103,7 +104,7 @@ public final class DownloadedActivity extends Activity {
 
         TextView title = BrowseUi.text(this, "Downloads", 20, Color.WHITE);
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-        SecondaryScreenChrome.attachHeader(root, header, title);
+        LibraryDestinationChrome.attachHeader(root, header, title);
 
         input = new ZeroChillEditText(this);
         input.setHint("Search Downloads");

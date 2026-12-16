@@ -47,6 +47,7 @@ public final class LikedVideosActivity extends Activity {
         super.onCreate(state);
         ZeroChillUi.applySystemBars(this);
         LibraryDestinationChrome.prepareWindow(this);
+        LibraryPrivacy.protectDestination(this);
         owner = ZeroChillSessionStore.currentUserId(this);
         LinearLayout root = BrowseUi.screen(this);
         LinearLayout heading = new LinearLayout(this);

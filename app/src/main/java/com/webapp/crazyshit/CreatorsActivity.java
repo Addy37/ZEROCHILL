@@ -169,6 +169,7 @@ public final class CreatorsActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         LibraryDestinationChrome.prepareWindow(this);
+        LibraryPrivacy.protectDestination(this);
         LinearLayout root = BrowseUi.screen(this);
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -890,7 +891,7 @@ public final class CreatorsActivity extends Activity {
         LibrarySaveActions.toggleCreator(this, group.item, this::render);
     }
 
-    private List<String> creatorAliases(CreatorCatalog.FavoriteGroup group) {
+    static List<String> creatorAliases(CreatorCatalog.FavoriteGroup group) {
         ArrayList<String> aliases = new ArrayList<>();
         if (group == null) return aliases;
         aliases.addAll(group.relationshipKeys);

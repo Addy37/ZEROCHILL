@@ -1,6 +1,7 @@
 package com.webapp.crazyshit;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.IOException;
@@ -25,8 +26,13 @@ final class MediaCollectionStore {
         final Group group;
         final int count;
         final List<String> images;
+        final boolean pinned, customCover;
         Preview(Group group, int count, List<String> images) {
+            this(group, count, images, false, false);
+        }
+        Preview(Group group, int count, List<String> images, boolean pinned, boolean customCover) {
             this.group = group; this.count = count; this.images = images;
+            this.pinned = pinned; this.customCover = customCover;
         }
     }
 
@@ -94,8 +100,9 @@ final class MediaCollectionStore {
             if (old == null || !old.name.equals(group.name) || !old.urls.equals(group.urls)) changed.add(group.id);
         }
         changed.addAll(previous.keySet());
-        context.getSharedPreferences("watch_later", Context.MODE_PRIVATE).edit()
-                .putString(KEY, encode(groups).toString()).apply();
+        SharedPreferences.Editor editor = preferences(context).edit().putString(KEY, encode(groups).toString());
+        for (String deleted : previous.keySet()) editor.remove(PIN + deleted).remove(COVER + deleted);
+        editor.apply();
         MemberCollectionSync.localChanges(context, changed);
     }
 
@@ -171,6 +178,57 @@ final class MediaCollectionStore {
         }
     }
 
+    // Device-only display choices, separate from the synced and backed-up membership document.
+    // Keep them in the observed preference file so Library refreshes even when membership is unchanged.
+    private static final String PIN = "collection_pin_";
+    private static final String COVER = "collection_cover_";
+
+    private static SharedPreferences preferences(Context context) {
+        return context.getSharedPreferences("watch_later", Context.MODE_PRIVATE);
+    }
+
+    static boolean pinned(Context context, String id) {
+        return preferences(context).getBoolean(PIN + id, false);
+    }
+
+    static void setPinned(Context context, String id, boolean value) {
+        SharedPreferences.Editor editor = preferences(context).edit();
+        if (value) editor.putBoolean(PIN + id, true); else editor.remove(PIN + id);
+        editor.apply();
+    }
+
+    private static String coverKey(String url) {
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(url.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return android.util.Base64.encodeToString(digest, android.util.Base64.NO_WRAP);
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+    }
+
+    static boolean canCover(FavoriteStore.Item item) {
+        return item.content != null && !item.content.imageUrl.isEmpty()
+                && !WikiFeetRepository.isRetiredItem(item.content);
+    }
+
+    static boolean hasCover(Context context, String id) {
+        return preferences(context).contains(COVER + id);
+    }
+
+    static boolean setCover(Context context, String id, FavoriteStore.Item item) {
+        synchronized (FavoriteStore.class) {
+            if (item == null) {
+                preferences(context).edit().remove(COVER + id).apply();
+                return true;
+            }
+            Group group = find(context, id);
+            if (group == null || !group.urls.contains(item.url) || !canCover(item)) return false;
+            preferences(context).edit().putString(COVER + id, coverKey(item.url)).apply();
+            return true;
+        }
+    }
+
     static List<Preview> previews(Context context) {
         synchronized (FavoriteStore.class) {
             List<FavoriteStore.Item> favorites = FavoriteStore.mediaFavorites(context);
@@ -178,13 +236,23 @@ final class MediaCollectionStore {
             for (Group group : load(context)) {
                 int count = 0;
                 List<String> images = new ArrayList<>();
+                String choice = preferences(context).getString(COVER + group.id, "");
+                boolean found = false;
                 for (FavoriteStore.Item item : favorites) if (group.urls.contains(item.url)) {
                     count++;
-                    if (images.size() < 3 && item.content != null && !item.content.imageUrl.isEmpty())
-                        images.add(item.content.imageUrl);
+                    if (images.size() == 3 && (choice.isEmpty() || found)) continue;
+                    if (!canCover(item)) continue;
+                    String image = item.content.imageUrl;
+                    if (!choice.isEmpty() && !found && choice.equals(coverKey(item.url))) {
+                        found = true;
+                        images.remove(image);
+                        images.add(0, image);
+                        if (images.size() > 3) images.remove(3);
+                    } else if (images.size() < 3 && !images.contains(image)) images.add(image);
                 }
-                result.add(new Preview(group, count, images));
+                result.add(new Preview(group, count, images, pinned(context, group.id), found));
             }
+            result.sort((a, b) -> Boolean.compare(b.pinned, a.pinned));
             return result;
         }
     }

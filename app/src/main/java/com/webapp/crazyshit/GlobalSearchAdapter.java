@@ -49,6 +49,7 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
     private static final int TYPE_SECTION = 0;
     private static final int TYPE_RESULT = 1;
     private static final int TYPE_CARD = 2;
+    private static final int TYPE_COLLECTION = 3;
     private static final String SITE = "https://crazyshit.com/";
     private static final String USER_AGENT =
             "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 " +
@@ -60,8 +61,13 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         final NativeContentItem item;
         final int source;
         final String provider;
+        final MediaCollectionStore.Preview collection;
+        final View.OnClickListener openCollection;
 
-        private Entry(boolean section, String sectionTitle, NativeContentItem item, int source, String provider) {
+        private Entry(boolean section, String sectionTitle, NativeContentItem item, int source, String provider,
+                      MediaCollectionStore.Preview collection, View.OnClickListener openCollection) {
+            this.collection = collection;
+            this.openCollection = openCollection;
             this.section = section;
             this.sectionTitle = sectionTitle == null ? "" : sectionTitle;
             this.item = item;
@@ -70,7 +76,11 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         }
 
         static Entry section(String title) {
-            return new Entry(true, title, null, SOURCE_REMOTE, "");
+            return new Entry(true, title, null, SOURCE_REMOTE, "", null, null);
+        }
+
+        static Entry collection(MediaCollectionStore.Preview collection, View.OnClickListener open) {
+            return new Entry(false, "", null, SOURCE_LIBRARY, "", collection, open);
         }
 
         static Entry item(NativeContentItem item, int source) {
@@ -78,7 +88,7 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         }
 
         static Entry item(NativeContentItem item, int source, String provider) {
-            return new Entry(false, "", item, source, provider);
+            return new Entry(false, "", item, source, provider, null, null);
         }
     }
 
@@ -103,7 +113,7 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
     }
 
     boolean isFullSpan(int position) {
-        return position >= 0 && position < entries.size() && entries.get(position).section;
+        return position >= 0 && position < entries.size() && (entries.get(position).section || entries.get(position).collection != null);
     }
 
     void saveOrder(android.os.Bundle state) {
@@ -153,6 +163,7 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
     }
 
     private static String itemKey(Entry entry) {
+        if (entry.collection != null) return "collection:" + entry.collection.group.id;
         return entry.item.kind + ":" + entry.source + ":" + (entry.item.isCreator()
                 ? OnlyFapCreatorResults.key(entry.item) : entry.item.url);
     }
@@ -196,6 +207,7 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
                         if (presentationChanged) return false;
                         Entry x = old.get(a), y = ordered.get(b);
                         if (x.section) return x.sectionTitle.equals(y.sectionTitle);
+                        if (x.collection != null) return x.collection == y.collection;
                         return x.provider.equals(y.provider) && x.item.url.equals(y.item.url) && x.item.searchQuery.equals(y.item.searchQuery)
                                 && x.item.title.equals(y.item.title) && x.item.imageUrl.equals(y.item.imageUrl)
                                 && x.item.views.equals(y.item.views) && x.item.uploader.equals(y.item.uploader)
@@ -229,13 +241,13 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
     public long getItemId(int position) {
         Entry entry = entries.get(position);
         if (entry.section) return ("section:" + sectionKey(entry)).hashCode();
-        if (entry.item == null) return position;
         return itemKey(entry).hashCode();
     }
 
     @Override
     public int getItemViewType(int position) {
         if (entries.get(position).section) return TYPE_SECTION;
+        if (entries.get(position).collection != null) return TYPE_COLLECTION;
         return style == SearchCardStyle.LIST ? TYPE_RESULT : TYPE_CARD;
     }
 
@@ -244,6 +256,7 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
     public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
         boolean landscape = parent.getResources().getConfiguration().orientation ==
                 Configuration.ORIENTATION_LANDSCAPE;
+        if (viewType == TYPE_COLLECTION) return new CollectionHolder(new FrameLayout(parent.getContext()));
         if (viewType == TYPE_SECTION) {
             TextView title = new TextView(parent.getContext());
             title.setTextColor(UiPalette.TEXT_SECONDARY);
@@ -464,6 +477,11 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         if (holder instanceof SectionHolder) {
             ((SectionHolder) holder).title.setText(entry.sectionTitle);
             markFullSpan(holder.itemView, true);
+            return;
+        }
+        if (holder instanceof CollectionHolder) {
+            markFullSpan(holder.itemView, true);
+            ((CollectionHolder) holder).bind(entry);
             return;
         }
         markFullSpan(holder.itemView, false);
@@ -822,6 +840,7 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
 
     @Override
     public void onViewRecycled(@NonNull RecyclerView.ViewHolder holder) {
+        if (holder instanceof CollectionHolder) ((CollectionHolder) holder).clear();
         if (holder instanceof ResultHolder) {
             ResultHolder result = (ResultHolder) holder;
             result.boundUrl = "";
@@ -855,6 +874,36 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
 
     private static int dp(View view, int value) {
         return Math.round(value * view.getResources().getDisplayMetrics().density);
+    }
+
+    // Collections are local destinations. They must never enter the media resolver or a playback queue.
+    private static final class CollectionHolder extends RecyclerView.ViewHolder {
+        private final FrameLayout frame;
+        private LibraryCollectionStack tile;
+
+        CollectionHolder(FrameLayout frame) {
+            super(frame);
+            this.frame = frame;
+            frame.setPadding(dp(frame, 8), dp(frame, 4), dp(frame, 8), dp(frame, 6));
+            frame.setLayoutParams(new RecyclerView.LayoutParams(-1, -2));
+        }
+
+        void bind(Entry entry) {
+            clear();
+            LibraryCollectionStack stack = new LibraryCollectionStack(frame.getContext(), entry.collection, true);
+            tile = stack;
+            stack.applyTheme();
+            stack.setOnClickListener(entry.openCollection);
+            ZeroChillMotion.installPressFeedback(stack);
+            stack.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> stack.loadArtwork());
+            frame.addView(stack, new FrameLayout.LayoutParams(-1, -2));
+        }
+
+        void clear() {
+            if (tile != null) tile.release();
+            frame.removeAllViews();
+            tile = null;
+        }
     }
 
     static final class SectionHolder extends RecyclerView.ViewHolder {

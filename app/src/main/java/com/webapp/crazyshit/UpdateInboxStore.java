@@ -21,7 +21,7 @@ final class UpdateInboxStore {
     static final String CATEGORY_SOCIAL = "social";
     static final String CATEGORY_APP = "app";
 
-    private static final String PREFS = "zerochill_update_inbox_v1";
+    static final String PREFS = "zerochill_update_inbox_v1";
     private static final String KEY_ENTRIES = "entries";
     private static final int MAX_ENTRIES = 200;
     private static final String KEY_DELETED = "deleted_entries";

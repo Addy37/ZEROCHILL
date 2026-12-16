@@ -128,7 +128,10 @@ final class SearchPanel {
     private boolean bunkrHasNext;
     private List<NativeContentItem> baddieResults = new ArrayList<>();
     private List<NativeContentItem> library = new ArrayList<>();
+    private List<MediaCollectionStore.Preview> libraryCollections = new ArrayList<>();
+    private String libraryOwner = "";
     private Scope scope = Scope.SHOWS;
+    private LibraryPrivacy libraryCover;
     private String activeQuery = "";
     private int generation;
     private final android.os.Handler searchHandler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -326,6 +329,8 @@ final class SearchPanel {
         recentScroll.addView(recentPanel);
         recentLayer = recentScroll;
         content.addView(recentScroll, new FrameLayout.LayoutParams(-1, -1));
+        libraryCover = LibraryPrivacy.install(activity, content, false);
+        libraryCover.scope(scope == Scope.LIBRARY);
         searchState = BrowseUi.text(activity, "", 11, BrowseUi.MUTED);
         searchState.setPadding(dp(14), dp(4), dp(14), dp(8));
         searchState.setVisibility(View.GONE);
@@ -510,6 +515,7 @@ final class SearchPanel {
         bunkrHasNext = false;
         baddieResults = new ArrayList<>();
         library = new ArrayList<>();
+        libraryCollections = new ArrayList<>();
         creatorSnapshot = OnlyFapResultSnapshot.EMPTY;
         restoredScroll = null;
         if (recycler != null) recycler.scrollToPosition(0);
@@ -696,6 +702,7 @@ final class SearchPanel {
         haptic(chip);
         if (next != scope) {
             scope = next;
+            libraryCover.scope(scope == Scope.LIBRARY);
             cancelSearchWork();
             clearResults();
             errors.clear();
@@ -1008,7 +1015,7 @@ final class SearchPanel {
         BrowseUi.hideKeyboard(activity, input);
         input.clearFocus();
         previewMode = false;
-        RecentSearchStore.remember(activity, query);
+        if (scope != Scope.LIBRARY || !LibraryPrivacy.enabled(activity)) RecentSearchStore.remember(activity, query);
         recentLayer.setVisibility(View.GONE);
         resultLayer.setVisibility(View.VISIBLE);
         searchFooter.setVisibility(View.VISIBLE);
@@ -1034,7 +1041,7 @@ final class SearchPanel {
         ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.SEARCH, ZeroChillDiagnostics.Event.CREATOR_SELECTED, SmartCacheDiagnostics.provider(item.url), item.creatorAliases.size());
         ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.SEARCH, ZeroChillDiagnostics.Event.IDENTITY_SEEDS, SmartCacheDiagnostics.provider(item.url), item.creatorProfileUrls.size());
         ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.SEARCH, ZeroChillDiagnostics.Event.QUERY_MATCHES_TITLE, SmartCacheDiagnostics.Provider.UNKNOWN, CreatorGalleryMatch.exactName(activeQuery, item.title) ? 1 : 0);
-        RecentSearchStore.remember(activity, input.getText().toString());
+        if (scope != Scope.LIBRARY || !LibraryPrivacy.enabled(activity)) RecentSearchStore.remember(activity, input.getText().toString());
         BrowseUi.hideKeyboard(activity, input);
         activity.startActivity(NativeFeedBrowserActivity.createCreatorGallery(activity, item));
     }
@@ -1373,6 +1380,7 @@ final class SearchPanel {
         final String requested = activeQuery;
         final int token = generation;
         final Scope requestedScope = Scope.LIBRARY;
+        libraryOwner = ZeroChillSessionStore.currentUserId(activity);
         errors.clear();
         pendingSources = 1;
         renderResults();
@@ -1414,14 +1422,26 @@ final class SearchPanel {
         long started = android.os.SystemClock.elapsedRealtime();
         requests.add(executor.submit(() -> {
             List<NativeContentItem> items = null;
+            List<MediaCollectionStore.Preview> collections = new ArrayList<>();
             try {
                 if (Thread.currentThread().isInterrupted()) return;
                 items = fetch.call();
+                if (requested == Scope.LIBRARY && !Thread.currentThread().isInterrupted()) {
+                    for (MediaCollectionStore.Preview preview : MediaCollectionStore.previews(activity))
+                        if (LibrarySearch.matches(query, preview.group.name)) collections.add(preview);
+                }
             } catch (Exception ignored) { }
             List<NativeContentItem> result = items;
             long elapsed = android.os.SystemClock.elapsedRealtime() - started;
             activity.runOnUiThread(() -> {
                 if (!delivers(token, requested, query)) return;
+                if (requested == Scope.LIBRARY) {
+                    if (!libraryOwner.equals(ZeroChillSessionStore.currentUserId(activity))) {
+                        startLibrarySearch(query);
+                        return;
+                    }
+                    libraryCollections = collections;
+                }
                 searchSourceTimings.put(title, elapsed);
                 pendingSources = Math.max(0, pendingSources - 1);
                 if (result == null) {
@@ -1582,6 +1602,21 @@ final class SearchPanel {
         } else if (scope == Scope.BADDIEHUB) {
             appendBaddieResults(output);
         } else if (scope == Scope.LIBRARY) {
+            if (!libraryCollections.isEmpty()) {
+                output.add(GlobalSearchAdapter.Entry.section("My Collections  •  " + libraryCollections.size()));
+                for (MediaCollectionStore.Preview preview : libraryCollections) {
+                    output.add(GlobalSearchAdapter.Entry.collection(preview, v -> {
+                        if (destroyed || scope != Scope.LIBRARY || !libraryCollections.contains(preview)) return;
+                        if (!libraryOwner.equals(ZeroChillSessionStore.currentUserId(activity))
+                                || MediaCollectionStore.find(activity, preview.group.id) == null) {
+                            startLibrarySearch(activeQuery);
+                            return;
+                        }
+                        haptic(v);
+                        activity.startActivity(FavoritesActivity.collection(activity, preview.group.id));
+                    }));
+                }
+            }
             appendSection(output, "Library", SearchRelevance.prefer(activeQuery, library),
                     GlobalSearchAdapter.SOURCE_LIBRARY, 80);
         }
@@ -1736,7 +1771,7 @@ final class SearchPanel {
 
     private void openResult(NativeContentItem item) {
         if (item == null || item.url == null || item.url.isEmpty()) return;
-        RecentSearchStore.remember(activity, input.getText().toString());
+        if (scope != Scope.LIBRARY || !LibraryPrivacy.enabled(activity)) RecentSearchStore.remember(activity, input.getText().toString());
         haptic(recycler);
         if (item.isCreator()) {
             openCreator(item);

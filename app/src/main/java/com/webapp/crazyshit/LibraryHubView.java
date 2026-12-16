@@ -52,7 +52,8 @@ final class LibraryHubView extends ScrollView {
     private LibraryProfileHeader socialHub;
     private LibraryCollectionView collection;
     private CustomCollectionsView customCollections;
-    private TextView galleryQueue;
+    private LibraryCacheRow galleryQueue;
+    private LinearLayout resumeSection;
     private final Map<String, List<ImageView>> thumbnailTargets = new HashMap<>();
     private final Map<String, String> resolvedThumbnails = new HashMap<>();
     private final Map<String, Boolean> portraitThumbnails = new HashMap<>();
@@ -77,6 +78,7 @@ final class LibraryHubView extends ScrollView {
             // Retain cached media during ordinary refreshes, never across account ownership.
             if (changedPreferences == ZeroChillSessionStore.preferences(activity)
                     && displayed != null && !displayed.owner.equals(ZeroChillSessionStore.currentUserId(activity))) {
+                clearPersonalContent();
                 clearImages(mediaContent);
                 mediaContent.removeAllViews();
                 thumbnailTargets.clear();
@@ -132,20 +134,30 @@ final class LibraryHubView extends ScrollView {
                 () -> activity.startActivity(new Intent(activity, DownloadedActivity.class)),
                 () -> openSavedVideos(FavoritesActivity.START_HISTORY), this::openMediaFavorites);
         content.addView(collection, new LinearLayout.LayoutParams(-1, -2));
-        galleryQueue = new TextView(activity);
-        galleryQueue.setText("Smart Cache  ›");
-        galleryQueue.setTextSize(15);
-        galleryQueue.setTextColor(AppearanceTheme.accent(activity));
-        galleryQueue.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        galleryQueue.setPadding(dp(12), dp(8), dp(12), dp(8));
-        galleryQueue.setOnClickListener(v -> GalleryIndexWorker.showQueue(activity));
-        content.addView(galleryQueue, new LinearLayout.LayoutParams(-1, dp(48)));
+        galleryQueue = new LibraryCacheRow(activity);
+        content.addView(galleryQueue, new LinearLayout.LayoutParams(-1, -2));
         customCollections = new CustomCollectionsView(activity);
         content.addView(customCollections, new LinearLayout.LayoutParams(-1, -2));
         mediaContent = new LinearLayout(activity);
         mediaContent.setOrientation(LinearLayout.VERTICAL);
         content.addView(mediaContent, new LinearLayout.LayoutParams(-1, -2));
         addLoadingState();
+    }
+
+    private void clearPersonalContent() {
+        socialHub.clearStats();
+        collection.clear();
+        customCollections.bind(java.util.Collections.emptyList());
+        if (resumeSection != null) {
+            clearImages(resumeSection);
+            content.removeView(resumeSection);
+            resumeSection = null;
+        }
+    }
+
+    @Override protected void onScrollChanged(int l, int t, int oldL, int oldT) {
+        super.onScrollChanged(l, t, oldL, oldT);
+        if (socialHub != null) socialHub.setScrollOffset(t);
     }
 
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
@@ -176,7 +188,8 @@ final class LibraryHubView extends ScrollView {
                 "native_video_downloads", "zerochill_account_secure_state", "popular_creator_feed_v3",
                 "popular_creator_feed_v2", "onlyfap_trending_v4", "fapzone_creator_feed_v3_1",
                 "fapzone_creator_feed_v3_2", "fapzone_creator_feed_v3_3", "fapzone_creator_feed_v1_1",
-                "fapzone_creator_feed_v1_2", "fapzone_creator_feed_v1_3", SocialContentContextStore.PREFS}) {
+                "fapzone_creator_feed_v1_2", "fapzone_creator_feed_v1_3", UpdateInboxStore.PREFS,
+                LibraryResume.PREFS, SocialContentContextStore.PREFS}) {
             SharedPreferences prefs = activity.getSharedPreferences(name, Activity.MODE_PRIVATE);
             observedPreferences.add(prefs);
             prefs.registerOnSharedPreferenceChangeListener(invalidation);
@@ -197,12 +210,17 @@ final class LibraryHubView extends ScrollView {
             final Snapshot snapshot;
             try { snapshot = new Snapshot(activity, observedPreferences, previous); }
             catch (RuntimeException error) {
+                ZeroChillDiagnostics.failure(ZeroChillDiagnostics.Area.LIBRARY, SmartCacheDiagnostics.Provider.LOCAL,
+                        SmartCacheDiagnostics.Stage.STORAGE, error);
                 post(() -> {
                     loading = false;
                     if (!closed && displayed == null) {
                         View label = mediaContent.findViewWithTag("library-loading-label");
-                        if (label instanceof TextView) ((TextView) label).setText(
-                                "Couldn't load your Library. Reopen Library to retry.");
+                        if (label instanceof TextView) {
+                            ((TextView) label).setText("Couldn’t load Library. Tap to retry.");
+                            label.setMinimumHeight(dp(48));
+                            label.setOnClickListener(v -> scheduleRefresh());
+                        }
                     }
                 });
                 return;
@@ -229,13 +247,17 @@ final class LibraryHubView extends ScrollView {
     private void render(Snapshot snapshot) {
         ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.LIBRARY, ZeroChillDiagnostics.Event.LIBRARY_REFRESH, 1);
         if (customCollections != null) customCollections.bind(snapshot.customCollections);
+        socialHub.setStats(snapshot.customCollections.size(), snapshot.favoriteCount, snapshot.creatorCount);
+        collection.bind(snapshot.watchLater, snapshot.mediaFavorites, snapshot.history,
+                snapshot.downloads, snapshot.watchLaterCount, snapshot.favoriteCount);
         videoMetadata = snapshot.videoMetadata;
+        updateResume(snapshot);
         int scrollY = getScrollY();
         Map<String, int[]> railPositions = new HashMap<>();
         for (int i = 0; i < mediaContent.getChildCount(); i++) {
             View section = mediaContent.getChildAt(i);
             if (section instanceof ViewGroup && ((ViewGroup) section).getChildCount() > 1) {
-                View rail = ((ViewGroup) section).getChildAt(1);
+                View rail = ((ViewGroup) section).getChildAt(((ViewGroup) section).getChildCount() - 1);
                 railPositions.put(String.valueOf(section.getTag()), rail instanceof LibraryMediaRows
                         ? ((LibraryMediaRows) rail).scrollPositions() : new int[]{rail.getScrollX()});
             }
@@ -246,12 +268,13 @@ final class LibraryHubView extends ScrollView {
         // Unchanged rails keep their existing views, image requests and horizontal position.
         List<PlaybackHistoryStore.Item> history = snapshot.history;
         List<Object> creatorState = new ArrayList<>(snapshot.inputs.subList(2, 6));
-        creatorState.addAll(snapshot.inputs.subList(8, snapshot.inputs.size() - 1));
+        creatorState.addAll(snapshot.inputs.subList(8, snapshot.inputs.size() - 2));
         retainSection("creators", creatorState, () -> {
-            if (!snapshot.creators.isEmpty()) addCreatorSection(snapshot.creators, snapshot.avatars);
+            if (!snapshot.creators.isEmpty()) addCreatorSection(snapshot.creators, snapshot.avatars, snapshot.unread);
         });
-        retainSection("liked", java.util.Arrays.asList(snapshot.owner, snapshot.inputs.get(0),
-                snapshot.inputs.get(snapshot.inputs.size() - 1), snapshot.metadataKey), () -> addLikedSection(snapshot.likedVideos));
+        retainSection("media", java.util.Arrays.asList(snapshot.owner, snapshot.inputs.get(1),
+                snapshot.inputs.get(snapshot.inputs.size() - 1), snapshot.metadataKey, snapshot.availableFiles),
+                () -> addMediaPreview(snapshot));
         if (snapshot.likedVideos.isEmpty() && snapshot.creators.isEmpty() && snapshot.watchLater.isEmpty() && snapshot.mediaFavorites.isEmpty()
                 && snapshot.downloads.isEmpty() && history.isEmpty()) retainSection("empty", true, this::addGlobalEmptyState);
         else sectionStates.remove("empty");
@@ -273,7 +296,7 @@ final class LibraryHubView extends ScrollView {
                 int[] x = railPositions.get(String.valueOf(section.getTag()));
                 if (x != null && section instanceof ViewGroup &&
                         ((ViewGroup) section).getChildCount() > 1) {
-                    View rail = ((ViewGroup) section).getChildAt(1);
+                    View rail = ((ViewGroup) section).getChildAt(((ViewGroup) section).getChildCount() - 1);
                     if (rail instanceof LibraryMediaRows) ((LibraryMediaRows) rail).restoreScroll(x);
                     else rail.scrollTo(x[0], 0);
                 }
@@ -301,7 +324,7 @@ final class LibraryHubView extends ScrollView {
     private boolean belongsToMediaContent(View view) {
         android.view.ViewParent parent = view.getParent();
         while (parent != null) {
-            if (parent == mediaContent) return true;
+            if (parent == mediaContent || parent == resumeSection) return true;
             parent = parent.getParent();
         }
         return false;
@@ -327,6 +350,9 @@ final class LibraryHubView extends ScrollView {
     private static final class Snapshot {
         final List<String> inputs = new ArrayList<>();
         final List<PlaybackHistoryStore.Item> history;
+        final List<PlaybackHistoryStore.Item> resume;
+        final int watchLaterCount, favoriteCount, creatorCount;
+        final Map<String, Integer> unread;
         final Map<String, NativeContentItem> videoMetadata;
         final String metadataKey;
         final List<NativeContentItem> likedVideos;
@@ -338,13 +364,16 @@ final class LibraryHubView extends ScrollView {
         final List<MediaCollectionStore.Preview> customCollections;
         final List<VideoDownloadStore.Entry> downloads;
         final String downloadState;
+        final List<Long> availableFiles = new ArrayList<>();
+        final List<LibraryMedia.Entry> preview;
 
         Snapshot(Activity activity, List<SharedPreferences> preferences, Snapshot previous) {
             for (SharedPreferences prefs : preferences) inputs.add(PreferenceSnapshot.key(prefs));
             owner = ZeroChillSessionStore.currentUserId(activity);
-            downloads = first(VideoDownloadStore.entries(activity), 10);
+            downloads = VideoDownloadStore.entries(activity);
             StringBuilder state = new StringBuilder();
             for (VideoDownloadStore.Entry entry : downloads) {
+                if (entry.status == android.app.DownloadManager.STATUS_SUCCESSFUL) availableFiles.add(entry.id);
                 state.append(entry.id).append(':').append(entry.status).append(':')
                         .append(entry.downloadedBytes).append(':').append(entry.totalBytes)
                         .append(':').append(entry.localUri).append(':').append(entry.reason).append(';');
@@ -353,6 +382,11 @@ final class LibraryHubView extends ScrollView {
             if (previous != null && owner.equals(previous.owner) && inputs.equals(previous.inputs)) {
                 videoMetadata = previous.videoMetadata;
                 history = previous.history;
+                resume = previous.resume;
+                unread = previous.unread;
+                watchLaterCount = previous.watchLaterCount;
+                favoriteCount = previous.favoriteCount;
+                creatorCount = previous.creatorCount;
                 likedVideos = previous.likedVideos;
                 creators = previous.creators;
                 avatars = previous.avatars;
@@ -362,8 +396,17 @@ final class LibraryHubView extends ScrollView {
             } else {
                 videoMetadata = OnlyFapVideoMetadata.snapshot(activity);
                 history = PlaybackHistoryStore.load(activity);
+                resume = new ArrayList<>();
+                for (PlaybackHistoryStore.Item entry : history) {
+                    if (PlaybackHistoryStore.isContinueCandidate(entry) && LibraryResume.visible(activity, entry))
+                        resume.add(entry);
+                    if (resume.size() == 10) break;
+                }
+                unread = UpdateInboxStore.unreadCreatorContentCounts(activity);
                 likedVideos = first(SocialContentContextStore.likedVideos(activity, owner), 10);
-                creators = first(CreatorCatalog.favoriteGroups(activity), 14);
+                List<CreatorCatalog.FavoriteGroup> groups = CreatorCatalog.favoriteGroups(activity);
+                creatorCount = groups.size();
+                creators = first(groups, 14);
                 List<CreatorAvatarOverrideStore.Override> allAvatars = CreatorAvatarOverrideStore.load(activity);
                 avatars = new ArrayList<>();
                 for (CreatorCatalog.FavoriteGroup creator : creators) {
@@ -371,9 +414,23 @@ final class LibraryHubView extends ScrollView {
                             CreatorAvatarOverrideStore.find(allAvatars, creator.relationshipKeys);
                     if (avatar != null) avatars.add(avatar);
                 }
-                watchLater = first(FavoriteStore.watchLater(activity), 10);
-                mediaFavorites = first(FavoriteStore.mediaFavorites(activity), 10);
+                List<FavoriteStore.Item> later = new ArrayList<>(), saved = new ArrayList<>();
+                for (FavoriteStore.Item bookmark : FavoriteStore.load(activity)) {
+                    if (bookmark.watchLater) later.add(bookmark);
+                    if (bookmark.mediaFavorite) saved.add(bookmark);
+                }
+                watchLaterCount = later.size();
+                favoriteCount = saved.size();
+                watchLater = first(later, 10);
+                mediaFavorites = first(saved, 10);
                 customCollections = MediaCollectionStore.previews(activity);
+            }
+            if (previous != null && inputs.equals(previous.inputs) && owner.equals(previous.owner)
+                    && availableFiles.equals(previous.availableFiles)) preview = previous.preview;
+            else {
+                List<FavoriteStore.Item> saved = new ArrayList<>(mediaFavorites);
+                saved.addAll(watchLater);
+                preview = first(LibraryMedia.combine(likedVideos, saved, downloads), 12);
             }
             String encoded = "";
             try { encoded = ContentItemCodec.encodeList(new ArrayList<>(videoMetadata.values()),
@@ -401,6 +458,8 @@ final class LibraryHubView extends ScrollView {
         if (mediaContent != null) clearImages(mediaContent);
         if (customCollections != null) customCollections.release();
         ShowsContinueFrameStore.removeListener(frameListener);
+        if (galleryQueue != null) galleryQueue.close();
+        if (!activity.isDestroyed()) clearPersonalContent();
         if (socialHub != null) socialHub.close();
         for (RenderedThumbnailResolver resolver : thumbnailResolvers) {
             if (resolver != null) resolver.close();
@@ -415,6 +474,7 @@ final class LibraryHubView extends ScrollView {
         if (closed || this.active == active) return;
         this.active = active;
         if (active) ensureContent();
+        galleryQueue.setActive(active);
         if (socialHub != null) socialHub.setActive(active);
         for (RenderedThumbnailResolver resolver : thumbnailResolvers) resolver.setActive(active);
         if (active) {
@@ -434,7 +494,7 @@ final class LibraryHubView extends ScrollView {
         if (collection != null) collection.applyTheme();
         if (customCollections != null) customCollections.applyTheme();
         int accent = AppearanceTheme.accent(activity);
-        galleryQueue.setTextColor(accent);
+        galleryQueue.applyTheme();
         for (int i = 0; i < mediaContent.getChildCount(); i++) {
             View section = mediaContent.getChildAt(i);
             if (!(section instanceof LinearLayout) || ((LinearLayout) section).getChildCount() == 0) continue;
@@ -448,30 +508,78 @@ final class LibraryHubView extends ScrollView {
         }
     }
 
-    private void addLikedSection(List<NativeContentItem> items) {
-        if (items.isEmpty()) {
-            TextView open = text("Liked Videos  ›", 15f, AppearanceTheme.secondaryText(activity));
-            open.setPadding(dp(4), dp(12), dp(4), dp(12));
-            open.setMinimumHeight(dp(48));
-            open.setClickable(true);
-            open.setFocusable(true);
-            open.setContentDescription("Open Liked Videos");
-            open.setOnClickListener(v -> openLikedVideos());
-            mediaContent.addView(open, new LinearLayout.LayoutParams(-1, -2));
-            return;
+    private void addMediaPreview(Snapshot snapshot) {
+        LibraryMediaRows rail = addMediaSectionShell("Your Media", "View all",
+                () -> activity.startActivityForResult(new Intent(activity, LibraryMediaActivity.class),
+                        NativeMainActivity.FAVORITES_REQUEST));
+        LinearLayout section = (LinearLayout) rail.getParent();
+        HorizontalScrollView shortcuts = new HorizontalScrollView(activity);
+        shortcuts.setHorizontalScrollBarEnabled(false);
+        LinearLayout filters = new LinearLayout(activity);
+        shortcuts.addView(filters);
+        section.addView(shortcuts, 1, new LinearLayout.LayoutParams(-1, -2));
+        for (int i = 0; i < LibraryMedia.TYPES.length; ++i) {
+            int type = i;
+            String label = type == 0 ? "Likes" : LibraryMedia.TYPES[type];
+            TextView chip = text(label, 13, AppearanceTheme.primaryText(activity));
+            chip.setGravity(Gravity.CENTER);
+            chip.setContentDescription(type == 0 ? "Open Liked Videos" : "Browse saved " + label);
+            chip.setBackground(BrowseUi.rounded(activity, 0xff171a23, 18));
+            chip.setPadding(dp(14), 0, dp(14), 0);
+            chip.setOnClickListener(v -> {
+                if (type == 0) openLikedVideos();
+                else activity.startActivityForResult(new Intent(activity, LibraryMediaActivity.class)
+                        .putExtra("type", type), NativeMainActivity.FAVORITES_REQUEST);
+            });
+            ZeroChillMotion.installPressFeedback(chip);
+            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-2, dp(38));
+            size.setMargins(dp(3), dp(3), dp(4), dp(4));
+            filters.addView(chip, size);
         }
-        LibraryMediaRows rail = addMediaSectionShell("Liked Videos", "View all", this::openLikedVideos);
-        for (int i = 0; i < items.size(); i++) {
-            NativeContentItem item = items.get(i);
-            View card = compactMediaCard(item.title, item.url, item.imageUrl, "", false);
-            ShitTokShareSheet.attach(card, () -> item);
-            rail.addCard(card, item.url, portraitThumbnails.getOrDefault(item.url, false));
+        for (LibraryMedia.Entry entry : snapshot.preview) {
+            NativeContentItem item = entry.item;
+            View card = compactMediaCard(item.title, entry.retired() ? "" : item.url, entry.artwork(),
+                    entry.download != null ? "Downloaded" : entry.photo() ? "Photo" : "", false,
+                    WikiFeetRepository.imageReferer(item));
+            if ((!entry.liked && entry.saved != null) || entry.download != null || entry.photo())
+                card.setOnClickListener(v -> entry.open(activity));
+            if (!item.url.isEmpty()) ShitTokShareSheet.attach(card, () -> item);
+            rail.addCard(card, item.url, portraitThumbnails.getOrDefault(item.url,
+                    item.aspectRatioHint > 0 && item.aspectRatioHint < 1));
         }
     }
 
     @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
     private void openLikedVideos() {
         activity.startActivityForResult(new Intent(activity, LikedVideosActivity.class), NativeMainActivity.FAVORITES_REQUEST);
+    }
+
+    private void updateResume(Snapshot snapshot) {
+        int hidden = snapshot.inputs.size() - 2;
+        if (displayed != null && displayed.inputs.get(0).equals(snapshot.inputs.get(0))
+                && displayed.inputs.get(hidden).equals(snapshot.inputs.get(hidden))
+                && displayed.metadataKey.equals(snapshot.metadataKey)) return;
+        int x = 0;
+        if (resumeSection != null) {
+            x = resumeSection.getChildAt(1).getScrollX();
+            clearImages(resumeSection);
+            content.removeView(resumeSection);
+            resumeSection = null;
+        }
+        if (snapshot.resume.isEmpty()) return;
+        LinearLayout rail = addSectionShell("Continue Watching", "View all",
+                () -> openSavedVideos(FavoritesActivity.START_CONTINUE));
+        resumeSection = (LinearLayout) mediaContent.findViewWithTag("Continue Watching");
+        mediaContent.removeView(resumeSection);
+        content.addView(resumeSection, content.indexOfChild(customCollections));
+        for (PlaybackHistoryStore.Item entry : snapshot.resume) {
+            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(248), dp(140));
+            size.setMarginEnd(dp(10));
+            rail.addView(continueCard(entry), size);
+        }
+        View scroll = resumeSection.getChildAt(1);
+        int offset = x;
+        scroll.post(() -> scroll.scrollTo(offset, 0));
     }
 
     private View continueCard(PlaybackHistoryStore.Item item) {
@@ -488,6 +596,12 @@ final class LibraryHubView extends ScrollView {
         shade.setBackground(bottomShade());
         frame.addView(shade, new FrameLayout.LayoutParams(-1, dp(88), Gravity.BOTTOM));
 
+        String source = LibraryMedia.source(SharedContentReference.historyItem(item), item.fromShows);
+        if (!source.isEmpty()) {
+            FrameLayout.LayoutParams start = new FrameLayout.LayoutParams(-2, dp(28), Gravity.TOP | Gravity.START);
+            start.setMargins(dp(10), dp(10), 0, 0);
+            frame.addView(pill(source), start);
+        }
         TextView remaining = pill(item.complete ? "Watched" : item.durationMs > 0L
                 ? formatRemaining(item.positionMs, item.durationMs) : "Resume");
         FrameLayout.LayoutParams remainingParams =
@@ -531,12 +645,18 @@ final class LibraryHubView extends ScrollView {
         card.setContentDescription((item.complete ? "Watch again " : "Resume ") + item.title
                 + (item.durationMs > 0L ? ". " + item.progressPercent() + "% watched" : ""));
         card.setOnClickListener(v -> openHistoryItem(item));
-        ShitTokShareSheet.attach(card, () -> SharedContentReference.historyItem(item));
+        card.setOnLongClickListener(v -> {
+            ShitTokShareSheet.open(activity, SharedContentReference.historyItem(item), null,
+                    SharedContentReference.fromHistory(item), VideoActionSheet.section("LIBRARY",
+                            VideoActionSheet.action(R.drawable.ic_action_hide, "Remove from Continue Watching",
+                                    "Keep progress in History", () -> LibraryResume.hide(activity, item))));
+            return true;
+        });
         return card;
     }
 
     private void addCreatorSection(List<CreatorCatalog.FavoriteGroup> creators,
-            List<CreatorAvatarOverrideStore.Override> avatarOverrides) {
+            List<CreatorAvatarOverrideStore.Override> avatarOverrides, Map<String, Integer> unread) {
         LinearLayout rail = addSectionShell(
                 "Favorite Creators",
                 "View all",
@@ -545,13 +665,15 @@ final class LibraryHubView extends ScrollView {
         int count = Math.min(14, creators.size());
         for (int i = 0; i < count; i++) {
             LinearLayout.LayoutParams params = creatorRailParams(i == count - 1);
-            rail.addView(creatorCard(creators.get(i), avatarOverrides), params);
+            CreatorCatalog.FavoriteGroup group = creators.get(i);
+            rail.addView(creatorCard(group, avatarOverrides, UpdateInboxStore.unreadCreatorContentCount(
+                    unread, CreatorsActivity.creatorAliases(group))), params);
         }
     }
 
     private View creatorCard(
             CreatorCatalog.FavoriteGroup group,
-            List<CreatorAvatarOverrideStore.Override> avatarOverrides
+            List<CreatorAvatarOverrideStore.Override> avatarOverrides, int unread
     ) {
         NativeContentItem creator = group.item;
         LinearLayout wrapper = new LinearLayout(activity);
@@ -562,8 +684,10 @@ final class LibraryHubView extends ScrollView {
         wrapper.setContentDescription("Open " + creator.title);
         ZeroChillMotion.installPressFeedback(wrapper);
 
-        MaterialCardView avatar = mediaCard(36);
-        avatar.setRadius(dp(36));
+        MaterialCardView avatar = mediaCard(40);
+        avatar.setRadius(dp(40));
+        avatar.setStrokeWidth(dp(unread > 0 ? 2 : 1));
+        avatar.setStrokeColor(unread > 0 ? AppearanceTheme.accent(activity) : 0x36ffffff);
         avatar.setClipToOutline(true);
         avatar.setCardBackgroundColor(Color.rgb(19, 23, 27));
 
@@ -587,7 +711,16 @@ final class LibraryHubView extends ScrollView {
         frame.addView(image, new FrameLayout.LayoutParams(-1, -1));
         loadCreatorImage(image, group, avatarOverrides);
 
-        wrapper.addView(avatar, new LinearLayout.LayoutParams(dp(72), dp(72)));
+        if (unread > 0) {
+            wrapper.setContentDescription("Open " + creator.title + ", " + unread + " unread updates");
+            TextView badge = text(unread > 9 ? "9+" : String.valueOf(unread), 11, AppearanceTheme.onAccent(activity));
+            badge.setGravity(Gravity.CENTER);
+            badge.setBackground(BrowseUi.rounded(activity, AppearanceTheme.accent(activity), 12));
+            FrameLayout.LayoutParams badgeSize = new FrameLayout.LayoutParams(dp(24), dp(20), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            badgeSize.bottomMargin = dp(3);
+            frame.addView(badge, badgeSize);
+        }
+        wrapper.addView(avatar, new LinearLayout.LayoutParams(dp(80), dp(80)));
 
         TextView name = text(creator.title, 12.5f,
                 ZeroChillUi.color(activity, R.color.zc_text_primary));
@@ -1085,13 +1218,14 @@ final class LibraryHubView extends ScrollView {
             for (int i = 0; i < mediaContent.getChildCount(); i++) {
                 View section = mediaContent.getChildAt(i);
                 if (!(section instanceof ViewGroup) || ((ViewGroup) section).getChildCount() < 2) continue;
-                View rows = ((ViewGroup) section).getChildAt(1);
+                View rows = ((ViewGroup) section).getChildAt(((ViewGroup) section).getChildCount() - 1);
                 if (rows instanceof LibraryMediaRows) ((LibraryMediaRows) rows).setPortrait(pageUrl, portrait);
             }
         });
     }
 
     static Object remoteImage(String imageUrl, String pageUrl) {
+        if (imageUrl.startsWith("file:")) return imageUrl;
         LazyHeaders.Builder headers = new LazyHeaders.Builder()
                 .addHeader("User-Agent", USER_AGENT);
         if (PawchiveRepository.isArtwork(imageUrl)) headers.setHeader("Referer", PawchiveRepository.ORIGIN);
@@ -1183,7 +1317,7 @@ final class LibraryHubView extends ScrollView {
 
     private int creatorCardHeight() {
         TextView title = text("", 12.5f, AppearanceTheme.primaryText(activity));
-        return dp(72 + 7 + 4) + title.getLineHeight() * 2;
+        return dp(80 + 7 + 4) + title.getLineHeight() * 2;
     }
 
     private TextView text(String value, float size, int color) {

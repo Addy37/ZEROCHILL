@@ -82,6 +82,12 @@ public final class MainPagerAdapter extends RecyclerView.Adapter<MainPagerAdapte
         ONLYFAP
     }
 
+    private LibraryPrivacy libraryCover;
+
+    void hideLibrary() {
+        if (libraryCover != null) libraryCover.hideNow();
+    }
+
     private final Activity activity;
     private final Host host;
     private HomeSourceRepository homeRepository = new HomeSourceRepository();
@@ -501,6 +507,7 @@ public final class MainPagerAdapter extends RecyclerView.Adapter<MainPagerAdapte
             pageView.setPadding(0, header, 0, 0);
         }
         holder.container.addView(pageView, pageParams);
+        if (pageIndex == PAGE_LIBRARY) libraryCover = LibraryPrivacy.install(activity, holder.container, true);
     }
 
     private Page buildFeedPage(int index, String prefKey, String baseUrl) {

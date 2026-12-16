@@ -11,4 +11,5 @@
     <item name="active_more_dialog" type="id" />
     <item name="shows_watch_motion" type="id" />
     <item name="shows_weekly_rail" type="id" />
+    <item name="library_media_grid" type="id" />
 </resources>

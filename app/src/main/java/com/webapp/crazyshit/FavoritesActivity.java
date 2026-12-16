@@ -58,7 +58,18 @@ public class FavoritesActivity extends Activity {
     public static final String EXTRA_MEDIA_FAVORITES = "media_favorites";
     private boolean mediaFavorites;
     public static final String EXTRA_COLLECTION_ID = "collection_id";
-    private String collectionId = "";
+    static final String EXTRA_PICK_COVER = "library_pick_collection_cover";
+
+    static Intent collection(Activity host, String id) {
+        return new Intent(host, FavoritesActivity.class)
+                .putExtra(EXTRA_START_TAB, START_WATCH_LATER)
+                .putExtra(EXTRA_MEDIA_FAVORITES, true)
+                .putExtra(EXTRA_COLLECTION_ID, id);
+    }
+
+    private String collectionId = "", collectionName = "", mediaType = "All";
+    private boolean choosingCover, canChooseCover, firstEntry;
+    private int restoredScroll = -1;
     private int collectionColumns = 2;
     private boolean oldestFirst;
     private LibraryDestinationChrome.SearchController inlineSearch;
@@ -105,6 +116,7 @@ public class FavoritesActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         LibraryDestinationChrome.prepareWindow(this);
+        LibraryPrivacy.protectDestination(this);
         tab = getIntent() == null
                 ? TAB_CONTINUE
                 : getIntent().getIntExtra(EXTRA_START_TAB, TAB_CONTINUE);
@@ -112,7 +124,16 @@ public class FavoritesActivity extends Activity {
         if (tab < TAB_CONTINUE || tab > TAB_WATCH_LATER) tab = TAB_CONTINUE;
         String requestedCollection = getIntent() == null ? null : getIntent().getStringExtra(EXTRA_COLLECTION_ID);
         collectionId = requestedCollection == null ? "" : requestedCollection;
+        if (state != null) {
+            mediaType = state.getString("media_type", "All");
+            restoredScroll = state.getInt("list_scroll", -1);
+        }
         if (!collectionId.isEmpty()) {
+            MediaCollectionStore.Group group = MediaCollectionStore.find(this, collectionId);
+            collectionName = group == null ? "Collection" : group.name;
+            choosingCover = state != null ? state.getBoolean("choosing_cover")
+                    : getIntent().getBooleanExtra(EXTRA_PICK_COVER, false);
+            firstEntry = state == null;
             mediaFavorites = true;
             tab = TAB_WATCH_LATER;
         }
@@ -156,6 +177,13 @@ public class FavoritesActivity extends Activity {
         super.onResume();
         for (RenderedThumbnailResolver resolver : thumbnailResolvers) resolver.setActive(true);
         renderAllPages();
+        if (firstEntry && ZeroChillMotion.animationsEnabled(this)) {
+            View body = listContainers[tab];
+            body.setTranslationY(dp(10));
+            body.animate().translationY(0).setDuration(ZeroChillMotion.STANDARD_MS)
+                    .setInterpolator(ZeroChillMotion.EASE_OUT).start();
+        }
+        firstEntry = false;
     }
 
     @Override protected void onPause() {
@@ -179,6 +207,9 @@ public class FavoritesActivity extends Activity {
         state.putBoolean("oldest_first", oldestFirst);
         inlineSearch.save(state);
         state.putString("source_filter", sourceFilter);
+        state.putString("media_type", mediaType);
+        state.putBoolean("choosing_cover", choosingCover);
+        state.putInt("list_scroll", sectionScroll[tab].getScrollY());
         super.onSaveInstanceState(state);
     }
 
@@ -199,11 +230,12 @@ public class FavoritesActivity extends Activity {
         clearAction = SecondaryScreenChrome.iconAction(this,
                 R.drawable.ic_more_overflow, "Section options", false, this::showSectionMenu);
         header.addView(clearAction, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        SecondaryScreenChrome.attachHeader(root, header, title);
+        LibraryDestinationChrome.attachHeader(root, header, title);
 
         input = new ZeroChillEditText(this);
         input.setHint("Search " + sectionTitle());
         inlineSearch = LibraryDestinationChrome.attachInlineSearch(this, header, title, input);
+        back.setOnClickListener(v -> onBackPressed());
 
         count = BrowseUi.text(this, "", 12, BrowseUi.MUTED);
         count.setPadding(dp(16), dp(4), dp(16), dp(8));
@@ -249,7 +281,7 @@ public class FavoritesActivity extends Activity {
         sectionScroll[index] = scroll;
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(dp(2), dp(6), dp(2), dp(24));
+        list.setPadding(dp(10), dp(4), dp(10), dp(24));
         listContainers[index] = list;
         scroll.addView(list, new ScrollView.LayoutParams(-1, -2));
         page.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
@@ -257,7 +289,12 @@ public class FavoritesActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (inlineSearch == null || !inlineSearch.close()) super.onBackPressed();
+        if (inlineSearch != null && inlineSearch.close()) return;
+        if (choosingCover && !getIntent().getBooleanExtra(EXTRA_PICK_COVER, false)) {
+            pickCover(false);
+            return;
+        }
+        super.onBackPressed();
     }
 
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
@@ -280,10 +317,8 @@ public class FavoritesActivity extends Activity {
     }
 
     private String sectionTitle() {
-        if (!collectionId.isEmpty()) {
-            MediaCollectionStore.Group group = MediaCollectionStore.find(this, collectionId);
-            return group == null ? "Collection" : group.name;
-        }
+        if (choosingCover) return "Choose cover";
+        if (!collectionId.isEmpty()) return collectionName;
         if (tab == TAB_HISTORY) return "History";
         if (tab == TAB_WATCH_LATER) return mediaFavorites ? "Favorites" : "Watch Later";
         return "Continue Watching";
@@ -312,7 +347,8 @@ public class FavoritesActivity extends Activity {
             renderHistory(listContainers[TAB_CONTINUE], true);
         }
         int restore = tab;
-        int y = savedScroll[restore];
+        int y = restoredScroll >= 0 ? restoredScroll : savedScroll[restore];
+        restoredScroll = -1;
         if (y > 0 && sectionScroll[restore] != null) {
             sectionScroll[restore].post(() -> sectionScroll[restore].scrollTo(0, y));
         }
@@ -324,6 +360,7 @@ public class FavoritesActivity extends Activity {
         List<PlaybackHistoryStore.Item> allItems = continueOnly
                 ? PlaybackHistoryStore.continueWatching(this)
                 : PlaybackHistoryStore.load(this);
+        if (continueOnly) allItems.removeIf(item -> !LibraryResume.visible(this, item));
 
         String query = searchQuery();
         List<PlaybackHistoryStore.Item> items = new ArrayList<>();
@@ -417,7 +454,7 @@ public class FavoritesActivity extends Activity {
         card.setCardBackgroundColor(UiPalette.SURFACE);
         card.setCardElevation(0f);
         LibraryDestinationChrome.styleMediaCard(this, card);
-        card.setRadius(0f);
+        card.setRadius(dp(10));
         card.setPreventCornerOverlap(false);
         card.setUseCompatPadding(false);
 
@@ -447,17 +484,7 @@ public class FavoritesActivity extends Activity {
             remainingParams.setMargins(dp(8), dp(8), 0, 0);
             media.addView(remaining, remainingParams);
 
-            FrameLayout track = new FrameLayout(this);
-            track.setBackground(rounded(Color.argb(110, 255, 255, 255), dp(2)));
-            FrameLayout.LayoutParams trackParams =
-                    new FrameLayout.LayoutParams(-1, dp(3), Gravity.BOTTOM);
-            trackParams.setMargins(dp(8), 0, dp(8), dp(6));
-            media.addView(track, trackParams);
-
-            View fill = new View(this);
-            fill.setBackground(rounded(AppearanceTheme.accent(this), dp(2)));
-            int width = Math.max(dp(3), Math.round(dp(142) * (item.progressPercent() / 100f)));
-            track.addView(fill, new FrameLayout.LayoutParams(width, -1));
+            addWatchProgress(media, item.progressPercent());
         }
 
         TextView more = LibraryOverlayActionCard.overflow(this, "Options for " + item.title);
@@ -502,16 +529,7 @@ public class FavoritesActivity extends Activity {
         card.addView(media, new MaterialCardView.LayoutParams(-1, -1));
         media.addView(makeThumbnail(item.pageUrl), new FrameLayout.LayoutParams(-1, -1));
         if (!item.complete && item.durationMs > 0L) {
-            FrameLayout track = new FrameLayout(this);
-            track.setBackground(rounded(Color.argb(110, 255, 255, 255), dp(2)));
-            FrameLayout.LayoutParams trackParams =
-                    new FrameLayout.LayoutParams(-1, dp(3), Gravity.BOTTOM);
-            trackParams.setMargins(dp(8), 0, dp(8), dp(6));
-            media.addView(track, trackParams);
-            View fill = new View(this);
-            fill.setBackground(rounded(AppearanceTheme.accent(this), dp(2)));
-            int width = Math.max(dp(3), Math.round(dp(120) * (item.progressPercent() / 100f)));
-            track.addView(fill, new FrameLayout.LayoutParams(width, -1));
+            addWatchProgress(media, item.progressPercent());
         }
         wrapper.addView(card, new LinearLayout.LayoutParams(-1, -2));
 
@@ -535,6 +553,21 @@ public class FavoritesActivity extends Activity {
         return LibraryOverlayActionCard.wrap(this, wrapper, more);
     }
 
+    private void addWatchProgress(FrameLayout media, int percent) {
+        // Use the actual measured tile width at every grid density.
+        View track = new View(this);
+        track.setTag("library-watch-progress");
+        android.graphics.drawable.ClipDrawable progress = new android.graphics.drawable.ClipDrawable(
+                rounded(AppearanceTheme.accent(this), dp(2)), Gravity.START,
+                android.graphics.drawable.ClipDrawable.HORIZONTAL);
+        track.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
+                rounded(0x77ffffff, dp(2)), progress}));
+        progress.setLevel(Math.max(0, Math.min(100, percent)) * 100);
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-1, dp(3), Gravity.BOTTOM);
+        params.setMargins(dp(8), 0, dp(8), dp(6));
+        media.addView(track, params);
+    }
+
     private String historyTitle(PlaybackHistoryStore.Item item) {
         NativeContentItem content = item.content != null ? item.content
                 : OnlyFapVideoMetadata.basic(item.title, item.pageUrl, item.posterUrl);
@@ -548,7 +581,8 @@ public class FavoritesActivity extends Activity {
                 VideoActionSheet.section("LIBRARY", VideoActionSheet.action(android.R.drawable.ic_menu_delete,
                         continueOnly ? "Remove from Continue Watching" : "Delete from history", "", () -> {
                             ZeroChillUi.tap(anchor);
-                            PlaybackHistoryStore.remove(this, item.pageUrl);
+                            if (continueOnly) LibraryResume.hide(this, item);
+                            else PlaybackHistoryStore.remove(this, item.pageUrl);
                             renderAllPages();
                         })));
     }
@@ -557,6 +591,8 @@ public class FavoritesActivity extends Activity {
         if (target == null) return;
         List<FavoriteStore.Item> allItems = !collectionId.isEmpty() ? MediaCollectionStore.items(this, collectionId)
                 : mediaFavorites ? FavoriteStore.mediaFavorites(this) : FavoriteStore.watchLater(this);
+        canChooseCover = !collectionId.isEmpty() && allItems.stream().anyMatch(MediaCollectionStore::canCover);
+        if (choosingCover) allItems.removeIf(item -> !MediaCollectionStore.canCover(item));
         String query = searchQuery();
         List<FavoriteStore.Item> items = new ArrayList<>();
         LinkedHashSet<String> sources = new LinkedHashSet<>();
@@ -566,25 +602,48 @@ public class FavoritesActivity extends Activity {
             items.add(item);
             sources.add(LibraryBrowseGroups.sourceLabel(item.url));
         }
-        bindSourceChips(sources);
-        if (!"All".equals(sourceFilter)) {
+        boolean photos = allItems.stream().anyMatch(FavoritesActivity::isPhoto);
+        boolean videos = allItems.stream().anyMatch(item -> !isPhoto(item));
+        if (!photos || !videos) mediaType = "All";
+        bindSourceChips(sources, photos && videos);
+        if (!"All".equals(sourceFilter))
             items.removeIf(item -> !sourceFilter.equals(LibraryBrowseGroups.sourceLabel(item.url)));
-        }
+        if (!"All".equals(mediaType))
+            items.removeIf(item -> isPhoto(item) != "Photos".equals(mediaType));
         items.sort((a, b) -> oldestFirst ? Long.compare(a.savedAt, b.savedAt) : Long.compare(b.savedAt, a.savedAt));
-        updateCount(items.size(), allItems.size(), "Saved");
-        if (count != null && !"All".equals(sourceFilter) && LibrarySearch.normalize(query).isEmpty()) {
+        updateCount(items.size(), allItems.size(), choosingCover ? "Tap a cover"
+                : oldestFirst ? "Oldest first" : "Recent first");
+        if (count != null && (!"All".equals(sourceFilter) || !"All".equals(mediaType))
+                && LibrarySearch.normalize(query).isEmpty()) {
             String noun = items.size() == 1 ? "item" : "items";
-            count.setText(items.size() + " " + noun + " · " + sourceFilter);
+            count.setText(items.size() + " " + noun + " · " + ("All".equals(sourceFilter) ? mediaType : sourceFilter));
         }
 
         if (allItems.isEmpty()) {
+            if (choosingCover) {
+                showEmpty(target, "No covers available", "Add a favorite with artwork to this collection.");
+                return;
+            }
             showEmpty(target, "Nothing saved yet", !collectionId.isEmpty()
                     ? "Long-press a media favorite button and choose this collection."
                     : mediaFavorites ? "Long-press a gallery item and choose Favorite." : "Long-press a video card and choose Save to Watch Later.");
             return;
         }
         if (items.isEmpty()) {
-            showEmpty(target, "No matching videos", "Try a different title, source, or keyword.");
+            showEmpty(target, "No matching items", "Try another filter or search.");
+            return;
+        }
+
+        if (!collectionId.isEmpty()) {
+            List<View> cards = new ArrayList<>();
+            List<String> keys = new ArrayList<>();
+            for (FavoriteStore.Item item : items) {
+                if (!portraitThumbnails.containsKey(item.url))
+                    portraitThumbnails.put(item.url, item.content == null || item.content.aspectRatioHint <= 1f);
+                cards.add(makeWatchLaterCard(item));
+                keys.add(item.url);
+            }
+            addMixedGallery(target, cards, keys);
             return;
         }
 
@@ -606,8 +665,13 @@ public class FavoritesActivity extends Activity {
         wrapper.setOrientation(LinearLayout.VERTICAL);
         wrapper.setClickable(true);
         wrapper.setFocusable(true);
-        wrapper.setContentDescription((mediaFavorites ? "Favorite " : "Watch Later ") + item.title);
+        if (!collectionId.isEmpty()) wrapper.setPadding(dp(2), 0, dp(2), 0);
+        wrapper.setContentDescription((choosingCover ? "Use cover " : mediaFavorites ? "Favorite " : "Watch Later ") + item.title);
         wrapper.setOnClickListener(v -> {
+            if (choosingCover) {
+                applyCover(item);
+                return;
+            }
             if (item.content != null && (mediaFavorites || PawchiveRepository.isDirectMedia(item.url)
                     || LibraryPlayback.route(item.content) == LibraryPlayback.Route.GALLERY)) {
                 LibraryPlayback.openSaved(this, item);
@@ -637,26 +701,29 @@ public class FavoritesActivity extends Activity {
         String label = LibraryBrowseGroups.readableTitle(item.content == null
                 ? OnlyFapVideoMetadata.basic(item.title, item.url, "") : item.content, item.title);
         TextView title = captionTitle(label);
-        if (mediaFavorites && item.content != null && item.content.isImage()) {
-            title.setMinHeight(dp(48));
-            title.setFocusable(true);
-            title.setClickable(true);
-            title.setContentDescription("Open gallery for " + title.getText());
-            title.setOnClickListener(v -> SavedGalleryMedia.openCreator(this, item, v));
+        LinearLayout caption = new LinearLayout(this);
+        caption.setOrientation(LinearLayout.VERTICAL);
+        caption.setPadding(dp(2), dp(6), dp(2), dp(9));
+        caption.addView(title, new LinearLayout.LayoutParams(-1, -2));
+        wrapper.addView(caption, new LinearLayout.LayoutParams(-1, -2));
+        if (!choosingCover && mediaFavorites && item.content != null && item.content.isImage()) {
+            caption.setMinimumHeight(dp(48));
+            caption.setFocusable(true);
+            caption.setContentDescription("Open gallery for " + title.getText());
+            caption.setOnClickListener(v -> SavedGalleryMedia.openCreator(this, item, v));
         }
-        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2);
-        titleParams.setMargins(dp(2), dp(6), dp(2), 0);
-        wrapper.addView(title, titleParams);
 
+        if (choosingCover) return wrapper;
+        wrapper.setOnLongClickListener(v -> { showWatchLaterMenu(v, item); return true; });
         String date = item.savedAt > 0L
                 ? "Saved " + LibraryDestinationChrome.compactDate(item.savedAt, System.currentTimeMillis())
                 : "Saved";
-        TextView saved = text(date, 12, UiPalette.TEXT_MUTED);
+        TextView saved = text(date, 12, AppearanceTheme.secondaryText(this));
         saved.setMaxLines(1);
         saved.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams savedParams = new LinearLayout.LayoutParams(-1, -2);
-        savedParams.setMargins(dp(2), dp(2), dp(2), 0);
-        wrapper.addView(saved, savedParams);
+        savedParams.topMargin = dp(2);
+        caption.addView(saved, savedParams);
 
         TextView more = LibraryOverlayActionCard.overflow(this, "Options for " + item.title);
         more.setOnClickListener(v -> showWatchLaterMenu(v, item));
@@ -673,6 +740,9 @@ public class FavoritesActivity extends Activity {
                 actions.add(VideoActionSheet.action(android.R.drawable.ic_menu_gallery, "Open gallery", "",
                         () -> CreatorGalleryTransition.start(this, gallery, anchor)));
         }
+        if (!collectionId.isEmpty() && MediaCollectionStore.canCover(item))
+            actions.add(VideoActionSheet.action(R.drawable.ic_more_library, "Use as collection cover", "",
+                    () -> applyCover(item)));
         if (mediaFavorites || item.content != null)
             actions.add(VideoActionSheet.action(android.R.drawable.ic_menu_add, "Save to collections", "",
                     () -> MediaCollectionPicker.show(this, content, item.galleryKey, this::renderAllPages)));
@@ -694,16 +764,44 @@ public class FavoritesActivity extends Activity {
                 VideoActionSheet.section("LIBRARY", actions.toArray(new VideoActionSheet.Action[0])));
     }
 
+    private static boolean isPhoto(FavoriteStore.Item item) {
+        return item.content != null && (item.content.isImage() || item.content.isMeme());
+    }
+
+    private void pickCover(boolean active) {
+        choosingCover = active;
+        sectionHeading.setText(sectionTitle());
+        sectionHeading.setContentDescription(sectionTitle() + " section");
+        input.setHint("Search " + sectionTitle());
+        renderAllPages();
+    }
+
+    private void applyCover(FavoriteStore.Item item) {
+        if (!MediaCollectionStore.setCover(this, collectionId, item)) {
+            MediaCollectionPicker.failure(this);
+            return;
+        }
+        ZeroChillToast.makeText(this, "Collection cover updated", ZeroChillToast.LENGTH_SHORT).show();
+        if (choosingCover) onBackPressedAfterCover();
+    }
+
+    private void onBackPressedAfterCover() {
+        if (getIntent().getBooleanExtra(EXTRA_PICK_COVER, false)) finish();
+        else pickCover(false);
+    }
+
     private void hideSourceChips() {
         if (chipScroll != null) chipScroll.setVisibility(View.GONE);
     }
 
-    private void bindSourceChips(LinkedHashSet<String> sources) {
+    private void bindSourceChips(LinkedHashSet<String> sources) { bindSourceChips(sources, false); }
+
+    private void bindSourceChips(LinkedHashSet<String> sources, boolean mixed) {
         if (chipScroll == null || sourceChips == null) return;
         if (sourceFilter == null || sourceFilter.isEmpty() || (!"All".equals(sourceFilter) && !sources.contains(sourceFilter))) {
             sourceFilter = "All";
         }
-        if (sources.size() < 2) {
+        if (sources.size() < 2 && !mixed) {
             sourceFilter = "All";
             sourceChips.removeAllViews();
             chipScroll.setVisibility(View.GONE);
@@ -711,13 +809,40 @@ public class FavoritesActivity extends Activity {
         }
         chipScroll.setVisibility(View.VISIBLE);
         sourceChips.removeAllViews();
+        if (mixed) {
+            for (String type : new String[]{"All", "Photos", "Videos"}) {
+                TextView choice = new TextView(this);
+                choice.setText(type);
+                choice.setTag("library-media-type");
+                choice.setContentDescription(type + " media");
+                choice.setSelected(type.equals(mediaType));
+                ZeroChillUi.styleFilterChip(choice, choice.isSelected());
+                choice.setOnClickListener(v -> {
+                    if (type.equals(mediaType)) return;
+                    ZeroChillUi.tap(v);
+                    mediaType = type;
+                    renderAllPages();
+                });
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
+                params.setMarginEnd(dp(6));
+                sourceChips.addView(choice, params);
+            }
+            if (sources.size() < 2) return;
+            View divider = new View(this);
+            divider.setBackgroundColor(AppearanceTheme.outline(this));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(1), dp(20));
+            params.gravity = Gravity.CENTER_VERTICAL;
+            params.setMargins(dp(4), 0, dp(10), 0);
+            sourceChips.addView(divider, params);
+        }
         List<String> labels = new ArrayList<>();
         labels.add("All");
         labels.addAll(sources);
         for (String label : labels) {
             boolean selected = label.equals(sourceFilter);
             TextView chip = new TextView(this);
-            chip.setText(label);
+            chip.setText(mixed && "All".equals(label) ? "All sources" : label);
+            chip.setSelected(selected);
             chip.setTag("library-source-chip");
             chip.setContentDescription(label + " source");
             ZeroChillUi.styleFilterChip(chip, selected);
@@ -751,7 +876,7 @@ public class FavoritesActivity extends Activity {
             row.setOrientation(LinearLayout.HORIZONTAL);
             for (int j = 0; j < columns; j++) {
                 LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, -2, 1f);
-                cell.setMargins(j == 0 ? 0 : dp(1), 0, j == columns - 1 ? 0 : dp(1), 0);
+                cell.setMargins(j == 0 ? 0 : dp(4), 0, j == columns - 1 ? 0 : dp(4), 0);
                 row.addView(i + j < cards.size() ? cards.get(i + j) : new View(this), cell);
             }
             LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2);
@@ -770,7 +895,7 @@ public class FavoritesActivity extends Activity {
         LibraryAspectMediaCard card = new LibraryAspectMediaCard(this);
         card.setUniform(true);
         LibraryDestinationChrome.styleMediaCard(this, card);
-        card.setRadius(0f);
+        card.setRadius(dp(10));
         card.setUseCompatPadding(false);
         card.setPreventCornerOverlap(false);
         card.setClipToOutline(true);
@@ -778,7 +903,10 @@ public class FavoritesActivity extends Activity {
     }
 
     private TextView captionTitle(String value) {
-        return LibraryDestinationChrome.mediaCaption(this, value);
+        TextView title = LibraryDestinationChrome.mediaCaption(this, value);
+        title.setMinLines(1);
+        title.setTextSize(collectionColumns >= 4 ? 12 : 14);
+        return title;
     }
 
     private void addMixedGallery(LinearLayout target, List<View> cards, List<String> keys) {
@@ -829,10 +957,13 @@ public class FavoritesActivity extends Activity {
         image.setBackgroundColor(UiPalette.SURFACE);
         media.addView(image, new FrameLayout.LayoutParams(-1, -1));
 
-        TextView play = text("▶", 20, Color.WHITE);
-        play.setGravity(Gravity.CENTER);
-        play.setShadowLayer(dp(4), 0, dp(1), Color.BLACK);
-        FrameLayout.LayoutParams playParams = new FrameLayout.LayoutParams(dp(38), dp(38));
+        ImageView play = new ImageView(this);
+        play.setImageResource(R.drawable.ic_player_play);
+        play.setColorFilter(Color.WHITE);
+        play.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        play.setBackground(BrowseUi.rounded(this, 0xAD090A10, 15));
+        play.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        FrameLayout.LayoutParams playParams = new FrameLayout.LayoutParams(dp(30), dp(30));
         playParams.gravity = Gravity.CENTER;
         media.addView(play, playParams);
 
@@ -1000,25 +1131,26 @@ public class FavoritesActivity extends Activity {
     }
 
     private void showSectionMenu(View anchor) {
-        ZeroChillMenu menu = new ZeroChillMenu(this, anchor);
         if (!collectionId.isEmpty()) {
-            menu.getMenu().add("Rename collection").setOnMenuItemClickListener(clicked -> {
-                MediaCollectionPicker.name(this, "Rename collection", sectionTitle(), name -> {
-                    MediaCollectionStore.rename(this, collectionId, name);
-                    sectionHeading.setText(name);
-                    input.setHint("Search " + name);
-                }); return true;
-            });
-            menu.getMenu().add("Delete collection").setOnMenuItemClickListener(clicked -> {
-                new ZeroChillDialog.Builder(this).destructive().setTitle("Delete collection?")
-                        .setMessage("Your saved favorites will remain.")
-                        .setNegativeButton("Cancel", null).setPositiveButton("Delete", (dialog, which) -> {
-                            try { MediaCollectionStore.delete(this, collectionId); finish(); }
-                            catch (Exception error) { MediaCollectionPicker.failure(this); }
-                        }).show(); return true;
-            });
-            menu.show(); return;
+            if (choosingCover) {
+                ZeroChillMenu options = new ZeroChillMenu(this, anchor);
+                options.getMenu().add("Cancel cover selection").setOnMenuItemClickListener(clicked -> {
+                    onBackPressedAfterCover();
+                    return true;
+                });
+                options.show();
+                return;
+            }
+            MediaCollectionMenu.show(this, anchor, collectionId, collectionName, canChooseCover,
+                    () -> pickCover(true), name -> {
+                        collectionName = name;
+                        sectionHeading.setText(name);
+                        sectionHeading.setContentDescription(name + " section");
+                        input.setHint("Search " + name);
+                    }, this::finish);
+            return;
         }
+        ZeroChillMenu menu = new ZeroChillMenu(this, anchor);
         String label = tab == TAB_WATCH_LATER
                 ? (mediaFavorites ? "Clear Favorites" : "Clear Watch Later")
                 : "Clear watch history";

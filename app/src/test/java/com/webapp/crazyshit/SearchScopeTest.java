@@ -35,6 +35,7 @@ import java.util.function.Consumer;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
@@ -401,6 +402,8 @@ public class SearchScopeTest {
         ActivityController<Activity> host = Robolectric.buildActivity(Activity.class).setup();
         RecentSearchStore.remember(host.get(), "sample");
         FavoriteStore.add(host.get(), "Sample download night", "https://example.com/library-sample");
+        String collectionId = MediaCollectionStore.create(host.get(), "Sámple picks");
+        MediaCollectionStore.create(host.get(), "Unrelated set");
         SearchGlassOwner owner = new SearchGlassOwner(host.get());
         SearchPanel panel = new SearchPanel(host.get(), new Intent(), true, () -> {});
         panel.create(null);
@@ -421,7 +424,23 @@ public class SearchScopeTest {
             assertEquals(0, QuietCrazy.calls.get());
             assertEquals(0, QuietKaotic.calls.get());
             assertEquals(0, QuietEfukt.calls.get());
-            assertTrue(boundText(panel, ReflectionHelpers.getField(panel, "adapter")).contains("Sample download night"));
+            GlobalSearchAdapter adapter = ReflectionHelpers.getField(panel, "adapter");
+            String result = boundText(panel, adapter);
+            assertTrue(result.contains("Sample download night"));
+            assertTrue(result.contains("Sámple picks"));
+            assertFalse(result.contains("Unrelated set"));
+            assertTrue(adapter.isFullSpan(1));
+            RecyclerView.ViewHolder holder = adapter.onCreateViewHolder(
+                    new FrameHost(host.get()), adapter.getItemViewType(1));
+            adapter.onBindViewHolder(holder, 1);
+            View tile = holder.itemView.findViewWithTag("library-custom-collection-" + collectionId);
+            assertNotNull(tile);
+            tile.performClick();
+            Intent destination = shadowOf(host.get()).getNextStartedActivity();
+            assertEquals(FavoritesActivity.class.getName(), destination.getComponent().getClassName());
+            assertEquals(collectionId, destination.getStringExtra(FavoritesActivity.EXTRA_COLLECTION_ID));
+            adapter.onViewRecycled(holder);
+            assertNull(holder.itemView.findViewWithTag("library-custom-collection-" + collectionId));
         } finally { close(panel); owner.close(); host.pause().stop().destroy(); }
     }
 

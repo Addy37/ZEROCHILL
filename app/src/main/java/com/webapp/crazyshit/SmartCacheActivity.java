@@ -96,7 +96,7 @@ public final class SmartCacheActivity extends Activity {
                 R.drawable.ic_more_settings, "Smart Cache settings", false, v -> showSettings());
         gear.setTooltipText("Change when galleries prepare");
         header.addView(gear, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        SecondaryScreenChrome.attachHeader(root, header, title);
+        LibraryDestinationChrome.attachHeader(root, header, title);
         ScrollView scroll = new ScrollView(this);
         dashboardScroll=scroll;
         scroll.setOnScrollChangeListener((v,x,y,oldX,oldY)->{if(y!=oldY)lastScrollAt=android.os.SystemClock.uptimeMillis();});
@@ -185,6 +185,7 @@ public final class SmartCacheActivity extends Activity {
         cards.addView(activeSection);cards.addView(readySection);cards.addView(issueSection);
         body.addView(cards);
         setContentView(root);
+        LibraryPrivacy.protectDestination(this);
         ViewCompat.requestApplyInsets(root);
         if (state != null && state.getBoolean("showing_settings")) showSettings();
     }
@@ -301,7 +302,7 @@ public final class SmartCacheActivity extends Activity {
         header.addView(back,new LinearLayout.LayoutParams(dp(48),dp(48)));
         TextView title = text("Smart Cache settings",24,ink,true);
         header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-        SecondaryScreenChrome.attachHeader(root, header, title);
+        LibraryDestinationChrome.attachHeader(root, header, title);
         ScrollView scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout body=vertical();body.setPadding(dp(16),dp(8),dp(16),dp(24));scroll.addView(body);
         android.content.SharedPreferences prefs=getSharedPreferences("smart_cache_settings",0);
@@ -351,7 +352,8 @@ public final class SmartCacheActivity extends Activity {
         settingSwitch(storageGroup,"Automatic cleanup",prefs.getBoolean("automatic_cleanup",true),v->{
             prefs.edit().putBoolean("automatic_cleanup",v).apply();if(v)io.execute(()->GalleryIndexWorker.cleanupIfIdle(getApplicationContext()));
         });
-        setContentView(root);ViewCompat.requestApplyInsets(root);
+        setContentView(root);
+        LibraryPrivacy.protectDestination(this);ViewCompat.requestApplyInsets(root);
     }
 
     private void updateBatteryStatus(){
@@ -392,7 +394,7 @@ public final class SmartCacheActivity extends Activity {
         group.addView(toggle,new LinearLayout.LayoutParams(-1,-2));
     }
     private void closeSettings(){
-        showingSettings=false;touching=false;batteryStatus=null;setContentView(dashboard);ViewCompat.requestApplyInsets(dashboard);last="";refresh();
+        showingSettings=false;touching=false;batteryStatus=null;setContentView(dashboard);LibraryPrivacy.protectDestination(this);ViewCompat.requestApplyInsets(dashboard);last="";refresh();
     }
     @Override public void onBackPressed(){if(showingSettings)closeSettings();else super.onBackPressed();}
 
