@@ -1,5 +1,16 @@
 # ZEROCHILL build lineage
 
+## ZEROCHILL 8.4.0 Beta 30 Spotlight tabs phone candidate
+
+Draft PR #559 (`feature/spotlight-tabs`) continues the approved Beta 29 in #558
+at `1e2ac123a6022207f81c11590cff36fde0bb7ca0`, including current main
+`01e999e33d24d40466a113a5ff812628b20a39ac`. The signed Beta 29 baseline is
+run `49879348545`, artifact `17037614819`, code `8039030`. Beta 30 uses
+`8.4.0-beta.30` and code `8039031`. The seven focused tabs share All’s card
+styling and retain their own filters and full result lists. The PR tracks
+Fast Beta verification and a separate offline Spotlight emulator run.
+No provider, backend, storage or signing changes. Phone approval pending.
+
 ## ZEROCHILL 8.4.0 Beta 29 Spotlight phone candidate
 
 Draft PR #558 (`feature/spotlight-3`) follows the approved Beta 28 in #557
