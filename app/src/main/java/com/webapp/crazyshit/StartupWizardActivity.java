@@ -89,7 +89,8 @@ public final class StartupWizardActivity extends Activity {
         updateAlerts = prefs.getBoolean(NotificationCoordinator.PREF_UPDATE_ALERTS, true);
         hapticsEnabled = prefs.getBoolean("haptics_enabled", true);
         selectedAccent = AppearanceTheme.accentChoice(this);
-        previewAccentColor = selectedAccent.color;
+        previewAccentColor = AppearanceTheme.accent(this);
+        if (selectedAccent.color != previewAccentColor) selectedAccent = null;
         cacheSetup = new SmartCacheGuide.Setup(state == null ? null : state.getBundle("wizard_cache_choices"));
         if (state != null) {
             cacheSetupExpanded = state.getBoolean("wizard_cache_expanded");

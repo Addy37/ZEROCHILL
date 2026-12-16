@@ -70,20 +70,47 @@ final class AppearanceTheme {
                 .putBoolean("oled_black_enabled", true).apply();
     }
 
-    static Accent accentChoice(Context context) {
-        String saved = prefs(context).getString(KEY_ACCENT, null);
-        if (saved != null) {
-            try { return Accent.valueOf(saved); }
-            catch (IllegalArgumentException ignored) { }
+    /** Native XML overlays have a fixed set of styles. Dynamic controls use the
+     * exact chosen color. Cache the palette lookup outside the draw path. */
+    private record Palette(String key, int color, Accent overlay) {}
+    private static volatile Palette lastPalette = new Palette(Accent.CYAN.name(), CYAN, Accent.CYAN);
+
+    private static Palette palette(Context context) {
+        String saved = prefs(context).getString(KEY_ACCENT, Accent.CYAN.name());
+        Palette current = lastPalette;
+        if (current.key.equals(saved)) return current;
+        if (saved == null) saved = Accent.CYAN.name();
+        if (saved.length() == 7 && saved.charAt(0) == '#') {
+            try {
+                int color = DockTheme.safeAccent(Color.parseColor(saved));
+                int min = Integer.MAX_VALUE;
+                Accent nearest = Accent.CYAN;
+                for (Accent candidate : Accent.values()) {
+                    int r = Color.red(color) - Color.red(candidate.color);
+                    int g = Color.green(color) - Color.green(candidate.color);
+                    int b = Color.blue(color) - Color.blue(candidate.color);
+                    int distance = r * r + g * g + b * b;
+                    if (distance < min) {
+                        min = distance;
+                        nearest = candidate;
+                    }
+                }
+                return lastPalette = new Palette(saved, color, nearest);
+            } catch (IllegalArgumentException ignored) { }
         }
-        return Accent.CYAN;
+        Accent accent;
+        try { accent = Accent.valueOf(saved); }
+        catch (IllegalArgumentException ignored) { accent = Accent.CYAN; }
+        return lastPalette = new Palette(saved, accent.color, accent);
     }
+
+    static Accent accentChoice(Context context) { return palette(context).overlay; }
 
     static void setAccent(Context context, Accent accent) {
         prefs(context).edit().putString(KEY_ACCENT, accent.name()).apply();
     }
 
-    static int accent(Context context) { return accentChoice(context).color; }
+    static int accent(Context context) { return palette(context).color; }
 
     static boolean isLight(Context context) { return false; }
 
@@ -143,42 +170,8 @@ final class AppearanceTheme {
     }
 
     static void setGlassPreset(Context context, GlassPreset preset) {
-        SharedPreferences.Editor edit = prefs(context).edit().putString(KEY_GLASS_PRESET, preset.name());
-        switch (preset) {
-            case OFF:
-                edit.putFloat(KEY_GLASS_TRANSPARENCY, .85f)
-                    .putFloat(KEY_GLASS_BLUR, 0f)
-                    .putFloat(KEY_GLASS_REFRACTION, 0f)
-                    .putFloat(KEY_GLASS_VIBRANCY, 1f)
-                    .putFloat(KEY_GLASS_EDGE, 0f)
-                    .putBoolean(KEY_GLASS_SPLIT, false);
-                break;
-            case FAST:
-                edit.putFloat(KEY_GLASS_TRANSPARENCY, .65f)
-                    .putFloat(KEY_GLASS_BLUR, 0f)
-                    .putFloat(KEY_GLASS_REFRACTION, 0f)
-                    .putFloat(KEY_GLASS_VIBRANCY, 1.1f)
-                    .putFloat(KEY_GLASS_EDGE, .3f)
-                    .putBoolean(KEY_GLASS_SPLIT, false);
-                break;
-            case BALANCED:
-                edit.putFloat(KEY_GLASS_TRANSPARENCY, .78f)
-                    .putFloat(KEY_GLASS_BLUR, .7f)
-                    .putFloat(KEY_GLASS_REFRACTION, 21f)
-                    .putFloat(KEY_GLASS_VIBRANCY, 1.2f)
-                    .putFloat(KEY_GLASS_EDGE, .7f)
-                    .putBoolean(KEY_GLASS_SPLIT, false);
-                break;
-            case QUALITY:
-                edit.putFloat(KEY_GLASS_TRANSPARENCY, .88f)
-                    .putFloat(KEY_GLASS_BLUR, 1.1f)
-                    .putFloat(KEY_GLASS_REFRACTION, 30f)
-                    .putFloat(KEY_GLASS_VIBRANCY, 1.5f)
-                    .putFloat(KEY_GLASS_EDGE, 1f)
-                    .putBoolean(KEY_GLASS_SPLIT, true);
-                break;
-            default: break;
-        }
+        SharedPreferences.Editor edit = prefs(context).edit();
+        DockTheme.read(context).withGlass(preset).writeGlass(edit);
         edit.apply();
     }
 
@@ -218,25 +211,29 @@ final class AppearanceTheme {
     }
 
     static void reset(Context context) {
-        setMode(context, Mode.OLED);
-        prefs(context).edit()
-                .remove(KEY_ACCENT)
-                .remove(KEY_GLASS)
-                .remove(KEY_MENU_TINT)
-                .remove(KEY_GLASS_PRESET)
+        SharedPreferences.Editor edit = prefs(context).edit()
+                .putString(KEY_MODE, Mode.OLED.name()).putBoolean("oled_black_enabled", true)
+                .remove(KEY_ACCENT).remove(KEY_GLASS).remove(KEY_MENU_TINT)
+                .remove(DockTheme.STYLE).remove(DockTheme.GLOW)
+                .remove(DockTheme.CORNER).remove(DockTheme.ANIMATION);
+        removeAdvancedGlass(edit);
+        // Reset visual settings only. Retain motion, haptics and named themes.
+        edit.apply();
+    }
+
+    static void removeAdvancedGlass(SharedPreferences.Editor edit) {
+        edit.remove(KEY_GLASS_PRESET)
                 .remove(KEY_GLASS_TRANSPARENCY)
                 .remove(KEY_GLASS_BLUR)
                 .remove(KEY_GLASS_REFRACTION)
                 .remove(KEY_GLASS_VIBRANCY)
                 .remove(KEY_GLASS_EDGE)
-                .remove(KEY_GLASS_SPLIT)
-                .apply();
-        // Motion preference is intentionally left alone: it predates Appearance.
+                .remove(KEY_GLASS_SPLIT);
     }
 
     /** Values requiring new native View colors. The glass sliders update live. */
     static String colorSignature(Context context) {
-        return accentChoice(context).name();
+        return palette(context).key;
     }
 
     /** Apply accent overlays before inflation, while keeping OG's OLED theme. */
@@ -265,12 +262,13 @@ final class AppearanceTheme {
     }
 
     static String signature(Context context) {
-        return accentChoice(context).name()
-                + "/" + glassIntensity(context) + "/" + menuTint(context)
-                + "/" + glassPreset(context).name() + "/" + glassTransparency(context)
-                + "/" + glassBlur(context) + "/" + glassRefraction(context)
-                + "/" + glassVibrancy(context) + "/" + glassEdge(context)
-                + "/" + glassColorSplitting(context);
+        DockTheme theme = DockTheme.read(context);
+        return colorSignature(context) + "/" + theme.getStyle() + "/" + theme.getGlow()
+                + "/" + theme.getCorner() + "/" + theme.getAnimation()
+                + "/" + theme.getMotion() + "/" + theme.getHaptics() + "/" + theme.getAdvanced()
+                + "/" + theme.getStrength() + "/" + theme.getTint() + "/" + theme.getPreset()
+                + "/" + theme.getTransparency() + "/" + theme.getBlur() + "/" + theme.getRefraction()
+                + "/" + theme.getVibrancy() + "/" + theme.getEdge() + "/" + theme.getSplitting();
     }
 
     static int background(Context context) { return Color.BLACK; }
@@ -290,12 +288,12 @@ final class AppearanceTheme {
     static int outline(Context context) { return 0xFF293039; }
 
     static int selectionSurface(Context context) {
-        if (accentChoice(context) == Accent.CYAN) return 0xFF0C3841;
+        if (accent(context) == Accent.CYAN.color) return 0xFF0C3841;
         return androidx.core.graphics.ColorUtils.blendARGB(surface(context), accent(context), .22f);
     }
 
     static int onAccent(Context context) {
-        return accentChoice(context) == Accent.WHITE ? 0xFF15202E : 0xFF020F17;
+        return accent(context) == Accent.WHITE.color ? 0xFF15202E : 0xFF020F17;
     }
 
     /** Only shared semantic resources are overridden in this first stage. */

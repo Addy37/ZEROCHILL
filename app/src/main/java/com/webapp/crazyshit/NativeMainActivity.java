@@ -159,6 +159,11 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
             AccessNoticeDialog.show(this, this::startAppContent);
         } else {
             startAppContent();
+            // Restore after the selected tab establishes who owns playback.
+            if (getLastNonConfigurationInstance() instanceof NativeMiniPlayer.RetainedPlayback playback
+                    && playback.account() == ZeroChillSessionStore.accountEpoch()) {
+                miniPlayer.start(playback.data());
+            }
         }
         android.os.Trace.endSection();
         AppPerformance.record("Main activity creation", android.os.SystemClock.elapsedRealtime() - activityStartedAt);
@@ -1680,6 +1685,12 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
     }
 
     @Override public void onMiniDock(DockItem item) { liveDock.player(item); }
+
+    @Override public Object onRetainNonConfigurationInstance() {
+        if (miniPlayer == null || isFinishing()
+                || AppearanceTheme.colorSignature(this).equals(appliedAppearanceColors)) return null;
+        return miniPlayer.retainPlayback();
+    }
 
     @Override
     public void reopenMiniPlayer(Intent intent) {

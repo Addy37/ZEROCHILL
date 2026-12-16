@@ -161,7 +161,7 @@ public final class FeedbackThreadActivity extends Activity {
         row.setGravity(developer ? Gravity.START : Gravity.END);
 
         MaterialCardView bubble = new MaterialCardView(this);
-        boolean cyan = AppearanceTheme.accentChoice(this) == AppearanceTheme.Accent.CYAN;
+        boolean cyan = AppearanceTheme.accent(this) == AppearanceTheme.Accent.CYAN.color;
         bubble.setCardBackgroundColor(developer ? SURFACE : cyan ? USER_BUBBLE : AppearanceTheme.selectionSurface(this));
         bubble.setStrokeWidth(dp(1));
         bubble.setStrokeColor(

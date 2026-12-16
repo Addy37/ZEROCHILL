@@ -33,7 +33,10 @@ final class AppBackupStore {
                     || "chaos_preload_mode".equals(entry.getKey()))
                 settings.put(entry.getKey(), entry.getValue());
         }
+        if (settings.has(AppearanceTheme.KEY_ACCENT))
+            settings.put(AppearanceTheme.KEY_ACCENT, AppearanceTheme.accentChoice(context).name());
         document.put("settings", settings);
+        DockTheme.export(context, document);
         BackupDocument.validate(document);
         if (document.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > BackupDocument.MAX_BYTES)
             throw new IOException("Your backup is too large to export.");
@@ -103,6 +106,9 @@ final class AppBackupStore {
             else settings.put(key, value);
         }
         changes.put("app_prefs", settings);
+        // Check the combined theme limit before committing any saved lists.
+        java.util.function.Consumer<SharedPreferences.Editor> restoreTheme =
+                DockTheme.prepareRestore(context, document);
 
         Map<String, Map<String, ?>> originals = new LinkedHashMap<>();
         for (String name : changes.keySet()) originals.put(name, context.getSharedPreferences(name, Context.MODE_PRIVATE).getAll());
@@ -110,6 +116,7 @@ final class AppBackupStore {
             for (Map.Entry<String, Map<String, Object>> change : changes.entrySet()) {
                 SharedPreferences.Editor editor = context.getSharedPreferences(change.getKey(), Context.MODE_PRIVATE).edit();
                 write(editor, change.getValue());
+                if ("app_prefs".equals(change.getKey())) restoreTheme.accept(editor);
                 if (!editor.commit()) throw new IOException("Couldn't save the restored data.");
             }
         } catch (Exception failure) {

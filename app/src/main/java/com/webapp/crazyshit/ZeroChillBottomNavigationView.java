@@ -36,6 +36,57 @@ final class ZeroChillBottomNavigationView extends BottomNavigationView {
     private DockItem currentItem;
     private boolean downloadComplete;
     private boolean cacheIndicator;
+    private LiveDock liveDock;
+    private String kind = "idle";
+    private boolean multiple;
+    private float startX, startY;
+    private boolean swiping, claimed, tracking;
+    private int slop;
+    private final Runnable held = () -> {
+        if (tracking && isShown() && hasWindowFocus() && getAlpha() > .01f && liveDock != null) {
+            claimGesture();
+            openControls();
+        }
+    };
+
+    void setLiveDock(LiveDock dock) { liveDock = dock; }
+    void setDockKind(String value, boolean canCycle) {
+        if (kind.equals(value) && multiple == canCycle) return;
+        kind = value;
+        multiple = canCycle;
+        updateDownloadBridge();
+    }
+
+    private void feedback(int effect) {
+        if (AppearanceComposeScreen.hapticsEnabled(getContext())) performHapticFeedback(effect);
+    }
+
+    void openControls() {
+        if (liveDock == null || getAlpha() <= .01f) return;
+        feedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        liveDock.openControls();
+    }
+
+    boolean cycle(int direction) {
+        if (liveDock == null || getAlpha() <= .01f || !liveDock.cycle(direction)) return false;
+        feedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+        return true;
+    }
+
+    private void claimGesture() {
+        claimed = true;
+        tracking = swiping = false;
+        removeCallbacks(held);
+        // Never let release after a swipe or hold activate the button underneath.
+        long now = android.os.SystemClock.uptimeMillis();
+        MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, startX, startY, 0);
+        try { super.dispatchTouchEvent(cancel); } finally { cancel.recycle(); }
+    }
+
+    private void cancelTracking() {
+        tracking = swiping = false;
+        removeCallbacks(held);
+    }
 
     void setCacheIndicator(boolean value) {
         if (cacheIndicator == value) return;
@@ -44,12 +95,16 @@ final class ZeroChillBottomNavigationView extends BottomNavigationView {
     }
 
     void dispatchDockAction(DockItem item, Runnable action) {
-        if (currentItem == item && downloadTarget > 0 && action != null) action.run();
+        if (currentItem == item && downloadTarget > 0 && action != null) {
+            feedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+            action.run();
+        }
         else if (action != null) ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.DOCK, ZeroChillDiagnostics.Event.STALE_ACTION);
     }
 
     ZeroChillBottomNavigationView(Context context) {
         super(context);
+        slop = android.view.ViewConfiguration.get(context).getScaledTouchSlop();
         setMinimumHeight(0);
         setClipChildren(false);
         setClipToPadding(false);
@@ -81,10 +136,39 @@ final class ZeroChillBottomNavigationView extends BottomNavigationView {
         // stable. Reject the hidden sibling before child dispatch so the parent can
         // deliver the same touch to Focus Mode controls underneath it.
         if (getAlpha() <= 0.01f) {
+            cancelTracking();
             if (dragging) endSquareDrag(true);
             return false;
         }
-        return super.dispatchTouchEvent(event);
+        if (liveDock == null) return super.dispatchTouchEvent(event);
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            cancelTracking();
+            claimed = false;
+            tracking = true;
+            startX = event.getX();
+            startY = event.getY();
+            swiping = multiple && currentItem != null && startY < downloadHeight;
+            postDelayed(held, android.view.ViewConfiguration.getLongPressTimeout());
+        } else if (action == MotionEvent.ACTION_MOVE && !claimed) {
+            float dx = event.getX() - startX, dy = event.getY() - startY;
+            if (Math.abs(dx) > slop || Math.abs(dy) > slop) {
+                tracking = false;
+                removeCallbacks(held);
+                if (Math.abs(dy) > Math.abs(dx)) swiping = false;
+                if (swiping && Math.abs(dx) >= Math.max(dp(28), slop * 2) && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                    claimGesture();
+                    cycle((dx < 0) != (getLayoutDirection() == LAYOUT_DIRECTION_RTL) ? 1 : -1);
+                }
+            }
+        } else if (action != MotionEvent.ACTION_MOVE) cancelTracking();
+        // The title may have no click action. Still accept its DOWN for a later hold.
+        return claimed || super.dispatchTouchEvent(event) || tracking || swiping;
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (!focused) cancelTracking();
     }
 
     @Override public WindowInsets dispatchApplyWindowInsets(WindowInsets insets) {
@@ -123,19 +207,25 @@ final class ZeroChillBottomNavigationView extends BottomNavigationView {
     }
     void selectSquareTab(int index) { setSelectedItemId(PAGE_NAV_IDS[index]); }
 
+    private long dockDuration(long normal) {
+        if (!ZeroChillMotion.animationsEnabled(getContext())) return 0L;
+        float amount = DockTheme.read(getContext()).getAnimation();
+        return amount == 0f ? 0L : Math.round(normal * (.65f + .7f * amount));
+    }
+
     void setCollapsed(boolean collapsed, boolean animated) {
         float target = collapsed ? 1f : 0f;
         if (collapsedTarget == collapsed && (collapseAnimator != null || Math.abs(collapseProgress - target) < .001f)) return;
         collapsedTarget = collapsed;
         if (collapseAnimator != null) collapseAnimator.cancel();
-        if (!animated || !ZeroChillMotion.animationsEnabled(getContext())) {
+        if (!animated || dockDuration(210L) == 0) {
             collapseAnimator = null;
             collapseProgress = target;
             reapplyCurrentGeometry();
             return;
         }
         collapseAnimator = ValueAnimator.ofFloat(collapseProgress, target);
-        collapseAnimator.setDuration(210L);
+        collapseAnimator.setDuration(dockDuration(210L));
         collapseAnimator.setInterpolator(new DecelerateInterpolator());
         collapseAnimator.addUpdateListener(animation -> {
             collapseProgress = (float) animation.getAnimatedValue();
@@ -159,8 +249,7 @@ final class ZeroChillBottomNavigationView extends BottomNavigationView {
         downloadComplete = complete;
         String label = item == null ? null : item.title;
         downloadLabel = label;
-        int target = label == null ? 0 : dp(Math.max(44f,
-                36f * getResources().getConfiguration().fontScale + 12f));
+        int target = label == null ? 0 : dp(DockSurfaceKt.activityRowHeight(getResources().getConfiguration().fontScale));
         if (target > 0) downloadFullHeight = target;
         if (downloadTarget != target || (!animated && downloadHeight != target)) {
             downloadTarget = target;
@@ -169,12 +258,13 @@ final class ZeroChillBottomNavigationView extends BottomNavigationView {
                 downloadAnimator = null;
                 old.cancel();
             }
-            if (!animated || !ZeroChillMotion.animationsEnabled(getContext()) || target == downloadHeight) {
+            long duration = animated ? dockDuration(ZeroChillMotion.STANDARD_MS) : 0L;
+            if (duration == 0L || target == downloadHeight) {
                 applyDownloadHeight(target);
             } else {
                 ValueAnimator animator = ValueAnimator.ofInt(downloadHeight, target);
                 downloadAnimator = animator;
-                animator.setDuration(ZeroChillMotion.STANDARD_MS);
+                animator.setDuration(duration);
                 animator.setInterpolator(ZeroChillMotion.EASE_OUT);
                 animator.addUpdateListener(a -> applyDownloadHeight((Integer) a.getAnimatedValue()));
                 animator.addListener(new android.animation.AnimatorListenerAdapter() {
@@ -200,6 +290,8 @@ final class ZeroChillBottomNavigationView extends BottomNavigationView {
             ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) raw;
             // Preserve the exact previous base height and margins, including the
             // initial uncollapsed geometry, rather than rebuilding the shell.
+            int side = dockMargin();
+            params.leftMargin = params.rightMargin = side;
             params.height += delta;
             params.topMargin -= delta;
             setLayoutParams(params);
@@ -210,18 +302,24 @@ final class ZeroChillBottomNavigationView extends BottomNavigationView {
 
     private void updateDownloadBridge() {
         if (bridge != null) bridge.updateDownload(currentItem, downloadComplete,
-                downloadHeight, Math.max(downloadHeight, downloadFullHeight));
+                downloadHeight, Math.max(downloadHeight, downloadFullHeight), kind, multiple);
     }
 
     int downloadExtensionHeight() { return downloadHeight; }
     String downloadLabelForTest() { return downloadLabel; }
+
+    // Widen a folded bar as the controls emerge so touch targets fit even on small phones.
+    private int dockMargin() {
+        float open = downloadFullHeight > 0 ? Math.min(1f, (float) downloadHeight / downloadFullHeight) : 0f;
+        return dp(16f + 44f * collapseProgress * (1f - open));
+    }
 
     void reapplyCurrentGeometry() {
         ViewGroup.LayoutParams raw = getLayoutParams();
         if (raw instanceof ViewGroup.MarginLayoutParams) {
             ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) raw;
             int height = dp(61f + (50f - 61f) * collapseProgress) + downloadHeight;
-            int side = dp(16f + (60f - 16f) * collapseProgress);
+            int side = dockMargin();
             if (params.height != height || params.leftMargin != side || params.rightMargin != side ||
                     params.topMargin != -height - dp(8) || params.bottomMargin != dp(8)) {
                 params.height = height;
@@ -252,6 +350,7 @@ final class ZeroChillBottomNavigationView extends BottomNavigationView {
     }
     private int dp(float value) { return Math.round(value * getResources().getDisplayMetrics().density); }
     @Override protected void onDetachedFromWindow() {
+        cancelTracking();
         showDownload(null, -1, false, false, false, null, false);
         if (collapseAnimator != null) collapseAnimator.cancel();
         collapseAnimator = null;

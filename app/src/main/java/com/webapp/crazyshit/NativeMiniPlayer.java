@@ -40,6 +40,7 @@ public final class NativeMiniPlayer {
 
     private ExoPlayer player;
     private Intent handoff;
+    private long handoffAccount;
     private String mediaUrl;
     private String pageUrl;
     private String title;
@@ -52,6 +53,7 @@ public final class NativeMiniPlayer {
     private boolean competingPlayback;
     private boolean dockPublished;
     private String lastAction;
+    private boolean lastPlaying;
     private int lastPercent = UNPUBLISHED_PROGRESS;
     private int nextGeneration;
     private java.util.concurrent.Future<?> nextTask;
@@ -72,6 +74,7 @@ public final class NativeMiniPlayer {
         release(true);
 
         handoff = new Intent(data);
+        handoffAccount = ZeroChillSessionStore.accountEpoch();
         mediaUrl = url;
         pageUrl = data.getStringExtra(PlayerActivity.EXTRA_PAGE_URL);
         title = data.getStringExtra(PlayerActivity.EXTRA_TITLE);
@@ -154,7 +157,9 @@ public final class NativeMiniPlayer {
                 && current.getPlaybackState() != Player.STATE_ENDED && current.getPlayerError() == null;
         String action = competingPlayback ? null : wantsPlayback ? "Pause" : "Play";
         int percent = progressPercent(current.getCurrentPosition(), current.getDuration());
-        if (!dockPublished || percent != lastPercent || !Objects.equals(action, lastAction)) {
+        boolean playing = current.isPlaying();
+        if (!dockPublished || percent != lastPercent || !Objects.equals(action, lastAction) || playing != lastPlaying) {
+            lastPlaying = playing;
             dockPublished = true;
             lastPercent = percent;
             lastAction = action;
@@ -162,7 +167,7 @@ public final class NativeMiniPlayer {
             host.onMiniDock(new DockItem(displayTitle, percent, action,
                     action == null ? null : () -> { if (player == current) togglePlayback(); },
                     "Close", () -> { if (player == current) stop(); },
-                    posterUrl, () -> { if (player == current) reopen(); }));
+                    posterUrl, () -> { if (player == current) reopen(); }, playing));
         }
         if (hostResumed && player == current && current.isPlaying()) {
             handler.postDelayed(progressTicker, PROGRESS_INTERVAL_MS);
@@ -285,6 +290,21 @@ public final class NativeMiniPlayer {
 
     public void stop() {
         release(false);
+    }
+
+    // NativeMain recreates its native views when the accent changes. Keep this
+    // handoff in memory only: source extras may include short-lived credentials.
+    record RetainedPlayback(long account, Intent data) {}
+
+    RetainedPlayback retainPlayback() {
+        if (player == null || handoff == null || handoffAccount != ZeroChillSessionStore.accountEpoch()) return null;
+        boolean play = (hostResumed ? player.getPlayWhenReady() : resumeAfterPause)
+                && !competingPlayback && player.getPlayerError() == null
+                && player.getPlaybackState() != Player.STATE_ENDED;
+        Intent data = new Intent(handoff);
+        data.putExtra(PlayerActivity.EXTRA_START_POSITION, player.getCurrentPosition());
+        data.putExtra(EXTRA_PLAY_WHEN_READY, play);
+        return new RetainedPlayback(handoffAccount, data);
     }
 
     private void reopen() {

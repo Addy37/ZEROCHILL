@@ -62,7 +62,7 @@ final class ZeroChillUi {
     /** Native drawables follow the global theme. Original OLED paint stays unchanged. */
     private static boolean originalAppearance(Context context) {
         return AppearanceTheme.isOled(context)
-                && AppearanceTheme.accentChoice(context) == AppearanceTheme.Accent.CYAN
+                && AppearanceTheme.accent(context) == AppearanceTheme.Accent.CYAN.color
                 && AppearanceTheme.menuTint(context) == 0.5f;
     }
 

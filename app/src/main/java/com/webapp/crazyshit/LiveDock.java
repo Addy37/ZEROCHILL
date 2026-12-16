@@ -10,6 +10,10 @@ import java.lang.ref.WeakReference;
 /** Main-thread arbiter. Never retain or queue background previews while another owner is active. */
 final class LiveDock {
     private enum Kind { UNDO, MESSAGE, UPDATE }
+    // Select an owner, never a frozen action or progress snapshot.
+    private enum Slot { NOTICE, PLAYER, DOWNLOAD, CACHE }
+    private Slot selected;
+    private DockControls controls;
     private static WeakReference<LiveDock> foreground = new WeakReference<>(null);
     private final Activity host;
     private final ZeroChillBottomNavigationView nav;
@@ -23,6 +27,7 @@ final class LiveDock {
     private boolean resumed, cacheOpen, transferOpen, complete, indicator;
     private long transferToken;
     private final Runnable expire = this::dismiss;
+    private final Runnable followPriority = () -> { selected = null; render(); };
     private final Runnable collapseCache = () -> { cacheOpen = false; render(); };
     private final Runnable yieldTransfer = () -> {
         if (player != null && transfer != null) ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.DOCK, ZeroChillDiagnostics.Event.TRANSFER_YIELDED);
@@ -36,6 +41,7 @@ final class LiveDock {
         this.transfers = transfers;
         this.idle = idle;
         cacheSource = new CacheDock(host, this);
+        nav.setLiveDock(this);
     }
 
     void resume() {
@@ -51,17 +57,22 @@ final class LiveDock {
         resumed = false;
         if (foreground.get() == this) foreground.clear();
         main.removeCallbacksAndMessages(null);
+        closeControls();
+        selected = null;
+        messageId = null;
         notice = manual = player = transfer = visible = null;
         kind = null;
         cacheOpen = transferOpen = indicator = false;
         cacheSource.pause();
         transfers.pause();
         nav.setCacheIndicator(false);
+        nav.setDockKind("idle", false);
         nav.showItem(null, false, false);
     }
 
     void close() {
         if (resumed) pause();
+        nav.setLiveDock(null);
         cacheSource.close();
         transfers.close();
     }
@@ -113,11 +124,13 @@ final class LiveDock {
     }
 
     private boolean offer(Kind next, String title, String label, Runnable action) {
-        if (next != Kind.UNDO && (player != null || transfer != null || cacheOpen
+        if (next != Kind.UNDO && (player != null || transfer != null || cacheOpen || selected == Slot.CACHE
                 || kind == Kind.UNDO || (next == Kind.UPDATE && notice != null))) {
             ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.DOCK, ZeroChillDiagnostics.Event.NOTICE_SUPPRESSED);
             return false;
         }
+        clearSelection();
+        messageId = null;
         kind = next;
         notice = new DockItem(title, -1, label, () -> {
             dismiss();
@@ -132,6 +145,7 @@ final class LiveDock {
     private void dismiss() {
         main.removeCallbacks(expire);
         kind = null;
+        messageId = null;
         notice = null;
         render();
     }
@@ -149,6 +163,7 @@ final class LiveDock {
             main.removeCallbacks(collapseCache);
             cacheOpen = item != null;
             if (cacheOpen) {
+                clearSelection();
                 transferOpen = false;
                 main.postDelayed(collapseCache, 8000);
             }
@@ -160,7 +175,10 @@ final class LiveDock {
         if (item == null || transfer == null || token != transferToken) {
             main.removeCallbacks(yieldTransfer);
             transferOpen = item != null;
-            if (transferOpen) main.postDelayed(yieldTransfer, 5000);
+            if (transferOpen) {
+                clearSelection();
+                main.postDelayed(yieldTransfer, 5000);
+            }
         }
         transfer = item;
         transferToken = token;
@@ -168,19 +186,118 @@ final class LiveDock {
         render();
     }
 
+    private DockItem item(Slot slot) {
+        return switch (slot) {
+            case NOTICE -> notice;
+            case PLAYER -> player;
+            case DOWNLOAD -> transfer;
+            case CACHE -> manual;
+        };
+    }
+
+    private int activeCount() {
+        return (notice == null ? 0 : 1) + (player == null ? 0 : 1)
+                + (transfer == null ? 0 : 1) + (manual == null ? 0 : 1);
+    }
+
+    private boolean interactive() {
+        return resumed && foreground.get() == this && transfers.canPresent()
+                && !host.isFinishing() && !host.isDestroyed();
+    }
+
+    boolean canCycle() { return visible != null && activeCount() > 1 && interactive(); }
+
+    boolean cycle(int direction) {
+        if (direction == 0 || !canCycle()) return false;
+        Slot[] order = Slot.values();
+        for (int i = 0; i < order.length; i++) {
+            if (item(order[i]) != visible) continue;
+            for (int step = 1; step < order.length; step++) {
+                Slot candidate = order[Math.floorMod(i + Integer.signum(direction) * step, order.length)];
+                if (item(candidate) == null) continue;
+                clearSelection();
+                selected = candidate;
+                // Never extend a notice or reset a source's normal lifetime.
+                main.postDelayed(followPriority, 8000);
+                ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.DOCK,
+                        ZeroChillDiagnostics.Event.DOCK_CYCLED, activeCount());
+                render();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void clearSelection() {
+        selected = null;
+        main.removeCallbacks(followPriority);
+    }
+
+    void openControls() {
+        if (!interactive() || controls != null) return;
+        controls = new DockControls(host, this);
+        updateControls();
+        controls.show();
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.DOCK,
+                ZeroChillDiagnostics.Event.DOCK_CONTROLS, activeCount());
+    }
+
+    private void closeControls() {
+        DockControls current = controls;
+        controls = null;
+        if (current != null) current.dismiss();
+    }
+
+    void closed(DockControls source) {
+        if (source == controls) controls = null;
+    }
+
+    // The sheet can also control live items that aren't at the front of the dock.
+    void dispatch(DockControls source, DockItem snapshot, Runnable action) {
+        if (source == null || source != controls || !interactive() || !source.isShowing() || action == null
+                || (snapshot != null && snapshot != player && snapshot != transfer
+                && snapshot != manual && snapshot != notice)) {
+            ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.DOCK, ZeroChillDiagnostics.Event.STALE_ACTION);
+            return;
+        }
+        ZeroChillUi.tap(nav);
+        closeControls();
+        action.run();
+    }
+
+    private void updateControls() {
+        if (controls != null) controls.bind(notice, kind == Kind.MESSAGE ? "Message"
+                : kind == Kind.UPDATE ? "Update" : "Saved", player, transfer, manual, indicator);
+    }
+
+    private String dockKind() {
+        if (visible == null) return "idle";
+        if (visible == player) return "player";
+        if (visible == transfer) return "download";
+        if (visible == manual) return "cache";
+        return kind == Kind.MESSAGE ? "message" : kind == Kind.UPDATE ? "update" : "undo";
+    }
+
     private void render() {
         if (!resumed) return;
         boolean allowed = transfers.canPresent();
-        if (!allowed || (kind != Kind.UNDO && (player != null || transfer != null || cacheOpen))) {
+        if (!allowed) closeControls();
+        if (!allowed || (selected != null && item(selected) == null)) clearSelection();
+        if (!allowed || (kind != Kind.UNDO && (player != null || transfer != null || cacheOpen || selected == Slot.CACHE))) {
             main.removeCallbacks(expire);
             notice = null;
+            messageId = null;
             kind = null;
+            if (selected == Slot.NOTICE) clearSelection();
         }
-        DockItem next = !allowed ? null : notice != null ? notice
+        DockItem next = !allowed ? null : selected != null ? item(selected) : notice != null ? notice
                 : transferOpen ? transfer : cacheOpen ? manual : player != null ? player : transfer;
         nav.setCacheIndicator(indicator && (manual == null || next != manual));
-        if (next != visible || !allowed) {
-            visible = next;
+        boolean changed = visible != next;
+        visible = next;
+        nav.setDockKind(dockKind(), canCycle());
+        updateControls();
+        if (changed || !allowed) {
             nav.showItem(next, next != null && next == transfer && complete, allowed);
         }
         main.removeCallbacks(idle);
