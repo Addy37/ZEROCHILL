@@ -1,0 +1,62 @@
+appId: com.addy37.crazyshitunofficial.dev.toolkit
+name: Cinematic playback, Up next and Live Dock round trips
+---
+# The 40s local clip starts paused at 9s. The host checks Media3 independently.
+- tapOn: "Watch show"
+- assertVisible: "(?s).*Dawn trail.*"
+- takeScreenshot: shows-portrait
+- tapOn:
+    point: "46%, 16%"
+- tapOn: "Fullscreen"
+- extendedWaitUntil:
+    visible: "Show Up next"
+    timeout: 12000
+- waitForAnimationToEnd
+- takeScreenshot: shows-landscape
+- tapOn: "Show Up next"
+- assertVisible: "Hide Up next"
+- assertVisible: "(?s).*Dawn trail.*"
+- takeScreenshot: shows-landscape-queue
+- pressKey: Back
+- assertVisible: "Show Up next"
+- tapOn: "Minimize to Live Dock"
+- assertVisible: "Watch show"
+- assertVisible: "Play"
+- takeScreenshot: shows-paused-dock
+- tapOn: "(?s).*Alpine passage.*"
+- assertVisible: "(?s).*Dawn trail.*"
+- assertVisible: "(?s).*Alpine passage.*"
+- takeScreenshot: shows-reopened
+- pressKey: Back
+- tapOn: "Library clip"
+- assertVisible: "(?s).*Lake reflections.*"
+- takeScreenshot: library-portrait
+- tapOn:
+    point: "46%, 16%"
+- tapOn: "Minimize to Live Dock"
+- assertVisible: "Library clip"
+- assertVisible: "Play"
+- takeScreenshot: library-paused-dock
+- tapOn: "(?s).*Lake reflections.*"
+- assertNotVisible: "Library clip"
+- assertVisible: "(?s).*Lake reflections.*"
+- takeScreenshot: library-reopened
+# Back uses the existing preference. Close the mini-player if it returned.
+- pressKey: Back
+- assertVisible: "Creator clip"
+- runFlow:
+    when:
+      visible: "Close"
+    commands:
+      - tapOn: "Close"
+- tapOn: "Creator clip"
+- extendedWaitUntil:
+    visible: "Minimize to Live Dock"
+    timeout: 12000
+- assertVisible: "Play video"
+- takeScreenshot: gallery-portrait
+- tapOn: "Minimize to Live Dock"
+- assertVisible: "Creator clip"
+- assertVisible: "Play"
+- assertVisible: "(?s).*Night crossing.*"
+- takeScreenshot: gallery-paused-dock

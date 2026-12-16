@@ -27,6 +27,7 @@ public final class DockToolkitActivity extends Activity implements NativeMiniPla
     private ZeroChillBottomNavigationView nav;
     private LiveDock dock;
     private NativeMiniPlayer mini;
+    private PlayerJourney journey;
     private Player playback;
     private long pausedAt = -1;
     private boolean ready, undone;
@@ -54,11 +55,15 @@ public final class DockToolkitActivity extends Activity implements NativeMiniPla
         LinearLayout triggers = new LinearLayout(this);
         int pad = BrowseUi.dp(this, 24);
         triggers.setPadding(pad, pad, pad, 0);
-        triggers.addView(BrowseUi.action(this, "Save clip", "Save clip", v ->
-                LiveDock.confirm(this, "Saved to Favorites", () -> undone = true)));
-        triggers.addView(BrowseUi.action(this, "Queue download", "Queue download", v ->
-                dock.download(new DockItem("Downloading · 64%", 64, "Cancel",
-                        () -> dock.download(null, 0, false), null, null, null, null), 1L, false)));
+        if (getIntent().getBooleanExtra("player", false)) {
+            journey = new PlayerJourney(this);
+        } else {
+            triggers.addView(BrowseUi.action(this, "Save clip", "Save clip", v ->
+                    LiveDock.confirm(this, "Saved to Favorites", () -> undone = true)));
+            triggers.addView(BrowseUi.action(this, "Queue download", "Queue download", v ->
+                    dock.download(new DockItem("Downloading · 64%", 64, "Cancel",
+                            () -> dock.download(null, 0, false), null, null, null, null), 1L, false)));
+        }
         scene.addView(triggers, new FrameLayout.LayoutParams(-1, -2));
 
         nav = new ZeroChillBottomNavigationView(this);
@@ -79,10 +84,12 @@ public final class DockToolkitActivity extends Activity implements NativeMiniPla
             try {
                 File cover = new File(getCacheDir(), "dock-cover.png");
                 if (!cover.isFile()) Files.write(cover.toPath(), ShowsJourney.cover(4));
+                if (journey != null) journey.prepare(cover);
                 nav.post(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     Glide.with(this).load(cover).into(backdrop);
-                    play(Uri.fromFile(cover).toString());
+                    if (journey != null) journey.bind(triggers);
+                    else play(Uri.fromFile(cover).toString());
                 });
             } catch (IOException e) { throw new AssertionError(e); }
         }, "DockArtwork").start();
@@ -104,6 +111,7 @@ public final class DockToolkitActivity extends Activity implements NativeMiniPla
 
     @Override public void onMiniDock(DockItem item) {
         dock.player(item);
+        if (journey != null) return;
         if (!ready && item != null && item.playing && item.percent > 0) {
             ready = true;
             // Derive the swipe centre from the measured activity row, including real system insets.
@@ -118,13 +126,26 @@ public final class DockToolkitActivity extends Activity implements NativeMiniPla
     }
 
     @Override public void reopenMiniPlayer(Intent intent) {
-        startActivity(intent);
+        if (journey != null) journey.reopen(intent);
+        else startActivity(intent);
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (journey != null && request == PlayerJourney.REQUEST && result == RESULT_OK) {
+            Intent payload = DockPlayback.take(data);
+            if (payload == null || DockPlayback.take(data) != null) throw new AssertionError("Playback ticket");
+            nav.setPagerPosition(DockPlayback.destination(payload) - MainPagerAdapter.PAGE_SERIES);
+            mini.start(payload);
+            journey.observeDock(payload, mini);
+        }
     }
 
     @Override protected void onResume() {
         super.onResume();
         dock.resume();
         mini.onResume();
+        if (journey != null) return;
         cache(true);
         if (undone) Log.i(TAG, "PASS undo");
         if (pausedAt >= 0 && !playback.getPlayWhenReady()
