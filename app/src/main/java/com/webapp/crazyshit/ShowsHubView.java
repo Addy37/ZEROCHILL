@@ -437,14 +437,14 @@ final class ShowsHubView extends FrameLayout {
         body.addView(loadingLabel, loadingParams);
 
         continueShelf = addContinueShelf();
-        thisWeekShelf = addShelf(ShowsShelfHeading.WEEK, false);
+        thisWeekShelf = addShelf(ShowsShelfHeading.WEEK);
         thisWeekShelf.rail.setId(R.id.shows_weekly_rail);
-        crazyShelf = addShelf(ShowsShelfHeading.CRAZY_SHOWS, true);
-        efuktShelf = addShelf(ShowsShelfHeading.EFUKT, false);
-        categoryShelf = addShelf(ShowsShelfHeading.CRAZY_CATEGORIES, false);
-        kaoticCategoryShelf = addShelf(ShowsShelfHeading.KAOTIC, false);
-        baddieHubCategoryShelf = addShelf(ShowsShelfHeading.BADDIEHUB, true);
-        xMegaDriveCategoryShelf = addShelf(ShowsShelfHeading.XMEGA, true);
+        crazyShelf = addShelf(ShowsShelfHeading.CRAZY_SHOWS);
+        efuktShelf = addShelf(ShowsShelfHeading.EFUKT);
+        categoryShelf = addShelf(ShowsShelfHeading.CRAZY_CATEGORIES);
+        kaoticCategoryShelf = addShelf(ShowsShelfHeading.KAOTIC);
+        baddieHubCategoryShelf = addShelf(ShowsShelfHeading.BADDIEHUB);
+        xMegaDriveCategoryShelf = addShelf(ShowsShelfHeading.XMEGA);
 
         directoryStatus = text("", 14f, themeAccent());
         directoryStatus.setGravity(Gravity.CENTER);
@@ -1365,10 +1365,8 @@ final class ShowsHubView extends FrameLayout {
         return new ContinueShelf(block, rail, adapter);
     }
 
-    private Shelf addShelf(ShowsShelfHeading name, boolean portraitCards) {
+    private Shelf addShelf(ShowsShelfHeading name) {
         boolean showSource = name == ShowsShelfHeading.WEEK;
-        boolean collection = !showSource;
-        Listener clickListener = showSource ? weeklyListener : listener;
         LinearLayout block = new LinearLayout(getContext());
         block.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams blockParams = new LinearLayout.LayoutParams(-1, -2);
@@ -1400,12 +1398,7 @@ final class ShowsHubView extends FrameLayout {
         manager.setInitialPrefetchItemCount(4);
         rail.setLayoutManager(manager);
 
-        RailAdapter adapter = new RailAdapter(
-                portraitCards,
-                clickListener,
-                showSource,
-                collection
-        );
+        RailAdapter adapter = new RailAdapter(name);
         rail.setAdapter(adapter);
         rail.setPadding(0, 0, dp(16), 0);
         block.addView(rail, new LinearLayout.LayoutParams(
@@ -1899,19 +1892,13 @@ final class ShowsHubView extends FrameLayout {
         private final boolean collection;
         private final List<NativeContentItem> items = new ArrayList<>();
 
-        RailAdapter(
-                boolean portrait,
-                Listener clickListener,
-                boolean showSource,
-                boolean collection
-        ) {
+        RailAdapter(ShowsShelfHeading name) {
+            // Continue Watching owns a separate adapter. Only This Week shows landscape headlines here.
+            collection = name != ShowsShelfHeading.WEEK;
             int window = getResources().getConfiguration().screenWidthDp;
-            int extra = window >= 600 ? 16 : 0;
-            width = dp(showSource ? 160 : (portrait ? 148 : 192) + extra);
-            height = showSource ? dp(91) + shelfTitleHeight
-                    : Math.round(width * (portrait ? 178f / 128f : 9f / 16f));
-            this.clickListener = clickListener;
-            this.collection = collection;
+            width = dp(collection ? (window >= 600 ? 164 : 148) : 160);
+            height = collection ? Math.round(width * 178f / 128f) : dp(91) + shelfTitleHeight;
+            clickListener = collection ? listener : weeklyListener;
             setHasStableIds(true);
         }
 

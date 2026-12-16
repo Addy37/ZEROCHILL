@@ -355,11 +355,15 @@ final class ShowsTitleArt {
             int ink = sample == null || sample.ink == 0 ? INKS[style] : sample.ink;
             shade.setShader(top ? topShade : bottomShade);
             canvas.drawRect(0, 0, width, height, shade);
+            canvas.save();
+            // Give both packaged and fallback lettering more room on portrait posters.
+            // Keep the cover and its contrast gradient full bleed.
+            if (height > width) canvas.scale(.94f, .94f, width * .5f, top ? 0 : height);
             if (art != null && art.ready()) {
                 art.draw(canvas, width, height, true, top);
+                canvas.restore();
                 return;
             }
-            canvas.save();
             canvas.translate(0, top ? unit * 13 : height - blockHeight - unit * 12);
             if (paragraph != null) {
                 canvas.translate((width - paragraph.getWidth()) / 2f, 0);
