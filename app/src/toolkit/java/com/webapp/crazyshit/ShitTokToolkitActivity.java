@@ -1,5 +1,7 @@
 package com.webapp.crazyshit;
 
+import android.app.Activity;
+import android.app.Application;
 import android.graphics.Bitmap;
 import android.graphics.Rect;
 import android.os.Bundle;
@@ -37,8 +39,27 @@ public final class ShitTokToolkitActivity extends ComponentActivity {
     private long start = -1, leaving = -1;
     private boolean seeded;
 
+    // The offline Application omits the normal lifecycle callbacks. Run the same gallery
+    // chrome and system-inset handling without installing analytics, push or network startup.
+    private final Application.ActivityLifecycleCallbacks galleryUi = new Application.ActivityLifecycleCallbacks() {
+        @Override public void onActivityCreated(Activity a, Bundle state) {}
+        @Override public void onActivityStarted(Activity a) {}
+        @Override public void onActivityResumed(Activity a) {
+            if (a instanceof NativeFeedBrowserActivity) UiFoundationCoordinator.onActivityResumed(a);
+        }
+        @Override public void onActivityPaused(Activity a) {
+            if (a instanceof NativeFeedBrowserActivity) UiFoundationCoordinator.onActivityPaused(a);
+        }
+        @Override public void onActivityStopped(Activity a) {}
+        @Override public void onActivitySaveInstanceState(Activity a, Bundle state) {}
+        @Override public void onActivityDestroyed(Activity a) {
+            if (a instanceof NativeFeedBrowserActivity) UiFoundationCoordinator.onActivityDestroyed(a);
+        }
+    };
+
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getApplication().registerActivityLifecycleCallbacks(galleryUi);
         SmartCacheGuide.markIntroduced(this); // Keep the optional first-visit tooltip off gallery tiles.
         ShitTokCategoryStrip.Tab.select(this, ShitTokCategoryStrip.Tab.FOLLOWING);
         feed = new ChaosFeedView(this, item -> {}, false);
@@ -196,6 +217,7 @@ public final class ShitTokToolkitActivity extends ComponentActivity {
     }
 
     @Override protected void onDestroy() {
+        getApplication().unregisterActivityLifecycleCallbacks(galleryUi);
         feed.close();
         super.onDestroy();
     }
