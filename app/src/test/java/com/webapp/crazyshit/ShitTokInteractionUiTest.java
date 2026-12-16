@@ -151,7 +151,7 @@ public class ShitTokInteractionUiTest {
             assertFalse(FavoriteStore.contains(f.host.get(), "https://example.invalid/clip-0"));
         }
     }
-    @Test public void longVideoHasSlimProgressAndShortVideoStaysClean() {
+    @Test public void shortAndLongClipsHaveSlimProgressUntilPaused() {
         try (ShitTokAudioOwnershipTest.Fixture f = fixture()) {
             AtomicLong duration = new AtomicLong(60_000L);
             ExoPlayer player = (ExoPlayer) Proxy.newProxyInstance(ExoPlayer.class.getClassLoader(),
@@ -165,9 +165,10 @@ public class ShitTokInteractionUiTest {
             assertEquals(View.VISIBLE, progress.getVisibility());
             assertEquals(0, bar.getThumb().getAlpha());
             assertNull(ReflectionHelpers.getField(f.selected, "scrubPreview"));
-            duration.set(59_999); ReflectionHelpers.callInstanceMethod(f.selected, "updateProgress");
+            duration.set(5_000); ReflectionHelpers.callInstanceMethod(f.selected, "updateProgress");
             idle(ZeroChillMotion.QUICK_MS + 20);
-            assertEquals(View.INVISIBLE, progress.getVisibility());
+            assertEquals(View.VISIBLE, progress.getVisibility());
+            assertEquals(0, bar.getThumb().getAlpha());
             duration.set(60_000); ReflectionHelpers.callInstanceMethod(f.selected, "updateProgress");
             assertEquals(View.VISIBLE, progress.getVisibility());
             ReflectionHelpers.setField(f.selected, "userPaused", true);
@@ -182,10 +183,10 @@ public class ShitTokInteractionUiTest {
             float density = bar.getResources().getDisplayMetrics().density;
             ReflectionHelpers.setField(f.selected, "userPaused", true);
             ReflectionHelpers.callInstanceMethod(f.selected, "syncOrientationChrome");
-            assertEquals(Math.round(48 * density), row.getLayoutParams().height);
+            assertEquals(Math.round(56 * density), row.getLayoutParams().height);
             assertEquals(Math.round(4 * density), bar.getMaxHeight());
             assertEquals(255, bar.getThumb().getAlpha());
-            assertEquals(-Math.round(13 * density),
+            assertEquals(0,
                     ((android.widget.FrameLayout.LayoutParams) row.getLayoutParams()).bottomMargin);
 
             org.robolectric.RuntimeEnvironment.setQualifiers("w740dp-h360dp-land-xhdpi");
@@ -248,6 +249,30 @@ public class ShitTokInteractionUiTest {
             assertNull(ReflectionHelpers.getField(f.selected, "scrubPreview"));
         }
     }
+    @Test public void clearViewHidesOnlyChromeAndExitsWithATapOrBack() {
+        try (var f = fixture()) {
+            f.host.get().setTheme(R.style.Theme_CrazyShit);
+            View root = root(f.selected);
+            View lower = ReflectionHelpers.getField(f.selected, "lower");
+            View player = ReflectionHelpers.getField(f.selected, "playerView");
+            for (boolean back : new boolean[]{false, true}) {
+                assertTrue(root.findViewWithTag("shittok_share").performClick());
+                ShitTokShareSheet sheet = ReflectionHelpers.getField(f.feed, "shareSheet");
+                ShitTokShareSheet.Actions actions = ReflectionHelpers.getField(sheet, "actions");
+                sheet.dismissFromHost();
+                actions.clearView.run();
+                assertEquals(View.INVISIBLE, lower.getVisibility());
+                assertFalse(f.sourceSelectorVisible);
+                if (back) assertTrue(f.feed.exitSensorFullscreenForBack());
+                else player.performClick();
+                assertTrue(f.sourceSelectorVisible);
+                assertEquals(View.VISIBLE, lower.getVisibility());
+                assertTrue(f.selectedPlayer.readyToPlay);
+                assertEquals(0, f.selectedPlayer.seeks);
+            }
+        }
+    }
+
     @Test public void fullscreenSurfaceTogglesAllChromeWithoutPausing() {
         try (ShitTokAudioOwnershipTest.Fixture f = fixture()) {
             enterLandscape(f, true);
@@ -443,7 +468,7 @@ public class ShitTokInteractionUiTest {
         event.recycle();
     }
 
-    @Test public void scrubCardClampsBothEdgesAndKeepsItsSizeAcrossCacheMisses() {
+    @Test public void scrubCardStaysCenteredAcrossTravelAndKeepsItsSizeAcrossCacheMisses() {
         try (ShitTokAudioOwnershipTest.Fixture f = fixture()) {
             ReflectionHelpers.setField(f.selected, "stream", null);
             SeekBar bar = ReflectionHelpers.getField(f.selected, "seekBar");
@@ -452,9 +477,9 @@ public class ShitTokInteractionUiTest {
             ShitTokScrubPreviewView card = ReflectionHelpers.getField(f.selected, "scrubPreviewView");
             var holderRoot = (android.widget.FrameLayout) root(f.selected);
             bar.setProgress(0); card.position(holderRoot, bar);
-            assertTrue(card.getTranslationX() >= 0);
+            assertEquals(holderRoot.getWidth() / 2f, card.getTranslationX() + card.getMeasuredWidth() / 2f, .5f);
             bar.setProgress(1000); card.position(holderRoot, bar);
-            assertTrue(card.getTranslationX() + card.getMeasuredWidth() <= holderRoot.getWidth());
+            assertEquals(holderRoot.getWidth() / 2f, card.getTranslationX() + card.getMeasuredWidth() / 2f, .5f);
             card.frame(android.graphics.Bitmap.createBitmap(32, 18, android.graphics.Bitmap.Config.ARGB_8888));
             card.position(holderRoot, bar);
             int height = card.getMeasuredHeight();

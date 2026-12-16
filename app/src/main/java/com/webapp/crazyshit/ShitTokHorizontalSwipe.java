@@ -10,6 +10,11 @@ final class ShitTokHorizontalSwipe {
         return Zone.CATEGORY;
     }
 
+    // Only consulted after excluding system gesture insets and explicit action targets.
+    static boolean creatorStart(float x, float width) {
+        return width > 0 && x >= .75f * width && x < width;
+    }
+
     static Intent intent(float dx, float dy, float slop) {
         float x = Math.abs(dx), y = Math.abs(dy);
         if (y >= x && y > slop) return Intent.VERTICAL;

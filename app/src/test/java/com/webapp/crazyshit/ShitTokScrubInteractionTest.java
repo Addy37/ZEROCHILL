@@ -56,6 +56,48 @@ public class ShitTokScrubInteractionTest {
         }
     }
 
+    @Test public void startsAwayFromPlayheadAndKeepsSeekingWayAboveTheBar() {
+        try (var f = ShitTokInteractionUiTest.fixture()) {
+            ReflectionHelpers.setField(f.selected, "stream", null);
+            SeekBar bar = ReflectionHelpers.getField(f.selected, "seekBar");
+            long down = SystemClock.uptimeMillis();
+            float w = bar.getWidth();
+            f.selectedPlayer.positionMs = 1000;
+            f.selectedPlayer.durationMs = 5000;
+            ShitTokInteractionUiTest.event(bar, down, MotionEvent.ACTION_DOWN, w * .6f, 4);
+            assertEquals(0, f.selectedPlayer.seeks);
+            assertTrue(f.selectedPlayer.readyToPlay);
+            ShitTokInteractionUiTest.event(bar, down, MotionEvent.ACTION_MOVE, w * .7f, 6);
+            assertEquals(300, bar.getProgress());
+            ShitTokInteractionUiTest.event(bar, down, MotionEvent.ACTION_MOVE, w * .9f, -650);
+            assertEquals(500, bar.getProgress());
+            ShitTokInteractionUiTest.idle(180);
+            assertEquals(0f, ReflectionHelpers.<View>getField(f.selected, "lower").getAlpha(), 0f);
+            assertEquals(0, f.selectedPlayer.seeks);
+            ShitTokInteractionUiTest.event(bar, down, MotionEvent.ACTION_UP, w * .9f, -720);
+            assertEquals(1, f.selectedPlayer.seeks);
+            assertEquals(2500L, f.selectedPlayer.seekPosition);
+            assertTrue(f.selectedPlayer.readyToPlay);
+            assertEquals(1f, ReflectionHelpers.<View>getField(f.selected, "lower").getAlpha(), 0f);
+        }
+    }
+
+    @Test public void verticalStartAndInterruptedDownNeverBecomeSeeks() {
+        for (boolean interrupt : new boolean[]{true, false}) {
+            try (var f = ShitTokInteractionUiTest.fixture()) {
+                SeekBar bar = ReflectionHelpers.getField(f.selected, "seekBar");
+                long down = SystemClock.uptimeMillis();
+                ShitTokInteractionUiTest.event(bar, down, MotionEvent.ACTION_DOWN, 70, 40);
+                if (interrupt) ReflectionHelpers.callInstanceMethod(f.selected, "cancelInteractionUi");
+                else ShitTokInteractionUiTest.event(bar, down, MotionEvent.ACTION_MOVE, 75, -180);
+                ShitTokInteractionUiTest.event(bar, down, MotionEvent.ACTION_MOVE, 630, -180);
+                ShitTokInteractionUiTest.event(bar, down, MotionEvent.ACTION_UP, 630, -180);
+                assertEquals(0, f.selectedPlayer.seeks);
+                assertTrue(f.selectedPlayer.readyToPlay);
+            }
+        }
+    }
+
     private void checkDrag(boolean playing, boolean commit) {
         try (var f = ShitTokInteractionUiTest.fixture()) {
             AtomicLong position = new AtomicLong(12_000L);
@@ -107,7 +149,7 @@ public class ShitTokScrubInteractionTest {
             assertTrue(thumbnail.getHeight() > thumbnail.getWidth());
             assertTrue(time.getTop() >= thumbnail.getBottom());
             assertEquals("0:30 / 1:00", time.getText().toString());
-            assertEquals(18f, time.getTextSize() / time.getResources().getDisplayMetrics().scaledDensity, .01f);
+            assertEquals(26f, time.getTextSize() / time.getResources().getDisplayMetrics().scaledDensity, .01f);
             CharSequence label = time.getText();
             card.show((FrameLayout) ShitTokInteractionUiTest.root(f.selected), bar, 30_500L, 60_000L);
             assertSame("sub-second moves must not rebuild the timestamp", label, time.getText());

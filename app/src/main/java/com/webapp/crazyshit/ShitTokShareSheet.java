@@ -26,7 +26,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialog;
 /** Shared media and account actions. The sheet never owns the player. */
 final class ShitTokShareSheet extends BottomSheetDialog {
     static final class Actions {
-        Runnable notInterested, autoScroll, blockCreator, report, details, download, mute;
+        Runnable notInterested, autoScroll, clearView, blockCreator, report, details, download, mute;
         String muteLabel;
         boolean autoScrollOn, canBlock;
     }
@@ -293,6 +293,9 @@ final class ShitTokShareSheet extends BottomSheetDialog {
             });
             addTile(actionRow, autoScrollTile, 60);
             updateAutoScroll();
+        }
+        if (actions.clearView != null) {
+            addAction(actionRow, R.drawable.ic_action_hide, "Clear view", actions.clearView);
         }
         if (actions.notInterested != null) {
             addAction(actionRow, R.drawable.ic_shittok_not_interested, "Not Interested", actions.notInterested);

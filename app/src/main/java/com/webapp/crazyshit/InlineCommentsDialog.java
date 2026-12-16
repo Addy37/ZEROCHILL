@@ -6,7 +6,10 @@ import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.Canvas;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
@@ -20,6 +23,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import androidx.core.graphics.ColorUtils;
 import androidx.core.widget.NestedScrollView;
 import android.widget.TextView;
 import androidx.core.view.ViewCompat;
@@ -45,6 +49,7 @@ final class InlineCommentsDialog extends BottomSheetDialog {
     private final String pageTitle;
     private final String focusCommentId;
     private final ResizeListener resizeListener;
+    private final boolean shitTok;
 
     private LinearLayout commentsContainer;
     private LinearLayout sheetContent;
@@ -52,6 +57,7 @@ final class InlineCommentsDialog extends BottomSheetDialog {
     private SocialMedia.Composer attachment;
     private TextView replyContext;
     private TextView headerTitle;
+    private TextView headerCount;
     private View sendControl;
     private ProgressBar loading;
     private NestedScrollView scrollView;
@@ -121,8 +127,18 @@ final class InlineCommentsDialog extends BottomSheetDialog {
             boolean autoReplyToFocus,
             ResizeListener resizeListener
     ) {
+        this(activity, pageUrl, pageTitle, focusCommentId, autoReplyToFocus, resizeListener, false);
+    }
+
+    static InlineCommentsDialog forShitTok(Activity activity, NativeContentItem item, ResizeListener listener) {
+        return new InlineCommentsDialog(activity, item.url, item.title, "", false, listener, true);
+    }
+
+    private InlineCommentsDialog(Activity activity, String pageUrl, String pageTitle, String focusCommentId,
+            boolean autoReplyToFocus, ResizeListener resizeListener, boolean shitTok) {
         super(activity);
         this.activity = activity;
+        this.shitTok = shitTok;
         this.pageUrl = clean(pageUrl);
         this.pageTitle = clean(pageTitle).isEmpty() ? "Comments" : clean(pageTitle);
         this.focusCommentId = clean(focusCommentId);
@@ -160,7 +176,14 @@ final class InlineCommentsDialog extends BottomSheetDialog {
         LinearLayout shell = new LinearLayout(activity);
         sheetContent = shell;
         shell.setOrientation(LinearLayout.VERTICAL);
-        shell.setBackground(roundedTop(Color.rgb(13, 15, 19), 24));
+        GradientDrawable sheet = roundedTop(Color.rgb(13, 15, 19), 24);
+        if (shitTok) {
+            int ink = AppearanceTheme.background(activity);
+            int surface = AppearanceTheme.surface(activity);
+            sheet.setColors(new int[]{ColorUtils.blendARGB(surface, AppearanceTheme.accent(activity), .075f),
+                    ColorUtils.blendARGB(surface, ink, .4f), ink});
+        }
+        shell.setBackground(sheet);
         shell.setClipToOutline(true);
         ViewCompat.setOnApplyWindowInsetsListener(shell, (view, insets) -> {
             int ime = insets.isVisible(WindowInsetsCompat.Type.ime())
@@ -178,23 +201,7 @@ final class InlineCommentsDialog extends BottomSheetDialog {
         handleParams.setMargins(0, dp(8), 0, dp(6));
         shell.addView(handle, handleParams);
 
-        LinearLayout header = new LinearLayout(activity);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(0, 0, 0, 0);
-        header.setBackgroundColor(Color.TRANSPARENT);
-        header.addView(new View(activity),new LinearLayout.LayoutParams(dp(48),dp(48)));
-        shell.addView(header, new LinearLayout.LayoutParams(-1, dp(48)));
-
-        headerTitle = text("Comments", 16, Color.WHITE, true);
-        headerTitle.setGravity(Gravity.CENTER);
-        header.addView(headerTitle, new LinearLayout.LayoutParams(0, -1, 1f));
-
-        TextView close = text("×", 27, Color.WHITE, false);
-        close.setGravity(Gravity.CENTER);
-        close.setContentDescription("Close comments");
-        ZeroChillMotion.installPressFeedback(close);
-        close.setOnClickListener(v -> dismiss());
-        header.addView(close, new LinearLayout.LayoutParams(dp(48), -1));
+        shell.addView(buildHeader(), new LinearLayout.LayoutParams(-1, shitTok ? -2 : dp(48)));
 
         View divider = new View(activity);
         divider.setBackgroundColor(Color.rgb(39, 43, 49));
@@ -223,11 +230,59 @@ final class InlineCommentsDialog extends BottomSheetDialog {
         return shell;
     }
 
+    private View buildHeader() {
+        LinearLayout header = new LinearLayout(activity);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        headerTitle = text("Comments", shitTok ? 18 : 16, Color.WHITE, true);
+        View close;
+        if (shitTok) {
+            header.setPaddingRelative(dp(18), 0, dp(6), dp(4));
+            // Keep the close target and count visible even when the system scales up the heading.
+            FrameLayout slot = new FrameLayout(activity);
+            header.addView(slot, new LinearLayout.LayoutParams(0, -2, 1f));
+            LinearLayout heading = new LinearLayout(activity);
+            heading.setGravity(Gravity.CENTER_VERTICAL);
+            slot.addView(heading, new FrameLayout.LayoutParams(-2, -2));
+            ViewCompat.setAccessibilityHeading(headerTitle, true);
+            headerTitle.setLetterSpacing(-.025f);
+            headerTitle.setSingleLine();
+            headerTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            heading.addView(headerTitle, new LinearLayout.LayoutParams(-2, -2, 1f));
+            headerCount = text("", 13, ColorUtils.blendARGB(AppearanceTheme.accent(activity), Color.WHITE, .45f), true);
+            headerCount.setBackground(LibrarySocialStyle.card(activity, true, 18));
+            headerCount.setPadding(dp(9), dp(2), dp(9), dp(2));
+            headerCount.setGravity(Gravity.CENTER);
+            headerCount.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            headerCount.setVisibility(View.GONE);
+            LinearLayout.LayoutParams countParams = new LinearLayout.LayoutParams(-2, -2);
+            countParams.setMarginStart(dp(8));
+            heading.addView(headerCount, countParams);
+            ImageView icon = new ImageView(activity);
+            icon.setImageResource(R.drawable.ic_more_close);
+            icon.setColorFilter(AppearanceTheme.primaryText(activity));
+            icon.setScaleType(ImageView.ScaleType.CENTER);
+            icon.setBackground(new InsetDrawable(circle(AppearanceTheme.floating(activity)), dp(7)));
+            close = icon;
+        } else {
+            header.addView(new View(activity), new LinearLayout.LayoutParams(dp(48), dp(48)));
+            headerTitle.setGravity(Gravity.CENTER);
+            header.addView(headerTitle, new LinearLayout.LayoutParams(0, -1, 1f));
+            TextView symbol = text("×", 27, Color.WHITE, false);
+            symbol.setGravity(Gravity.CENTER);
+            close = symbol;
+        }
+        close.setContentDescription("Close comments");
+        ZeroChillMotion.installPressFeedback(close);
+        close.setOnClickListener(v -> dismiss());
+        header.addView(close, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        return header;
+    }
+
     private View buildComposer() {
         LinearLayout composer = new LinearLayout(activity);
         composer.setOrientation(LinearLayout.VERTICAL);
         composer.setPadding(dp(10), dp(7), dp(10), dp(8));
-        composer.setBackground(ZeroChillUi.sheetGlass(activity));
+        if (!shitTok) composer.setBackground(ZeroChillUi.sheetGlass(activity));
 
         replyContext = text("", 12, AppearanceTheme.accent(activity), false);
         replyContext.setPadding(dp(6), 0, dp(6), 0);
@@ -243,6 +298,11 @@ final class InlineCommentsDialog extends BottomSheetDialog {
         composer.addView(attachment);
         LinearLayout row = new LinearLayout(activity);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        if (shitTok) {
+            row.setBaselineAligned(false);
+            row.setBackground(LibrarySocialStyle.card(activity, false, 29));
+            row.setPadding(dp(7), dp(5), dp(5), dp(5));
+        }
         composer.addView(row, new LinearLayout.LayoutParams(-1, -2));
 
         ImageView ownAvatar=new ImageView(activity);ownAvatar.setImageResource(R.drawable.ic_more_account);
@@ -264,9 +324,20 @@ final class InlineCommentsDialog extends BottomSheetDialog {
                 | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
                 | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         composerInput.setImeOptions(EditorInfo.IME_ACTION_SEND);
-        composerInput.setPadding(dp(16), dp(12), dp(14), dp(12));
-        composerInput.setBackground(roundRect(Color.rgb(28, 32, 39), 22));
+        if (shitTok) {
+            composerInput.setBackgroundColor(Color.TRANSPARENT);
+            composerInput.setPadding(dp(9), dp(9), dp(2), dp(9));
+            composerInput.setHintTextColor(AppearanceTheme.secondaryText(activity));
+            attachment.control.setBackground(new InsetDrawable(LibrarySocialStyle.card(activity, true, 24), dp(5)));
+            attachment.control.setTextColor(ColorUtils.blendARGB(AppearanceTheme.accent(activity), Color.WHITE, .38f));
+            ZeroChillMotion.installPressFeedback(attachment.control);
+            ZeroChillMotion.installPressFeedback(ownAvatar);
+        } else {
+            composerInput.setPadding(dp(16), dp(12), dp(14), dp(12));
+            composerInput.setBackground(roundRect(Color.rgb(28, 32, 39), 22));
+        }
         composerInput.setOnFocusChangeListener((v, focused) -> {
+            if (shitTok) row.setBackground(LibrarySocialStyle.card(activity, focused, 29));
             if (focused && !ZeroChillAccountRepository.hasStoredSession(activity)) {
                 composerInput.clearFocus();
                 openAccount();
@@ -282,14 +353,14 @@ final class InlineCommentsDialog extends BottomSheetDialog {
         row.addView(attachment.control);
         ImageView send = new ImageView(activity);
         send.setScaleType(ImageView.ScaleType.CENTER);
-        send.setBackground(circle(AppearanceTheme.accent(activity)));
+        send.setBackground(shitTok ? MessageThreadArt.button(activity, 24) : circle(AppearanceTheme.accent(activity)));
         send.setImageResource(R.drawable.ic_comment_send);
         send.setImageTintList(ColorStateList.valueOf(AppearanceTheme.onAccent(activity)));
         send.setContentDescription("Post comment");
         ZeroChillMotion.installPressFeedback(send);
         send.setOnClickListener(v -> submit());
         LinearLayout.LayoutParams sendParams = new LinearLayout.LayoutParams(dp(48), dp(48));
-        sendParams.setMargins(dp(8), 0, 0, 0);
+        if (!shitTok) sendParams.setMargins(dp(8), 0, 0, 0);
         row.addView(send, sendParams);
 
         sendControl=send;
@@ -318,7 +389,11 @@ final class InlineCommentsDialog extends BottomSheetDialog {
     private void loadComments() {
         final int generation = ++loadGeneration;
         final String account = ZeroChillSessionStore.currentUserId(activity);
-        if (commentViews.isEmpty()) loading.setVisibility(View.VISIBLE);
+        if (commentViews.isEmpty()) {
+            // Clear the empty or retry prompt while the progress indicator owns this space.
+            if (shitTok) commentsContainer.removeAllViews();
+            loading.setVisibility(View.VISIBLE);
+        }
         ZeroChillSocialRepository.loadComments(activity, pageUrl, (comments, error) ->
                 activity.runOnUiThread(() -> {
                     if (!isShowing() || activity.isDestroyed() || generation != loadGeneration) return;
@@ -328,7 +403,7 @@ final class InlineCommentsDialog extends BottomSheetDialog {
                     }
                     loading.setVisibility(View.GONE);
                     if (error != null) {
-                        if (commentViews.isEmpty()) showMessage("Comments couldn't load. Tap to retry.");
+                        if (commentViews.isEmpty()) showThreadState(true);
                         else ZeroChillToast.makeText(activity, "Comments couldn't refresh.", ZeroChillToast.LENGTH_SHORT).show();
                     } else {
                         render(comments == null ? new ArrayList<>() : comments);
@@ -340,16 +415,23 @@ final class InlineCommentsDialog extends BottomSheetDialog {
     private void render(ArrayList<ZeroChillSocialRepository.Comment> comments) {
         int visibleCount = 0;
         for (ZeroChillSocialRepository.Comment comment : comments) if (!comment.deleted()) visibleCount++;
-        headerTitle.setText("Comments · " + visibleCount);
+        if (shitTok) {
+            headerTitle.setContentDescription(visibleCount + (visibleCount == 1 ? " comment" : " comments"));
+            headerCount.setText(String.valueOf(visibleCount));
+            headerCount.setVisibility(View.VISIBLE);
+        } else {
+            headerTitle.setText("Comments · " + visibleCount);
+        }
         if (comments.isEmpty()) {
             commentViews.clear();
             commentStates.clear();
             likeViews.clear();
             threadToggles.clear();
             replyCounts.clear();
-            showMessage("No comments yet. Start the conversation.");
+            showThreadState(false);
             return;
         }
+        if (shitTok) commentsContainer.setGravity(Gravity.TOP | Gravity.START);
         if (commentViews.isEmpty()) commentsContainer.removeAllViews();
         String account = ZeroChillSessionStore.currentUserId(activity);
         boolean accountChanged = !account.equals(renderedAccount);
@@ -536,6 +618,9 @@ final class InlineCommentsDialog extends BottomSheetDialog {
         String avatarUrl = ZeroChillAccountRepository.avatarUrl(comment.avatarPath);
         if (!avatarUrl.isEmpty()) {
             AccountAvatarImages.bind(avatar, comment.userId, comment.avatarPath);
+        } else if (shitTok && !comment.deleted()) {
+            avatar.setImageDrawable(new LibrarySocialStyle.Initial(activity,
+                    SocialUi.name(comment.displayName, comment.username)));
         } else {
             avatar.setImageResource(R.drawable.ic_more_account);
             avatar.setPadding(dp(9), dp(9), dp(9), dp(9));
@@ -912,13 +997,60 @@ final class InlineCommentsDialog extends BottomSheetDialog {
         return params;
     }
 
-    private void showMessage(String message) {
+    private void showThreadState(boolean failed) {
         commentsContainer.removeAllViews();
-        TextView empty = text(message, 14, Color.rgb(185, 185, 194), false);
-        empty.setGravity(Gravity.CENTER);
-        empty.setPadding(dp(20), dp(42), dp(20), dp(42));
-        if (message.contains("retry")) empty.setOnClickListener(v -> loadComments());
-        commentsContainer.addView(empty, new LinearLayout.LayoutParams(-1, -2));
+        if (!shitTok) {
+            String message = failed ? "Comments couldn't load. Tap to retry." : "No comments yet. Start the conversation.";
+            TextView empty = text(message, 14, Color.rgb(185, 185, 194), false);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(20), dp(42), dp(20), dp(42));
+            if (failed) empty.setOnClickListener(v -> loadComments());
+            commentsContainer.addView(empty, new LinearLayout.LayoutParams(-1, -2));
+            return;
+        }
+        commentsContainer.setGravity(Gravity.CENTER);
+        TextView title = text(failed ? "Comments couldn’t load" : "No comments yet",
+                17, AppearanceTheme.primaryText(activity), true);
+        title.setGravity(Gravity.CENTER);
+        title.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        if (failed) {
+            headerCount.setVisibility(View.GONE);
+            headerTitle.setContentDescription(null);
+            LibrarySocialStyle.icon(title, R.drawable.ic_shittok_refresh, 32, true);
+        } else {
+            commentsContainer.addView(emptyArtwork(), new LinearLayout.LayoutParams(dp(132), dp(96)));
+        }
+        commentsContainer.addView(title, new LinearLayout.LayoutParams(-1, -2));
+        TextView detail = text(failed ? "Try again" : "Start the conversation.", 14,
+                AppearanceTheme.secondaryText(activity), failed);
+        detail.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
+        params.topMargin = dp(failed ? 12 : 4);
+        if (failed) {
+            ZeroChillUi.styleAction(detail, false);
+            detail.setPadding(dp(18), 0, dp(18), 0);
+            detail.setOnClickListener(v -> loadComments());
+        }
+        commentsContainer.addView(detail, params);
+    }
+
+    private View emptyArtwork() {
+        int accent = AppearanceTheme.accent(activity);
+        WizardMascotArt mascot = new WizardMascotArt(activity, accent);
+        Drawable bubble = activity.getDrawable(R.drawable.ic_shittok_rail_comments).mutate();
+        bubble.setTint(ColorUtils.blendARGB(accent, Color.WHITE, .35f));
+        bubble.setBounds(dp(94), dp(6), dp(126), dp(38));
+        View art = new View(activity) {
+            @Override protected void onDraw(Canvas canvas) {
+                mascot.draw(canvas, dp(17), 0, dp(96), WizardMascotArt.SWIPE, .12f);
+                canvas.save();
+                canvas.rotate(12f, dp(110), dp(22));
+                bubble.draw(canvas);
+                canvas.restore();
+            }
+        };
+        art.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return art;
     }
 
     private void configureWindow() {

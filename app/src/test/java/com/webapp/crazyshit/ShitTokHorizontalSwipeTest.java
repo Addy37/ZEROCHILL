@@ -109,33 +109,87 @@ public class ShitTokHorizontalSwipeTest {
         }
     }
 
-    @Test public void slowRightSideSwipeAtLastCategoryNeverOpensGallery() {
-        try (ShitTokAudioOwnershipTest.Fixture fixture = new ShitTokAudioOwnershipTest.Fixture()) {
-            View video = prepare(fixture);
-            setField(fixture.selected, "creatorIdentity", new NativeContentItem(
-                    NativeContentItem.KIND_CREATOR, "Fixture", "https://example.invalid/creator",
-                    "", "", "", ""));
-            ViewPager2 pager = getField(fixture.feed, "pager");
+    private NativeContentItem creator(String name) {
+        return new NativeContentItem(NativeContentItem.KIND_CREATOR, name,
+                "https://example.invalid/" + name, "", "", "", "");
+    }
+
+    @Test public void creatorPullTracksOnlyFeedbackUntilReleaseAndHandsOffOnce() {
+        try (ShitTokAudioOwnershipTest.Fixture f = new ShitTokAudioOwnershipTest.Fixture()) {
+            View video = prepare(f);
+            setField(f.selected, "creatorIdentity", creator("Nova"));
+            ViewPager2 pager = getField(f.feed, "pager");
             float start = video.getWidth() * .8f;
             touch(video, MotionEvent.ACTION_DOWN, 100, start, 320);
             for (int i = 1; i <= 20; i++) {
-                touch(video, MotionEvent.ACTION_MOVE, 100 + i * 50, start - i * 10, 320);
-                assertFalse(getField(fixture.selected, "creatorSwipeTracking"));
-                assertTrue(pager.isUserInputEnabled());
-                assertNull(getField(fixture.feed, "creatorSwipeSourceSnapshot"));
-                assertNull(getField(fixture.feed, "categoryDragTarget"));
+                touch(video, MotionEvent.ACTION_MOVE, 100 + i * 30, start - i * 10, 320);
+                assertNull(getField(f.feed, "creatorSwipeSourceSnapshot"));
+                assertNull(getField(f.feed, "creatorSwipePreview"));
+                assertNull(getField(f.feed, "categoryDragTarget"));
+                assertEquals(0, pager.getTranslationX(), 0);
+                assertTrue(f.selectedPlayer.readyToPlay);
             }
-            touch(video, MotionEvent.ACTION_UP, 1200, start - 200, 320);
-            assertEquals(Tab.CHAOS, Tab.selected(fixture.host.get()));
-            assertTrue(fixture.selectedPlayer.readyToPlay);
-            assertNull(org.robolectric.Shadows.shadowOf(fixture.host.get()).getNextStartedActivity());
+            assertFalse(pager.isUserInputEnabled());
+            View hint = getField(f.selected, "galleryPull");
+            assertTrue(hint.isSelected());
+            touch(video, MotionEvent.ACTION_UP, 800, start - 200, 320);
+            assertEquals(View.INVISIBLE, hint.getVisibility());
+            assertEquals(Tab.CHAOS, Tab.selected(f.host.get()));
+            assertTrue(getField(f.feed, "creatorGalleryHandoff"));
+            assertFalse(f.selectedPlayer.readyToPlay);
+            var host = org.robolectric.Shadows.shadowOf(f.host.get());
+            assertEquals(NativeFeedBrowserActivity.class.getName(),
+                    host.getNextStartedActivity().getComponent().getClassName());
+            assertNull(host.getNextStartedActivity());
         }
     }
 
-    @Test public void formerGalleryZoneOwnsNormalCategoryDragAndCancelsCleanly() {
+    @Test public void shortPullReverseCancelAndStaleCreatorKeepPlaybackAndUnlockPager() {
+        for (String reason : new String[]{"short", "reverse", "cancel", "replaced", "background"}) {
+            try (ShitTokAudioOwnershipTest.Fixture f = new ShitTokAudioOwnershipTest.Fixture()) {
+                View video = prepare(f);
+                setField(f.selected, "creatorIdentity", creator("Nova"));
+                ViewPager2 pager = getField(f.feed, "pager");
+                float start = video.getWidth() * .82f;
+                touch(video, MotionEvent.ACTION_DOWN, 100, start, 320);
+                touch(video, MotionEvent.ACTION_MOVE, 200, start - (reason.equals("short") ? 60 : 240), 320);
+                assertTrue(getField(f.selected, "creatorSwipeTracking"));
+                if (reason.equals("replaced")) setField(f.selected, "creatorIdentity", creator("Other"));
+                if (reason.equals("background")) f.feed.onHostPause();
+                touch(video, reason.equals("cancel") ? MotionEvent.ACTION_CANCEL : MotionEvent.ACTION_UP,
+                        300, start - (reason.equals("short") || reason.equals("reverse") ? 60 : 240), 320);
+                assertFalse(getField(f.selected, "creatorSwipeTracking"));
+                assertNull(getField(f.feed, "creatorSwipeSourceSnapshot"));
+                assertNull(org.robolectric.Shadows.shadowOf(f.host.get()).getNextStartedActivity());
+                if (!reason.equals("background")) {
+                    assertTrue(f.selectedPlayer.readyToPlay);
+                    assertTrue(pager.isUserInputEnabled());
+                }
+            }
+        }
+    }
+
+    @Test public void eligibleCreatorStillAllowsCentralLeftSwipeAndBothSystemEdges() {
+        try (ShitTokAudioOwnershipTest.Fixture f = new ShitTokAudioOwnershipTest.Fixture()) {
+            View video = prepare(f);
+            setField(f.selected, "creatorIdentity", creator("Nova"));
+            Tab.select(f.host.get(), Tab.FOLLOWING);
+            setField(f.feed, "queuePreference", ContentPreference.FOLLOWING);
+            for (float start : new float[]{1, video.getWidth() - 1, video.getWidth() * .55f}) {
+                touch(video, MotionEvent.ACTION_DOWN, 100, start, 320);
+                touch(video, MotionEvent.ACTION_MOVE, 200, start - 200, 320);
+                assertFalse(getField(f.selected, "creatorSwipeTracking"));
+                assertEquals(start == video.getWidth() * .55f ? Tab.CHAOS : null, getField(f.feed, "categoryDragTarget"));
+                touch(video, MotionEvent.ACTION_CANCEL, 300, start - 200, 320);
+            }
+        }
+    }
+
+    @Test public void rightwardDragSwitchesCategoryEvenOnCreatorClip() {
         try (ShitTokAudioOwnershipTest.Fixture fixture = new ShitTokAudioOwnershipTest.Fixture()) {
             View video = prepare(fixture);
             ViewPager2 pager = getField(fixture.feed, "pager");
+            setField(fixture.selected, "creatorIdentity", creator("Nova"));
             float start = video.getWidth() * .80f;
             touch(video, MotionEvent.ACTION_DOWN, 100, start, 320);
             touch(video, MotionEvent.ACTION_MOVE, 200, start + 100, 320);
