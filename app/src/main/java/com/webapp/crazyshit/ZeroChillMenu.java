@@ -114,7 +114,15 @@ final class ZeroChillMenu {
                     item.isEnabled() ? R.color.zc_text_primary : R.color.zc_text_muted));
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setMinHeight(dp(48));
-            row.setBackground(ZeroChillUi.actionSurface(context, false));
+            boolean checked = item.isCheckable() && item.isChecked();
+            row.setSelected(checked);
+            if (checked) {
+                row.setBackground(ZeroChillUi.ripple(context, ZeroChillUi.rounded(context,
+                        AppearanceTheme.selectionSurface(context), Color.TRANSPARENT, R.dimen.zc_radius_small),
+                        R.dimen.zc_radius_small));
+            } else {
+                row.setBackground(ZeroChillUi.ripple(context, null, R.dimen.zc_radius_small));
+            }
             row.setPadding(dp(14), 0, dp(14), 0);
             row.setContentDescription(item.getTitle());
             row.setEnabled(item.isEnabled());

@@ -36,7 +36,6 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,12 +70,12 @@ import java.util.function.Consumer
  */
 object SettingsComposeScreen {
     private val Black = Color(0xFF000000)
-    private val Surface = Color(0xFF101216)
-    private val Raised = Color(0xFF1B2027)
-    private val Stroke = Color(0xFF303841)
-    private val Ink = Color(0xFFF5F7FA)
-    private val Secondary = Color(0xFFB8C0CC)
-    private val Muted = Color(0xFF929DAC)
+    private val Surface: Color @Composable get() = MaterialTheme.colorScheme.surface
+    private val Raised: Color @Composable get() = MaterialTheme.colorScheme.surfaceContainerHigh
+    private val Stroke: Color @Composable get() = MaterialTheme.colorScheme.outlineVariant
+    private val Ink: Color @Composable get() = MaterialTheme.colorScheme.onSurface
+    private val Secondary: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
+    private val Muted: Color @Composable get() = MaterialTheme.colorScheme.outline
 
     /** Java-facing model, intentionally independent of Android Views. */
     class Section @JvmOverloads constructor(
@@ -172,15 +171,13 @@ object SettingsComposeScreen {
 
     @Composable
     private fun SettingsPage(activity: SettingsActivity, sections: List<Section>, navigation: Navigation) {
+        val active = AppearanceTheme.accent(activity)
+        val motion = ZeroChillMotion.animationsEnabled(activity)
         val accent by animateColorAsState(
-            Color(AppearanceTheme.accent(activity)), tween(220), label = "settings accent"
+            Color(active), tween(if (motion) 220 else 0), label = "settings accent"
         )
-        MaterialTheme(
-            colorScheme = darkColorScheme(
-                primary = accent, onPrimary = Black, background = Black,
-                onBackground = Ink, surface = Surface, onSurface = Ink,
-            ),
-        ) {
+        val scheme = remember(active) { appearanceColorScheme(active) }
+        MaterialTheme(colorScheme = scheme.copy(primary = accent)) {
             val available = visibleSections(sections)
             val current = available.firstOrNull { it.title == navigation.page }
             val focus = LocalFocusManager.current
@@ -415,6 +412,7 @@ object SettingsComposeScreen {
         }
     }
 
+    @Composable
     private fun Modifier.libraryPanel(accent: Color, featured: Boolean = false): Modifier {
         val shape = RoundedCornerShape(if (featured) 20.dp else 16.dp)
         return clip(shape).background(Surface)

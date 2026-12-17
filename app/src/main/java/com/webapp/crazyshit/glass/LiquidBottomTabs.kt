@@ -16,6 +16,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -41,6 +42,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
@@ -118,6 +120,8 @@ fun LiquidBottomTabs(
      * keeps upstream's.
      */
     indicatorColor: Color? = null,
+    containerShape: CornerBasedShape = ContinuousCapsule(),
+    indicatorShape: Shape = ContinuousCapsule(),
     drawContainer: Boolean = true,
     motion: Float = .5f,
     // ZEROCHILL adaptation: retained ViewPager synchronization and live fake-drag.
@@ -272,7 +276,7 @@ fun LiquidBottomTabs(
                 // while a finger is on it, which is not a material.
                 .then(if (drawContainer) Modifier.liquidGlass(
                     config = LocalGlassEffectConfig.current,
-                    shape = ContinuousCapsule(),
+                    shape = containerShape,
                     // Follows the setting like everything else; the shell of a
                     // panel switcher is not a different material from the bar.
                     blurRadiusDp = LocalGlassEffectConfig.current.blurRadius,
@@ -285,7 +289,7 @@ fun LiquidBottomTabs(
                     },
                 ) else Modifier)
                 // Clip the row's rectangular touch glow, not its selector siblings.
-                .clip(ContinuousCapsule())
+                .clip(containerShape)
                 .then(interactiveHighlight.modifier)
                 .height(height)
                 .fillMaxWidth()
@@ -424,7 +428,7 @@ fun LiquidBottomTabs(
                 .then(slotGrowth)
                 .drawBackdrop(
                     backdrop = pressedBackdrop,
-                    shape = { ContinuousCapsule() },
+                    shape = { indicatorShape },
                     effects = {
                         vibrancy()
                         val progress = dampedDragAnimation.pressProgress.coerceIn(0f, 1f)
@@ -472,7 +476,7 @@ fun LiquidBottomTabs(
                 .then(slotGrowth)
                 .drawBackdrop(
                     backdrop = tabsBackdrop,
-                    shape = { ContinuousCapsule() },
+                    shape = { indicatorShape },
                     effects = slotLens,
                     highlight = null,
                     shadow = null,

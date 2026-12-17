@@ -26,11 +26,8 @@ name: Live Dock controls and Appearance persistence
 - tapOn: "Appearance"
 - assertVisible: "Themes"
 - takeScreenshot: studio-themes
-- tapOn: "Preview player"
 - tapOn: "Midnight"
 - takeScreenshot: studio-midnight
-- tapOn: "Afterglow"
-- takeScreenshot: studio-afterglow
 - scrollUntilVisible:
     element:
       text: "Custom color"
@@ -47,14 +44,15 @@ name: Live Dock controls and Appearance persistence
 - tapOn: "Neon"
 - tapOn: "Preview cache"
 - takeScreenshot: studio-neon
-- tapOn: "Glass"
 - tapOn: "Preview message"
 - takeScreenshot: studio-glass
-- tapOn: "Motion"
 - tapOn: "Preview undo"
+- tapOn: "Advanced"
 - takeScreenshot: studio-motion
-- tapOn: "Preview tabs"
 - tapOn: "Themes"
+- scrollUntilVisible:
+    element: "Save theme"
+    direction: DOWN
 - tapOn: "Save theme"
 - tapOn: "Theme name"
 - inputText: "Summit"

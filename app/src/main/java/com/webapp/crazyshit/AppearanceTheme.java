@@ -6,6 +6,8 @@ import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Color;
 
+import androidx.core.graphics.ColorUtils;
+
 /**
  * App-owned appearance state. Shares the existing app_prefs store so upgrades
  * retain settings and backups can keep their existing compatibility behavior.
@@ -285,32 +287,74 @@ final class AppearanceTheme {
                 + "/" + theme.getVibrancy() + "/" + theme.getEdge() + "/" + theme.getSplitting();
     }
 
+    /** OLED stays black. Preset colors carry their own material through menus and raised surfaces. */
+    record Roles(int surface, int raised, int floating, int outline, int primary, int secondary, int muted) {
+        int selection(int accent) {
+            return accent == CYAN ? 0xFF0C3841 : ColorUtils.blendARGB(surface, accent, .14f);
+        }
+    }
+
+    private static final Roles DEFAULT_ROLES = new Roles(
+            0xFF101216, 0xFF1B2027, 0xFF242A32, 0xFF293039, 0xFFF5F7FA, 0xFFB8C0CC, 0xFF929DAC);
+    private static final Roles MIDNIGHT_ROLES = new Roles(
+            0xFF101011, 0xFF1D1D20, 0xFF262629, 0xFF39393E, 0xFFF8F8FA, 0xFFC2C2CA, 0xFF9C9CA6);
+    private static final Roles OVERDRIVE_ROLES = new Roles(
+            0xFF091419, 0xFF102128, 0xFF132D36, 0xFF25505D, 0xFFECFAFF, 0xFFB3CFDA, 0xFF8DA9B5);
+    private static final Roles AFTERGLOW_ROLES = new Roles(
+            0xFF140E1C, 0xFF21172D, 0xFF302040, 0xFF48345C, 0xFFF8F2FF, 0xFFD0C0DF, 0xFFAB9DBD);
+    private static final Roles LAGOON_ROLES = new Roles(
+            0xFF0B1514, 0xFF142521, 0xFF1A322D, 0xFF2C4E46, 0xFFEAFBF5, 0xFFB4D4C8, 0xFF8DAEA3);
+    private static final Roles INFERNO_ROLES = new Roles(
+            0xFF180F0E, 0xFF281916, 0xFF39221D, 0xFF56332B, 0xFFFFF4EC, 0xFFE3C2B6, 0xFFBE9D91);
+    private static final Roles TOXIC_ROLES = new Roles(
+            0xFF11160A, 0xFF1A2310, 0xFF273017, 0xFF435229, 0xFFF4FBE7, 0xFFCBD9AE, 0xFFA7B88B);
+    private static final Roles GLACIER_ROLES = new Roles(
+            0xFF0D151F, 0xFF152332, 0xFF1D3044, 0xFF324B65, 0xFFF0F8FF, 0xFFB8D2E8, 0xFF94AFC8);
+
+    // Resolve from the existing saved color. Old backups and named themes need no schema change.
+    static Roles roles(int accent) {
+        return switch (accent) {
+            case Color.WHITE -> MIDNIGHT_ROLES;
+            case 0xFF35E6FF -> OVERDRIVE_ROLES;
+            case 0xFFB686FF -> AFTERGLOW_ROLES;
+            case 0xFF49E5C0 -> LAGOON_ROLES;
+            case 0xFFFF8067 -> INFERNO_ROLES;
+            case 0xFFC5FA64 -> TOXIC_ROLES;
+            case 0xFF9ECFFF -> GLACIER_ROLES;
+            default -> DEFAULT_ROLES;
+        };
+    }
+
+    private static Roles roles(Context context) { return roles(accent(context)); }
+
     static int background(Context context) { return Color.BLACK; }
-
-    static int surface(Context context) { return 0xFF101216; }
-
-    static int raised(Context context) { return 0xFF1B2027; }
-
-    static int floating(Context context) { return 0xFF242A32; }
-
-    static int primaryText(Context context) { return 0xFFF5F7FA; }
-
-    static int secondaryText(Context context) { return 0xFFB8C0CC; }
-
-    static int mutedText(Context context) { return 0xFF929DAC; }
-
-    static int outline(Context context) { return 0xFF293039; }
+    static int surface(Context context) { return roles(context).surface(); }
+    static int raised(Context context) { return roles(context).raised(); }
+    static int floating(Context context) { return roles(context).floating(); }
+    static int primaryText(Context context) { return roles(context).primary(); }
+    static int secondaryText(Context context) { return roles(context).secondary(); }
+    static int mutedText(Context context) { return roles(context).muted(); }
+    static int outline(Context context) { return roles(context).outline(); }
 
     static int selectionSurface(Context context) {
-        if (accent(context) == Accent.CYAN.color) return 0xFF0C3841;
-        return androidx.core.graphics.ColorUtils.blendARGB(surface(context), accent(context), .22f);
+        int accent = accent(context);
+        return roles(accent).selection(accent);
     }
 
-    static int onAccent(Context context) {
-        return accent(context) == Accent.WHITE.color ? 0xFF15202E : 0xFF020F17;
+    static int onAccent(int accent) { return accent == Color.WHITE ? 0xFF15202E : 0xFF020F17; }
+    static int onAccent(Context context) { return onAccent(accent(context)); }
+
+    /** Preserve a distinct filled reaction when the chosen accent is close to white. */
+    static int reaction(int accent) {
+        int high = Math.max(Color.red(accent), Math.max(Color.green(accent), Color.blue(accent)));
+        int low = Math.min(Color.red(accent), Math.min(Color.green(accent), Color.blue(accent)));
+        return low >= 195 && high - low <= 35 ? 0xFFFF628E : accent;
     }
 
-    /** Only shared semantic resources are overridden in this first stage. */
+    static int reaction(Context context, boolean active) {
+        return active ? reaction(accent(context)) : Color.WHITE;
+    }
+
     static Integer colorOverride(Context context, int resource) {
         if (resource == R.color.zc_background || resource == R.color.app_background) return background(context);
         if (resource == R.color.zc_surface || resource == R.color.app_surface

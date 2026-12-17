@@ -529,7 +529,9 @@ final class LibraryHubView extends ScrollView {
             TextView chip = text(label, 13, AppearanceTheme.primaryText(activity));
             chip.setGravity(Gravity.CENTER);
             chip.setContentDescription(type == 0 ? "Open Liked Videos" : "Browse saved " + label);
-            chip.setBackground(BrowseUi.rounded(activity, 0xff171a23, 18));
+            chip.setBackground(ZeroChillUi.ripple(activity, ZeroChillUi.rounded(activity,
+                    AppearanceTheme.raised(activity), AppearanceTheme.outline(activity), R.dimen.zc_radius_pill),
+                    R.dimen.zc_radius_pill));
             chip.setPadding(dp(14), 0, dp(14), 0);
             chip.setOnClickListener(v -> {
                 if (type == 0) openLikedVideos();

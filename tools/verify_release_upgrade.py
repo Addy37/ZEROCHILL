@@ -158,22 +158,27 @@ def bottom_tab_node(value):
     raise AssertionError(f'Bottom tab missing: {value}')
 
 
-def choose_interface_style(label):
-    for attempt in range(5):
+def interface_style_node(label):
+    for _ in range(7):
         root = ET.fromstring(ui_dump())
+        heading = nodes_matching(root, 'Interface style')
         matches = nodes_matching(root, label)
         if matches:
-            tap_node(matches[0])
-            return
-        heading = nodes_matching(root, 'Interface style')
-        assert heading, 'Appearance interface style section missing'
-        _, _, _, bottom = map(int, re.findall(r'\d+', heading[0].get('bounds')))
-        screen = shell('wm', 'size').splitlines()[0]
-        width, height = map(int, re.search(r'(\d+)x(\d+)', screen).groups())
-        y = min(height - 100, bottom + 95)
-        start, end = ((width * 4 // 5, width // 5) if label == 'Material 3'
-                      else (width // 5, width * 4 // 5))
-        shell('input', 'swipe', str(start), str(y), str(end), str(y), '300')
+            return root, matches[0]
+        width, height = map(int, re.search(r'(\d+)x(\d+)', shell('wm', 'size').splitlines()[-1]).groups())
+        if not heading:
+            shell('input', 'swipe', str(width // 2), str(height * 4 // 5),
+                  str(width // 2), str(height * 2 // 5), '440')
+        else:
+            _, _, _, bottom = map(int, re.findall(r'\d+', heading[0].get('bounds')))
+            if height - bottom < height // 6:
+                shell('input', 'swipe', str(width // 2), str(height * 4 // 5),
+                      str(width // 2), str(height * 3 // 5), '380')
+            else:
+                y = min(height - 100, bottom + 95)
+                start, end = ((width * 4 // 5, width // 5) if label == 'Material 3'
+                              else (width // 5, width * 4 // 5))
+                shell('input', 'swipe', str(start), str(y), str(end), str(y), '300')
         time.sleep(.5)
     raise AssertionError(f'Interface style option inaccessible: {label}')
 
@@ -185,14 +190,16 @@ def verify_interface_styles(output):
     evidence = {'legacy_default_without_pref': True, 'applied_and_restarted': []}
     initial = shell('am', 'start', '-W', '-n', PKG + '/com.webapp.crazyshit.AppearanceActivity')
     assert 'Status: ok' in initial, initial
-    assert selected_control(ET.fromstring(ui_dump()), 'ZEROCHILL'), 'Legacy style is not selected'
+    root, _ = interface_style_node('ZEROCHILL')
+    assert selected_control(root, 'ZEROCHILL'), 'Legacy style is not selected'
     shell('input', 'keyevent', 'KEYCODE_BACK')
     for label, saved in [('Classic', 'CLASSIC'), ('Material 3', 'MATERIAL_3'),
                          ('ZEROCHILL', 'ZEROCHILL')]:
         launch = shell('am', 'start', '-W', '-n', PKG + '/com.webapp.crazyshit.AppearanceActivity')
         assert 'Status: ok' in launch, launch
         visible_node('Appearance')
-        choose_interface_style(label)
+        _, option = interface_style_node(label)
+        tap_node(option)
         tap_node(visible_node('Apply'))
         for _ in range(8):
             if interface_style_value() == saved:

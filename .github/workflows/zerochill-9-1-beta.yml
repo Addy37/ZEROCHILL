@@ -1,4 +1,4 @@
-name: ZEROCHILL 9.1 interface styles Fast Beta
+name: ZEROCHILL 9.1 Fast Beta
 
 on:
   pull_request:
@@ -14,6 +14,7 @@ concurrency:
 
 jobs:
   android:
+    needs: visual
     if: >-
       github.repository == 'Addy37/ZEROCHILL' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
@@ -21,8 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
-      APP_VERSION_NAME: '9.1.0-beta.2'
-      APP_VERSION_CODE: '9001001'
+      APP_VERSION_NAME: '9.1.0-beta.3'
+      APP_VERSION_CODE: '9001002'
       PREVIOUS_VERSION: '9.0.0'
       PREVIOUS_CODE: '9000000'
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
@@ -124,6 +125,8 @@ jobs:
                   // Select classes before Gradle starts per-class test workers.
                   include(
                       '**/AppearanceThemeTest.class',
+                      '**/DockThemeTest.class',
+                      '**/DockStudioTest.class',
                       '**/ColdTabSnapshotTest.class',
                       '**/CreatorBackupTest.class',
                       '**/ShowsSurfaceTest.class',
@@ -153,7 +156,7 @@ jobs:
           suites = [ET.parse(p).getroot() for p in Path('app/build/test-results/testReleaseUnitTest').glob('TEST-*.xml')]
           totals = {key: sum(int(s.get(key, 0)) for s in suites) for key in ('tests', 'failures', 'errors', 'skipped')}
           print('Focused test totals', len(suites), totals)
-          if len(suites) < 14 or not totals['tests'] or totals['failures'] or totals['errors']:
+          if len(suites) < 16 or not totals['tests'] or totals['failures'] or totals['errors']:
               raise SystemExit('Missing or failed focused test results')
           PY
       - name: Preserve failed test reports
@@ -181,7 +184,7 @@ jobs:
             --source-sha "$ZEROCHILL_SOURCE_SHA" --source-branch "$ZEROCHILL_SOURCE_BRANCH" \
             --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" \
             --previous-version "$PREVIOUS_VERSION" --previous-code "$PREVIOUS_CODE" \
-            --approved-code 9001000 \
+            --approved-code 9001001 \
             --output candidate/VALIDATION.json
           cp "$RUNNER_TEMP/BUILD_LINEAGE.txt" candidate/
           (cd candidate && sha256sum *.apk > SHA256SUMS.txt)
@@ -247,7 +250,7 @@ jobs:
           done
       - name: Record validation level
         run: |
-          echo 'FAST BETA: focused Release unit tests, signed APK identity, Android 35 in-place upgrade from v9.0.0, and offline Appearance application/restart/navigation checks for all three styles passed. Any captured Perfetto traces cover offline tab navigation. Full Debug/Release suites, live artwork and physical phone performance remain pending. Not approved for stable publication.' > candidate/VALIDATION_LEVEL.txt
+          echo 'FAST BETA: focused Release unit tests, signed APK identity, Android 35 in-place upgrade from v9.0.0, and offline Appearance application/restart/navigation checks for all three styles passed. Expanded Appearance device validation runs on the separate Android Developer Toolkit workflow. Full Debug/Release suites, live artwork and physical phone performance remain pending. Not approved for stable publication.' > candidate/VALIDATION_LEVEL.txt
       - name: Upload verified signed beta APK
         uses: actions/upload-artifact@v4
         with:
@@ -301,17 +304,21 @@ jobs:
             printf '%s  %s\n' "$checksum" "$dir/$jar.part" | sha512sum --status -c -
             mv "$dir/$jar.part" "$dir/$jar"
           fi
-      - name: Verify offline Shows and OnlyFap screenshots
+      - name: Verify offline Appearance Studio, Shows and OnlyFap screenshots
         run: >-
           gradle --no-daemon --console=plain --max-workers=2
           -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64
           -PzerochillDeveloperToolkit=true -PzerochillVisualMode=verify
-          :app:testDebugUnitTest --tests '*.InterfaceStyleScreenshotTest'
+          :app:testDebugUnitTest --tests '*.InterfaceStyleScreenshotTest' --tests '*.AppearanceStudioScreenshotTest'
       - uses: actions/upload-artifact@v4
         with:
-          name: zerochill-9-1-interface-style-screenshots
+          name: zerochill-9-1-appearance-screenshots
           path: |
             app/src/toolkitTest/screenshots/interface-*.png
+            app/src/toolkitTest/screenshots/appearance-*.png
+            docs/appearance/9.1-comparison.jpg
+            app/build/outputs/developer-toolkit/visual/
+            app/build/test-results/testDebugUnitTest/TEST-*AppearanceStudioScreenshotTest.xml
             app/build/test-results/testDebugUnitTest/TEST-*InterfaceStyleScreenshotTest.xml
           if-no-files-found: error
           retention-days: 14

@@ -1288,8 +1288,8 @@ public final class ZeroChillMessageActivity extends Activity {
                 ? new GradientDrawable(GradientDrawable.Orientation.TL_BR, outgoingColors)
                 : new GradientDrawable();
         if (!mine) background.setColor(AppearanceTheme.surface(this));
-        background.setStroke(dp(1), ColorUtils.setAlphaComponent(
-                mine ? AppearanceTheme.accent(this) : Color.WHITE, mine ? 137 : 32));
+        background.setStroke(dp(1), mine ? ColorUtils.setAlphaComponent(AppearanceTheme.accent(this), 137)
+                : AppearanceTheme.outline(this));
         float round = dp(21);
         float joined = dp(8);
         float top = joinsPrevious ? joined : round;

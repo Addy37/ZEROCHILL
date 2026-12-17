@@ -49,6 +49,21 @@ class DockThemeTest {
         assertTrue(DockTheme.saved(app).isEmpty())
     }
 
+    @Test fun builtInRolesStayReadableAndWhiteKeepsADistinctReaction() {
+        for ((name, theme) in DockTheme.presets()) {
+            val roles = AppearanceTheme.roles(theme.accent)
+            for (surface in listOf(roles.surface(), roles.raised(), roles.floating())) {
+                assertTrue(name, ColorUtils.calculateContrast(roles.primary(), surface) >= 4.5)
+                assertTrue(name, ColorUtils.calculateContrast(roles.secondary(), surface) >= 4.5)
+                assertTrue(name, ColorUtils.calculateContrast(roles.muted(), surface) >= 4.5)
+            }
+            assertTrue(name, ColorUtils.calculateContrast(AppearanceTheme.onAccent(theme.accent), theme.accent) >= 4.5)
+        }
+        DockTheme.presets().getValue("Midnight").apply(app)
+        assertNotEquals(AppearanceTheme.reaction(app, false), AppearanceTheme.reaction(app, true))
+        assertNotEquals(Color.WHITE, AppearanceTheme.reaction(0xfffdf8f5.toInt()))
+    }
+
     @Test fun darkColorsBecomeLegibleWithoutChangingExistingAccents() {
         for (choice in AppearanceTheme.Accent.values()) assertEquals(choice.color, DockTheme.safeAccent(choice.color))
         for (color in listOf(0, Color.BLACK, Color.BLUE, 0xFF004000.toInt(), 0x220F001D)) {

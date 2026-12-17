@@ -7,6 +7,7 @@ import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.os.Build;
 import android.text.SpannableString;
 import android.text.Spanned;
@@ -147,8 +148,11 @@ final class ZeroChillUi {
 
     static void styleProgress(ProgressBar progress) {
         if (progress == null) return;
-        progress.setIndeterminateTintList(ColorStateList.valueOf(
-                color(progress.getContext(), R.color.zc_cyan)));
+        Context context = progress.getContext();
+        ColorStateList accent = ColorStateList.valueOf(AppearanceTheme.accent(context));
+        progress.setIndeterminateTintList(accent);
+        progress.setProgressTintList(accent);
+        progress.setProgressBackgroundTintList(ColorStateList.valueOf(AppearanceTheme.raised(context)));
     }
 
     static void styleActionButton(Button button, boolean primary) {
@@ -219,7 +223,12 @@ final class ZeroChillUi {
         action.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         action.setTextColor(new ColorStateList(new int[][] { new int[] {-android.R.attr.state_enabled}, new int[] {} },
                 new int[] { color(action.getContext(), R.color.zc_disabled), primary ? AppearanceTheme.onAccent(action.getContext()) : AppearanceTheme.primaryText(action.getContext()) }));
-        action.setBackground(actionSurface(action.getContext(), primary));
+        Context context = action.getContext();
+        StateListDrawable background = new StateListDrawable();
+        background.addState(new int[] {-android.R.attr.state_enabled},
+                rounded(context, AppearanceTheme.surface(context), AppearanceTheme.outline(context), R.dimen.zc_radius_small));
+        background.addState(new int[] {}, actionSurface(context, primary));
+        action.setBackground(background);
         action.setMinHeight(dimension(action.getContext(), R.dimen.zc_touch_target));
         action.setMinWidth(dimension(action.getContext(), R.dimen.zc_touch_target));
         action.setGravity(android.view.Gravity.CENTER);

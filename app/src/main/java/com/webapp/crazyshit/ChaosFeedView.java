@@ -6330,7 +6330,7 @@ public final class ChaosFeedView extends FrameLayout {
             if (heartOverlay == null) {
                 heartOverlay = new ImageView(activity);
                 heartOverlay.setImageResource(R.drawable.ic_action_heart_filled);
-                heartOverlay.setImageTintList(ColorStateList.valueOf(AppearanceTheme.accent(activity)));
+                heartOverlay.setImageTintList(ColorStateList.valueOf(AppearanceTheme.reaction(activity, true)));
                 heartOverlay.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
                 heartOverlay.setTag("shittok_double_tap_heart");
                 root.addView(heartOverlay, new FrameLayout.LayoutParams(dp(88), dp(88)));
@@ -6748,7 +6748,7 @@ public final class ChaosFeedView extends FrameLayout {
                 updateSaveButton(item, save);
                 updateSaveButton(item, landscapeSave);
             }
-            if (heartOverlay != null) heartOverlay.setImageTintList(ColorStateList.valueOf(accent));
+            if (heartOverlay != null) heartOverlay.setImageTintList(ColorStateList.valueOf(AppearanceTheme.reaction(accent)));
             tintAccessChevrons(accent);
             accessIcon.setImageTintList(ColorStateList.valueOf(accent));
             syncMuteButtons();
@@ -7011,10 +7011,10 @@ public final class ChaosFeedView extends FrameLayout {
                     0
             );
             like.setCompoundDrawableTintList(ColorStateList.valueOf(
-                    videoLiked ? AppearanceTheme.accent(activity) : Color.WHITE
+                    AppearanceTheme.reaction(activity, videoLiked)
             ));
             like.setText(videoLikeCount > 0 ? String.valueOf(videoLikeCount) : "");
-            like.setTextColor(videoLiked ? AppearanceTheme.accent(activity) : Color.WHITE);
+            like.setTextColor(AppearanceTheme.reaction(activity, videoLiked));
             like.setContentDescription(
             videoLiked ? "Unlike video" : "Like video"
             );
@@ -7022,8 +7022,10 @@ public final class ChaosFeedView extends FrameLayout {
                     0, videoLiked ? R.drawable.ic_shittok_rail_heart_filled
                             : R.drawable.ic_shittok_rail_heart, 0, 0);
             TextViewCompat.setCompoundDrawableTintList(landscapeLike, ColorStateList.valueOf(
-                    videoLiked ? AppearanceTheme.accent(activity) : Color.WHITE));
+                    AppearanceTheme.reaction(activity, videoLiked)));
             landscapeLike.setContentDescription(videoLiked ? "Unlike video" : "Like video");
+            like.setSelected(videoLiked);
+            landscapeLike.setSelected(videoLiked);
             like.setEnabled(!videoLikePending);
             landscapeLike.setEnabled(!videoLikePending);
         }

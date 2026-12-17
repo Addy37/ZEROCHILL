@@ -285,7 +285,7 @@ final class CreatorProfileHeader extends LinearLayout {
     }
 
     private Drawable floatingAction(boolean selected) {
-        int fill = selected ? accent : ColorUtils.setAlphaComponent(0xff140e21,
+        int fill = selected ? accent : ColorUtils.setAlphaComponent(AppearanceTheme.surface(getContext()),
                 Math.round(184 + 68 * AppearanceTheme.menuTint(getContext())));
         GradientDrawable shape = BrowseUi.rounded(getContext(), fill, 24);
         shape.setStroke(dp(1), selected ? accent : 0x48ffffff);
@@ -465,7 +465,7 @@ final class CreatorProfileHeader extends LinearLayout {
         favorite.setSelected(saved);
         if (compactFavorite != null) {
             compactFavoriteBadge.setImageResource(saved?R.drawable.ic_action_heart_filled:R.drawable.ic_action_heart_outline);
-            compactFavoriteBadge.setColorFilter(saved?AppearanceTheme.accent(getContext()):Color.WHITE);
+            compactFavoriteBadge.setColorFilter(AppearanceTheme.reaction(getContext(), saved));
             compactFavorite.setContentDescription(description);
             compactFavorite.setSelected(saved);
         }

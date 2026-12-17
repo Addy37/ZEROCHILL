@@ -2931,12 +2931,12 @@ public class VideoDetailActivity extends Activity {
                     0
             );
             videoLikeButton.setCompoundDrawableTintList(ColorStateList.valueOf(
-                    videoLiked ? AppearanceTheme.accent(this) : Color.WHITE
+                    AppearanceTheme.reaction(this, videoLiked)
             ));
             boolean showCount = videoLikeCount > 0;
             videoLikeButton.setText(showCount ? String.valueOf(videoLikeCount)
                     : getString(videoLiked ? R.string.shows_liked : R.string.shows_like));
-            videoLikeButton.setTextColor(videoLiked ? AppearanceTheme.accent(this) : AppearanceTheme.secondaryText(this));
+            videoLikeButton.setTextColor(videoLiked ? AppearanceTheme.reaction(this, true) : AppearanceTheme.secondaryText(this));
             videoLikeButton.setEnabled(!pageUrl.equals(pendingVideoLikeUrl));
             videoLikeButton.setContentDescription(
                     videoLiked ? "Unlike this video" : "Like this video"
@@ -2946,7 +2946,7 @@ public class VideoDetailActivity extends Activity {
             showsLandscapeLike.setCompoundDrawablesWithIntrinsicBounds(0,
                     videoLiked ? R.drawable.ic_action_heart_filled : R.drawable.ic_action_heart_outline, 0, 0);
             androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(showsLandscapeLike,
-                    ColorStateList.valueOf(videoLiked ? AppearanceTheme.accent(this) : Color.WHITE));
+                    ColorStateList.valueOf(AppearanceTheme.reaction(this, videoLiked)));
             showsLandscapeLike.setContentDescription(videoLiked ? "Unlike this video" : "Like this video");
             showsLandscapeLike.setEnabled(!pageUrl.equals(pendingVideoLikeUrl));
         }
