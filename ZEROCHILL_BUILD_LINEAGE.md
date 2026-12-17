@@ -1,5 +1,16 @@
 # ZEROCHILL build lineage
 
+## ZEROCHILL 8.4.0 Beta 36 home shelves phone candidate
+
+Draft PR #563 (`feature/home-shelves`) builds on the owner-approved Beta 35
+from #562, source `d815624ed6ca6e42a9aa296bde4885aea216c4ca`, code `8039036`,
+run `49932343584`, artifact `17062420335`. The later #562 head `c2bb8176`
+only adjusted tooling. This candidate uses `8.4.0-beta.36` and code `8039037`.
+It refines OnlyFap home, Continue Watching and This Week. Shelf dismissal
+sets an optional history flag and preserves playback position. No provider,
+package or signing change. Fast Beta and the separate offline Android
+shelves journey run on the PR. Phone review pending.
+
 ## ZEROCHILL 8.4.0 Beta 35 Shows end screen phone candidate
 
 Draft PR #562 (`feature/cinematic-player`) follows the tested Beta 34
