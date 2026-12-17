@@ -58,6 +58,18 @@ public class ZeroChillDiagnosticsTest {
         assertEquals(4, history.events.size());
     }
 
+    @Test public void collectionRecoveryDistinguishesMissingArtworkFromFailedLoadsWithoutUrls() {
+        History history = new History();
+        for (Event event : new Event[]{Event.COLLECTION_ARTWORK_MISSING, Event.COLLECTION_ARTWORK_FAILED,
+                Event.COLLECTION_ARTWORK_REPAIR}) {
+            history.add(new Entry(1700000000000L, Area.LIBRARY, event,
+                    Provider.BUNKR, null, null, 0, 1, 1));
+            assertTrue(history.events.getFirst().line().endsWith(event.name() + " BUNKR value=1"));
+        }
+        assertEquals(3, history.events.size());
+        assertFalse(ZeroChillDiagnostics.render(history, 0, 32768, true).contains("COLLECTION_ARTWORK"));
+    }
+
     @Test public void everySubsystemHasItsOwnBoundedHistory() throws Exception {
         History history = new History();
         for (Area area : Area.values()) {

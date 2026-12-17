@@ -108,6 +108,7 @@ public class FavoritesActivity extends Activity {
     private final Map<String, String> resolvedThumbnails = new HashMap<>();
     private final Map<String, Boolean> portraitThumbnails = new HashMap<>();
     private LibraryMixedMediaGrid activeMixedGrid;
+    private CollectionArtwork collectionArtwork;
     private final Set<String> requestedThumbnails = new HashSet<>();
     private RenderedThumbnailResolver[] thumbnailResolvers;
     private int resolverCursor;
@@ -187,11 +188,13 @@ public class FavoritesActivity extends Activity {
     }
 
     @Override protected void onPause() {
+        clearCollectionArtwork();
         for (RenderedThumbnailResolver resolver : thumbnailResolvers) resolver.setActive(false);
         super.onPause();
     }
 
     @Override protected void onDestroy() {
+        clearCollectionArtwork();
         if (activeMixedGrid != null) activeMixedGrid.dispose();
         for (RenderedThumbnailResolver resolver : thumbnailResolvers) resolver.close();
         for (List<ImageView> targets : thumbnailTargets.values())
@@ -329,7 +332,13 @@ public class FavoritesActivity extends Activity {
     }
 
 
+    private void clearCollectionArtwork() {
+        if (collectionArtwork != null) collectionArtwork.close();
+        collectionArtwork = null;
+    }
+
     private void renderAllPages() {
+        clearCollectionArtwork();
         for (int i = 0; i < PAGE_COUNT; i++) {
             if (sectionScroll[i] != null) savedScroll[i] = sectionScroll[i].getScrollY();
         }
@@ -660,6 +669,8 @@ public class FavoritesActivity extends Activity {
         }
 
         if (!collectionId.isEmpty()) {
+            collectionArtwork = new CollectionArtwork(this, sectionScroll[tab],
+                    resolvedThumbnails, this::updateThumbnailOrientation);
             List<View> cards = new ArrayList<>();
             List<String> keys = new ArrayList<>();
             for (FavoriteStore.Item item : items) {
@@ -720,11 +731,17 @@ public class FavoritesActivity extends Activity {
         card.addView(media, new MaterialCardView.LayoutParams(-1, -1));
         boolean retired = WikiFeetRepository.isRetiredItem(item.content)
                 || WikiFeetRepository.isRetiredPageUrl(item.url);
-        if (!retired && item.content != null && !item.content.imageUrl.isEmpty()) {
-            resolvedThumbnails.put(item.url, item.content.imageUrl);
+        FrameLayout thumbnail;
+        if (collectionArtwork != null && !retired) {
+            thumbnail = makeThumbnail("");
+            NativeContentItem content = item.content == null
+                    ? OnlyFapVideoMetadata.basic(item.title, item.url, "") : item.content;
+            collectionArtwork.bind((ImageView) thumbnail.getChildAt(0), content);
+        } else {
+            if (!retired && item.content != null && !item.content.imageUrl.isEmpty())
+                resolvedThumbnails.put(item.url, item.content.imageUrl);
+            thumbnail = makeThumbnail(retired ? "" : item.url, WikiFeetRepository.imageReferer(item.content));
         }
-        FrameLayout thumbnail = makeThumbnail(retired || (album && item.content.imageUrl.isEmpty()) ? "" : item.url,
-                WikiFeetRepository.imageReferer(item.content));
         if ((album || item.content != null && item.content.isImage()) && thumbnail.getChildCount() > 1)
             thumbnail.getChildAt(1).setVisibility(View.GONE);
         media.addView(thumbnail, new FrameLayout.LayoutParams(-1, -1));
