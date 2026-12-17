@@ -1,5 +1,16 @@
 # ZEROCHILL build lineage
 
+## ZEROCHILL 8.4.0 Beta 38 welcome and Live Dock phone candidate
+
+Draft PR #565 (`feature/welcome-dock`) builds on the owner-approved Beta 37
+from #564, source `18a16a77673d61185b80520ebc6264e924447909`, code `8039038`,
+run `49948378264`, artifact `17067942642`. This candidate uses
+`8.4.0-beta.38` and code `8039039`. Fast Beta covers the tour, release
+highlights, dock and updater. The separate accelerated toolkit exercises
+the UI with offline fixtures and a disposable package. It does not install
+a signed update. Package, signing, providers and saved content are unchanged.
+Phone testing and full release qualification remain pending.
+
 ## ZEROCHILL 8.4.0 Beta 37 Library phone candidate
 
 Draft PR #564 (`feature/library-fit`) continues Beta 36 from #563,

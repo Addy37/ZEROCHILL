@@ -1,4 +1,4 @@
-name: ZEROCHILL 8.4.0 Beta 37 Library
+name: ZEROCHILL 8.4.0 Beta 38 Welcome and Live Dock
 
 on:
   pull_request:
@@ -28,19 +28,19 @@ jobs:
     if: >-
       github.repository == 'Addy37/ZEROCHILL' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.head_ref == 'feature/library-fit' &&
+      github.head_ref == 'feature/welcome-dock' &&
       (github.event.action != 'labeled' || github.event.label.name == 'full-validation')
     runs-on: ubuntu-latest
     timeout-minutes: 65
     env:
-      APP_VERSION_NAME: '8.4.0-beta.37'
-      APP_VERSION_CODE: '8039038'
+      APP_VERSION_NAME: '8.4.0-beta.38'
+      APP_VERSION_CODE: '8039039'
       PREVIOUS_VERSION: '8.0.0'
       PREVIOUS_CODE: '8000000'
-      BETA_36_CODE: '8039037'
-      BETA_36_SHA: 'facb95b2ce551a112c89b0b7c6e7ca08b68948ac'
-      BETA_36_ARTIFACT: '17064193691'
-      BETA_36_ARCHIVE_SHA256: '4a89178d32ff2e15acd41020e1645eb1c855a6b4ec4a97a364cd7d3e3f366ae0'
+      BETA_37_CODE: '8039038'
+      BETA_37_SHA: '18a16a77673d61185b80520ebc6264e924447909'
+      BETA_37_ARTIFACT: '17067942642'
+      BETA_37_ARCHIVE_SHA256: '07727b64f3b6ea698739b723632ebce1be8b8c0033abc8cb0f59339bc332a784'
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
       ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref }}
       ZEROCHILL_V7_TRAFFIC: 'true'
@@ -59,11 +59,11 @@ jobs:
           persist-credentials: false
       - name: Verify source includes current main
         run: bash tools/verify-android-build-lineage.sh "$RUNNER_TEMP/BUILD_LINEAGE.txt"
-      - name: Verify the Beta 36 baseline is included
+      - name: Verify the Beta 37 baseline is included
         run: |
           git merge-base --is-ancestor fed460177c1f49aee6d8a3dd1c59d7a886437e3c "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor e6928c9783dfaafcd81164001f25523f5a9ff5a0 "$ZEROCHILL_SOURCE_SHA"
-          git merge-base --is-ancestor "$BETA_36_SHA" "$ZEROCHILL_SOURCE_SHA"
+          git merge-base --is-ancestor "$BETA_37_SHA" "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 3da3263c07362a742b411a3334092733f2f9eeed "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 5537a33fcd55f16011cca2fc296a467de7525402 "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 4ebd78d2b9cf0845cc9d97e8e13aa16ff7688733 "$ZEROCHILL_SOURCE_SHA"
@@ -148,27 +148,34 @@ jobs:
               }.items():
                   output.write(key + '=' + value + '\n')
           PY
-      - name: Run focused Library regression tests and assemble
+      - name: Run focused Welcome regression tests and assemble
         if: matrix.full == false
         run: >-
           gradle --no-daemon --console=plain --max-workers=3
           -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64
           :app:test${{ matrix.variant }}UnitTest
-          --tests 'com.webapp.crazyshit.LibraryStudioTest'
-          --tests 'com.webapp.crazyshit.LibraryProfileTest'
-          --tests 'com.webapp.crazyshit.LibraryCollectionTest'
-          --tests 'com.webapp.crazyshit.LibraryHeaderArtworkTest'
-          --tests 'com.webapp.crazyshit.HeaderGlassMaterialTest'
-          --tests 'com.webapp.crazyshit.ShitTokHeaderStyleTest'
-          --tests 'com.webapp.crazyshit.LibrarySubmenuTest'
-          --tests 'com.webapp.crazyshit.PrimaryTabLibraryTest'
-          --tests 'com.webapp.crazyshit.LibrarySavedDestinationsTest'
-          --tests 'com.webapp.crazyshit.LibraryBannerTest'
-          --tests 'com.webapp.crazyshit.LibraryMixedMediaGridTest'
-          --tests 'com.webapp.crazyshit.LibraryThumbnailFitTest'
-          --tests 'com.webapp.crazyshit.VisualRefreshTest'
+          --tests 'com.webapp.crazyshit.CinematicTourTest'
+          --tests 'com.webapp.crazyshit.StartupWizardUiTest'
+          --tests 'com.webapp.crazyshit.StartupWizardPolicyTest'
+          --tests 'com.webapp.crazyshit.GuidedExperienceTest'
+          --tests 'com.webapp.crazyshit.WhatsNewTest'
+          --tests 'com.webapp.crazyshit.LiveDockTest'
+          --tests 'com.webapp.crazyshit.AppUpdaterDockTest'
+          --tests 'com.webapp.crazyshit.AppUpdaterInstallerTest'
+          --tests 'com.webapp.crazyshit.UpdateCardControllerTest'
+          --tests 'com.webapp.crazyshit.UpdateCardOverflowTest'
+          --tests 'com.webapp.crazyshit.ReleaseNotesSummaryTest'
+          --tests 'com.webapp.crazyshit.WelcomeDockTest'
+          --tests 'com.webapp.crazyshit.DockAppearanceHandoffTest'
+          --tests 'com.webapp.crazyshit.CacheDockTest'
+          --tests 'com.webapp.crazyshit.BottomNavigationInsetsTest'
+          --tests 'com.webapp.crazyshit.DockStudioTest'
+          --tests 'com.webapp.crazyshit.DockThemeTest'
+          --tests 'com.webapp.crazyshit.DockPlaybackTest'
+          --tests 'com.webapp.crazyshit.ReleaseVersionOrderTest'
+          --tests 'com.webapp.crazyshit.ZeroChillReleaseEndpointsTest'
           :app:assemble${{ matrix.variant }}
-      - name: Report focused Library test totals
+      - name: Report focused Welcome test totals
         if: matrix.full == false
         run: |
           python3 - <<'PYTHON'
@@ -176,9 +183,9 @@ jobs:
           import xml.etree.ElementTree as ET
           suites = [ET.parse(path).getroot() for path in Path('app/build/test-results/testReleaseUnitTest').glob('TEST-*.xml')]
           totals = {key: sum(int(s.get(key, 0)) for s in suites) for key in ('tests', 'failures', 'errors', 'skipped')}
-          print("Library test totals", len(suites), totals)
+          print("Welcome test totals", len(suites), totals)
           if not totals['tests']:
-              raise SystemExit("Missing Library test results")
+              raise SystemExit("Missing Welcome test results")
           PYTHON
       - name: Run complete unit test suites for full validation
         if: matrix.full
@@ -204,30 +211,30 @@ jobs:
             --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
             --source-sha "$ZEROCHILL_SOURCE_SHA" --source-branch "$ZEROCHILL_SOURCE_BRANCH" \
             --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" \
-            --previous-version "$PREVIOUS_VERSION" --previous-code "$PREVIOUS_CODE" --approved-code "$BETA_36_CODE" --output candidate/VALIDATION.json
+            --previous-version "$PREVIOUS_VERSION" --previous-code "$PREVIOUS_CODE" --approved-code "$BETA_37_CODE" --output candidate/VALIDATION.json
           cp "$RUNNER_TEMP/BUILD_LINEAGE.txt" candidate/
           (cd candidate && sha256sum *.apk | tee SHA256SUMS.txt)
           printf 'CANDIDATE_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$apk" >> "$GITHUB_ENV"
       - name: Remove runner-only signing key
         if: always() && matrix.variant == 'Release'
         run: rm -f "$RUNNER_TEMP/zerochill-8-4-beta.jks"
-      - name: Verify the exact distributed Beta 36 APK
+      - name: Verify the exact distributed Beta 37 APK
         if: matrix.variant == 'Release' && matrix.full
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          archive="$RUNNER_TEMP/beta36.zip"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BETA_36_ARTIFACT/zip" > "$archive"
-          printf '%s  %s\n' "$BETA_36_ARCHIVE_SHA256" "$archive" | sha256sum -c -
-          baseline="$RUNNER_TEMP/beta36"
+          archive="$RUNNER_TEMP/beta37.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BETA_37_ARTIFACT/zip" > "$archive"
+          printf '%s  %s\n' "$BETA_37_ARCHIVE_SHA256" "$archive" | sha256sum -c -
+          baseline="$RUNNER_TEMP/beta37"
           unzip -q "$archive" -d "$baseline"
-          grep -Fx "BUILD_SHA=$BETA_36_SHA" "$baseline/BUILD_LINEAGE.txt"
+          grep -Fx "BUILD_SHA=$BETA_37_SHA" "$baseline/BUILD_LINEAGE.txt"
           (cd "$baseline" && sha256sum -c SHA256SUMS.txt)
           mapfile -t apks < <(find "$baseline" -maxdepth 1 -type f -name '*.apk')
           test "${#apks[@]}" -eq 1
 
-          printf 'BETA_36_APK=%s\n' "${apks[0]}" >> "$GITHUB_ENV"
+          printf 'BETA_37_APK=%s\n' "${apks[0]}" >> "$GITHUB_ENV"
       - name: Enable Android emulator acceleration
         if: matrix.variant == 'Release' && matrix.full
         run: |
@@ -248,7 +255,7 @@ jobs:
             if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 5))"; fi
           done
           exit 1
-      - name: Verify upgrades from stable and Beta 36
+      - name: Verify upgrades from stable and Beta 37
         if: matrix.variant == 'Release' && matrix.full
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
@@ -261,14 +268,14 @@ jobs:
           script: |
             python3 tools/verify_release_upgrade.py --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$PREVIOUS_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/stable
             adb uninstall com.addy37.crazyshitunofficial
-            python3 tools/verify_release_upgrade.py --previous "$BETA_36_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$BETA_36_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/beta36
+            python3 tools/verify_release_upgrade.py --previous "$BETA_37_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$BETA_37_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/beta37
       - name: Record validation level
         if: matrix.variant == 'Release'
         run: |
           if [ "${{ matrix.full }}" = true ]; then
-            echo "FULL: complete Debug/Release validation and stable/Beta 36 emulator upgrade tests required by workflow" > candidate/VALIDATION_LEVEL.txt
+            echo "FULL: complete Debug/Release validation and stable/Beta 37 emulator upgrade tests required by workflow" > candidate/VALIDATION_LEVEL.txt
           else
-            echo "FAST BETA: focused Library tests, package/signer/version verification. Full suites and emulator upgrade tests deferred; NOT approved for stable publication." > candidate/VALIDATION_LEVEL.txt
+            echo "FAST BETA: focused Welcome tests, package/signer/version verification. Full suites and emulator upgrade tests deferred; NOT approved for stable publication." > candidate/VALIDATION_LEVEL.txt
           fi
       - name: Upload verified signed APK
         if: matrix.variant == 'Release'
@@ -278,12 +285,15 @@ jobs:
           path: candidate/
           if-no-files-found: error
           retention-days: 14
-      - name: Upload Library visual review (synthetic data)
+      - name: Upload Welcome visual review (synthetic data)
         if: matrix.variant == 'Release'
         uses: actions/upload-artifact@v4
         with:
-          name: Library-${{ env.APP_VERSION_NAME }}-fixture-review-${{ env.ZEROCHILL_SOURCE_SHA }}
+          name: Welcome-${{ env.APP_VERSION_NAME }}-fixture-review-${{ env.ZEROCHILL_SOURCE_SHA }}
           path: |
-            app/build/reports/visual-tests/library-studio-*.png
+            app/build/reports/visual-tests/wizard38-*.png
+            app/build/reports/visual-tests/tour-preview-*.png
+            app/build/reports/visual-tests/whats-new-*.png
+            app/build/reports/visual-tests/update-sheet-*.png
           if-no-files-found: warn
           retention-days: 14
