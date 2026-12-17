@@ -1,5 +1,16 @@
 # ZEROCHILL build lineage
 
+## ZEROCHILL 8.4.0 Beta 37 Library phone candidate
+
+Draft PR #564 (`feature/library-fit`) continues Beta 36 from #563,
+source `facb95b2ce551a112c89b0b7c6e7ca08b68948ac`, code `8039037`,
+run `49940096708`, artifact `17064193691`. The approved Library
+layout at `f0305e98` moves Continue Watching above collections and Smart
+Cache below saved media. This candidate uses `8.4.0-beta.37` and code
+`8039038`. Package, signing, providers and storage are unchanged.
+Fast Beta checks the Library and shared header. Phone testing and full
+emulator upgrade checks remain pending.
+
 ## ZEROCHILL 8.4.0 Beta 36 home shelves phone candidate
 
 Draft PR #563 (`feature/home-shelves`) builds on the owner-approved Beta 35
