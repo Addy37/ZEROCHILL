@@ -6,7 +6,7 @@ on:
       suite:
         description: Checks to run
         type: choice
-        options: [all, visual, device, compare-device, shittok, spotlight, dock, player, live-shelves, live-interactions]
+        options: [all, visual, device, compare-device, shittok, spotlight, dock, player, shelves, live-shelves, live-interactions]
         default: all
       visual_mode:
         description: Roborazzi mode (record uploads proposed reference images)
@@ -93,9 +93,9 @@ jobs:
 
   device:
     if: >-
-      (github.event_name == 'workflow_dispatch' && contains(fromJSON('["device","compare-device","all","shittok","spotlight","dock","player"]'), inputs.suite)) ||
+      (github.event_name == 'workflow_dispatch' && contains(fromJSON('["device","compare-device","all","shittok","spotlight","dock","player","shelves"]'), inputs.suite)) ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
-      contains(fromJSON('["feature/zerochill-developer-toolkit","feature/shows-polish","feature/shittok-gestures","feature/following-rotation","feature/spotlight-3","feature/spotlight-tabs","feature/spotlight-artwork","feature/live-dock-studio","feature/cinematic-player"]'), github.head_ref))
+      contains(fromJSON('["feature/zerochill-developer-toolkit","feature/shows-polish","feature/shittok-gestures","feature/following-rotation","feature/spotlight-3","feature/spotlight-tabs","feature/spotlight-artwork","feature/live-dock-studio","feature/cinematic-player","feature/home-shelves"]'), github.head_ref))
     strategy:
       fail-fast: false
       matrix:
@@ -104,7 +104,8 @@ jobs:
     timeout-minutes: 35
     env:
       SCENARIO: >-
-        ${{ (inputs.suite == 'player' || github.head_ref == 'feature/cinematic-player') && 'player' ||
+        ${{ (inputs.suite == 'shelves' || github.head_ref == 'feature/home-shelves') && 'shelves' ||
+            (inputs.suite == 'player' || github.head_ref == 'feature/cinematic-player') && 'player' ||
             (inputs.suite == 'dock' || github.head_ref == 'feature/live-dock-studio') && 'dock' ||
             (inputs.suite == 'spotlight' || github.head_ref == 'feature/spotlight-3' || github.head_ref == 'feature/spotlight-tabs' || github.head_ref == 'feature/spotlight-artwork') && 'spotlight' ||
         (inputs.suite == 'shittok' || github.head_ref == 'feature/shittok-gestures' || github.head_ref == 'feature/following-rotation') && 'shittok' || 'shows' }}
@@ -122,7 +123,7 @@ jobs:
           git restore --source=6eecbfc95ef74f3546abc0ac2ffc0d969183198c -- app/src/main
           # Keep the original Shows host. Beta 18 predates the other test hosts' APIs.
           git restore --source=01ecfed654474e94dd662dc909cfec86d61ea578 -- app/src/toolkit
-      - run: bash tools/developer-toolkit/central.sh ${{ (env.SCENARIO == 'spotlight' || env.SCENARIO == 'dock' || env.SCENARIO == 'player') && '--mirror' || '' }}
+      - run: bash tools/developer-toolkit/central.sh ${{ (env.SCENARIO == 'spotlight' || env.SCENARIO == 'dock' || env.SCENARIO == 'player' || env.SCENARIO == 'shelves') && '--mirror' || '' }}
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -164,10 +165,10 @@ jobs:
           emulator-options: >-
             ${{ env.SCENARIO == 'player'
                 && '-no-window -gpu swiftshader -feature -Vulkan -no-snapshot -noaudio -no-boot-anim'
-                || (env.SCENARIO == 'spotlight' || env.SCENARIO == 'dock')
+                || (env.SCENARIO == 'spotlight' || env.SCENARIO == 'dock' || env.SCENARIO == 'shelves')
                 && '-no-window -gpu swangle -no-snapshot -noaudio -no-boot-anim'
                 || '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim' }}
-          script: bash tools/developer-toolkit/run_${{ env.SCENARIO }}.sh app/build/outputs/apk/debug/app-debug.apk "$EVIDENCE"
+          script: bash tools/developer-toolkit/run_${{ env.SCENARIO == 'shelves' && 'shows' || env.SCENARIO }}.sh app/build/outputs/apk/debug/app-debug.apk "$EVIDENCE"
       - name: Summarize trace and validate signal coverage
         run: |
           python3 - <<'PY'

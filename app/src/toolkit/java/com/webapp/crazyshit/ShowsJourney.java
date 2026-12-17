@@ -19,6 +19,8 @@ final class ShowsJourney implements Application.ActivityLifecycleCallbacks {
     ShowsJourney(Activity host) {
         this.host = host;
         host.getApplication().registerActivityLifecycleCallbacks(this);
+        List<NativeContentItem> weekly = host.getIntent().getBooleanExtra("shelves", false)
+                ? weeklyFixtures() : null;
         hub = new ShowsHubView(host, this::open, ignored -> {}, ignored -> {});
         // NativeMainActivity normally supplies the tab's system-bar insets.
         android.widget.FrameLayout frame = new android.widget.FrameLayout(host);
@@ -29,8 +31,43 @@ final class ShowsJourney implements Application.ActivityLifecycleCallbacks {
         });
         frame.addView(hub);
         host.setContentView(frame);
-        hub.setRetry(this::populate);
+        if (weekly != null) hub.setThisWeek(weekly);
+        else hub.setRetry(this::populate);
         hub.finishLoading();
+    }
+
+    private List<NativeContentItem> weeklyFixtures() {
+        // Use the normal history filter, weekly ordering and Glide artwork path.
+        long now = System.currentTimeMillis();
+        List<NativeContentItem> weekly = new ArrayList<>();
+        String[] providers = {"efukt.com", "kaotic.com", "crazyshit.com"};
+        String[] titles = {"Low tide", "Through the winding roads of the western peaks",
+                "Night crossing", "Salt flats", "Cloud forest", "Coastal trail", "High pass", "Blue hour"};
+        for (int i = 0; i < titles.length; i++) {
+            String url = "https://" + providers[i % providers.length] + "/video/toolkit-" + i;
+            images.put(url, cover((i + 2) % 6));
+            weekly.add(new NativeContentItem(NativeContentItem.KIND_MEDIA, titles[i], url,
+                    "", "", "", "", "", "", now - i * 3_600_000L));
+        }
+        String dawn = "https://kaotic.com/video/toolkit-dawn";
+        images.put(dawn, cover(0));
+        installArtwork();
+        // The weekly rail shows watched, untouched and resumable clips together.
+        PlaybackHistoryStore.record(host, weekly.get(1), 74_000L, 74_000L, true, true);
+        PlaybackHistoryStore.record(host, "Dawn over the northern range", dawn, "",
+                88_000L, 142_000L, false, true);
+        PlaybackHistoryStore.record(host, weekly.get(2), 45_000L, 212_000L, false, true);
+        return WeeklyShowsFeed.build(weekly, now);
+    }
+
+    private void installArtwork() {
+        try {
+            Field field = EmbeddedBrowseArtwork.class.getDeclaredField("artwork");
+            field.setAccessible(true);
+            field.set(null, images);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
     }
 
     private List<NativeContentItem> shelf(String provider, String... labels) {
@@ -49,14 +86,10 @@ final class ShowsJourney implements Application.ActivityLifecycleCallbacks {
         try {
             List<NativeContentItem> wide = shelf("crazyshit.com", "Funny", "Gallery Dumps", "WTF", "Fights", "Verified User Submissions");
             List<NativeContentItem> tall = shelf("baddiehub.com", "Outdoor", "Only Fans", "Muscle");
-            Field field = EmbeddedBrowseArtwork.class.getDeclaredField("artwork");
-            field.setAccessible(true);
-            field.set(null, images);
+            installArtwork();
             hub.setCategories(wide);
             hub.setBaddieHubCategories(tall);
             hub.finishLoading();
-        } catch (ReflectiveOperationException e) {
-            throw new AssertionError(e);
         } finally { Trace.endSection(); }
     }
 
