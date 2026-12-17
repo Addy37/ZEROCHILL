@@ -4,6 +4,12 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class ReleaseVersionOrderTest {
+    @Test public void overdriveUpgradesStableAndApprovedBeta() {
+        assertTrue(ReleaseVersionOrder.compare("v9.0.0", "8.0.0") > 0);
+        assertTrue(ReleaseVersionOrder.compare("v9.0.0", "8.4.0-beta.44") > 0);
+        assertTrue(ReleaseVersionOrder.compare("8.4.0-beta.44", "9.0.0") < 0);
+    }
+
     @Test public void stableFollowsEveryBetaOfTheSameRelease() {
         assertTrue(ReleaseVersionOrder.compare("8.0.0", "8.0.0-beta.9") > 0);
         assertTrue(ReleaseVersionOrder.compare("8.0.0-beta.10", "8.0.0") < 0);

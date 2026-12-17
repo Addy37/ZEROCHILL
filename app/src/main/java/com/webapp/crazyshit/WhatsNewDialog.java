@@ -34,7 +34,7 @@ import java.util.List;
 @SuppressWarnings("deprecation")
 public final class WhatsNewDialog extends DialogFragment {
     static final String TAG = "zerochill_whats_new";
-    static final String NOTES_REVISION = "8.4-welcome";
+    static final String NOTES_REVISION = "9.0-overdrive";
     enum Highlight {
         TOUR("Take the new tour", "Practice gestures and explore the tabs at your own pace.", "Try the tour"),
         DOCK("Meet the Live Dock", "Minimize a video to keep it playing as you browse. Tap the title to return.", "Customize appearance"),

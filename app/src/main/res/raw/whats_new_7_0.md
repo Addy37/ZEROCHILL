@@ -1,12 +1,12 @@
-# ZEROCHILL 8.4
+# ZEROCHILL 9.0 — The Overdrive Update
 
-Meet the new tour, Live Dock and Library.
+Keep watching in the Live Dock, search inside albums and save whole albums to your Library.
 
 - Try gestures in the startup tour. Replay it anytime from Help & support in Settings.
-- Minimize a video to the Live Dock. Hold the dock for controls or swipe between active tasks.
-- See update progress in the dock and choose when to install.
-- Resume videos above your collections in Library. Smart Cache now sits below Your Media.
-- Browse Shows by poster, pick up an episode and see what’s playing This Week.
-- Explore creator galleries in OnlyFap and resize the grid with a pinch.
-- Seek in ShitTok with a wider touch area and discover more creators in Following.
-- Search creators, albums, Shows and saved items together in Spotlight.
+- Minimize videos from Shows, OnlyFap or Library to the Live Dock while you browse.
+- Choose your colors, motion and glass effects in Appearance.
+- Browse Shows by poster and pick up where you left off in Continue Watching.
+- Pinch to resize the OnlyFap gallery grid and swipe through previews.
+- Find saved items in the redesigned Library with improved thumbnails.
+- Search inside albums and save a live link to a whole album in My Collections.
+- Jump from Spotlight to matching files in Bunkr albums.

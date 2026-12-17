@@ -1,5 +1,15 @@
 # ZEROCHILL build lineage
 
+## ZEROCHILL 9.0.0 — The Overdrive Update
+
+`release/zerochill-9-0-0` promotes the approved `8.4.0-beta.44` feature set
+from PR #571, source `4ffbf3108a9541e0515ae4453d5dc526ce7769e2`,
+code `8039045`, run `50055379171`, artifact `17117703314`.
+The stable build uses code `9000000` and requires full Debug and Release
+tests, signature checks and in-place upgrades from the published
+`8.0.0` (code `8000000`) and signed Beta 44. Publish the verified APK
+unchanged as `ZeroChill.apk` with `SHA256SUMS.txt`.
+
 ## ZEROCHILL 8.4.0 Beta 44 collection artwork
 
 `fix/collection-artwork` continues signed Beta 43 from PR #570,

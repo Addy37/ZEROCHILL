@@ -172,7 +172,7 @@ public class WhatsNewTest {
         assertEquals("Try gestures in the startup tour. Replay it anytime from Help & support in Settings.", notes.get(0));
         assertTrue(notes.get(1).contains("Live Dock"));
         assertTrue(notes.get(notes.size() - 1).contains("Spotlight"));
-        assertEquals("Meet the new tour, Live Dock and Library.",
+        assertEquals("Keep watching in the Live Dock, search inside albums and save whole albums to your Library.",
                 WhatsNewDialog.summary(activity, BuildConfig.VERSION_NAME));
         assertNotNull(find(fragment.getDialog().getWindow().getDecorView(),
                 WhatsNewDialog.summary(activity, BuildConfig.VERSION_NAME)));
