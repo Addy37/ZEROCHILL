@@ -94,13 +94,7 @@ final class RenderedThumbnailResolver {
 
     void request(String pageUrl, String rejectedUrl) {
         if (closed || pageUrl == null || pageUrl.isEmpty()) return;
-
-        if (isUsable(rejectedUrl)) {
-            synchronized (rejectedUrls) {
-                rejectedUrls.computeIfAbsent(pageUrl, key -> new HashSet<>()).add(cleanUrl(rejectedUrl));
-            }
-        }
-
+        reject(pageUrl, rejectedUrl);
         String cached = cachedResult(pageUrl);
         if (isUsable(cached) && !isRejected(pageUrl, cached)) {
             if (callback != null) main.post(() -> {
@@ -108,7 +102,26 @@ final class RenderedThumbnailResolver {
             });
             return;
         }
+        enqueue(pageUrl);
+    }
 
+    /** ProfileGrid already read the cache off-thread and tried both candidates. */
+    void requestAfterCacheMiss(String pageUrl, String preferred, String failedCache) {
+        if (closed || pageUrl == null || pageUrl.isEmpty()) return;
+        reject(pageUrl, preferred);
+        reject(pageUrl, failedCache);
+        enqueue(pageUrl);
+    }
+
+    private void reject(String pageUrl, String rejectedUrl) {
+        if (isUsable(rejectedUrl)) {
+            synchronized (rejectedUrls) {
+                rejectedUrls.computeIfAbsent(pageUrl, key -> new HashSet<>()).add(cleanUrl(rejectedUrl));
+            }
+        }
+    }
+
+    private void enqueue(String pageUrl) {
         synchronized (pending) {
             if (closed || Boolean.TRUE.equals(pending.get(pageUrl))) return;
             pending.put(pageUrl, Boolean.TRUE);

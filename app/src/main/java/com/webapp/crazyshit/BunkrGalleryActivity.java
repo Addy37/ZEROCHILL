@@ -1144,6 +1144,8 @@ public final class BunkrGalleryActivity extends Activity {
             return;
         }
         if (pendingVideoPosition == position || showVideoMaintenance(position, item, null)) return;
+        // A posted first-page start can precede ViewPager2's initial onPageSelected.
+        if (videoSelectedAt == 0L) videoSelectedAt = android.os.SystemClock.elapsedRealtime();
         playbackRecovery.reset();
         if (player != null) releasePlayer();
         // Restore the actual stream once. Subsequent retries and swipes use normal gallery resolution.
@@ -1361,7 +1363,7 @@ public final class BunkrGalleryActivity extends Activity {
                     firstFrame = true;
                     int elapsed = (int) Math.min(60_000L, android.os.SystemClock.elapsedRealtime() - videoSelectedAt);
                     ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.ONLYFAP,
-                            ZeroChillDiagnostics.Event.GALLERY_FIRST_FRAME_MS, SmartCacheDiagnostics.Provider.UNKNOWN, elapsed);
+                            ZeroChillDiagnostics.Event.GALLERY_FIRST_FRAME_MS, SmartCacheDiagnostics.provider(item.url), elapsed);
                 }
                 adapter.onVideoFirstFrame(item.url, startedPlayer);
             }
@@ -1377,7 +1379,10 @@ public final class BunkrGalleryActivity extends Activity {
             @Override
             public void onPlaybackStateChanged(int playbackState) {
                 if (!isCurrent() || returningToGallery || isFinishing()) return;
-                ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.PLAYBACK_STATE, SmartCacheDiagnostics.Provider.UNKNOWN, playbackState);
+                if (ZeroChillDiagnostics.detailed()) {
+                    ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.ONLYFAP,
+                            ZeroChillDiagnostics.Event.PLAYBACK_STATE, SmartCacheDiagnostics.provider(item.url), playbackState);
+                }
                 adapter.onVideoBuffering(item.url, startedPlayer,
                         playbackState == Player.STATE_BUFFERING && startedPlayer.getPlayWhenReady());
                 if (playbackState == Player.STATE_READY) {

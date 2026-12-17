@@ -62,7 +62,6 @@ final class MemberProfilePanel extends LinearLayout {
     private final boolean mine;
     private final BooleanSupplier current;
     private final Consumer<MemberProfileRepository.State> onState;
-    private final ProfileGrid.RepairBudget artworkBudget = new ProfileGrid.RepairBudget();
     private final LinearLayout counts;
     private final TabStrip strip;
     private final PageHost pageHost;
@@ -1007,7 +1006,7 @@ final class MemberProfilePanel extends LinearLayout {
         }
         if (page.visible && limit > 0) {
             if (page.grid == null) {
-                page.grid = new ProfileGrid(host, tab == Tab.COLLECTIONS, artworkBudget);
+                page.grid = new ProfileGrid(host, tab == Tab.COLLECTIONS, page.artworkBudget);
                 page.grid.setViewport(scroll);
                 page.grid.setDisplayed(body.getVisibility() == VISIBLE);
                 body.addView(page.grid, 0);
@@ -1143,7 +1142,7 @@ final class MemberProfilePanel extends LinearLayout {
         LinearLayout content = new LinearLayout(host);
         content.setOrientation(VERTICAL);
         videos.addView(content, new ScrollView.LayoutParams(-1, -2));
-        ProfileGrid gallery = new ProfileGrid(host, false, artworkBudget);
+        ProfileGrid gallery = new ProfileGrid(host, false, pages[Tab.COLLECTIONS.ordinal()].artworkBudget);
         gallery.setViewport(videos);
         content.addView(gallery);
         final int[] displayed = {0};
@@ -1354,6 +1353,9 @@ final class MemberProfilePanel extends LinearLayout {
     private int dp(int value) { return ProfilePresentation.dp(host, value); }
 
     private static final class TabState {
+        // Scrolling through Liked must not exhaust Saved's recovery allowance.
+        // Reopening a tab or collection still shares its original limit.
+        final ProfileGrid.RepairBudget artworkBudget = new ProfileGrid.RepairBudget();
         final List<ProfileContent.Tile> tiles = new ArrayList<>();
         final java.util.Set<String> tileKeys = new java.util.HashSet<>();
         LinearLayout body, footer;

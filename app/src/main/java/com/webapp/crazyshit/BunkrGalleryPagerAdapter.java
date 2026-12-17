@@ -369,8 +369,22 @@ final class BunkrGalleryPagerAdapter
         activePlayer = player;
         activeVideoFrameRendered = false;
         activeVideoBuffering = true;
-        if (old != RecyclerView.NO_POSITION && old < items.size()) notifyItemChanged(old, STATE_PAYLOAD);
-        if (position >= 0 && position < items.size()) notifyItemChanged(position, STATE_PAYLOAD);
+        if (old != position) refreshVideoPage(old);
+        refreshVideoPage(position);
+    }
+
+    // The first page may already be attached while ViewPager2 defers change payloads.
+    // Bind its surface before prepare(). A first-frame callback cannot attach its own surface.
+    private void refreshVideoPage(int position) {
+        NativeContentItem item = itemAt(position);
+        if (item == null) return;
+        Holder holder = attachedHolder(position);
+        if (holder != null && item.url.equals(holder.boundUrl)) {
+            updateState(holder, position);
+        } else if (attachedList == null || !attachedList.isComputingLayout()) {
+            // Offscreen or still laying out. Bind/attach will apply the latest state.
+            notifyItemChanged(position, STATE_PAYLOAD);
+        }
     }
 
     private boolean acceptsVideoEvent(String url, Player player) {
@@ -382,11 +396,8 @@ final class BunkrGalleryPagerAdapter
     void onVideoFirstFrame(String url, Player player) {
         if (!acceptsVideoEvent(url, player)) return;
         activeVideoFrameRendered = true;
-        int position = activeVideoPosition;
-        Holder holder = attachedHolder(position);
-        if (holder != null) updateState(holder, position);
-        notifyItemChanged(position, STATE_PAYLOAD);
-        NativeContentItem item = itemAt(position);
+        refreshVideoPage(activeVideoPosition);
+        NativeContentItem item = itemAt(activeVideoPosition);
         if (item != null && PawchiveRepository.isDirectMedia(item.url) && attachedList != null) {
             attachedList.postDelayed(() -> {
                 NativeContentItem current = itemAt(activeVideoPosition);
@@ -427,7 +438,7 @@ final class BunkrGalleryPagerAdapter
     void onVideoBuffering(String url, Player player, boolean buffering) {
         if (!acceptsVideoEvent(url, player) || activeVideoBuffering == buffering) return;
         activeVideoBuffering = buffering;
-        notifyItemChanged(activeVideoPosition, STATE_PAYLOAD);
+        refreshVideoPage(activeVideoPosition);
     }
 
     void clearActiveVideo() {
@@ -437,7 +448,7 @@ final class BunkrGalleryPagerAdapter
         activePlayer = null;
         activeVideoFrameRendered = false;
         activeVideoBuffering = false;
-        if (old != RecyclerView.NO_POSITION && old < items.size()) notifyItemChanged(old, STATE_PAYLOAD);
+        if (!revealsStopped) refreshVideoPage(old);
     }
 
     void finishOpeningTransition() {
@@ -825,7 +836,15 @@ final class BunkrGalleryPagerAdapter
             holder.controls.release();
             holder.gestures.cancel();
             holder.playerView.setPlayer(active ? activePlayer : null);
-            if (active) { holder.controls.bind(activePlayer); holder.controls.suspend(unifiedVideoChrome); }
+            if (active) {
+                holder.controls.bind(activePlayer);
+                holder.controls.suspend(unifiedVideoChrome);
+                if (ZeroChillDiagnostics.detailed()) {
+                    ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.PLAYBACK,
+                            ZeroChillDiagnostics.Event.GALLERY_PLAYER_BOUND, SmartCacheDiagnostics.provider(item.url),
+                            activePlayer.getPlaybackState());
+                }
+            }
         }
         holder.playerView.setVisibility(active ? View.VISIBLE : View.GONE);
         holder.playerView.findViewById(R.id.shows_minimize)

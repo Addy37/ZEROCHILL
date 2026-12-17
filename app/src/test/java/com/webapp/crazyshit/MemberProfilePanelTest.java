@@ -126,6 +126,28 @@ public final class MemberProfilePanelTest {
         }
     }
 
+    @Test public void exhaustingLikedRepairsStillAllowsSavedToRecoverAPreview() {
+        MemberProfilePanel panel = panel(null);
+        try {
+            Object[] pages = ReflectionHelpers.getField(panel, "pages");
+            for (MemberProfilePanel.Tab tab : new MemberProfilePanel.Tab[]{
+                    MemberProfilePanel.Tab.LIKED, MemberProfilePanel.Tab.SAVED}) {
+                Object page = pages[tab.ordinal()];
+                List<ProfileContent.Tile> rows = ReflectionHelpers.getField(page, "tiles");
+                rows.add(new ProfileContent.Tile("fixture", "Video"));
+                ReflectionHelpers.callInstanceMethod(panel, "renderPage",
+                        ReflectionHelpers.ClassParameter.from(MemberProfilePanel.Tab.class, tab),
+                        ReflectionHelpers.ClassParameter.from(boolean.class, false));
+                ProfileGrid grid = ReflectionHelpers.getField(page, "grid");
+                ProfileGrid.RepairBudget budget = ReflectionHelpers.getField(grid, "budget");
+                assertTrue(budget.take("first"));
+                assertFalse(budget.take("first"));
+                for (int i = 1; i < 12; i++) assertTrue(budget.take("video-" + i));
+                assertFalse(budget.take("over-limit"));
+            }
+        } finally { panel.close(); }
+    }
+
     @Test public void followingAndRelationshipPagesUpdateFromServer() {
         MemberProfilePanel panel = panel(null);
         TextView follow = new TextView(activity);

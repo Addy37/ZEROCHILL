@@ -62,6 +62,26 @@ public class ZeroChillDiagnosticsTest {
         }
     }
 
+    @Test public void profilePreviewAndPlayerBindingAreLocalOptInCheckpoints() {
+        Application app = org.robolectric.RuntimeEnvironment.getApplication();
+        ZeroChillDiagnostics.initialize(app);
+        ZeroChillDiagnostics.setDetailed(app, false);
+        ZeroChillDiagnostics.trace(Area.PLAYBACK, Event.GALLERY_PLAYER_BOUND, Provider.BUNKR, 1);
+        assertFalse(ZeroChillDiagnostics.report().contains("GALLERY_PLAYER_BOUND"));
+        ZeroChillDiagnostics.setDetailed(app, true);
+        try {
+            ZeroChillDiagnostics.trace(Area.PLAYBACK, Event.GALLERY_PLAYER_BOUND, Provider.BUNKR, 1);
+            ZeroChillDiagnostics.trace(Area.LIBRARY, Event.PROFILE_PREVIEW_REPAIR, Provider.BUNKR, 0);
+            String report = ZeroChillDiagnostics.report();
+            assertTrue(report.contains("GALLERY_PLAYER_BOUND BUNKR value=1"));
+            assertTrue(report.contains("PROFILE_PREVIEW_REPAIR BUNKR value=0"));
+            History history = new History();
+            history.add(new Entry(1700000000000L, Area.LIBRARY, Event.PROFILE_PREVIEW_REPAIR,
+                    Provider.BUNKR, null, null, 0, 0, 1));
+            assertFalse(ZeroChillDiagnostics.render(history, 0, 2000, true).contains("PROFILE_PREVIEW_REPAIR"));
+        } finally { ZeroChillDiagnostics.setDetailed(app, false); }
+    }
+
     @Test public void fitsWholeSectionsWithinServerBudget() {
         History history = new History();
         history.add(entry(2001));

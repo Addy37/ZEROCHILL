@@ -6,6 +6,7 @@ import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -23,6 +24,7 @@ import com.bumptech.glide.load.resource.bitmap.DownsampleStrategy;
 import com.bumptech.glide.request.RequestListener;
 import com.bumptech.glide.request.target.Target;
 
+import java.io.File;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -56,7 +58,7 @@ final class ProfileGrid extends ViewGroup {
     private final ArrayDeque<Row> pool = new ArrayDeque<>();
     private final List<ProfileContent.Tile> warmItems = new ArrayList<>(WARM_TARGETS);
     private final Set<Artwork> pending = new LinkedHashSet<>();
-    private final Map<String, List<Artwork>> awaiting = new HashMap<>();
+    private final Map<String, Repair> repairs = new HashMap<>();
     private final Rect visible = new Rect();
     private final int[] location = new int[2], viewportLocation = new int[2];
     private final Runnable artworkCheck = this::showVisible;
@@ -162,7 +164,10 @@ final class ProfileGrid extends ViewGroup {
         updateWindow(true);
     }
 
-    void onViewportChanged() { updateWindow(false); }
+    void onViewportChanged() {
+        updateWindow(false);
+        for (Repair repair : repairs.values()) repair.pauseIfHidden();
+    }
 
     private void updateWindow(boolean layout) {
         if (closed || !displayed || rowCount() == 0 || getWidth() == 0
@@ -411,6 +416,7 @@ final class ProfileGrid extends ViewGroup {
         active = value;
         if (resolver != null) resolver.setActive(value);
         if (!value) {
+            for (Repair repair : repairs.values()) repair.pauseIfHidden();
             // A tab that is no longer visible must not continue cover recovery.
             for (int i = 0; i < getChildCount(); i++) {
                 Row row = (Row) getChildAt(i);
@@ -443,7 +449,7 @@ final class ProfileGrid extends ViewGroup {
         closed = true;
         if (resolver != null) resolver.close();
         clearWindow();
-        awaiting.clear();
+        repairs.clear();
         pool.clear();
         items.clear();
         albumRowEnds.clear();
@@ -462,9 +468,9 @@ final class ProfileGrid extends ViewGroup {
         target.cancelled = true;
         pending.remove(target);
         if (target.started && !target.done) loading--;
-        if (target.repairing && target.tile.media != null) {
-            List<Artwork> targets = awaiting.get(target.tile.media.url);
-            if (targets != null) targets.remove(target);
+        if (target.repair != null) {
+            target.repair.waiting.remove(target);
+            target.repair.pauseIfHidden();
         }
         if (target.tile.creator != null) CreatorCoverArtwork.cancel(target.image);
         else if (target.hasRequest && !host.isDestroyed()) Glide.with(host).clear(target.image);
@@ -515,7 +521,7 @@ final class ProfileGrid extends ViewGroup {
         iterator = pending.iterator();
         while (iterator.hasNext()) {
             Artwork target = iterator.next();
-            if (target.lookedAhead || !aheadOfViewport(target) || preferredImage(target).isEmpty()) continue;
+            if (target.repair != null || target.lookedAhead || !aheadOfViewport(target) || preferredImage(target).isEmpty()) continue;
             target.lookedAhead = true;
             iterator.remove();
             startArtwork(target);
@@ -535,7 +541,9 @@ final class ProfileGrid extends ViewGroup {
     private void startArtwork(Artwork target) {
         target.started = true;
         loading++;
-        if (target.tile.creator != null) {
+        if (target.repair != null) {
+            target.repair.bind(target);
+        } else if (target.tile.creator != null) {
             CreatorCoverArtwork.bind(target.image, CreatorCoverArtwork.sharedGroup(target.tile.creator),
                     null, false, true, "profile-creator",
                     () -> !closed && !target.cancelled && active && displayed,
@@ -562,14 +570,23 @@ final class ProfileGrid extends ViewGroup {
         }
         Context app = host.getApplicationContext();
         CACHE.execute(() -> {
-            String cached = RenderedThumbnailResolver.cachedArtwork(app, item.url);
+            String cached = cachedPoster(app, item);
             host.runOnUiThread(() -> {
                 if (closed || target.cancelled) return;
                 if (!cached.isEmpty() && !cached.equals(preferred)) {
-                    load(target, cached, false, () -> loadPreferred(target, preferred));
+                    load(target, cached, false, () -> {
+                        target.failedCache = cached;
+                        loadPreferred(target, preferred);
+                    });
                 } else loadPreferred(target, preferred);
             });
         });
+    }
+
+    private static String cachedPoster(Context context, NativeContentItem item) {
+        File file = PreparedGalleryThumbnails.cached(context, item);
+        if (file == null && BunkrMaintenance.isFilePage(item.url)) file = BunkrMediaPreview.cached(context, item);
+        return file == null ? RenderedThumbnailResolver.cachedArtwork(context, item.url) : Uri.fromFile(file).toString();
     }
 
     private void loadPreferred(Artwork target, String preferred) {
@@ -586,26 +603,115 @@ final class ProfileGrid extends ViewGroup {
         }
         finish(target, true);
         if (SocialVideoReference.fromItem(media) == null) return;
-        List<Artwork> inFlight = awaiting.get(media.url);
-        if (inFlight != null) {
-            target.repairing = true;
-            inFlight.add(target);
+        Repair repair = repairs.get(media.url);
+        if (repair != null) {
+            repair.join(target);
             return;
         }
-        if (!budget.take(media.url)) return;
-        if (resolver == null) resolver = new RenderedThumbnailResolver(host, this::onRepaired, false);
-        target.repairing = true;
-        awaiting.computeIfAbsent(media.url, key -> new ArrayList<>()).add(target);
-        resolver.request(media.url, rejected);
+        if (!budget.take(media.url)) {
+            traceRepair(media, 3);
+            return;
+        }
+        repair = new Repair(media);
+        repairs.put(media.url, repair);
+        repair.join(target);
+        if (repair.canExtract) {
+            String failed = rejected.isEmpty() ? target.failedCache : rejected;
+            if (!BunkrArtworkResolver.request(host, media.url, failed, repair::publish)) {
+                // The metadata queue is full. Do not add frame traffic on top of it.
+                repair.canExtract = false;
+                repair.publish("");
+            }
+        } else {
+            if (resolver == null) resolver = new RenderedThumbnailResolver(host, (page, poster) -> {
+                Repair result = repairs.get(page);
+                if (result != null) result.publish(poster);
+            }, false);
+            resolver.requestAfterCacheMiss(media.url, rejected, target.failedCache);
+        }
     }
 
-    private void onRepaired(String page, String poster) {
-        List<Artwork> targets = awaiting.remove(page);
-        if (closed || !active || targets == null || poster.isEmpty()) return;
-        for (Artwork target : targets) {
-            target.repairing = false;
-            if (onscreen(target)) load(target, poster, false, () -> placeholder(target.image, false, false));
+    /** One bounded repair per page. Only a currently visible binding can start frame extraction. */
+    private final class Repair {
+        final NativeContentItem media;
+        final Set<Artwork> waiting = new HashSet<>();
+        String poster; // null while metadata or a frame is in flight
+        boolean canExtract;
+        BunkrMediaPreview.Task frame;
+        int request;
+
+        Repair(NativeContentItem media) {
+            this.media = media;
+            canExtract = BunkrMaintenance.isFilePage(media.url);
         }
+
+        void join(Artwork target) {
+            target.repair = this;
+            if (poster == null) waiting.add(target);
+            else enqueue(target);
+        }
+
+        void publish(String result) {
+            if (closed) return;
+            poster = result;
+            for (Artwork target : waiting) enqueue(target);
+            waiting.clear();
+        }
+
+        private void enqueue(Artwork target) {
+            if (target.cancelled) return;
+            if (!onscreen(target)) traceRepair(media, 2);
+            target.done = false;
+            pending.add(target);
+            scheduleArtwork();
+        }
+
+        void bind(Artwork target) {
+            if (poster == null) {
+                finish(target, true);
+                waiting.add(target);
+            } else if (poster.isEmpty() || poster.equals(target.failedCache) || poster.equals(preferredImage(target))) {
+                missing(target);
+            } else {
+                load(target, poster, false, () -> missing(target));
+            }
+        }
+
+        private void missing(Artwork target) {
+            finish(target, true);
+            if (!canExtract || BunkrMaintenance.isKnown(media.url)) {
+                traceRepair(media, 0);
+                return;
+            }
+            waiting.add(target);
+            if (frame != null) return;
+            if (!onscreen(target)) {
+                publish("");
+                return;
+            }
+            poster = null;
+            int token = ++request;
+            frame = BunkrMediaPreview.request(host, media, file -> {
+                if (closed || token != request) return;
+                frame = null;
+                canExtract = false;
+                publish(file == null ? "" : Uri.fromFile(file).toString());
+            });
+        }
+
+        void pauseIfHidden() {
+            if (frame == null) return;
+            for (Artwork target : waiting) if (onscreen(target)) return;
+            request++;
+            frame.cancel();
+            frame = null;
+            publish("");
+        }
+    }
+
+    private static void traceRepair(NativeContentItem media, int value) {
+        ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.LIBRARY,
+                ZeroChillDiagnostics.Event.PROFILE_PREVIEW_REPAIR, SmartCacheDiagnostics.provider(media.url), value);
     }
 
     private void load(Artwork target, String poster, boolean cacheOnly, Runnable miss) {
@@ -632,7 +738,10 @@ final class ProfileGrid extends ViewGroup {
                     }
                     @Override public boolean onResourceReady(Drawable resource, Object model, Target<Drawable> glide,
                             DataSource source, boolean first) {
-                        post(() -> finish(target, true));
+                        post(() -> {
+                            if (target.repair != null && !closed && !target.cancelled) traceRepair(item, 1);
+                            finish(target, true);
+                        });
                         return false;
                     }
                 }).dontAnimate().into(target.image);
@@ -699,7 +808,9 @@ final class ProfileGrid extends ViewGroup {
         final ImageView image;
         final ProfileContent.Tile tile;
         final boolean warm;
-        boolean started, done, lookedAhead, visibleNow, repairing, cancelled, hasRequest;
+        boolean started, done, lookedAhead, visibleNow, cancelled, hasRequest;
+        String failedCache = "";
+        Repair repair;
         Artwork(ImageView image, ProfileContent.Tile tile, boolean warm) {
             this.image = image;
             this.tile = tile;
