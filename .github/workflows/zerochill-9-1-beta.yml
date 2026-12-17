@@ -308,11 +308,11 @@ jobs:
             printf '%s  %s\n' "$checksum" "$dir/$jar.part" | sha512sum --status -c -
             mv "$dir/$jar.part" "$dir/$jar"
           fi
-      - name: Record offline Shows and OnlyFap screenshots
+      - name: Verify offline Shows and OnlyFap screenshots
         run: >-
           gradle --no-daemon --console=plain --max-workers=2
           -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64
-          -PzerochillDeveloperToolkit=true -PzerochillVisualMode=record
+          -PzerochillDeveloperToolkit=true -PzerochillVisualMode=verify
           :app:testDebugUnitTest --tests '*.InterfaceStyleScreenshotTest'
       - uses: actions/upload-artifact@v4
         with:

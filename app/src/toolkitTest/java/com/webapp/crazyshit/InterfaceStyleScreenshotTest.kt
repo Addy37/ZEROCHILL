@@ -1,0 +1,231 @@
+package com.webapp.crazyshit
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Shader
+import android.view.View
+import android.widget.ImageView
+import android.widget.TextView
+import androidx.recyclerview.widget.RecyclerView
+import com.github.takahirom.roborazzi.captureRoboImage
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.util.ReflectionHelpers
+
+/** Offline reference captures of the two production hubs, restyled in place. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w393dp-h852dp-night-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class InterfaceStyleScreenshotTest {
+    private val width = 393
+    private val height = 1330
+
+    @Test fun emptyAndRetryStatesStayReachableInEveryStyle() {
+        Robolectric.buildActivity(ShowsToolkitActivity::class.java).setup().use { controller ->
+            val host = controller.get()
+            val shows = ShowsHubView(host, {}, {}, {})
+            host.setContentView(shows)
+            val status = ReflectionHelpers.getField<TextView>(shows, "loadingLabel")
+            var retries = 0
+            for (style in InterfaceStyle.values()) {
+                shows.setInterfaceStyle(style)
+                shows.setRetry { retries++ }
+                assertEquals(View.VISIBLE, status.visibility)
+                shows.finishLoading()
+                assertTrue(status.text.contains("Tap to retry"))
+                assertTrue(status.isEnabled)
+                status.performClick()
+                assertEquals(style.ordinal + 1, retries)
+                assertTrue(status.text.contains("Loading Shows"))
+            }
+        }
+        Robolectric.buildActivity(ShowsToolkitActivity::class.java).setup().use { controller ->
+            val host = controller.get()
+            val onlyFap = OnlyFapHubView(host, object : OnlyFapHubView.Listener {
+                override fun onOpenCreator(creator: NativeContentItem) {}
+                override fun onSearch() {}
+                override fun onViewAllFavorites() {}
+            })
+            host.setContentView(onlyFap)
+            onlyFap.close()
+            val status = ReflectionHelpers.getField<TextView>(onlyFap, "loadingLabel")
+            var retries = 0
+            onlyFap.setPreferenceChanged { retries++ }
+            for (style in InterfaceStyle.values()) {
+                onlyFap.clear()
+                onlyFap.setInterfaceStyle(style)
+                assertEquals(View.VISIBLE, status.visibility)
+                assertTrue(status.text.contains("Loading creators"))
+                onlyFap.finishLoading()
+                assertTrue(status.text.contains("Tap to retry"))
+                assertTrue(status.isClickable)
+                status.performClick()
+                assertEquals(style.ordinal + 1, retries)
+            }
+        }
+    }
+
+    @Test fun showsStylesKeepTheHeroAndAttachedArtwork() {
+        Robolectric.buildActivity(ShowsToolkitActivity::class.java).setup().use { controller ->
+            val host = controller.get()
+            AppearanceTheme.prefs(host).edit().remove(AppearanceTheme.KEY_INTERFACE_STYLE).commit()
+            for (heading in listOf(ShowsShelfHeading.CRAZY_CATEGORIES,
+                ShowsShelfHeading.BADDIEHUB))
+                checkNotNull(ShowsWordmark.decode(host.resources, heading.artwork))
+            val hub = ShowsHubView(host, {}, {}, {})
+            host.setContentView(hub)
+            fun category(title: String, hostName: String) =
+                    NativeContentItem(NativeContentItem.KIND_CATEGORY, title,
+                        "https://$hostName/category/" + title.lowercase().replace(" ", "-"),
+                        "", "", "", "")
+            val categories = listOf("Funny", "Gallery Dumps", "WTF", "Verified User Submissions")
+                .map { category(it, "crazyshit.com") }
+            val baddie = listOf("Outdoor", "Only Fans", "Muscle")
+                .map { category(it, "baddiehub.com") }
+            (categories + baddie).forEach { item ->
+                for (banner in if (item == categories[1]) listOf(false, true) else listOf(false)) {
+                    val id = ShowsArtCatalog.lookup(item.url, item.title, banner)
+                    check(id != 0)
+                    checkNotNull(ShowsWordmark.decode(host.resources, id))
+                }
+            }
+            hub.setCategories(categories)
+            hub.setBaddieHubCategories(baddie)
+            hub.finishLoading()
+            ReflectionHelpers.setField(hub, "heroItems", categories)
+            ReflectionHelpers.callInstanceMethod<Unit>(hub, "showHero",
+                ReflectionHelpers.ClassParameter.from(Int::class.javaPrimitiveType, 1),
+                ReflectionHelpers.ClassParameter.from(Boolean::class.javaPrimitiveType, false))
+            val hero = ReflectionHelpers.getField<ImageView>(hub, "heroImage")
+            hero.setImageBitmap(artwork(960, 540, 1))
+            val heroDrawable = hero.drawable
+            assertTrue(heroDrawable != null)
+            for (style in InterfaceStyle.values()) {
+                hub.setInterfaceStyle(style)
+                layout(hub)
+                fillRail(hub, "categoryShelf", false)
+                fillRail(hub, "baddieHubCategoryShelf", true)
+                assertSame(heroDrawable, hero.drawable)
+                assertEquals("Gallery Dumps", ReflectionHelpers.getField<NativeContentItem>(hub, "heroItem").title)
+                capture(hub, "interface-shows-${slug(style)}")
+            }
+        }
+    }
+
+    @Test fun onlyFapStylesKeepTheHeroAndAttachedArtwork() {
+        Robolectric.buildActivity(ShowsToolkitActivity::class.java).setup().use { controller ->
+            val host = controller.get()
+            AppearanceTheme.prefs(host).edit().remove(AppearanceTheme.KEY_INTERFACE_STYLE).commit()
+            for (heading in listOf("New Creators", "Hot", "Popular", "Discover"))
+                checkNotNull(ShowsWordmark.decode(host.resources, OnlyFapShelfHeading.artwork(heading)))
+            val hub = OnlyFapHubView(host, object : OnlyFapHubView.Listener {
+                override fun onOpenCreator(creator: NativeContentItem) {}
+                override fun onSearch() {}
+                override fun onViewAllFavorites() {}
+            })
+            host.setContentView(hub)
+            // Keep this screenshot fully local: stop startup discovery and use synthetic rows.
+            hub.close()
+            hub.clear()
+            val names = listOf("Alexandra Rivera Monroe", "Morgan Vale", "Avery Stone",
+                "Taylor Brooks", "Casey Rivers", "Jordan North")
+            val creators = names.mapIndexed { index, name ->
+                NativeContentItem(NativeContentItem.KIND_CREATOR, name,
+                    "https://fapello.com/visual-fixture-$index/", "", "", "", "",
+                    "Art and travel", "visual-fixture-$index")
+            }
+            hub.setNewCreators(creators)
+            hub.setHot(creators.reversed())
+            hub.setPopular(creators)
+            hub.setTrending(creators)
+            hub.finishLoading()
+            ReflectionHelpers.callInstanceMethod<Unit>(hub, "bindHeroCopy",
+                ReflectionHelpers.ClassParameter.from(NativeContentItem::class.java, creators[0]))
+            ReflectionHelpers.getField<View>(hub, "heroAction").apply {
+                visibility = View.VISIBLE
+                contentDescription = "Open ${creators[0].title} gallery"
+            }
+            val hero = ReflectionHelpers.getField<ImageView>(hub, "heroImage")
+            hero.setImageBitmap(artwork(720, 1280, 2))
+            val heroDrawable = hero.drawable
+            assertTrue(heroDrawable != null)
+            for (style in InterfaceStyle.values()) {
+                hub.setInterfaceStyle(style)
+                layout(hub)
+                for (shelf in listOf("trendingShelf", "newShelf", "hotShelf", "popularShelf"))
+                    fillRail(hub, shelf, true)
+                assertSame(heroDrawable, hero.drawable)
+                assertEquals("Alexandra Rivera Monroe",
+                    ReflectionHelpers.getField<android.widget.TextView>(hub, "heroTitle").text.toString())
+                capture(hub, "interface-onlyfap-${slug(style)}")
+            }
+        }
+    }
+
+    private fun fillRail(hub: Any, shelfName: String, portrait: Boolean) {
+        val shelf = ReflectionHelpers.getField<Any>(hub, shelfName)
+        val rail = ReflectionHelpers.getField<RecyclerView>(shelf, "rail")
+        for (i in 0 until rail.childCount) {
+            val holder = rail.getChildViewHolder(rail.getChildAt(i))
+            ReflectionHelpers.getField<ImageView>(holder, "image")
+                .setImageBitmap(artwork(if (portrait) 300 else 800,
+                    if (portrait) 480 else 450, i + 3))
+        }
+    }
+
+    private fun layout(view: View) {
+        view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+        view.layout(0, 0, width, height)
+    }
+
+    private fun capture(view: View, name: String) {
+        val directory = System.getProperty("zerochill.visual.baselines")
+            ?: error("Set zerochill.visual.baselines for toolkit screenshots")
+        val target = File(directory, "$name.png")
+        if (System.getProperty("roborazzi.test.verify") == "true")
+            check(target.isFile) { "Missing baseline $name" }
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
+        bitmap.captureRoboImage(target)
+    }
+
+    private fun slug(style: InterfaceStyle) = style.name.lowercase().replace('_', '-')
+
+    /** Synthetic landscape and portrait art. No image URL is ever loaded. */
+    private fun artwork(w: Int, h: Int, seed: Int): Bitmap {
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val sky = intArrayOf(0xff2d748e.toInt(), 0xff72659e.toInt(), 0xffc58d78.toInt())
+        paint.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), sky, null, Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+        paint.shader = null
+        paint.color = 0xfff2d8aa.toInt()
+        canvas.drawCircle(w * (0.25f + seed % 3 * .17f), h * .24f, w * .08f, paint)
+        for (layer in 0..2) {
+            val ridge = Path().apply {
+                moveTo(0f, h.toFloat())
+                for (x in 0..8) lineTo(w * x / 8f,
+                    h * (.46f + layer * .13f + ((x * 17 + seed * 11) % 7) * .025f))
+                lineTo(w.toFloat(), h.toFloat())
+                close()
+            }
+            paint.color = intArrayOf(0xff556284.toInt(), 0xff344962.toInt(), 0xff1b3141.toInt())[layer]
+            canvas.drawPath(ridge, paint)
+        }
+        return bitmap
+    }
+}
