@@ -9,9 +9,9 @@ import java.lang.ref.WeakReference;
 
 /** Main-thread arbiter. Never retain or queue background previews while another owner is active. */
 final class LiveDock {
-    private enum Kind { UNDO, MESSAGE, UPDATE }
+    private enum Kind { UNDO, MESSAGE, UPDATE, WHATS_NEW }
     // Select an owner, never a frozen action or progress snapshot.
-    private enum Slot { NOTICE, PLAYER, DOWNLOAD, CACHE }
+    private enum Slot { NOTICE, PLAYER, DOWNLOAD, CACHE, APP_UPDATE }
     private Slot selected;
     private DockControls controls;
     private static WeakReference<LiveDock> foreground = new WeakReference<>(null);
@@ -21,12 +21,12 @@ final class LiveDock {
     private final Runnable idle;
     private final CacheDock cacheSource;
     private final DownloadProgressStrip transfers;
-    private DockItem notice, player, manual, transfer, visible;
+    private DockItem notice, player, manual, transfer, appUpdate, visible;
     private Kind kind;
     private String messageId;
     private boolean resumed, cacheOpen, transferOpen, complete, indicator;
     private long transferToken;
-    private final Runnable expire = this::dismiss;
+    private final Runnable expire = this::expireNotice;
     private final Runnable followPriority = () -> { selected = null; render(); };
     private final Runnable collapseCache = () -> { cacheOpen = false; render(); };
     private final Runnable yieldTransfer = () -> {
@@ -60,7 +60,7 @@ final class LiveDock {
         closeControls();
         selected = null;
         messageId = null;
-        notice = manual = player = transfer = visible = null;
+        notice = manual = player = transfer = appUpdate = visible = null;
         kind = null;
         cacheOpen = transferOpen = indicator = false;
         cacheSource.pause();
@@ -112,6 +112,34 @@ final class LiveDock {
         return dock != null && dock.offer(Kind.UPDATE, "Update available · " + version, "View", action);
     }
 
+    /** An app update is independent of media downloads. Only its owner may replace or clear it. */
+    static boolean updateTransfer(Context context, DockItem item) {
+        LiveDock dock = foreground.get();
+        if (Looper.myLooper() != Looper.getMainLooper() || dock == null || dock.host != context
+                || !dock.resumed || dock.host.isDestroyed() || dock.host.isFinishing()) return false;
+        if (item != null && dock.appUpdate == null && !dock.transfers.canPresent()) return false;
+        if (dock.appUpdate != item) {
+            dock.appUpdate = item;
+            dock.render();
+        }
+        return true;
+    }
+
+    static boolean whatsNew(Context context, Runnable open) {
+        LiveDock dock = active(context);
+        return dock != null && dock.offer(Kind.WHATS_NEW, "What’s new · " + BuildConfig.VERSION_NAME, "View", open);
+    }
+
+    void deferWhatsNew() {
+        if (kind == Kind.WHATS_NEW) dismiss();
+    }
+
+    private void closeWhatsNew() {
+        if (kind != Kind.WHATS_NEW) return;
+        WhatsNewPolicy.suppressForCurrentVersion(host);
+        dismiss();
+    }
+
     static void clearMessage() { clear(Kind.MESSAGE); }
     static void clearUpdate() { clear(Kind.UPDATE); }
     private static void clear(Kind expected) {
@@ -124,22 +152,40 @@ final class LiveDock {
     }
 
     private boolean offer(Kind next, String title, String label, Runnable action) {
-        if (next != Kind.UNDO && (player != null || transfer != null || cacheOpen || selected == Slot.CACHE
-                || kind == Kind.UNDO || (next == Kind.UPDATE && notice != null))) {
+        if (next != Kind.UNDO && (player != null || transfer != null || appUpdate != null || cacheOpen || selected == Slot.CACHE
+                || kind == Kind.UNDO || (next != Kind.MESSAGE && notice != null))) {
             ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.DOCK, ZeroChillDiagnostics.Event.NOTICE_SUPPRESSED);
             return false;
         }
         clearSelection();
         messageId = null;
         kind = next;
-        notice = new DockItem(title, -1, label, () -> {
+        Runnable launch = () -> {
             dismiss();
             action.run();
-        }, null, null, null, null);
+        };
+        boolean news = next == Kind.WHATS_NEW;
+        notice = new DockItem(title, -1, label, launch, news ? "Close" : null,
+                news ? this::closeWhatsNew : null, null, news || next == Kind.UPDATE ? launch : null);
         main.removeCallbacks(expire);
-        main.postDelayed(expire, next == Kind.UPDATE ? 7000 : 4500);
+        int duration = news ? 12000 : next == Kind.UPDATE ? 7000 : 4500;
+        if (news && android.os.Build.VERSION.SDK_INT >= 29) {
+            android.view.accessibility.AccessibilityManager accessibility =
+                    host.getSystemService(android.view.accessibility.AccessibilityManager.class);
+            if (accessibility != null) duration = accessibility.getRecommendedTimeoutMillis(duration,
+                    android.view.accessibility.AccessibilityManager.FLAG_CONTENT_CONTROLS
+                    | android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT);
+        }
+        main.postDelayed(expire, duration);
         render();
         return true;
+    }
+
+    private void expireNotice() {
+        if (kind == Kind.WHATS_NEW && interactive() && visible == notice && host.hasWindowFocus()) {
+            WhatsNewPolicy.markAnnounced(host);
+        }
+        dismiss();
     }
 
     private void dismiss() {
@@ -192,12 +238,13 @@ final class LiveDock {
             case PLAYER -> player;
             case DOWNLOAD -> transfer;
             case CACHE -> manual;
+            case APP_UPDATE -> appUpdate;
         };
     }
 
     private int activeCount() {
         return (notice == null ? 0 : 1) + (player == null ? 0 : 1)
-                + (transfer == null ? 0 : 1) + (manual == null ? 0 : 1);
+                + (transfer == null ? 0 : 1) + (manual == null ? 0 : 1) + (appUpdate == null ? 0 : 1);
     }
 
     private boolean interactive() {
@@ -256,7 +303,7 @@ final class LiveDock {
     void dispatch(DockControls source, DockItem snapshot, Runnable action) {
         if (source == null || source != controls || !interactive() || !source.isShowing() || action == null
                 || (snapshot != null && snapshot != player && snapshot != transfer
-                && snapshot != manual && snapshot != notice)) {
+                && snapshot != manual && snapshot != notice && snapshot != appUpdate)) {
             ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.DOCK, ZeroChillDiagnostics.Event.STALE_ACTION);
             return;
         }
@@ -267,7 +314,8 @@ final class LiveDock {
 
     private void updateControls() {
         if (controls != null) controls.bind(notice, kind == Kind.MESSAGE ? "Message"
-                : kind == Kind.UPDATE ? "Update" : "Saved", player, transfer, manual, indicator);
+                : kind == Kind.UPDATE ? "Update" : kind == Kind.WHATS_NEW ? "What’s new" : "Saved",
+                player, transfer, manual, indicator, appUpdate);
     }
 
     private String dockKind() {
@@ -275,6 +323,8 @@ final class LiveDock {
         if (visible == player) return "player";
         if (visible == transfer) return "download";
         if (visible == manual) return "cache";
+        if (visible == appUpdate) return "app_update";
+        if (kind == Kind.WHATS_NEW) return "whats_new";
         return kind == Kind.MESSAGE ? "message" : kind == Kind.UPDATE ? "update" : "undo";
     }
 
@@ -283,7 +333,7 @@ final class LiveDock {
         boolean allowed = transfers.canPresent();
         if (!allowed) closeControls();
         if (!allowed || (selected != null && item(selected) == null)) clearSelection();
-        if (!allowed || (kind != Kind.UNDO && (player != null || transfer != null || cacheOpen || selected == Slot.CACHE))) {
+        if (!allowed || (kind != Kind.UNDO && (player != null || transfer != null || appUpdate != null || cacheOpen || selected == Slot.CACHE))) {
             main.removeCallbacks(expire);
             notice = null;
             messageId = null;
@@ -291,14 +341,17 @@ final class LiveDock {
             if (selected == Slot.NOTICE) clearSelection();
         }
         DockItem next = !allowed ? null : selected != null ? item(selected) : notice != null ? notice
-                : transferOpen ? transfer : cacheOpen ? manual : player != null ? player : transfer;
+                : transferOpen ? transfer : cacheOpen ? manual : player != null ? player
+                : appUpdate != null ? appUpdate : transfer;
         nav.setCacheIndicator(indicator && (manual == null || next != manual));
         boolean changed = visible != next;
         visible = next;
         nav.setDockKind(dockKind(), canCycle());
         updateControls();
         if (changed || !allowed) {
-            nav.showItem(next, next != null && next == transfer && complete, allowed);
+            boolean done = next != null && (next == transfer && complete
+                    || next == appUpdate && next.readyToInstall);
+            nav.showItem(next, done, allowed);
         }
         main.removeCallbacks(idle);
         if (allowed && next == null) main.post(idle);

@@ -182,7 +182,9 @@ def verify(args):
         fixtures.update(smart_cache_fixtures())
         fixtures['shared_prefs/creator_favorites.xml'] = prefs(creators={'release fixture creator'})
     if args.check_launcher:
-        migration_seen = args.version == '7.6.0' and args.earlier_code == 7005100
+        dock_notes = args.code >= 8039039
+        migration_seen = (args.version == '7.6.0' and args.earlier_code == 7005100
+                          or dock_notes and args.earlier_code >= 8000000)
         migration_marker = {'zerochill_7_account_migration_notice_seen': True} if migration_seen else {}
         fixtures['shared_prefs/app_prefs.xml'] = prefs(
             access_notice_2_8_3_accepted=True, release_gate_marker='keep-7.0.4',
@@ -268,26 +270,42 @@ def verify(args):
             time.sleep(3)
             assert 'NativeMainActivity' in resumed_activity(), 'Second launch left the main flow'
             dump = ui_dump()
-        (args.output / 'whats-new-ui.xml').write_text(dump)
-        root = ET.fromstring(dump)
-        assert any(node.get('text') == 'What’s New' for node in root.iter('node'))
-        expected_highlight = ("Smarter gallery caching, simpler Settings, better Spotlight filters and animated navigation." if args.version == '7.6.0'
-                              else 'Better previews. Smarter search.' if args.version == '7.5.1'
-                              else 'five independent feeds')
-        assert any(expected_highlight in node.get('text', '') for node in root.iter('node'))
-        for _ in range(5):
-            acknowledge = next((node for node in root.iter('node')
-                                if node.get('text') == 'LET’S GO'), None)
-            if acknowledge is not None:
-                break
-            scroll = next(node for node in root.iter('node')
-                          if node.get('class') == 'android.widget.ScrollView')
-            left, top, right, bottom = map(int, re.findall(r'\d+', scroll.get('bounds')))
-            center = (left + right) // 2
-            shell('input', 'swipe', str(center), str(bottom - 40),
-                  str(center), str(top + 60), '350')
-            root = ET.fromstring(ui_dump())
-        assert acknowledge is not None, 'Could not scroll to the acknowledgement button'
+        if dock_notes:
+            (args.output / 'whats-new-dock.xml').write_text(dump)
+            root = ET.fromstring(dump)
+            assert not any(n.get('text') == 'What’s New' for n in root.iter('node')), 'Unexpected automatic sheet'
+            invitation = next((n for n in root.iter('node') if 'What’s new' in n.get('text', '')), None)
+            assert invitation is not None, 'Missing upgrade invitation in the Live Dock'
+            tap_node(invitation)
+            time.sleep(1)
+            dump = ui_dump()
+            (args.output / 'whats-new-ui.xml').write_text(dump)
+            root = ET.fromstring(dump)
+            assert any(n.get('text') == 'What’s New' for n in root.iter('node'))
+            assert any(args.version in n.get('text', '') for n in root.iter('node'))
+            assert any(n.get('text') == 'Try the tour' for n in root.iter('node'))
+            acknowledge = next(n for n in root.iter('node') if n.get('content-desc') == 'Close What’s New')
+        else:
+            (args.output / 'whats-new-ui.xml').write_text(dump)
+            root = ET.fromstring(dump)
+            assert any(node.get('text') == 'What’s New' for node in root.iter('node'))
+            expected_highlight = ("Smarter gallery caching, simpler Settings, better Spotlight filters and animated navigation." if args.version == '7.6.0'
+                                  else 'Better previews. Smarter search.' if args.version == '7.5.1'
+                                  else 'five independent feeds')
+            assert any(expected_highlight in node.get('text', '') for node in root.iter('node'))
+            for _ in range(5):
+                acknowledge = next((node for node in root.iter('node')
+                                    if node.get('text') == 'LET’S GO'), None)
+                if acknowledge is not None:
+                    break
+                scroll = next(node for node in root.iter('node')
+                              if node.get('class') == 'android.widget.ScrollView')
+                left, top, right, bottom = map(int, re.findall(r'\d+', scroll.get('bounds')))
+                center = (left + right) // 2
+                shell('input', 'swipe', str(center), str(bottom - 40),
+                      str(center), str(top + 60), '350')
+                root = ET.fromstring(ui_dump())
+            assert acknowledge is not None, 'Could not scroll to the acknowledgement button'
         tap_node(acknowledge)
         time.sleep(1)
         state = ET.fromstring(shell('cat', DATA + '/shared_prefs/whats_new_state.xml'))

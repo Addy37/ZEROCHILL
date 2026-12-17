@@ -201,7 +201,15 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
                 && GuidedPopups.offer(this, () -> ZeroChillAccountMigrationNotice.maybeShow(this, () -> {}))) return;
         if (!BuildConfig.ZEROCHILL_V7_TRAFFIC && ZeroChillIdUpgradeAnnouncement.shouldShow(this)
                 && GuidedPopups.offer(this, () -> ZeroChillIdUpgradeAnnouncement.maybeShow(this, () -> {}))) return;
-        if (shouldOfferWhatsNew() && GuidedPopups.offer(this, () -> WhatsNewDialog.show(this, true))) return;
+        if (shouldOfferWhatsNew()) {
+            // Retry from the dock's idle callback if it is busy or not laid out yet.
+            GuidedPopups.offer(this, () -> LiveDock.whatsNew(this, () -> {
+                if (foregroundForGuidance && searchPanel == null && shouldOfferWhatsNew()) {
+                    WhatsNewDialog.show(this, true);
+                }
+            }));
+            return;
+        }
         GuidedPopups.offer(this, () -> NotificationCoordinator.maybeOfferPermission(this));
     }
 
@@ -214,6 +222,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         }
         setIntent(intent);
         if (!WhatsNewPolicy.allowsAutomaticDisplay(intent)) {
+            if (liveDock != null) liveDock.deferWhatsNew();
             WhatsNewDialog.deferAutomatic(this);
             GuidedPopups.defer(this);
         }
@@ -226,7 +235,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
     }
 
     private boolean shouldOfferWhatsNew() {
-        return whatsNewPending && !WhatsNewPolicy.acknowledged(this)
+        return whatsNewPending && !WhatsNewPolicy.acknowledged(this) && !WhatsNewPolicy.announced(this)
                 && WhatsNewPolicy.allowsAutomaticDisplay(getIntent())
                 && AccessNoticeDialog.isAccepted(this) && !StartupWizardPolicy.shouldShow(this);
     }
@@ -570,7 +579,10 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         downloadProgressStrip = new DownloadProgressStrip(this, bottomNavigation,
                 () -> !shitTokStripPinched && searchPanel == null);
         liveDock = new LiveDock(this, bottomNavigation, downloadProgressStrip,
-                () -> { if (appUpdater != null) appUpdater.offerDockUpdate(); });
+                () -> {
+                    if (appUpdater != null) appUpdater.offerDockUpdate();
+                    if (whatsNewPending && shouldOfferWhatsNew()) offerStartupGuidance();
+                });
         downloadProgressStrip.attach(liveDock);
         miniPlayer = new NativeMiniPlayer(this, this);
         miniPlayer.setCompetingPlayback(currentPrimaryPage() == MainPagerAdapter.PAGE_CHAOS);
@@ -1774,6 +1786,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         if (primaryPagerAdapter != null) primaryPagerAdapter.onHostResume();
         if (appUpdater != null) {
             appUpdater.onHostResume();
+            appUpdater.offerDockUpdate();
         }
         if (currentPrimaryPage() == MainPagerAdapter.PAGE_LIBRARY) {
             markLibraryUpdatesSeen();

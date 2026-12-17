@@ -42,6 +42,7 @@ final class ZeroChillBottomNavigationView extends BottomNavigationView {
     private float startX, startY;
     private boolean swiping, claimed, tracking;
     private int slop;
+    private DockItem dismissibleNews;
     private final Runnable held = () -> {
         if (tracking && isShown() && hasWindowFocus() && getAlpha() > .01f && liveDock != null) {
             claimGesture();
@@ -84,6 +85,7 @@ final class ZeroChillBottomNavigationView extends BottomNavigationView {
     }
 
     private void cancelTracking() {
+        dismissibleNews = null;
         tracking = swiping = false;
         removeCallbacks(held);
     }
@@ -149,12 +151,21 @@ final class ZeroChillBottomNavigationView extends BottomNavigationView {
             startX = event.getX();
             startY = event.getY();
             swiping = multiple && currentItem != null && startY < downloadHeight;
+            if ("whats_new".equals(kind) && startY < downloadHeight) dismissibleNews = currentItem;
             postDelayed(held, android.view.ViewConfiguration.getLongPressTimeout());
         } else if (action == MotionEvent.ACTION_MOVE && !claimed) {
             float dx = event.getX() - startX, dy = event.getY() - startY;
             if (Math.abs(dx) > slop || Math.abs(dy) > slop) {
                 tracking = false;
                 removeCallbacks(held);
+                if (dismissibleNews != null && dismissibleNews == currentItem
+                        && dy >= Math.max(dp(28), slop * 2) && dy > Math.abs(dx) * 1.5f) {
+                    DockItem news = dismissibleNews;
+                    dismissibleNews = null;
+                    claimGesture();
+                    dispatchDockAction(news, news.secondary);
+                    return true;
+                }
                 if (Math.abs(dy) > Math.abs(dx)) swiping = false;
                 if (swiping && Math.abs(dx) >= Math.max(dp(28), slop * 2) && Math.abs(dx) > Math.abs(dy) * 1.5f) {
                     claimGesture();
@@ -163,7 +174,7 @@ final class ZeroChillBottomNavigationView extends BottomNavigationView {
             }
         } else if (action != MotionEvent.ACTION_MOVE) cancelTracking();
         // The title may have no click action. Still accept its DOWN for a later hold.
-        return claimed || super.dispatchTouchEvent(event) || tracking || swiping;
+        return claimed || super.dispatchTouchEvent(event) || tracking || swiping || dismissibleNews != null;
     }
 
     @Override public void onWindowFocusChanged(boolean focused) {

@@ -2,24 +2,31 @@ package com.webapp.crazyshit;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
+
+import androidx.core.graphics.ColorUtils;
+import androidx.core.view.ViewCompat;
 
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 
 import java.util.Locale;
 
-/** Centered ZEROCHILL update panel based on the What's New visual language. */
+/** Expanded update details and the matching Live Dock transfer belong to the same host. */
 @SuppressLint("SetTextI18n")
 final class UpdateCardController {
     interface Action {
@@ -28,7 +35,9 @@ final class UpdateCardController {
 
     private final Activity activity;
     private final MaterialCardView card;
-    private final FrameLayout backdrop;
+    private final AlertDialog sheet;
+    private final ImageView icon;
+    private final int accent;
     private final LinearLayout content;
     private final TextView eyebrow;
     private final TextView title;
@@ -39,62 +48,76 @@ final class UpdateCardController {
     private final MaterialButton primary;
     private final MaterialButton secondary;
 
-    private boolean attached;
-    private boolean downloadHidden;
+    private DockItem transfer;
     private boolean downloading;
+    private boolean hidden;
+    private boolean closed;
 
     UpdateCardController(Activity activity) {
         this.activity = activity;
-
+        DockTheme theme = DockTheme.read(activity);
+        accent = theme.getAccent();
+        int base = theme.getStyle() == DockStyle.OLED ? Color.BLACK : AppearanceTheme.surface(activity);
+        int radius = dp(12 + Math.round(15 * theme.getCorner()));
         card = new MaterialCardView(activity);
         ZeroChillUi.styleMaterialCard(card, R.dimen.zc_radius_medium);
-        card.setRadius(dp(24));
-        card.setCardBackgroundColor(Color.BLACK);
-        card.setStrokeColor(AppearanceTheme.accent(activity));
+        card.setRadius(radius);
+        card.setCardBackgroundColor(Color.TRANSPARENT);
+        card.setStrokeColor(ColorUtils.setAlphaComponent(accent, 42 + Math.round(theme.getGlow() * 78)));
         card.setStrokeWidth(dp(1));
-        card.setCardElevation(dp(12));
-        card.setClickable(true);
-        card.setFocusable(true);
+        card.setCardElevation(0f);
         card.setTag("zerochill_update_card");
 
         content = new LinearLayout(activity);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(24), dp(24), dp(24), dp(18));
+        content.setPadding(dp(20), dp(18), dp(20), dp(10));
 
         LinearLayout branding = new LinearLayout(activity);
-        branding.setOrientation(LinearLayout.HORIZONTAL);
-        branding.setGravity(Gravity.CENTER);
-        TextView zero = text("ZERO", 27, Color.WHITE);
+        branding.setGravity(Gravity.CENTER_VERTICAL);
+        icon = new ImageView(activity);
+        icon.setColorFilter(accent);
+        icon.setBackground(BrowseUi.rounded(activity, ColorUtils.setAlphaComponent(accent, 36), 15));
+        icon.setPadding(dp(10), dp(10), dp(10), dp(10));
+        branding.addView(icon, dp(46), dp(46));
+        LinearLayout brand = new LinearLayout(activity);
+        brand.setPaddingRelative(dp(12), 0, 0, 0);
+        TextView zero = text("ZERO", 18, Color.WHITE);
         zero.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        TextView chill = text("CHILL", 27, AppearanceTheme.accent(activity));
-        branding.addView(zero);
-        branding.addView(chill);
-        content.addView(branding);
+        brand.addView(zero);
+        brand.addView(text("CHILL", 18, accent));
+        branding.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
+        ImageView close = new ImageView(activity);
+        close.setImageResource(R.drawable.ic_more_close);
+        close.setContentDescription("Close update details");
+        close.setColorFilter(AppearanceTheme.secondaryText(activity));
+        close.setPadding(dp(13), dp(13), dp(13), dp(13));
+        close.setOnClickListener(v -> collapse());
+        ZeroChillMotion.installPressFeedback(close);
+        branding.addView(close, dp(48), dp(48));
+        content.addView(branding, -1, -2);
 
-        title = text("", 23, Color.WHITE);
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        LinearLayout.LayoutParams headingParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        headingParams.topMargin = dp(20);
-        content.addView(title, headingParams);
+        title = text("", 24, Color.WHITE);
+        ZeroChillTypography.apply(title, ZeroChillTypography.Role.TITLE);
+        ViewCompat.setAccessibilityHeading(title, true);
+        title.setPadding(0, dp(16), 0, 0);
+        content.addView(title, -1, -2);
 
-        eyebrow = text("", 12, AppearanceTheme.accent(activity));
+        eyebrow = text("", 13, ColorUtils.blendARGB(accent, Color.WHITE, .25f));
         eyebrow.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        LinearLayout.LayoutParams versionParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        versionParams.topMargin = dp(5);
-        content.addView(eyebrow, versionParams);
+        eyebrow.setPadding(0, dp(4), 0, 0);
+        content.addView(eyebrow, -1, -2);
 
-        body = text("", 14, AppearanceTheme.secondaryText(activity));
-        body.setLineSpacing(dp(2), 1f);
+        body = text("", 15, AppearanceTheme.secondaryText(activity));
+        body.setLineSpacing(dp(3), 1f);
         LinearLayout.LayoutParams bodyParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         bodyParams.topMargin = dp(18);
         content.addView(body, bodyParams);
 
-        percent = text("", 12, AppearanceTheme.accent(activity));
+        percent = text("", 15, accent);
         percent.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         percent.setGravity(Gravity.END);
+        percent.setVisibility(View.GONE);
         LinearLayout.LayoutParams percentParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         percentParams.topMargin = dp(12);
@@ -108,7 +131,7 @@ final class UpdateCardController {
         progress.setProgressBackgroundTintList(ColorStateList.valueOf(Color.rgb(47, 53, 61)));
         progress.setVisibility(View.GONE);
         LinearLayout.LayoutParams progressParams =
-                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3));
+                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(7));
         progressParams.topMargin = dp(6);
         content.addView(progress, progressParams);
 
@@ -119,19 +142,9 @@ final class UpdateCardController {
 
         primary = button(true);
         secondary = button(false);
-        actions.addView(primary, new LinearLayout.LayoutParams(-1, dp(50)));
-        actions.addView(secondary, new LinearLayout.LayoutParams(-1, dp(48)));
+        actions.addView(primary, new LinearLayout.LayoutParams(-1, -2));
+        actions.addView(secondary, new LinearLayout.LayoutParams(-1, -2));
         content.addView(actions);
-
-        backdrop = new FrameLayout(activity);
-        backdrop.setBackgroundColor(Color.argb(188, 0, 0, 0));
-        backdrop.setClickable(true);
-        backdrop.setFocusableInTouchMode(true);
-        backdrop.setOnKeyListener((view, keyCode, event) -> {
-            if (keyCode != android.view.KeyEvent.KEYCODE_BACK) return false;
-            if (event.getAction() == android.view.KeyEvent.ACTION_UP) hideWhileDownloading();
-            return true;
-        });
 
         // Keep compact states compact, but allow longer descriptions and buttons to
         // scroll rather than expanding the modal beyond the visible phone screen.
@@ -148,6 +161,10 @@ final class UpdateCardController {
                         MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST));
             }
         };
+        GradientDrawable tint = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{
+                ColorUtils.blendARGB(base, accent, .08f + theme.getGlow() * .22f), base, base});
+        tint.setCornerRadius(radius);
+        scroll.setBackground(tint);
         scroll.setFillViewport(false);
         scroll.setVerticalScrollBarEnabled(true);
         scroll.addView(content, new FrameLayout.LayoutParams(
@@ -156,199 +173,175 @@ final class UpdateCardController {
         // even a short update exceeds the viewport on a very small display.
         card.addView(scroll, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        sheet = new ZeroChillDialog.Builder(activity).setView(card).create();
+        sheet.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        sheet.setOnCancelListener(d -> collapse());
+        sheet.setCanceledOnTouchOutside(true);
     }
 
-    void showAvailable(
-            String version,
-            String summary,
-            Action download,
-            Action later
-    ) {
-        downloadHidden = false;
-        downloading = false;
-        ensureAttached();
-        eyebrow.setText("VERSION " + cleanVersion(version));
-        progress.setVisibility(View.GONE);
-        percent.setText("");
-        percent.setTextColor(AppearanceTheme.accent(activity));
-        title.setText("Update Available");
+    void showAvailable(String version, String summary, Action download, Action later) {
+        reset();
+        heading(version, "Update available", R.drawable.ic_more_update);
         body.setText(displaySummary(summary));
         configureButton(primary, "Download update", download, true);
         configureButton(secondary, "Later", later, false);
         showCard();
     }
 
-    void showDownloading(
-            String version,
-            int progressPercent,
-            long downloadedBytes,
-            long totalBytes,
-            Action cancel
-    ) {
-        downloading = true;
-        if (downloadHidden) return;
-        ensureAttached();
-        eyebrow.setText("VERSION " + cleanVersion(version) + " · DOWNLOADING");
-        percent.setTextColor(AppearanceTheme.accent(activity));
-        int safe = Math.max(0, Math.min(100, progressPercent));
-        title.setText("Downloading " + cleanVersion(version));
-        percent.setText(safe + "%");
+    void showDownloading(String version, int progressPercent, long downloadedBytes, long totalBytes,
+                         Action cancel) {
+        if (closed) return;
+        int safe = totalBytes > 0L ? Math.max(0, Math.min(100, progressPercent)) : -1;
+        if (!downloading) {
+            reset();
+            downloading = true;
+            heading(version, "Downloading update", R.drawable.ic_action_download);
+            configureButton(primary, "Keep browsing", this::collapse, true);
+            configureButton(secondary, "Cancel", cancel, false);
+            hidden = publishProgress(safe);
+            if (hidden) sheet.dismiss();
+            else showCard();
+        } else if (transfer != null && transfer.percent != safe) {
+            publishProgress(safe);
+        }
         progress.setVisibility(View.VISIBLE);
-        progress.setIndeterminate(totalBytes <= 0L);
-        if (totalBytes > 0L) progress.setProgress(safe * 10);
+        progress.setIndeterminate(safe < 0);
+        if (safe >= 0) progress.setProgress(safe * 10);
+        percent.setVisibility(safe < 0 ? View.GONE : View.VISIBLE);
+        percent.setText(safe < 0 ? "" : safe + "%");
         body.setText(downloadDetail(downloadedBytes, totalBytes));
-        configureButton(primary, "Keep browsing", this::hideWhileDownloading, true);
-        configureButton(secondary, "Cancel", cancel, false);
-        showCard();
+    }
+
+    private boolean publishProgress(int value) {
+        String label = value < 0 ? "Downloading update" : "Downloading update · " + value + "%";
+        transfer = new DockItem(label, value, "View", this::expandTransfer, null, null, null,
+                this::expandTransfer);
+        return LiveDock.updateTransfer(activity, transfer);
     }
 
     void showPreparing(String version, Action cancel) {
+        reset();
         downloading = true;
-        if (downloadHidden) return;
-        ensureAttached();
-        eyebrow.setText("VERSION " + cleanVersion(version) + " · VERIFYING");
-        percent.setTextColor(AppearanceTheme.accent(activity));
-        title.setText("Preparing " + cleanVersion(version));
-        percent.setText("");
+        heading(version, "Preparing update", R.drawable.ic_more_update);
         progress.setVisibility(View.VISIBLE);
         progress.setIndeterminate(true);
         body.setText("Verifying the update before Android installs it.");
-        configureButton(primary, "Keep browsing", this::hideWhileDownloading, true);
+        configureButton(primary, "Keep browsing", this::collapse, true);
         configureButton(secondary, "Cancel", cancel, false);
         showCard();
     }
 
     void showReady(String version, Action install, Action openDownloads) {
+        if (closed) return;
         downloading = false;
-        // The system download notification remains available if the user hid the panel.
-        if (downloadHidden) {
-            downloadHidden = false;
-            return;
-        }
-        ensureAttached();
-        eyebrow.setText("VERSION " + cleanVersion(version) + " · DOWNLOADED");
-        title.setText(cleanVersion(version) + " is ready to install");
-        body.setText("Tap Install update. Android will ask you to confirm.");
-        percent.setText("✓");
-        percent.setTextColor(AppearanceTheme.accent(activity));
-        progress.setVisibility(View.VISIBLE);
-        progress.setIndeterminate(false);
-        progress.setProgress(1000);
-        configureButton(primary, "Install update", install, true);
+        heading(version, "Ready to install", R.drawable.ic_save_sheet_check);
+        body.setText("Android will ask you to confirm the installation.");
+        percent.setVisibility(View.GONE);
+        progress.setVisibility(View.GONE);
+        Runnable installNow = new Runnable() {
+            @Override public void run() {
+                if (closed || transfer == null || transfer.click != this) return;
+                dismiss();
+                install.run();
+            }
+        };
+        configureButton(primary, "Install now", installNow::run, true);
         configureButton(secondary, "Open Downloads", openDownloads, false);
-        showCard();
+        transfer = DockItem.installReady(installNow, this::expandTransfer);
+        LiveDock.updateTransfer(activity, transfer);
+        if (!hidden) showCard();
     }
 
     void showInstallFallback(String version, Action openDownloads, Action retry) {
-        downloading = false;
-        downloadHidden = false;
-        ensureAttached();
-        eyebrow.setText("VERSION " + cleanVersion(version) + " · DOWNLOADED");
-        title.setText("Install from Downloads");
+        reset();
+        heading(version, "Install from Downloads", R.drawable.ic_action_download);
         body.setText("Android couldn't start the installer. Your APK is still in Downloads.");
-        percent.setText("");
-        progress.setVisibility(View.GONE);
         configureButton(primary, "Open Downloads", openDownloads, true);
         configureButton(secondary, "Try again", retry, false);
         showCard();
     }
 
     void showPreviewReady(String version, Action done) {
-        downloading = false;
-        if (downloadHidden) {
-            downloadHidden = false;
-            return;
-        }
-        ensureAttached();
-        eyebrow.setText("VERSION " + cleanVersion(version) + " · PREVIEW");
-        title.setText(cleanVersion(version) + " is ready");
-        body.setText("This was a safe UI preview. No APK was downloaded or installed.");
-        percent.setText("✓");
-        percent.setTextColor(AppearanceTheme.accent(activity));
-        progress.setVisibility(View.VISIBLE);
-        progress.setIndeterminate(false);
-        progress.setProgress(1000);
+        reset();
+        heading(version, "Preview complete", R.drawable.ic_save_sheet_check);
+        body.setText("No APK was downloaded or installed.");
         configureButton(primary, "Done", done, true);
         secondary.setVisibility(View.GONE);
         showCard();
     }
 
     void showError(String version, Action retry, Action dismiss) {
-        downloading = false;
-        downloadHidden = false;
-        ensureAttached();
-        eyebrow.setText("VERSION " + cleanVersion(version) + " · PAUSED");
-        percent.setTextColor(AppearanceTheme.accent(activity));
-        title.setText("Couldn't download " + cleanVersion(version));
-        body.setText("Your current ZEROCHILL install is untouched.");
-        percent.setText("");
-        progress.setVisibility(View.GONE);
+        reset();
+        heading(version, "Download failed", R.drawable.ic_more_update);
+        body.setText("Your current version is unchanged. Check your connection and try again.");
+        ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.DOWNLOAD, ZeroChillDiagnostics.Event.TRANSFER_FAILED);
         configureButton(primary, "Try again", retry, true);
         configureButton(secondary, "Dismiss", dismiss, false);
         showCard();
     }
 
-    private void hideWhileDownloading() {
-        if (downloading) downloadHidden = true;
-        dismiss();
+    private void heading(String version, String label, int drawable) {
+        icon.setImageResource(drawable);
+        title.setText(label);
+        eyebrow.setText("Version " + cleanVersion(version));
+        card.getChildAt(0).scrollTo(0, 0);
+    }
+
+    private void reset() {
+        downloading = hidden = false;
+        clearTransfer();
+        percent.setVisibility(View.GONE);
+        progress.setVisibility(View.GONE);
+    }
+
+    boolean resumeTransfer() {
+        if (closed || transfer == null) return false;
+        LiveDock.updateTransfer(activity, transfer);
+        return true;
+    }
+
+    boolean expandTransfer() {
+        if (closed || transfer == null) return false;
+        hidden = false;
+        showCard();
+        return true;
+    }
+
+    private void clearTransfer() {
+        if (transfer == null) return;
+        transfer = null;
+        LiveDock.updateTransfer(activity, null);
+    }
+
+    private void collapse() {
+        if (downloading) hidden = true;
+        else clearTransfer();
+        sheet.dismiss();
     }
 
     void dismiss() {
-        if (!attached) return;
-        if (!ZeroChillMotion.animationsEnabled(activity)) {
-            detach();
-            return;
-        }
-        card.animate().cancel();
-        card.animate()
-                .alpha(0f)
-                .scaleX(.97f).scaleY(.97f)
-                .setDuration(ZeroChillMotion.QUICK_MS)
-                .withEndAction(this::detach)
-                .start();
+        clearTransfer();
+        sheet.dismiss();
     }
 
     void detachImmediately() {
-        detach();
-    }
-
-    private void ensureAttached() {
-        if (attached || activity.isFinishing() || activity.isDestroyed()) return;
-        View decor = activity.getWindow().getDecorView();
-        if (!(decor instanceof ViewGroup)) return;
-        ViewGroup host = (ViewGroup) decor;
-
-        int availableWidth = activity.getResources().getDisplayMetrics().widthPixels - dp(28);
-        int width = Math.min(availableWidth, dp(420));
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
-                width, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
-        card.setLayoutParams(params);
-        if (ZeroChillMotion.animationsEnabled(activity)) {
-            card.setAlpha(0f);
-            card.setScaleX(.96f);
-            card.setScaleY(.96f);
-        } else {
-            card.setAlpha(1f);
-            card.setScaleX(1f);
-            card.setScaleY(1f);
-        }
-        backdrop.addView(card);
-        host.addView(backdrop, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
-        backdrop.bringToFront();
-        backdrop.requestFocus();
-        attached = true;
+        closed = true;
+        dismiss();
     }
 
     private void showCard() {
-        card.setVisibility(View.VISIBLE);
-        backdrop.bringToFront();
-        if (!ZeroChillMotion.animationsEnabled(activity)) return;
-        if (card.getAlpha() >= .99f && Math.abs(card.getScaleX() - 1f) < .01f) return;
+        if (closed || sheet.isShowing() || activity.isFinishing() || activity.isDestroyed()) return;
+        ZeroChillDialog.anchorBottom(sheet, activity);
+        sheet.show();
+        ZeroChillDialog.anchorBottom(sheet, activity);
         card.animate().cancel();
-        card.animate().alpha(1f).scaleX(1f).scaleY(1f)
-                .setDuration(190L).start();
+        card.setTranslationY(0);
+        if (ZeroChillMotion.animationsEnabled(activity)) {
+            card.setTranslationY(dp(18));
+            card.animate().translationY(0).setDuration(ZeroChillMotion.QUICK_MS)
+                    .setInterpolator(ZeroChillMotion.EASE_OUT).start();
+        }
     }
 
     private void configureButton(MaterialButton button, String label, Action action, boolean emphasized) {
@@ -369,13 +362,15 @@ final class UpdateCardController {
     private MaterialButton button(boolean emphasized) {
         MaterialButton button = new MaterialButton(activity);
         button.setAllCaps(false);
-        button.setTextSize(14);
+        button.setTextSize(15);
+        button.setLetterSpacing(0f);
+        button.setTypeface(Typeface.DEFAULT, emphasized ? Typeface.BOLD : Typeface.NORMAL);
         button.setMinWidth(0);
         button.setMinHeight(dp(48));
         button.setInsetTop(0);
         button.setInsetBottom(0);
-        button.setCornerRadius(dp(16));
-        button.setPadding(dp(10), 0, dp(10), 0);
+        button.setCornerRadius(dp(26));
+        button.setPadding(dp(10), dp(12), dp(10), dp(12));
         if (emphasized) primaryStyle(button);
         return button;
     }
@@ -423,25 +418,7 @@ final class UpdateCardController {
         return clean.isEmpty() ? "update" : clean;
     }
 
-    private void detach() {
-        if (!attached) return;
-        card.animate().cancel();
-        ViewParentCompat.remove(backdrop);
-        if (card.getParent() == backdrop) backdrop.removeView(card);
-        attached = false;
-    }
-
     private int dp(int value) {
         return Math.round(value * activity.getResources().getDisplayMetrics().density);
-    }
-
-    /** Isolates removeView to keep the controller tolerant of any decor ViewGroup implementation. */
-    private static final class ViewParentCompat {
-        private ViewParentCompat() {}
-
-        static void remove(View view) {
-            if (view == null || !(view.getParent() instanceof ViewGroup)) return;
-            ((ViewGroup) view.getParent()).removeView(view);
-        }
     }
 }

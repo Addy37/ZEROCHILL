@@ -1,5 +1,6 @@
 package com.webapp.crazyshit;
 
+import static com.webapp.crazyshit.LibraryProfileTest.text;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
@@ -19,8 +20,11 @@ import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.shadows.ShadowDialog;
 
 @RunWith(RobolectricTestRunner.class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(application = Application.class, sdk = 35, qualifiers = "w320dp-h480dp-mdpi")
 public final class UpdateCardOverflowTest {
     @Test
@@ -35,7 +39,7 @@ public final class UpdateCardOverflowTest {
                     .append(" stays in the card, even with a small viewport and larger copy. ");
         }
         controller.showAvailable("7.0.5", summary.toString(), () -> { }, () -> { });
-        MaterialCardView card = activity.getWindow().getDecorView()
+        MaterialCardView card = ShadowDialog.getLatestDialog().getWindow().getDecorView()
                 .findViewWithTag("zerochill_update_card");
         assertNotNull(card);
 
@@ -54,7 +58,9 @@ public final class UpdateCardOverflowTest {
         assertTrue("Card must fit on a small phone",
                 card.getMeasuredHeight() <= Math.round(
                         activity.getResources().getDisplayMetrics().heightPixels * 0.80f));
-        assertTrue("Long notes must overflow the scroll viewport",
+        assertTrue("Long notes must overflow the scroll viewport. Content "
+                        + content.getMeasuredHeight() + ", body lines " + body.getLineCount()
+                        + ", viewport " + scroll.getMeasuredHeight(),
                 content.getMeasuredHeight() > scroll.getMeasuredHeight());
         scroll.scrollTo(0, content.getMeasuredHeight());
         assertTrue("Scrolling must reach the actions", scroll.getScrollY() > 0);
@@ -72,7 +78,7 @@ public final class UpdateCardOverflowTest {
         activity.setTheme(R.style.Theme_CrazyShit);
         UpdateCardController controller = new UpdateCardController(activity);
         controller.showAvailable("7.0.5", "A small release summary.", () -> { }, () -> { });
-        MaterialCardView card = activity.getWindow().getDecorView()
+        MaterialCardView card = ShadowDialog.getLatestDialog().getWindow().getDecorView()
                 .findViewWithTag("zerochill_update_card");
         assertNotNull(card);
         int width = Math.min(activity.getResources().getDisplayMetrics().widthPixels - dp(activity, 28),
@@ -89,6 +95,50 @@ public final class UpdateCardOverflowTest {
                 + ", cap=" + cap,
                 card.getMeasuredHeight() < cap);
         controller.detachImmediately();
+    }
+
+    @Test @Config(qualifiers = "w390dp-h840dp-mdpi")
+    public void manualUpdateShowsRealProgressAndExplicitActionsWithoutDock() throws Exception {
+        try (var host = Robolectric.buildActivity(Activity.class).setup()) {
+            Activity activity = host.get();
+            activity.setTheme(R.style.Theme_CrazyShit);
+            AppearanceTheme.setAccent(activity, AppearanceTheme.Accent.PURPLE);
+            AppearanceTheme.prefs(activity).edit().putBoolean("immersive_motion_enabled", false).apply();
+            UpdateCardController controller = new UpdateCardController(activity);
+            int[] actions = {0, 0, 0, 0};
+            controller.showAvailable("8.4.0", "Try the new startup tour • See updates in Live Dock",
+                    () -> actions[0]++, () -> actions[1]++);
+            View card = ShadowDialog.getLatestDialog().getWindow().getDecorView()
+                    .findViewWithTag("zerochill_update_card");
+            capture(card, "available");
+            text(card, "Download update").performClick();
+            assertEquals(1, actions[0]);
+            controller.showDownloading("8.4.0", 0, 100, -1L, () -> actions[2]++);
+            assertNull(text(card, "0%"));
+            controller.showDownloading("8.4.0", 63, 75600000, 120000000, () -> actions[2]++);
+            assertNotNull(text(card, "63%"));
+            capture(card, "progress");
+            text(card, "Cancel").performClick();
+            assertEquals(1, actions[2]);
+            controller.showError("8.4.0", () -> actions[0]++, controller::dismiss);
+            capture(card, "error");
+            text(card, "Try again").performClick();
+            assertEquals(2, actions[0]);
+            controller.showReady("8.4.0", () -> actions[3]++, controller::dismiss);
+            capture(card, "ready");
+            assertEquals(0, actions[3]);
+            text(card, "Install now").performClick();
+            assertEquals(1, actions[3]);
+            controller.detachImmediately();
+        }
+    }
+
+    private static void capture(View card, String stage) throws Exception {
+        int width = ZeroChillDialog.bottomWidth(card.getContext());
+        card.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(840, View.MeasureSpec.AT_MOST));
+        ZeroChillPublicProfileUiTest.capture(card, "update-sheet-" + stage + ".png",
+                width, card.getMeasuredHeight());
     }
 
     private static int dp(Activity activity, int dp) {

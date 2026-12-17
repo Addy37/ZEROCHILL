@@ -1,9 +1,12 @@
-# ZEROCHILL 8.0: The Gadzooks Update
+# ZEROCHILL 8.4
 
-Make ShitTok yours with Your Mix and Following, smoother gallery transitions, and more reliable OnlyFap galleries.
+Meet the new tour, Live Dock and Library.
 
-- Choose the sources that appear in your Chaos feed with Your Mix.
-- Watch videos from your favorite creators in the new Following feed.
-- Swipe to switch ShitTok feeds, and tap a creator to open their gallery.
-- Cached creator previews and video playback handoffs feel more continuous.
-- OnlyHaven galleries filter unrelated artwork and repeated media variants.
+- Try gestures in the startup tour. Replay it anytime from Help & support in Settings.
+- Minimize a video to the Live Dock. Hold the dock for controls or swipe between active tasks.
+- See update progress in the dock and choose when to install.
+- Resume videos above your collections in Library. Smart Cache now sits below Your Media.
+- Browse Shows by poster, pick up an episode and see what’s playing This Week.
+- Explore creator galleries in OnlyFap and resize the grid with a pinch.
+- Seek in ShitTok with a wider touch area and discover more creators in Following.
+- Search creators, albums, Shows and saved items together in Spotlight.

@@ -227,14 +227,18 @@ private fun ActivityHeader(chrome: DockChrome, actions: DockCallbacks, theme: Do
                 }
             }) {
             val enabled = fraction >= .95f
+            val release = chrome.kind == "update" || chrome.kind == "whats_new" || chrome.kind == "app_update"
             Row(Modifier.fillMaxWidth().weight(1f).padding(start = 12.dp, end = 7.dp, top = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).fillMaxHeight()
                     .then(if (item.expand != null) Modifier.clickable(enabled, role = Role.Button) {
                         actions.dispatch(item, item.expand)
                     } else Modifier), verticalAlignment = Alignment.CenterVertically) {
-                    DockBadge(chrome, accent, actions.controls == null)
-                    Spacer(Modifier.width(9.dp))
+                    val compactRelease = release && LocalDensity.current.fontScale > 1.2f
+                    if (!compactRelease) {
+                        DockBadge(chrome, accent, actions.controls == null)
+                        Spacer(Modifier.width(9.dp))
+                    }
                     Column(Modifier.weight(1f)) {
                         if (chrome.kind == "player") {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -250,9 +254,16 @@ private fun ActivityHeader(chrome: DockChrome, actions: DockCallbacks, theme: Do
                                     lineHeight = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                             }
                         }
-                        Text(item.title, color = if (chrome.complete) accent else Color(0xfff5f7fa),
+                        val detail = if (release) item.title.substringAfter(" · ", "") else ""
+                        val heading = if (release) item.title.substringBefore(" · ") else item.title
+                        Text(heading, color = if (chrome.complete) accent else Color(0xfff5f7fa),
                             fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold,
-                            maxLines = if (chrome.kind == "player") 1 else 2, overflow = TextOverflow.Ellipsis)
+                            maxLines = if (chrome.kind == "player" || detail.isNotEmpty()) 1 else 2,
+                            overflow = TextOverflow.Ellipsis)
+                        if (detail.isNotEmpty()) {
+                            Text(detail, color = accent, fontSize = 12.sp, lineHeight = 16.sp,
+                                fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
                 DockAction(item, item.action, item.click, enabled, accent, actions)
@@ -274,6 +285,7 @@ private fun DockBadge(chrome: DockChrome, accent: Color, simulation: Boolean) {
             chrome.kind == "undo" -> R.drawable.ic_action_heart_filled
             chrome.kind == "player" -> R.drawable.ic_nav_series
             chrome.kind == "cache" -> R.drawable.ic_smart_cache_bolt
+            chrome.kind == "whats_new" -> R.drawable.ic_release_spark
             chrome.kind == "update" -> R.drawable.ic_more_update
             chrome.kind == "message" -> R.drawable.ic_action_message
             else -> R.drawable.ic_action_download
@@ -304,7 +316,8 @@ private fun DockAction(item: DockItem, label: String?, action: Runnable?, enable
         else -> null
     }
     val primary = icon == R.drawable.ic_player_pause || icon == R.drawable.ic_player_play
-    val tap = Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp, max = 94.dp)
+    val install = item.readyToInstall
+    val tap = Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp, max = if (install) 134.dp else 94.dp)
         .clip(CircleShape).clickable(enabled && action != null, role = Role.Button) {
             if (action != null) actions.dispatch(item, action)
         }
@@ -316,8 +329,8 @@ private fun DockAction(item: DockItem, label: String?, action: Runnable?, enable
                 Icon(painterResource(icon), label, tint = if (primary) Color.Black else Color.White,
                     modifier = Modifier.size(if (primary) 24.dp else 18.dp))
             }
-        } else Text(label, color = accent.copy(alpha = if (action == null) .65f else 1f),
-            modifier = Modifier.background(accent.copy(alpha = .13f), CircleShape)
+        } else Text(label, color = if (install) Color.Black else accent.copy(alpha = if (action == null) .65f else 1f),
+            modifier = Modifier.background(if (install) accent else accent.copy(alpha = .13f), CircleShape)
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold,
             maxLines = 1, overflow = TextOverflow.Ellipsis)

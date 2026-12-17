@@ -47,14 +47,16 @@ final class AppUpdater {
     private final Activity activity;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final boolean betaChannel;
-    private final UpdateCardController card;
+    private UpdateCardController card;
     private final SharedPreferences prefs;
     private SharedPreferences.OnSharedPreferenceChangeListener dockListener;
     private String offeredDockVersion = "";
     private boolean closed;
 
     private volatile boolean checking;
-    private volatile boolean cancelDownload;
+    private volatile boolean cancelPreview;
+    // Revoking this id also invalidates UI work already queued by the old monitor.
+    private volatile long activeDownloadId = -1L;
     private volatile boolean cancelInstall;
     private volatile boolean stagingInstall;
     private boolean waitingForInstallPermission;
@@ -65,11 +67,17 @@ final class AppUpdater {
     AppUpdater(Activity activity) {
         this.activity = activity;
         this.betaChannel = activity.getPackageName().endsWith(".dev");
-        this.card = new UpdateCardController(activity);
         this.prefs = updatePrefs(activity);
     }
 
+    private UpdateCardController updateCard() {
+        if (card == null) card = new UpdateCardController(activity);
+        return card;
+    }
+
     void check(boolean manual) {
+        if (closed || stagingInstall || waitingForInstallPermission) return;
+        if (card != null && (manual ? card.expandTransfer() : card.resumeTransfer())) return;
         if (checking) {
             if (manual) {
                 ZeroChillToast.makeText(activity, "Already checking for updates…", ZeroChillToast.LENGTH_SHORT).show();
@@ -142,7 +150,7 @@ final class AppUpdater {
     }
 
     void onHostResume() {
-        if (betaChannel && consumePreviewRequest()) {
+        if (betaChannel && consumePreviewRequest() && (card == null || !card.resumeTransfer())) {
             previewUpdateExperience();
         }
         if (!waitingForInstallPermission) return;
@@ -158,7 +166,8 @@ final class AppUpdater {
     void close() {
         closed = true;
         if (dockListener != null) prefs.unregisterOnSharedPreferenceChangeListener(dockListener);
-        card.detachImmediately();
+        activeDownloadId = -1L;
+        if (card != null) card.detachImmediately();
         io.shutdownNow();
     }
 
@@ -172,6 +181,7 @@ final class AppUpdater {
             };
             prefs.registerOnSharedPreferenceChangeListener(dockListener);
         }
+        if (card != null && card.resumeTransfer()) return;
         String available = prefs.getString(PREF_DOCK_RELEASE, "");
         if (!canOfferDockUpdate(available)) {
             clearOfferedDockUpdate();
@@ -246,15 +256,15 @@ final class AppUpdater {
     private void previewUpdateExperience() {
         if (!betaChannel) return;
         ReleaseInfo preview = new ReleaseInfo(
-                "4.3.1 preview",
-                "ShitTok social polish and a smoother in-app updater.",
-                "ShitTok social polish and a smoother in-app updater.",
+                "preview",
+                "Update preview",
+                "Preview the download in Live Dock. No APK will be installed.",
                 "",
                 "",
                 true,
                 true
         );
-        card.showAvailable(
+        updateCard().showAvailable(
                 preview.version,
                 preview.summary,
                 () -> simulatePreviewDownload(preview),
@@ -263,11 +273,11 @@ final class AppUpdater {
     }
 
     private void simulatePreviewDownload(ReleaseInfo preview) {
-        cancelDownload = false;
+        cancelPreview = false;
         io.execute(() -> {
             long total = 14_800_000L;
             for (int percent = 0; percent <= 100; percent += 2) {
-                if (cancelDownload || Thread.currentThread().isInterrupted()) {
+                if (cancelPreview || Thread.currentThread().isInterrupted()) {
                     activity.runOnUiThread(() -> showUpdateCard(preview, currentVersion()));
                     return;
                 }
@@ -279,7 +289,7 @@ final class AppUpdater {
                                 shown,
                                 downloaded,
                                 total,
-                                () -> cancelDownload = true
+                                () -> cancelPreview = true
                         )
                 );
                 try {
@@ -395,6 +405,7 @@ final class AppUpdater {
     }
 
     private void showUpdateCard(ReleaseInfo release, String current) {
+        if (closed) return;
         AnalyticsTracker.event(activity,"update_prompt");
         String summary = release.summary == null ? "" : release.summary.trim();
         if (summary.isEmpty()) {
@@ -402,7 +413,7 @@ final class AppUpdater {
             summary = "Installed " + current + " · " + channel + " update";
         }
         String finalSummary = summary;
-        card.showAvailable(
+        updateCard().showAvailable(
                 release.version,
                 finalSummary,
                 () -> downloadWithSystem(release),
@@ -426,10 +437,8 @@ final class AppUpdater {
             return;
         }
 
-        cancelDownload = false;
         readyDownloadId = -1L;
         readyRelease = null;
-        card.showDownloading(release.version, 0, 0L, -1L, () -> cancelDownload = true);
 
         try {
             String cleanVersion = release.version == null
@@ -447,6 +456,9 @@ final class AppUpdater {
             request.addRequestHeader("User-Agent", "ZeroChill-Android");
 
             long downloadId = manager.enqueue(request);
+            activeDownloadId = downloadId;
+            card.showDownloading(release.version, 0, 0L, -1L,
+                    () -> cancelSystemDownload(manager, downloadId, release));
             io.execute(() -> monitorSystemDownload(manager, downloadId, release));
         } catch (Exception error) {
             card.showError(release.version, () -> downloadWithSystem(release), card::dismiss);
@@ -455,12 +467,7 @@ final class AppUpdater {
 
     private void monitorSystemDownload(DownloadManager manager, long downloadId, ReleaseInfo release) {
         try {
-            while (!Thread.currentThread().isInterrupted()) {
-                if (cancelDownload) {
-                    manager.remove(downloadId);
-                    activity.runOnUiThread(() -> showUpdateCard(release, currentVersion()));
-                    return;
-                }
+            while (activeDownloadId == downloadId && !Thread.currentThread().isInterrupted()) {
 
                 DownloadManager.Query query = new DownloadManager.Query().setFilterById(downloadId);
                 try (Cursor cursor = manager.query(query)) {
@@ -479,21 +486,10 @@ final class AppUpdater {
                             ? (int) Math.min(100L, downloaded * 100L / total)
                             : 0;
 
-                    final long shownDownloaded = downloaded;
-                    final long shownTotal = total;
-                    final int shownPercent = percent;
-                    activity.runOnUiThread(() ->
-                            card.showDownloading(
-                                    release.version,
-                                    shownPercent,
-                                    shownDownloaded,
-                                    shownTotal,
-                                    () -> cancelSystemDownload(manager, downloadId, release)
-                            )
-                    );
-
                     if (status == DownloadManager.STATUS_SUCCESSFUL) {
                         activity.runOnUiThread(() -> {
+                            if (closed || activeDownloadId != downloadId) return;
+                            activeDownloadId = -1L;
                             readyDownloadId = downloadId;
                             readyRelease = release;
                             card.showReady(release.version,
@@ -508,6 +504,11 @@ final class AppUpdater {
                         );
                         throw new Exception("Download failed: " + reason);
                     }
+                    activity.runOnUiThread(() -> {
+                        if (activeDownloadId != downloadId) return;
+                        card.showDownloading(release.version, percent, downloaded, total,
+                                () -> cancelSystemDownload(manager, downloadId, release));
+                    });
                 }
 
                 Thread.sleep(350L);
@@ -515,25 +516,29 @@ final class AppUpdater {
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         } catch (Exception error) {
-            activity.runOnUiThread(() ->
-                    card.showError(
-                            release.version,
-                            () -> downloadWithSystem(release),
-                            card::dismiss
-                    )
-            );
+            activity.runOnUiThread(() -> {
+                if (activeDownloadId != downloadId) return;
+                activeDownloadId = -1L;
+                card.showError(release.version, () -> downloadWithSystem(release), card::dismiss);
+            });
         }
     }
 
-    private void cancelSystemDownload(DownloadManager manager, long downloadId, ReleaseInfo release) {
-        cancelDownload = true;
-        try {
-            manager.remove(downloadId);
-        } catch (Exception ignored) {
-        }
+    private void cancelSystemDownload(DownloadManager manager, long id, ReleaseInfo release) {
+        if (activeDownloadId != id || closed) return;
+        activeDownloadId = -1L;
+        io.execute(() -> {
+            try {
+                manager.remove(id);
+            } catch (RuntimeException error) {
+                activity.runOnUiThread(() -> {
+                    if (!closed) ZeroChillToast.makeText(activity, "Check Downloads to cancel the update.",
+                            ZeroChillToast.LENGTH_SHORT).show();
+                });
+            }
+        });
         showUpdateCard(release, currentVersion());
     }
-
 
     /**
      * Only an explicit tap starts the Android installer. DownloadManager remains

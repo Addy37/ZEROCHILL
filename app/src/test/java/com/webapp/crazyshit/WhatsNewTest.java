@@ -9,7 +9,10 @@ import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
-import android.widget.ScrollView;
+import androidx.core.widget.NestedScrollView;
+import org.robolectric.annotation.GraphicsMode;
+import static com.webapp.crazyshit.LibraryProfileTest.description;
+import static com.webapp.crazyshit.ZeroChillPublicProfileUiTest.capture;
 import android.widget.LinearLayout;
 import org.junit.Before;
 import org.junit.Test;
@@ -165,24 +168,23 @@ public class WhatsNewTest {
         assertTrue(WhatsNewDialog.show(activity, false));
         WhatsNewDialog fragment = (WhatsNewDialog) activity.getFragmentManager().findFragmentByTag(WhatsNewDialog.TAG);
         java.util.List<String> notes = WhatsNewDialog.notes(activity, "7.0-test");
-        assertEquals(java.util.Arrays.asList(
-                "Choose the sources that appear in your Chaos feed with Your Mix.",
-                "Watch videos from your favorite creators in the new Following feed.",
-                "Swipe to switch ShitTok feeds, and tap a creator to open their gallery.",
-                "Cached creator previews and video playback handoffs feel more continuous.",
-                "OnlyHaven galleries filter unrelated artwork and repeated media variants."
-        ), notes);
-        assertEquals("Make ShitTok yours with Your Mix and Following, smoother gallery transitions, and more reliable OnlyFap galleries.",
-                WhatsNewDialog.summary(activity, "8.0.0"));
+        assertEquals(8, notes.size());
+        assertEquals("Try gestures in the startup tour. Replay it anytime from Help & support in Settings.", notes.get(0));
+        assertTrue(notes.get(1).contains("Live Dock"));
+        assertTrue(notes.get(notes.size() - 1).contains("Spotlight"));
+        assertEquals("Meet the new tour, Live Dock and Library.",
+                WhatsNewDialog.summary(activity, BuildConfig.VERSION_NAME));
         assertNotNull(find(fragment.getDialog().getWindow().getDecorView(),
                 WhatsNewDialog.summary(activity, BuildConfig.VERSION_NAME)));
         assertEquals(notes, WhatsNewDialog.notes(activity, "6.0.1-dev"));
-        find(fragment.getDialog().getWindow().getDecorView(), "LET’S GO").performClick();
+        description(fragment.getDialog().getWindow().getDecorView(), "Close What’s New").performClick();
         activity.getFragmentManager().executePendingTransactions();
         assertFalse(WhatsNewPolicy.pending(context));
         assertTrue(WhatsNewDialog.show(activity, false));
         fragment = (WhatsNewDialog) activity.getFragmentManager().findFragmentByTag(WhatsNewDialog.TAG);
-        find(fragment.getDialog().getWindow().getDecorView(), "Customize appearance").performClick();
+        View root = fragment.getDialog().getWindow().getDecorView();
+        description(root, "Next highlight").performClick();
+        find(root, "Customize appearance").performClick();
         Shadows.shadowOf(Looper.getMainLooper()).idle();
         activity.getFragmentManager().executePendingTransactions();
         Intent next = Shadows.shadowOf(activity).getNextStartedActivity();
@@ -198,7 +200,9 @@ public class WhatsNewTest {
         assertTrue(WhatsNewDialog.show(activity, false));
         WhatsNewDialog fragment = (WhatsNewDialog) activity.getFragmentManager()
                 .findFragmentByTag(WhatsNewDialog.TAG);
-        ScrollView scroll = findScroll(fragment.getDialog().getWindow().getDecorView());
+        View sheet = fragment.getDialog().getWindow().getDecorView().findViewWithTag("whats-new-sheet");
+        find(sheet, "All release notes").performClick();
+        NestedScrollView scroll = findScroll(sheet);
         assertNotNull("What's New must use a vertical ScrollView", scroll);
         assertTrue("Scroll indicator should be available", scroll.isVerticalScrollBarEnabled());
 
@@ -222,15 +226,100 @@ public class WhatsNewTest {
         assertTrue("Users must be able to scroll to the bottom", scroll.getScrollY() > 0);
         assertEquals(longCopy.toString(), longNote.getText().toString());
         assertNull("Notes must not use ellipsizing", longNote.getEllipsize());
-        assertNotNull(find(content, "LET’S GO"));
-        assertNotNull(find(content, "Customize appearance"));
+        assertNotNull(find(content, "Try the tour"));
+        assertNotNull(find(content, "Hide release notes"));
         controller.pause().stop().destroy();
     }
 
-    private ScrollView findScroll(View view) {
-        if (view instanceof ScrollView) return (ScrollView) view;
+    @Test @Config(qualifiers = "w360dp-h780dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void highlightsRouteToReplayAndResumeAndSurviveRotation() throws Exception {
+        context.getSharedPreferences("app_prefs", 0).edit().putBoolean("immersive_motion_enabled", false).commit();
+        try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).setup()) {
+            Activity activity = controller.get();
+            assertTrue(WhatsNewDialog.show(activity, false));
+            View sheet = panel(activity);
+            render(sheet, 360, 710, "tour");
+            LinearLayout dots = sheet.findViewWithTag("whats-new-position");
+            assertTrue(dots.getChildAt(0).getWidth() > dots.getChildAt(1).getWidth());
+            assertFalse(description(sheet, "Previous highlight").isEnabled());
+            assertTrue(description(sheet, "Next highlight").performClick());
+            render(sheet, 360, 710, "dock");
+            assertTrue(dots.getChildAt(1).getWidth() > dots.getChildAt(0).getWidth());
+            assertNotNull(find(sheet, "Customize appearance"));
+            controller.recreate();
+            activity = controller.get();
+            sheet = panel(activity);
+            assertTrue(WhatsNewPolicy.pending(context));
+            assertNotNull(find(sheet, "Customize appearance"));
+            description(sheet, "Next highlight").performClick();
+            render(sheet, 360, 710, "library");
+            assertFalse(description(sheet, "Next highlight").isEnabled());
+            find(sheet, "Open Continue Watching").performClick();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            Intent resume = Shadows.shadowOf(activity).getNextStartedActivity();
+            assertEquals(FavoritesActivity.class.getName(), resume.getComponent().getClassName());
+            assertEquals(FavoritesActivity.START_CONTINUE, resume.getIntExtra(FavoritesActivity.EXTRA_START_TAB, -1));
+            assertFalse(WhatsNewPolicy.pending(context));
+
+            assertTrue(WhatsNewDialog.show(activity, false));
+            find(panel(activity), "Try the tour").performClick();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            Intent tour = Shadows.shadowOf(activity).getNextStartedActivity();
+            assertEquals(StartupWizardActivity.class.getName(), tour.getComponent().getClassName());
+            assertTrue(tour.getBooleanExtra(StartupWizardPolicy.EXTRA_PREVIEW, false));
+        }
+    }
+
+    @Test @Config(qualifiers = "w320dp-h610dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void compactLargeTextNotesSurviveRecreationAndCancelAcknowledges() throws Exception {
+        RuntimeEnvironment.setFontScale(1.35f);
+        AppearanceTheme.setAccent(context, AppearanceTheme.Accent.PURPLE);
+        try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).setup()) {
+            Activity activity = controller.get();
+            assertTrue(WhatsNewDialog.show(activity, false));
+            View panel = panel(activity);
+            render(panel, 320, 540, "narrow");
+            find(panel, "All release notes").performClick();
+            render(panel, 320, 540, "expanded");
+            NestedScrollView opened = findScroll(panel);
+            opened.scrollTo(0, find(panel, "Hide release notes").getTop());
+            assertTrue(opened.getScrollY() > 0);
+            controller.recreate();
+            activity = controller.get();
+            panel = panel(activity);
+            assertNotNull(find(panel, "Hide release notes"));
+            render(panel, 320, 540, "notes");
+            NestedScrollView scroll = findScroll(panel);
+            assertTrue("Release note position restored", scroll.getScrollY() > 0);
+            scroll.scrollTo(0, scroll.getChildAt(0).getHeight());
+            assertTrue(scroll.getScrollY() > 0);
+            assertTrue(WhatsNewPolicy.pending(context));
+            WhatsNewDialog fragment = (WhatsNewDialog) activity.getFragmentManager().findFragmentByTag(WhatsNewDialog.TAG);
+            fragment.getDialog().cancel();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertFalse(WhatsNewPolicy.pending(context));
+            assertFalse(WhatsNewDialog.visible(activity));
+        } finally { RuntimeEnvironment.setFontScale(1f); }
+    }
+
+    private static View panel(Activity activity) {
+        WhatsNewDialog fragment = (WhatsNewDialog) activity.getFragmentManager().findFragmentByTag(WhatsNewDialog.TAG);
+        return fragment.getDialog().getWindow().getDecorView().findViewWithTag("whats-new-sheet");
+    }
+
+    private static void render(View panel, int width, int max, String name) throws Exception {
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        panel.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(max, View.MeasureSpec.AT_MOST));
+        capture(panel, "whats-new-" + name + ".png", width, panel.getMeasuredHeight());
+    }
+
+    private NestedScrollView findScroll(View view) {
+        if (view instanceof NestedScrollView) return (NestedScrollView) view;
         if (view instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) view).getChildCount(); i++) {
-            ScrollView found = findScroll(((ViewGroup) view).getChildAt(i));
+            NestedScrollView found = findScroll(((ViewGroup) view).getChildAt(i));
             if (found != null) return found;
         }
         return null;

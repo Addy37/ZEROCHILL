@@ -28,7 +28,7 @@ final class DockControls {
     private final AlertDialog dialog;
     private final int accent;
     private final LinearLayout body;
-    private final Card notice, player, transfer, cache;
+    private final Card notice, player, transfer, cache, appUpdate;
     private final View downloads, dashboard;
     private final TextView cacheStatus;
 
@@ -57,6 +57,7 @@ final class DockControls {
         player = new Card();
         transfer = new Card();
         cache = new Card();
+        appUpdate = new Card();
         downloads = shortcut("Downloads", R.drawable.ic_action_download, DownloadedActivity.class);
         cacheStatus = text("", Role.SUPPORT);
         dashboard = shortcut("Smart Cache", R.drawable.ic_smart_cache_bolt, SmartCacheActivity.class);
@@ -82,9 +83,11 @@ final class DockControls {
     boolean isShowing() { return dialog.isShowing(); }
     void dismiss() { dialog.dismiss(); }
 
-    void bind(DockItem alert, String label, DockItem media, DockItem download, DockItem manual, boolean indicator) {
+    void bind(DockItem alert, String label, DockItem media, DockItem download, DockItem manual, boolean indicator, DockItem update) {
         notice.bind(alert, label, "Message".equals(label) ? R.drawable.ic_action_message :
-                "Update".equals(label) ? R.drawable.ic_more_update : R.drawable.ic_save_sheet_check);
+                "Update".equals(label) ? R.drawable.ic_more_update :
+                "What’s new".equals(label) ? R.drawable.ic_release_spark : R.drawable.ic_save_sheet_check);
+        appUpdate.bind(update, "App update", R.drawable.ic_more_update);
         player.bind(media, "Player", R.drawable.ic_nav_series);
         transfer.bind(download, "Downloads", R.drawable.ic_action_download);
         cache.bind(manual, "Smart Cache", R.drawable.ic_smart_cache_bolt);
