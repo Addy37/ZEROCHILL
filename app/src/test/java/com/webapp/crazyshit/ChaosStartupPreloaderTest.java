@@ -131,7 +131,7 @@ public class ChaosStartupPreloaderTest {
         try (org.robolectric.android.controller.ActivityController<SplashActivity> host =
                 org.robolectric.Robolectric.buildActivity(SplashActivity.class).setup()) {
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
-                    .idleFor(java.time.Duration.ofMillis(960));
+                    .idleFor(java.time.Duration.ofMillis(750));
             assertTrue(host.get().isFinishing());
             assertEquals(NativeMainActivity.class.getName(),
                     org.robolectric.Shadows.shadowOf(host.get()).getNextStartedActivity().getComponent().getClassName());
