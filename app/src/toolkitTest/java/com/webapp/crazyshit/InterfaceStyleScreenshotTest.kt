@@ -161,7 +161,9 @@ class InterfaceStyleScreenshotTest {
                 val holder = seriesRail.getChildViewHolder(seriesRail.getChildAt(i))
                 ReflectionHelpers.getField<ImageView>(holder, "image").setImageBitmap(artwork(300, 450, i))
             }
-            capture(hub, "interface-shows-classic-series")
+            val shelves = ReflectionHelpers.getField<View>(hub, "body")
+            shelves.setBackgroundColor(Color.BLACK)
+            capture(shelves, "interface-shows-classic-series", shelves.height)
         }
     }
 
@@ -239,13 +241,13 @@ class InterfaceStyleScreenshotTest {
         view.layout(0, 0, width, height)
     }
 
-    private fun capture(view: View, name: String) {
+    private fun capture(view: View, name: String, captureHeight: Int = height) {
         val directory = System.getProperty("zerochill.visual.baselines")
             ?: error("Set zerochill.visual.baselines for toolkit screenshots")
         val target = File(directory, "$name.png")
         if (System.getProperty("roborazzi.test.verify") == "true")
             check(target.isFile) { "Missing baseline $name" }
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(width, captureHeight, Bitmap.Config.ARGB_8888)
         view.draw(Canvas(bitmap))
         bitmap.captureRoboImage(target)
     }
