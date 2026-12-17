@@ -489,14 +489,38 @@ def baddie_player(body, address):
     detail(fetch(frames[0], 'baddiehub'), frames[0])
 
 
+class BaddieCards(HTMLParser):
+    """Sample thumbnail links in feed order, excluding navigation and category links."""
+    def __init__(self, body, base):
+        super().__init__()
+        self.base, self.anchor, self.cards = base, '', {}
+        self.feed(body)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        if tag == 'a':
+            self.anchor = (dict(attrs).get('href') or '').strip()
+        elif tag == 'img' and self.anchor:
+            link = url.urlsplit(url.urljoin(self.base, self.anchor))
+            canonical = link._replace(query='', fragment='').geturl()
+            slug = link.path.strip('/').lower()
+            excluded = {'categories', 'category', 'tags', 'tag', 'login', 'register', 'privacy-policy', 'dmca', 'contact'}
+            if (https(canonical) and link.hostname.removeprefix('www.') == url.urlsplit(self.base).hostname.removeprefix('www.')
+                    and slug and '/' not in slug and slug not in excluded and not slug.startswith('wp-')):
+                self.cards[canonical] = None
+
+    def handle_endtag(self, tag):
+        if tag == 'a':
+            self.anchor = ''
+
+
 def baddiehub():
     source, base = 'baddiehub', CONFIG['baddiehub']['baseUrl']
-    excluded = {'categories', 'category', 'tags', 'tag', 'login', 'register', 'privacy-policy', 'dmca', 'contact'}
     def parse(body, address):
-        return {link for link in canonical_links(body, base, r'/[^/?#]+/') if url.urlsplit(link).path.strip('/') not in excluded and not url.urlsplit(link).path.strip('/').startswith('wp-')}
-    found, categories = set(), set()
+        return list(BaddieCards(body, address).cards)
+    found, categories = [], set()
     def listing():
-        found.update(pages(source, route(source, 'listingFirst'), route(source, 'listingPage', page=2), parse))
+        found.extend(pages(source, route(source, 'listingFirst'), route(source, 'listingPage', page=2), parse))
     run(source, 'listing/pagination', listing)
     def directory():
         categories.update(pages(source, route(source, 'categoriesFirst'), route(source, 'categoriesPage', page=2), lambda body, address: canonical_links(body, base, r'/category/[^/?#]+/')))
@@ -508,7 +532,7 @@ def baddiehub():
     run(source, 'category/listing/pagination', category)
     def playable():
         require(bool(found), 'no listing video to inspect')
-        address = sorted(found)[0]
+        address = found[0]
         body = fetch(address, source)
         baddie_player(body, address)
         artwork(body, address, source)

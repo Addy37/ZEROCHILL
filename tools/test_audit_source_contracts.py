@@ -60,6 +60,14 @@ class BaddiePlayerTest(unittest.TestCase):
     def inline(self, markup, wrapper='responsive-player'):
         return f'<div class="{wrapper}"><iframe srcdoc="{audit.html.escape(markup)}"></iframe></div>'
 
+    def test_first_video_is_a_feed_card_not_an_alphabetical_navigation_link(self):
+        listing = ('<a href="/about/">About</a><a href="/categories/"><img></a>'
+                   '<a href="https://other.invalid/clip/"><img></a>'
+                   '<a href="/z-clip/?tracking=1"><div><img></div></a>'
+                   '<a href="/a-clip/"><img></a><a href="/z-clip/#again"><img></a>')
+        self.assertEqual(list(audit.BaddieCards(listing, self.base).cards),
+                         ['https://baddiehub.com/z-clip/', 'https://baddiehub.com/a-clip/'])
+
     def test_inline_resolves_relative_and_cdn_video_without_fetching(self):
         with patch.object(audit, 'fetch') as fetch:
             for src in ['/movie.mp4?token=one&amp;t=2', '//cdn.baddiehub.com/clip.webm']:
