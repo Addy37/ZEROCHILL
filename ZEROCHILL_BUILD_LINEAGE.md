@@ -1,5 +1,15 @@
 # ZEROCHILL build lineage
 
+## ZEROCHILL 8.4.0 Beta 41 profile media phone candidate
+
+`fix/profile-media-recovery` continues the signed Beta 40 from PR #567,
+source `ff624eb83da72fd06ee86a5e1ed6ce49e5980eb6`, code `8039041`,
+run `49970409747`, artifact `17079195281`. This candidate uses
+`8.4.0-beta.41` and code `8039042`. Fast Beta covers profile previews,
+account isolation, player attachment, lifecycle, diagnostics and versions.
+Package, signer, provider configuration and saved data are unchanged.
+Live phone verification and full release qualification remain pending.
+
 ## ZEROCHILL 8.4.0 Beta 40 Overdrive splash phone candidate
 
 `feature/overdrive-splash` continues Beta 39 from PR #566, source
