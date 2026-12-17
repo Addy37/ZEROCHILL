@@ -1,5 +1,16 @@
 # ZEROCHILL build lineage
 
+## ZEROCHILL 8.4.0 Beta 44 collection artwork
+
+`fix/collection-artwork` continues signed Beta 43 from PR #570,
+source `f0861ac315a406a4e1a93a833feac697fb641b81`, code `8039044`,
+run `50051664861`, artifact `17116642629`. This candidate uses
+`8.4.0-beta.44` and code `8039045`. Fast Beta checks saved media
+and album cover recovery, visibility, lifecycle, provider fallbacks,
+Library navigation, diagnostics and versions. No changes to collection
+storage, package, signing identity, backend or provider configuration.
+Phone verification and full release qualification remain pending.
+
 ## ZEROCHILL 8.4.0 Beta 43 album discovery
 
 `feature/album-discovery` continues signed Beta 42 from PR #569,
