@@ -38,7 +38,6 @@ final class ShitTokScrubPreview {
     }
 
     static Extractor media3(Context context, String itemUrl, CrazyShitRepository.StreamInfo stream) {
-        AtomicBoolean open = new AtomicBoolean(true);
         // Reuse the existing short metadata HTTP budget, never playback's factory/timeouts.
         TransferListener previewTransfers = new TransferListener() {
             @Override public void onTransferInitializing(DataSource s, DataSpec d, boolean n) {}
@@ -47,15 +46,20 @@ final class ShitTokScrubPreview {
             @Override public void onTransferEnd(DataSource s, DataSpec d, boolean n) {}
         };
         DataSource.Factory upstream = ShitTokMediaSources.factory(context, stream, previewTransfers);
-        FrameExtractor extractor = new FrameExtractor.Builder(context,
-                ShitTokMediaSources.mediaItem(itemUrl, stream))
+        return media3(context, ShitTokMediaSources.mediaItem(itemUrl, stream), upstream,
+                Presentation.createForWidthAndHeight(ShitTokInteractionPolicy.PREVIEW_WIDTH_PX,
+                        ShitTokInteractionPolicy.PREVIEW_HEIGHT_PX, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP));
+    }
+
+    static Extractor media3(Context context, androidx.media3.common.MediaItem item,
+            DataSource.Factory upstream, Presentation presentation) {
+        AtomicBoolean open = new AtomicBoolean(true);
+        FrameExtractor extractor = new FrameExtractor.Builder(context, item)
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(context)
                         .setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(0))
                         .setDataSourceFactory(() -> cancellableSource(upstream.createDataSource(), open)))
                 .setSeekParameters(SeekParameters.CLOSEST_SYNC)
-                .setEffects(Collections.singletonList(Presentation.createForWidthAndHeight(
-                        ShitTokInteractionPolicy.PREVIEW_WIDTH_PX,
-                        ShitTokInteractionPolicy.PREVIEW_HEIGHT_PX, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)))
+                .setEffects(Collections.singletonList(presentation))
                 .build();
         return new Extractor() {
             @Override public ListenableFuture<Bitmap> frame(long positionMs) {

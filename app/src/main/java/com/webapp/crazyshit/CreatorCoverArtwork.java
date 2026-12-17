@@ -51,6 +51,12 @@ final class CreatorCoverArtwork {
     static void bind(ImageView view, CreatorCatalog.FavoriteGroup group,
             CreatorAvatarOverrideStore.Override custom, boolean circle, boolean placeholder,
             String scope, BooleanSupplier current, Consumer<Drawable> finished) {
+        bind(view, group, custom, circle, placeholder, scope, current, null, finished);
+    }
+
+    static void bind(ImageView view, CreatorCatalog.FavoriteGroup group,
+            CreatorAvatarOverrideStore.Override custom, boolean circle, boolean placeholder,
+            String scope, BooleanSupplier current, Runnable recovering, Consumer<Drawable> finished) {
         cancel(view);
         if (placeholder) view.setImageResource(R.drawable.ic_more_account);
         else view.setImageDrawable(null);
@@ -58,7 +64,7 @@ final class CreatorCoverArtwork {
             if (finished != null) finished.accept(null);
             return;
         }
-        Binding binding = new Binding(view, group, custom, circle, placeholder, scope, current, finished);
+        Binding binding = new Binding(view, group, custom, circle, placeholder, scope, current, recovering, finished);
         view.setTag(R.id.zc_creator_cover_binding, binding);
         view.addOnAttachStateChangeListener(binding);
         if (view.isAttachedToWindow()) binding.start();
@@ -80,6 +86,7 @@ final class CreatorCoverArtwork {
         final boolean circle, placeholder;
         final String scope;
         final BooleanSupplier current;
+        final Runnable recovering;
         final Consumer<Drawable> finished;
         final Set<String> keys;
         Future<?> lookup;
@@ -88,7 +95,7 @@ final class CreatorCoverArtwork {
 
         Binding(ImageView image, CreatorCatalog.FavoriteGroup group,
                 CreatorAvatarOverrideStore.Override custom, boolean circle, boolean placeholder,
-                String scope, BooleanSupplier current, Consumer<Drawable> finished) {
+                String scope, BooleanSupplier current, Runnable recovering, Consumer<Drawable> finished) {
             this.image = image;
             this.group = group;
             this.custom = custom;
@@ -96,6 +103,7 @@ final class CreatorCoverArtwork {
             this.placeholder = placeholder;
             this.scope = scope;
             this.current = current;
+            this.recovering = recovering;
             this.finished = finished;
             keys = CreatorAvatarFallback.favoriteSessionKeys(CreatorGallerySpec.from(group));
         }
@@ -178,6 +186,7 @@ final class CreatorCoverArtwork {
 
         void recover(int token, boolean connected) {
             if (!valid(token) || lookup != null) return;
+            if (recovering != null) recovering.run();
             Context app = image.getContext().getApplicationContext();
             lookup = CreatorAvatarFallback.COVER_IO.submit(() -> {
                 File cover = null;

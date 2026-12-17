@@ -32,6 +32,7 @@ public final class ZeroChillAccountActivity extends Activity {
     private static final int PUBLIC_PROFILE_REQUEST = 6404;
     private static final int PROFILE_SETTINGS_REQUEST = 6405;
     private static final int PROFILE_SETUP_REQUEST = 6406;
+    private static final int PROFILE_BANNER_REQUEST = 6407;
     private String avatarOwner = "";
     private static final String DRAFT_USER = "draft_user";
     private static final String DRAFT_NAME = "draft_name";
@@ -269,7 +270,7 @@ public final class ZeroChillAccountActivity extends Activity {
         titles.addView(screenTitle);
         SecondaryScreenChrome.header(top, screenTitle, false);
         profileSettings = new ImageView(this);
-        profileSettings.setImageResource(android.R.drawable.ic_menu_manage);
+        profileSettings.setImageResource(R.drawable.ic_more_settings);
         profileSettings.setColorFilter(AppearanceTheme.primaryText(this));
         profileSettings.setPadding(dp(12), dp(12), dp(12), dp(12));
         profileSettings.setContentDescription("Profile settings");
@@ -591,7 +592,7 @@ public final class ZeroChillAccountActivity extends Activity {
         ProfilePresentation.Hero hero = new ProfilePresentation.Hero(this, state.userId, state.avatarPath,
                 state.displayName, state.username, state.bio, null);
         profileHero = hero;
-        content.addView(hero, new LinearLayout.LayoutParams(-1, -2));
+        ProfilePresentation.addFullWidth(content, hero, -14);
 
         int accent = AppearanceTheme.accent(this);
         MemberProfilePanel panel = new MemberProfilePanel(this, profileScroll, state.userId, true, accent,
@@ -603,15 +604,28 @@ public final class ZeroChillAccountActivity extends Activity {
         memberPanel = panel;
         hero.attachCounts(panel.counts());
         TextView editProfile = ProfilePresentation.action(this, "Edit profile", accent, true);
-        ProfilePresentation.add(content, editProfile, 10);
         TextView publicLink = ProfilePresentation.action(this, "View public profile", accent, false);
+        boolean compact = getResources().getConfiguration().screenWidthDp < 358
+                || getResources().getConfiguration().fontScale > 1.18f;
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(compact ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        if (compact) {
+            ProfilePresentation.add(actions, editProfile, 0);
+            ProfilePresentation.add(actions, publicLink, 7);
+        } else {
+            actions.addView(editProfile, new LinearLayout.LayoutParams(0, -1, 1f));
+            LinearLayout.LayoutParams link = new LinearLayout.LayoutParams(0, -1, 1.18f);
+            link.setMarginStart(dp(8));
+            actions.addView(publicLink, link);
+        }
+        ProfilePresentation.add(content, actions, 12);
         publicLink.setOnClickListener(v -> {
             Intent intent = new Intent(this, ZeroChillPublicProfileActivity.class);
             intent.putExtra(ZeroChillPublicProfileActivity.EXTRA_USER_ID, state.userId);
             intent.putExtra(ZeroChillPublicProfileActivity.EXTRA_FROM_ACCOUNT, true);
             startActivityForResult(intent, PUBLIC_PROFILE_REQUEST);
         });
-        ProfilePresentation.add(content, publicLink, 7);
+        hero.addBioTo(content);
         boolean newAccount = ProfileSetupActivity.isNewAccount(this, state);
         if (!ProfileSetupActivity.introduced(this, state.userId)) {
             addProfileSetupBanner(state.userId, newAccount);
@@ -684,11 +698,11 @@ public final class ZeroChillAccountActivity extends Activity {
         ProfilePresentation.add(editor, editorPreview, 0);
         updateEditorPreview();
 
-        TextView section = page.label("Identity", 16, true);
+        TextView section = page.label("Identity", 19, true);
         androidx.core.view.ViewCompat.setAccessibilityHeading(section, true);
         ProfilePresentation.add(editor, section, 18);
 
-        TextView nameLabel = text("Display name", 12, ZeroChillUi.color(this, R.color.zc_text_secondary), false);
+        TextView nameLabel = text("Display name", 13, AppearanceTheme.secondaryText(this), true);
         LinearLayout.LayoutParams nameLabelParams = new LinearLayout.LayoutParams(-1, -2);
         nameLabelParams.topMargin = dp(12);
         editor.addView(nameLabel, nameLabelParams);
@@ -699,8 +713,20 @@ public final class ZeroChillAccountActivity extends Activity {
         displayName.setContentDescription("Display name");
         editor.addView(displayName, fieldParams());
         nameField = displayName;
+        displayName.setId(View.generateViewId());
+        nameLabel.setLabelFor(displayName.getId());
+        displayName.setSaveEnabled(false); // Only the existing, owner-scoped editor draft may restore this field.
+        editorPreview.setName(SocialUi.name(displayName.getText().toString(), state.username));
+        displayName.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                if (profileHero == hero && editorPreview != null)
+                    editorPreview.setName(SocialUi.name(s.toString(), state.username));
+            }
+            @Override public void afterTextChanged(Editable s) {}
+        });
 
-        TextView bioLabel = text("Bio", 12, ZeroChillUi.color(this, R.color.zc_text_secondary), false);
+        TextView bioLabel = text("Bio", 13, AppearanceTheme.secondaryText(this), true);
         LinearLayout.LayoutParams bioLabelParams = new LinearLayout.LayoutParams(-1, -2);
         bioLabelParams.topMargin = dp(12);
         editor.addView(bioLabel, bioLabelParams);
@@ -719,6 +745,9 @@ public final class ZeroChillAccountActivity extends Activity {
         bioParams.topMargin = dp(10);
         editor.addView(bio, bioParams);
         bioField = bio;
+        bio.setId(View.generateViewId());
+        bio.setSaveEnabled(false);
+        bioLabel.setLabelFor(bio.getId());
 
         TextView counter = text(Character.codePointCount(bio.getText(), 0, bio.length()) + "/160", 11,
                 ZeroChillUi.color(this, R.color.zc_text_muted), false);
@@ -777,6 +806,11 @@ public final class ZeroChillAccountActivity extends Activity {
                     ProfilePresentation.styleAction(this, editProfile, profileAccent, true);
                     panel.setAccent(profileAccent);
                 }, this::chooseAvatar);
+        sharingEditor.setBannerPicker(() -> {
+            if (profileHero != hero || !sameAccount(state.userId)) return;
+            captureDraft();
+            startActivityForResult(new Intent(this, LibraryBannerActivity.class), PROFILE_BANNER_REQUEST);
+        });
         sharingEditor.restoreDraft(editorDraft);
         editorDraft = null;
         ProfilePresentation.add(editor, sharingEditor, 22);
@@ -787,9 +821,10 @@ public final class ZeroChillAccountActivity extends Activity {
         String avatar = loadedStyle == null ? "" : loadedStyle.avatarPreset;
         String banner = loadedStyle == null ? "" : loadedStyle.bannerPreset;
         String accent = loadedStyle == null ? "" : loadedStyle.accentPreset;
-        editorPreview.setName(SocialUi.name(account.displayName, account.username));
+        String display = nameField == null ? account.displayName : nameField.getText().toString();
+        editorPreview.setName(SocialUi.name(display, account.username));
         editorPreview.style(ProfilePresentation.Avatar.from(avatar), ProfilePresentation.Banner.from(banner),
-                ProfilePresentation.accent(this, accent), account.userId, account.avatarPath);
+                ProfilePresentation.accent(this, accent), account.userId, account.avatarPath, banner);
     }
 
     private void leaveEditor() {
@@ -913,6 +948,11 @@ public final class ZeroChillAccountActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == PROFILE_BANNER_REQUEST) {
+            if (resultCode == RESULT_OK && account != null && sameAccount(account.userId) && sharingEditor != null)
+                sharingEditor.load(false);
+            return;
+        }
         if (requestCode == PROFILE_SETUP_REQUEST || requestCode == PROFILE_SETTINGS_REQUEST) {
             if (account != null && sameAccount(account.userId)) {
                 if (profileSetupBanner != null && ProfileSetupActivity.introduced(this, account.userId))

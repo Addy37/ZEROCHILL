@@ -32,6 +32,21 @@ public class ShowsWatchSessionTest {
         assertNull(session.next(second.url));
     }
 
+    @Test public void separatorOverBudgetCannotDiscardTheWholeWatchSession() {
+        NativeContentItem first = episode("Episode 1", "one");
+        NativeContentItem second = episode("Episode 2", "two");
+        int size = ShowsWatchSession.attach(new Intent(), Arrays.asList(first, second), true, "")
+                .getStringExtra(ShowsWatchSession.EXTRA_ITEMS).length();
+        char[] padding = new char[80_001 - size];
+        Arrays.fill(padding, 'a');
+        Intent intent = ShowsWatchSession.attach(new Intent(),
+                Arrays.asList(first, episode("Episode 2" + new String(padding), "two")), true, "");
+        assertTrue(intent.getStringExtra(ShowsWatchSession.EXTRA_ITEMS).length() <= 80_000);
+        ShowsWatchSession restored = ShowsWatchSession.from(intent);
+        assertEquals(1, restored.items.size());
+        assertEquals(first.url, restored.items.get(0).url);
+    }
+
     @Test public void numberedEpisodeWinsOverReverseDisplayOrderAndStandaloneFollowsList() {
         NativeContentItem third = episode("S1E3", "three");
         NativeContentItem first = episode("S1E1", "one");

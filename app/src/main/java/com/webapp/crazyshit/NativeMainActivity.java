@@ -86,6 +86,8 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
     private View progress;
     private TextView emptyView;
     private ZeroChillBottomNavigationView bottomNavigation;
+    private DownloadProgressStrip downloadProgressStrip;
+    private LiveDock liveDock;
     private NativeFeedAdapter feedAdapter;
     private NativeMiniPlayer miniPlayer;
     private FrameLayout legacyContent;
@@ -131,6 +133,9 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.LIFECYCLE, ZeroChillDiagnostics.Event.APP_CREATED, state == null ? 0 : 1);
+        SourceConfig activeConfig = RemoteSourceConfigManager.snapshotOrNull();
+        if (activeConfig != null) ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.CONFIG, ZeroChillDiagnostics.Event.CONFIG_VERSION, (int) Math.min(Integer.MAX_VALUE, activeConfig.configVersion));
         whatsNewPending = WhatsNewPolicy.pending(this);
         appliedAppearanceColors = AppearanceTheme.colorSignature(this);
         long activityStartedAt = android.os.SystemClock.elapsedRealtime();
@@ -146,14 +151,23 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         }
         appUpdater = new AppUpdater(this);
         configureBack();
-        if (state != null && state.containsKey("search_panel")) {
+        Intent dockPlayback = DockPlayback.take(getIntent());
+        if (dockPlayback == null && state != null && state.containsKey("search_panel")) {
             overlayRoot.post(() -> openContextualSearch(state.getBundle("search_panel")));
         }
 
         if (!AccessNoticeDialog.isAccepted(this)) {
             AccessNoticeDialog.show(this, this::startAppContent);
         } else {
+            if (dockPlayback != null) restoredPrimaryPage = DockPlayback.destination(dockPlayback);
             startAppContent();
+            // Restore after the selected tab establishes who owns playback.
+            if (dockPlayback != null) {
+                acceptDockPlayback(dockPlayback);
+            } else if (getLastNonConfigurationInstance() instanceof NativeMiniPlayer.RetainedPlayback playback
+                    && playback.account() == ZeroChillSessionStore.accountEpoch()) {
+                miniPlayer.start(playback.data());
+            }
         }
         android.os.Trace.endSection();
         AppPerformance.record("Main activity creation", android.os.SystemClock.elapsedRealtime() - activityStartedAt);
@@ -187,15 +201,28 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
                 && GuidedPopups.offer(this, () -> ZeroChillAccountMigrationNotice.maybeShow(this, () -> {}))) return;
         if (!BuildConfig.ZEROCHILL_V7_TRAFFIC && ZeroChillIdUpgradeAnnouncement.shouldShow(this)
                 && GuidedPopups.offer(this, () -> ZeroChillIdUpgradeAnnouncement.maybeShow(this, () -> {}))) return;
-        if (shouldOfferWhatsNew() && GuidedPopups.offer(this, () -> WhatsNewDialog.show(this, true))) return;
+        if (shouldOfferWhatsNew()) {
+            // Retry from the dock's idle callback if it is busy or not laid out yet.
+            GuidedPopups.offer(this, () -> LiveDock.whatsNew(this, () -> {
+                if (foregroundForGuidance && searchPanel == null && shouldOfferWhatsNew()) {
+                    WhatsNewDialog.show(this, true);
+                }
+            }));
+            return;
+        }
         GuidedPopups.offer(this, () -> NotificationCoordinator.maybeOfferPermission(this));
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (DockPlayback.ACTION.equals(intent.getAction())) {
+            acceptDockPlayback(DockPlayback.take(intent));
+            return;
+        }
         setIntent(intent);
         if (!WhatsNewPolicy.allowsAutomaticDisplay(intent)) {
+            if (liveDock != null) liveDock.deferWhatsNew();
             WhatsNewDialog.deferAutomatic(this);
             GuidedPopups.defer(this);
         }
@@ -208,7 +235,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
     }
 
     private boolean shouldOfferWhatsNew() {
-        return whatsNewPending && !WhatsNewPolicy.acknowledged(this)
+        return whatsNewPending && !WhatsNewPolicy.acknowledged(this) && !WhatsNewPolicy.announced(this)
                 && WhatsNewPolicy.allowsAutomaticDisplay(getIntent())
                 && AccessNoticeDialog.isAccepted(this) && !StartupWizardPolicy.shouldShow(this);
     }
@@ -330,6 +357,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
                 // during pinch so transparent controls cannot steal video touches.
                 updateShitTokCategoryStrip();
                 if (bottomNavigation != null) bottomNavigation.setAlpha(pinching ? 0f : 1f);
+                if (downloadProgressStrip != null) downloadProgressStrip.syncChrome();
             }
 
             @Override
@@ -548,8 +576,26 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
             }
         });
 
-        miniPlayer = new NativeMiniPlayer(this, overlayRoot, this);
+        downloadProgressStrip = new DownloadProgressStrip(this, bottomNavigation,
+                () -> !shitTokStripPinched && searchPanel == null);
+        liveDock = new LiveDock(this, bottomNavigation, downloadProgressStrip,
+                () -> {
+                    if (appUpdater != null) appUpdater.offerDockUpdate();
+                    if (whatsNewPending && shouldOfferWhatsNew()) offerStartupGuidance();
+                });
+        downloadProgressStrip.attach(liveDock);
+        miniPlayer = new NativeMiniPlayer(this, this);
+        miniPlayer.setCompetingPlayback(currentPrimaryPage() == MainPagerAdapter.PAGE_CHAOS);
         setContentView(overlayRoot);
+        headerSearchControl.setContentDescription("Global Search");
+    }
+
+    boolean canPresentDownloadDock() {
+        return downloadProgressStrip != null && downloadProgressStrip.canPresent();
+    }
+
+    boolean isPresentingDownloadDock() {
+        return downloadProgressStrip != null && downloadProgressStrip.isPresenting();
     }
 
     private ShitTokSourceControl shitTokSourceSelector;
@@ -635,6 +681,13 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         sourceParams.setMarginEnd(sourceGap);
         bar.addView(shitTokSourceSelector, sourceParams);
 
+        libraryPrivacy = LibraryDestinationChrome.iconAction(this, R.drawable.ic_action_hide,
+                "Hide Library and enable discreet mode", false, v -> {
+                    if (primaryPagerAdapter != null) primaryPagerAdapter.hideLibrary();
+                });
+        libraryPrivacy.setVisibility(View.GONE);
+        bar.addView(libraryPrivacy, new LinearLayout.LayoutParams(actionWidth, dp(48)));
+
         ImageView search = new ImageView(this);
         headerSearchControl = search;
         search.setImageResource(R.drawable.ic_nav_search);
@@ -685,7 +738,11 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
 
     private SearchPanel searchPanel;
     private View headerSearchControl;
+    private ImageView libraryPrivacy;
     private boolean searchClosing;
+    private Bundle minimizedSearch;
+    private long minimizedSearchAccount;
+    private int minimizedSearchPage;
     private View searchOrigin;
     private View searchOriginBar;
     private int searchSoftInputMode;
@@ -694,7 +751,12 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         openContextualSearch((Bundle) null);
     }
 
+    boolean ownsHeaderSearch() {
+        return headerSearchControl != null;
+    }
+
     private void openContextualSearchFrom(View anchor) {
+        if (searchPanel != null) return;
         searchOrigin = anchor;
         openContextualSearch((Bundle) null);
     }
@@ -715,9 +777,15 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
 
     private void openContextualSearch(Bundle restored) {
         if (searchPanel != null) return;
+        if (restored == null && minimizedSearch != null && minimizedSearchPage == currentPrimaryPage()
+                && minimizedSearchAccount == ZeroChillSessionStore.accountEpoch()
+                && (!"LIBRARY".equals(minimizedSearch.getString("scope")) || !LibraryPrivacy.enabled(this)))
+            restored = minimizedSearch;
+        minimizedSearch = null;
         Intent intent = isOnlyFapSearchContext()
                 ? SearchActivity.createBunkrSearch(this)
                 : new Intent(this, SearchActivity.class);
+        if (currentPrimaryPage() == MainPagerAdapter.PAGE_LIBRARY) intent.putExtra("scope", "library");
         if (searchOrigin == null) searchOrigin = isOnlyFapSearchContext() || showsOwnsHeader()
                 ? visibleSearchControl(shell) : headerSearchControl;
         if (searchOrigin == null) searchOrigin = headerSearchControl;
@@ -729,6 +797,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         searchPanel.create(restored);
         searchPanel.setEmptyBackdrop(((FrostedNavigationLayout) shell).pageBackdropForOverlay());
         overlayRoot.addView(searchPanel.view, new FrameLayout.LayoutParams(-1, -1));
+        if (downloadProgressStrip != null) downloadProgressStrip.syncChrome();
         shell.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         topBar.setAlpha(0f);
         searchOriginBar.setAlpha(0f);
@@ -745,6 +814,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
             closing.close();
             searchPanel = null;
             searchClosing = false;
+            if (downloadProgressStrip != null) downloadProgressStrip.syncChrome();
             topBar.setAlpha(1f);
             searchOriginBar.setAlpha(1f);
             searchOrigin = null;
@@ -806,7 +876,10 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
             syncRetiredShitTokHeader();
             return;
         }
+        if (renderedPrimaryPage >= 0 && renderedPrimaryPage != position) ZeroChillDiagnostics.navigation();
         renderedPrimaryPage = position;
+        if (libraryPrivacy != null) libraryPrivacy.setVisibility(
+                position == MainPagerAdapter.PAGE_LIBRARY ? View.VISIBLE : View.GONE);
         // Library already presents the current account in its profile header.
         if (headerProfileAvatar != null) headerProfileAvatar.setProfileInContent(
                 position == MainPagerAdapter.PAGE_LIBRARY);
@@ -861,6 +934,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         }
 
         if (position != MainPagerAdapter.PAGE_CHAOS) chaosClearDisplay = false;
+        if (miniPlayer != null) miniPlayer.setCompetingPlayback(position == MainPagerAdapter.PAGE_CHAOS);
         if (primaryPagerAdapter != null) primaryPagerAdapter.setPrimaryActive(position);
         if (headerTitle != null) {
             if (position == MainPagerAdapter.PAGE_HOME) {
@@ -887,7 +961,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         if (!(topBar instanceof GlassHeaderView)) return;
         boolean glass = position == MainPagerAdapter.PAGE_SERIES
                 || position == MainPagerAdapter.PAGE_LIBRARY;
-        ((GlassHeaderView) topBar).setGlassEnabled(glass);
+        ((GlassHeaderView) topBar).setGlassEnabled(glass, position == MainPagerAdapter.PAGE_LIBRARY);
     }
 
     private void setZeroChillWordmark() {
@@ -973,6 +1047,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         if (bottomNavigation != null) {
             bottomNavigation.setVisibility(fullscreen ? View.GONE : View.VISIBLE);
         }
+        if (downloadProgressStrip != null) downloadProgressStrip.syncChrome();
         updateShitTokCategoryStrip();
 
         if (Build.VERSION.SDK_INT >= 30) {
@@ -1416,13 +1491,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
     }
 
     private void toggleWatchLater(NativeContentItem item) {
-        if (FavoriteStore.contains(this, item.url)) {
-            FavoriteStore.remove(this, item.url);
-            ZeroChillToast.makeText(this, "Removed from Watch Later.", ZeroChillToast.LENGTH_SHORT).show();
-        } else {
-            FavoriteStore.add(this, item.title, item.url);
-            ZeroChillToast.makeText(this, "Saved to Watch Later.", ZeroChillToast.LENGTH_SHORT).show();
-        }
+        LibrarySaveActions.toggleWatchLater(this, item, null);
     }
 
     private void showSearchDialog() {
@@ -1599,13 +1668,30 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         handleBackNavigation();
     }
 
+    private void acceptDockPlayback(Intent data) {
+        if (data == null || !AccessNoticeDialog.isAccepted(this)) return;
+        // Search covers the dock. Reuse its private-mode-aware snapshot on the next open.
+        if (searchPanel != null && !searchClosing) {
+            minimizedSearch = new Bundle();
+            minimizedSearchAccount = ZeroChillSessionStore.accountEpoch();
+            minimizedSearchPage = currentPrimaryPage() == MainPagerAdapter.PAGE_CHAOS
+                    ? DockPlayback.destination(data) : currentPrimaryPage();
+            searchPanel.save(minimizedSearch);
+            closeSearch();
+        }
+        if (currentPrimaryPage() == MainPagerAdapter.PAGE_CHAOS)
+            showPrimaryPage(DockPlayback.destination(data));
+        miniPlayer.start(data);
+        if (downloadProgressStrip != null) downloadProgressStrip.syncChrome();
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == PLAYER_REQUEST) {
             if (resultCode == RESULT_OK && data != null &&
                     data.getBooleanExtra(PlayerActivity.EXTRA_MINIMIZED, false)) {
-                miniPlayer.start(data);
+                acceptDockPlayback(DockPlayback.take(data));
                 return;
             }
             if (data != null) {
@@ -1642,6 +1728,14 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         }
     }
 
+    @Override public void onMiniDock(DockItem item) { liveDock.player(item); }
+
+    @Override public Object onRetainNonConfigurationInstance() {
+        if (miniPlayer == null || isFinishing()
+                || AppearanceTheme.colorSignature(this).equals(appliedAppearanceColors)) return null;
+        return miniPlayer.retainPlayback();
+    }
+
     @Override
     public void reopenMiniPlayer(Intent intent) {
         startActivityForResult(intent, PLAYER_REQUEST);
@@ -1661,9 +1755,11 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
 
     @Override
     protected void onPause() {
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.LIFECYCLE, ZeroChillDiagnostics.Event.APP_PAUSED, 1);
         if (bottomNavigation != null) bottomNavigation.endSquareDrag(true);
         if (tabReveal != null) tabReveal.cancel();
         foregroundForGuidance = false;
+        if (liveDock != null) liveDock.pause();
         super.onPause();
         if (headerProfileAvatar != null) headerProfileAvatar.pause();
         if (overlayRoot != null) overlayRoot.removeCallbacks(ratingPromptCheck);
@@ -1674,6 +1770,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
     @Override
     protected void onResume() {
         super.onResume();
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.LIFECYCLE, ZeroChillDiagnostics.Event.APP_RESUMED, 1);
         setShitTokSourceSelectorVisible(shitTokSourceSelectorVisible);
         if (shitTokCategoryStrip != null) shitTokCategoryStrip.refresh(false);
         // Rebuild native colors once after returning from Appearance, never per glass slider tick.
@@ -1683,11 +1780,13 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
             return;
         }
         if (headerProfileAvatar != null) headerProfileAvatar.resume();
+        if (liveDock != null) liveDock.resume();
         if (miniPlayer != null) miniPlayer.onResume();
         if (searchPanel != null) searchPanel.resume();
         if (primaryPagerAdapter != null) primaryPagerAdapter.onHostResume();
         if (appUpdater != null) {
             appUpdater.onHostResume();
+            appUpdater.offerDockUpdate();
         }
         if (currentPrimaryPage() == MainPagerAdapter.PAGE_LIBRARY) {
             markLibraryUpdatesSeen();
@@ -1701,6 +1800,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
 
     @Override
     protected void onDestroy() {
+        if (liveDock != null) liveDock.close();
         if (searchPanel != null) searchPanel.close();
         if (headerProfileAvatar != null) headerProfileAvatar.close();
         if (miniPlayer != null) miniPlayer.stop();
@@ -1730,6 +1830,14 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
                         activeContent.getVisibility() == View.VISIBLE &&
                         activeContent.getGlobalVisibleRect(contentBounds) &&
                         contentBounds.contains((int) event.getRawX(), (int) event.getRawY());
+                if (contentTouchCandidate && bottomNavigation != null
+                        && bottomNavigation.downloadExtensionHeight() > 0
+                        && bottomNavigation.isShown() && bottomNavigation.getAlpha() > .01f) {
+                    Rect dockBounds = new Rect();
+                    if (bottomNavigation.getGlobalVisibleRect(dockBounds)
+                            && dockBounds.contains((int) event.getRawX(), (int) event.getRawY()))
+                        contentTouchCandidate = false;
+                }
                 contentTouchPage = activeContent == primaryPager
                         ? currentPrimaryPage() : MainPagerAdapter.PAGE_HOME;
                 contentDownX = event.getRawX();

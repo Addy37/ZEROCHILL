@@ -1,9 +1,12 @@
-# ZEROCHILL 8.0: The Gadzooks Update
+# ZEROCHILL 9.0 — The Overdrive Update
 
-Make ShitTok yours with Your Mix and Following, smoother gallery transitions, and more reliable OnlyFap galleries.
+Keep watching in the Live Dock, search inside albums and save whole albums to your Library.
 
-- Choose the sources that appear in your Chaos feed with Your Mix.
-- Watch videos from your favorite creators in the new Following feed.
-- Swipe to switch ShitTok feeds, and tap a creator to open their gallery.
-- Cached creator previews and video playback handoffs feel more continuous.
-- OnlyHaven galleries filter unrelated artwork and repeated media variants.
+- Try gestures in the startup tour. Replay it anytime from Help & support in Settings.
+- Minimize videos from Shows, OnlyFap or Library to the Live Dock while you browse.
+- Choose your colors, motion and glass effects in Appearance.
+- Browse Shows by poster and pick up where you left off in Continue Watching.
+- Pinch to resize the OnlyFap gallery grid and swipe through previews.
+- Find saved items in the redesigned Library with improved thumbnails.
+- Search inside albums and save a live link to a whole album in My Collections.
+- Jump from Spotlight to matching files in Bunkr albums.

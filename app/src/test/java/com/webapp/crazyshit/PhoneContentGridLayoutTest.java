@@ -37,7 +37,7 @@ public class PhoneContentGridLayoutTest {
     public void largeWindow() { checkShelves(968); }
 
     @Test @Config(qualifiers = "w360dp-h800dp")
-    public void largerTextKeepsShowTitleOutsideArtwork() {
+    public void largerTextKeepsIntegratedTitleInsideArtwork() {
         Activity activity = activity();
         android.content.res.Configuration configuration = new android.content.res.Configuration(
                 activity.getResources().getConfiguration());
@@ -46,7 +46,8 @@ public class PhoneContentGridLayoutTest {
                 activity.getResources().getDisplayMetrics());
         ShowsHubView hub = new ShowsHubView(activity, item -> {}, item -> {}, item -> {});
         hub.setCrazyShit(items(NativeContentItem.KIND_SERIES));
-        RecyclerView rail = rail(hub, "crazyShelf");
+        hub.setEfukt(items(NativeContentItem.KIND_SERIES));
+        RecyclerView rail = rail(hub, "efuktShelf");
         layout(rail, dp(activity, 328));
         checkShowCard(rail.findViewHolderForAdapterPosition(0));
         hub.setActive(false);
@@ -57,17 +58,28 @@ public class PhoneContentGridLayoutTest {
         List<NativeContentItem> clicked = new ArrayList<>();
         ShowsHubView shows = new ShowsHubView(activity, clicked::add, item -> {}, item -> {});
         List<NativeContentItem> showsItems = items(NativeContentItem.KIND_SERIES);
-        shows.setCrazyShit(showsItems);
+        List<NativeContentItem> officialItems = new ArrayList<>();
+        for (int i = 0; i < showsItems.size(); i++) {
+            NativeContentItem item = showsItems.get(i);
+            officialItems.add(new NativeContentItem(item.kind, item.title,
+                    "https://crazyshit.com/series/layout-probe-" + i + "/", "", "", "", ""));
+        }
+        shows.setCrazyShit(officialItems);
         RecyclerView showsRail = rail(shows, "crazyShelf");
         layout(showsRail, dp(activity, widthDp));
         checkGrid(showsRail);
-        checkShowCard(showsRail.findViewHolderForAdapterPosition(0));
-        checkShowCard(showsRail.findViewHolderForAdapterPosition(1));
+        checkPortraitSeries(showsRail.findViewHolderForAdapterPosition(0), activity);
+        checkPortraitSeries(showsRail.findViewHolderForAdapterPosition(1), activity);
         assertEquals(showsRail.findViewHolderForAdapterPosition(0).itemView.getHeight(),
                 showsRail.findViewHolderForAdapterPosition(1).itemView.getHeight());
         showsRail.findViewHolderForAdapterPosition(1).itemView.performClick();
-        assertSame(showsItems.get(1), clicked.get(0));
+        assertSame(officialItems.get(1), clicked.get(0));
         render(showsRail, "shows-grid-" + widthDp);
+
+        shows.setEfukt(showsItems);
+        RecyclerView efuktRail = rail(shows, "efuktShelf");
+        layout(efuktRail, dp(activity, widthDp));
+        checkShowCard(efuktRail.findViewHolderForAdapterPosition(0));
 
         shows.setBaddieHubCategories(showsItems);
         RecyclerView baddieRail = rail(shows, "baddieHubCategoryShelf");
@@ -76,10 +88,12 @@ public class PhoneContentGridLayoutTest {
         RecyclerView.ViewHolder baddieHolder =
                 baddieRail.findViewHolderForAdapterPosition(0);
         ImageView baddieImage = ReflectionHelpers.getField(baddieHolder, "image");
-        assertEquals(dp(activity, 128), baddieHolder.itemView.getWidth());
-        assertEquals(dp(activity, 178), baddieHolder.itemView.getHeight());
+        assertEquals(posterWidth(activity), baddieHolder.itemView.getWidth());
+        assertEquals(Math.round(posterWidth(activity) * 178f / 128f), baddieHolder.itemView.getHeight());
         assertEquals(baddieHolder.itemView.getWidth(), baddieImage.getWidth());
         assertEquals(baddieHolder.itemView.getHeight(), baddieImage.getHeight());
+        assertEquals(ImageView.ScaleType.CENTER_CROP, baddieImage.getScaleType());
+        checkIntegrated(baddieHolder, baddieImage);
         render(baddieRail, "baddie-grid-" + widthDp);
 
         List<NativeContentItem> illustratedCategories = new ArrayList<>();
@@ -119,10 +133,18 @@ public class PhoneContentGridLayoutTest {
             assertTrue(holder.itemView.getHeight() > holder.itemView.getWidth());
             assertEquals(216f / 148f,
                     holder.itemView.getHeight() / (float) holder.itemView.getWidth(), 0.01f);
-            // The copy container contains only the creator name, with no helper label.
-            android.view.ViewGroup copy = (android.view.ViewGroup) title.getParent();
-            assertEquals(1, copy.getChildCount());
-            assertEquals(dp(activity, 4), copy.getPaddingBottom());
+            // Creator names now sit directly over the bottom of the artwork.
+            android.view.ViewGroup frame = (android.view.ViewGroup) title.getParent();
+            int labels = 0;
+            for (int child = 0; child < frame.getChildCount(); child++) {
+                View view = frame.getChildAt(child);
+                if (view instanceof TextView && view.getVisibility() == View.VISIBLE
+                        && view != ReflectionHelpers.getField(holder, "initials")) labels++;
+            }
+            assertEquals(1, labels);
+            assertEquals(frame.getHeight(), title.getBottom());
+            assertTrue(title.getTop() >= 0);
+            assertTrue(title.getPaddingBottom() >= dp(activity, 9));
         }
         onlyRail.findViewHolderForAdapterPosition(1).itemView.performClick();
         assertSame(creators.get(1), clicked.get(1));
@@ -152,30 +174,38 @@ public class PhoneContentGridLayoutTest {
         assertEquals(first.getLeft() - oldFirst, second.getLeft() - oldSecond);
     }
 
+    private void checkPortraitSeries(RecyclerView.ViewHolder holder, Activity activity) {
+        assertNotNull(holder);
+        ImageView image = ReflectionHelpers.getField(holder, "image");
+        assertEquals(posterWidth(activity), holder.itemView.getWidth());
+        assertEquals(Math.round(posterWidth(activity) * 178f / 128f), holder.itemView.getHeight());
+        assertEquals(ImageView.ScaleType.FIT_CENTER, image.getScaleType());
+        checkIntegrated(holder, image);
+    }
+
+    private int posterWidth(Activity activity) {
+        return dp(activity, activity.getResources().getConfiguration().screenWidthDp >= 600 ? 164 : 148);
+    }
+
+    private void checkIntegrated(RecyclerView.ViewHolder holder, ImageView image) {
+        assertTrue(image instanceof ShowsPosterImage);
+        assertEquals(holder.itemView.getWidth(), image.getWidth());
+        assertEquals(holder.itemView.getHeight(), image.getHeight());
+        assertNotNull(holder.itemView.getContentDescription());
+        assertNull(ReflectionHelpers.getField(holder, "title"));
+        assertNotNull(ReflectionHelpers.getField(image, "lettering"));
+        assertTrue(image.getClipToOutline());
+    }
+
     private void checkShowCard(RecyclerView.ViewHolder holder) {
         ImageView image = ReflectionHelpers.getField(holder, "image");
-        TextView title = ReflectionHelpers.getField(holder, "title");
-        // Approved thumbnail captions reserve two lines through shelfTitleHeight rather
-        // than TextView.minLines. Verify the rendered capacity and overflow contract.
-        assertEquals(2, title.getMaxLines());
-        assertEquals(TextUtils.TruncateAt.END, title.getEllipsize());
-        assertNotNull(title.getLayout());
-        assertTrue(title.getLayout().getLineCount() <= 2);
-        assertTrue(title.getLayout().getHeight() <= title.getHeight()
-                - title.getCompoundPaddingTop() - title.getCompoundPaddingBottom());
-        // Android 14+ uses nonlinear SP scaling at larger accessibility font sizes.
-        assertEquals(android.util.TypedValue.applyDimension(
-                        android.util.TypedValue.COMPLEX_UNIT_SP, 12f,
-                        title.getResources().getDisplayMetrics()),
-                title.getTextSize(), 0.01f);
-        assertEquals(16f / 9f, image.getWidth() / (float) image.getHeight(), 0.02f);
-        assertTrue(title.getTop() >= image.getBottom());
-        assertTrue(title.getHeight() >= title.getLineHeight() * 2);
-        assertTrue(title.getBottom() <= holder.itemView.getHeight());
+        assertEquals(ImageView.ScaleType.CENTER_CROP, image.getScaleType());
+        assertEquals(128f / 178f, image.getWidth() / (float) image.getHeight(), 0.02f);
+        checkIntegrated(holder, image);
     }
 
     private void checkTitle(TextView title) {
-        assertEquals(2, title.getMinLines());
+        assertTrue(title.getLineCount() >= 1 && title.getLineCount() <= 2);
         assertEquals(2, title.getMaxLines());
         assertEquals(TextUtils.TruncateAt.END, title.getEllipsize());
     }

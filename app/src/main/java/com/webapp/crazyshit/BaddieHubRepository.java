@@ -26,6 +26,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * BaddieHub source shared by ShitTok and Shows.
@@ -154,7 +156,30 @@ final class BaddieHubRepository {
         return new ArrayList<>(found.values());
     }
 
-    List<NativeContentItem> fetchCategory(
+    // A category tap may still join an in-flight first page requested for navigation.
+    // Browsing the directory itself must never require this request.
+    private static final ConcurrentHashMap<String, java.util.concurrent.FutureTask<List<NativeContentItem>>>
+            FIRST_PAGES = new ConcurrentHashMap<>();
+
+    List<NativeContentItem> fetchCategory(Context context, String categoryUrl, int page) throws IOException {
+        if (page != 1 || categoryUrl == null) return loadCategory(context, categoryUrl, page);
+        java.util.concurrent.FutureTask<List<NativeContentItem>> task =
+                new java.util.concurrent.FutureTask<>(() -> loadCategory(context, categoryUrl, page));
+        java.util.concurrent.FutureTask<List<NativeContentItem>> running = FIRST_PAGES.putIfAbsent(categoryUrl, task);
+        try {
+            if (running == null) task.run();
+            return new ArrayList<>((running == null ? task : running).get());
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+            throw new IOException(stopped);
+        } catch (java.util.concurrent.ExecutionException failed) {
+            throw new IOException(failed.getCause());
+        } finally {
+            if (running == null) FIRST_PAGES.remove(categoryUrl, task);
+        }
+    }
+
+    private List<NativeContentItem> loadCategory(
             Context context,
             String categoryUrl,
             int page
@@ -165,11 +190,8 @@ final class BaddieHubRepository {
         if (slug.isEmpty()) return new ArrayList<>();
         int safePage = Math.max(1, page);
         String url = categoryPageUrl(config, categoryUrl, safePage);
-        List<Candidate> candidates = parseListing(
-                fetch(context, url, config.baseUrl, config),
-                config.cardLinksSelector,
-                MAX_SHOWS_PAGE_ITEMS
-        );
+        Document document = fetch(context, url, config.baseUrl, config);
+        List<Candidate> candidates = parseListing(document, config.cardLinksSelector, MAX_SHOWS_PAGE_ITEMS);
         return toShowsItems(candidates);
     }
 
@@ -610,7 +632,7 @@ final class BaddieHubRepository {
         return clean(textOnly.text());
     }
 
-    private void parseCategories(
+    static void parseCategories(
             Document document,
             SourceConfig.BaddieHub config,
             Map<String, NativeContentItem> found
@@ -620,27 +642,88 @@ final class BaddieHubRepository {
             String url = stripQueryAndFragment(absolute(anchor, "href", document.location()));
             String slug = categorySlug(url, config);
             if (slug.isEmpty()) continue;
-            Element image = anchor.selectFirst("img");
-            if (image == null && anchor.parent() != null) image = anchor.parent().selectFirst("img");
+            // Text and image links can be separate. Merge their metadata by category URL.
+            NativeContentItem existing = found.get(url);
             String title = clean(anchor.text());
-            if (title.isEmpty() && image != null) title = clean(image.attr("alt"));
-            if (title.isEmpty()) title = slugTitle(url);
-            NativeContentItem candidate = new NativeContentItem(
+            if (title.isEmpty() && existing != null) title = existing.title;
+            String artwork = existing == null ? "" : existing.imageUrl;
+            if (artwork.isEmpty()) {
+                Element image = coverImage(anchor);
+                artwork = categoryArtwork(image, document.location());
+                if (title.isEmpty() && image != null) title = clean(image.attr("alt"));
+            }
+            if (title.isEmpty()) title = slugTitle(slug);
+            if (existing != null && existing.title.equals(title) && existing.imageUrl.equals(artwork)) continue;
+            found.put(url, new NativeContentItem(
                     NativeContentItem.KIND_CATEGORY,
                     title,
                     url,
-                    imageUrl(image, document.location()),
+                    artwork,
                     "",
                     LABEL,
                     "",
                     "BaddieHub category",
                     ""
-            );
-            NativeContentItem existing = found.get(url);
-            if (existing == null || (clean(existing.imageUrl).isEmpty()
-                    && !clean(candidate.imageUrl).isEmpty())) {
-                found.put(url, candidate);
+            ));
+        }
+    }
+
+    // Some cards use a sibling image. Never borrow the first image in a shared grid.
+    private static Element coverImage(Element anchor) {
+        Element image = anchor.selectFirst("img");
+        Element parent = anchor.parent();
+        if (image == null && parent != null && parent.childrenSize() <= 8
+                && parent.select("a[href]").size() == 1) {
+            org.jsoup.select.Elements images = parent.select("img");
+            if (images.size() == 1) image = images.first();
+        }
+        return image;
+    }
+
+    // Directory markup is separate from the video listing used for playback.
+    private static final Pattern CATEGORY_SRCSET = Pattern.compile(
+            "(?i)(?:^|,)\\s*(data:\\S+|[^\\s,]+)(?:\\s+([0-9]{1,5})w|\\s+[0-9.]+x)?\\s*(?=,|$)");
+
+    private static String categoryArtwork(Element image, String base) {
+        if (image == null) return "";
+        for (String attr : new String[]{"data-src", "data-lazy-src", "data-original", "src"}) {
+            String url = categoryImageUrl(base, image.attr(attr).trim());
+            if (!url.isEmpty()) return url;
+        }
+        for (String attr : new String[]{"data-srcset", "srcset"}) {
+            String set = image.attr(attr).trim();
+            if (set.isEmpty()) continue;
+            // Pick a card-sized rendition when available, otherwise keep the largest smaller one.
+            String best = "";
+            int width = 0;
+            Matcher match = CATEGORY_SRCSET.matcher(set);
+            while (match.find()) {
+                String url = categoryImageUrl(base, match.group(1));
+                if (url.isEmpty()) continue;
+                int size = match.group(2) == null ? 1 : Integer.parseInt(match.group(2));
+                if (best.isEmpty() || (width < 480 ? size > width : size >= 480 && size < width)) {
+                    best = url;
+                    width = size;
+                }
             }
+            if (!best.isEmpty()) return best;
+        }
+        return "";
+    }
+
+    private static String categoryImageUrl(String base, String value) {
+        if (value.isEmpty() || value.startsWith("#") || value.startsWith("?")) return "";
+        try {
+            URI uri = URI.create(base).resolve(value);
+            if (!("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
+                    || uri.getHost() == null || uri.getUserInfo() != null) return "";
+            String path = uri.getPath().toLowerCase(Locale.ROOT);
+            if (path.isEmpty() || path.endsWith("/") || path.contains("placeholder")
+                    || path.endsWith("/blank.gif") || path.endsWith("/spacer.gif")
+                    || path.endsWith("/transparent.gif") || isDirectVideo(uri.toString())) return "";
+            return uri.toString();
+        } catch (IllegalArgumentException ignored) {
+            return "";
         }
     }
 
@@ -648,11 +731,29 @@ final class BaddieHubRepository {
         SourceConfig.BaddieHub config = config(context);
         Document page = fetch(context, pageUrl, config.baseUrl, config);
         cacheRelated(pageUrl, page, config.cardLinksSelector);
+        return parsePlayer(page, config);
+    }
+
+    static Resolved parsePlayer(Document page, SourceConfig.BaddieHub config) {
         Element heading = page.selectFirst("h1");
         String title = clean(heading == null ? "" : heading.text());
         if (title.isEmpty()) title = clean(page.title());
-        Element direct = page.selectFirst(config.playableVideoSelector);
-        if (direct != null) {
+        // The current player embeds a document in srcdoc. Jsoup decodes the attribute
+        // once. Parse only its video markup, without loading frames or running scripts.
+        for (Element frame : page.select(".responsive-player iframe[srcdoc]")) {
+            String html = frame.attr("srcdoc");
+            if (html.isEmpty() || html.length() > 256 * 1024) continue;
+            Document player = Jsoup.parseBodyFragment(html, page.location());
+            for (Element source : player.select(config.playableVideoSelector)) {
+                Element video = source.closest("video");
+                if (video == null) continue;
+                String media = absolute(source, "src", page.location());
+                if (!trustedPlayerAsset(media, page.location()) || !isDirectVideo(media)) continue;
+                String poster = absolute(video, "poster", page.location());
+                return new Resolved(title, media, trustedPlayerAsset(poster, page.location()) ? poster : "");
+            }
+        }
+        for (Element direct : page.select(config.playableVideoSelector)) {
             String media = absolute(direct, "src", page.location());
             if (isDirectVideo(media)) return new Resolved(title, media, "");
         }
@@ -665,7 +766,21 @@ final class BaddieHubRepository {
         return new Resolved(title, "", "");
     }
 
-    private Resolved decodePlayer(String frameUrl, String title) {
+    private static boolean trustedPlayerAsset(String url, String pageUrl) {
+        try {
+            URI asset = URI.create(url);
+            String host = asset.getHost();
+            String origin = URI.create(pageUrl).getHost();
+            if (host == null || origin == null || !"https".equalsIgnoreCase(asset.getScheme())
+                    || asset.getRawUserInfo() != null || asset.getPort() != -1) return false;
+            String domain = origin.replaceFirst("(?i)^www[.]", "");
+            return host.equalsIgnoreCase(domain) || host.equalsIgnoreCase("cdn." + domain);
+        } catch (IllegalArgumentException invalid) {
+            return false;
+        }
+    }
+
+    private static Resolved decodePlayer(String frameUrl, String title) {
         try {
             String encoded = queryValue(URI.create(frameUrl).getRawQuery(), "q");
             if (encoded.isEmpty()) return new Resolved(title, "", "");
@@ -947,7 +1062,7 @@ final class BaddieHubRepository {
         }
     }
 
-    private static final class Resolved {
+    static final class Resolved {
         final String title;
         final String mediaUrl;
         final String posterUrl;

@@ -449,6 +449,43 @@ final class ZeroChillAccountRepository {
         });
     }
 
+    static void saveBanner(Context context, String expected, String preset, byte[] jpeg,
+            ZeroChillSocialRepository.Callback<String> callback) {
+        bannerOperation(context, expected, callback,
+                backend -> ProfileBannerUpload.save(expected, preset, jpeg, backend));
+    }
+
+    static void fetchBanner(Context context, String expected, ZeroChillSocialRepository.Callback<String> callback) {
+        bannerOperation(context, expected, callback, backend -> ProfileBannerUpload.fetch(expected, backend));
+    }
+
+    private interface BannerOperation {
+        String run(ProfileBannerUpload.Backend backend) throws Exception;
+    }
+
+    private static void bannerOperation(Context context, String expected,
+            ZeroChillSocialRepository.Callback<String> callback, BannerOperation operation) {
+        Context app = context.getApplicationContext();
+        NETWORK.execute(() -> {
+            String result;
+            try {
+                result = operation.run((method, path, body, type) -> {
+                    Session session = requireExpectedSession(app, expected);
+                    Response response = request(method, path, session.accessToken, body, type, null);
+                    if (!expected.equals(ZeroChillSessionStore.currentUserId(app)))
+                        throw new IllegalStateException("Account changed. Reopen this screen.");
+                    return response;
+                });
+                if (!expected.equals(ZeroChillSessionStore.currentUserId(app)))
+                    throw new IllegalStateException("Account changed. Reopen this screen.");
+            } catch (Exception error) {
+                callback.complete(null, error);
+                return;
+            }
+            callback.complete(result, null);
+        });
+    }
+
     static void uploadAvatar(Context context, String expected, byte[] jpeg, Callback<AccountState> callback) {
         Context app = context.getApplicationContext();
         NETWORK.execute(() -> {
@@ -825,6 +862,7 @@ final class ZeroChillAccountRepository {
             }
 
             int status = connection.getResponseCode();
+            ZeroChillDiagnostics.backend(status);
             InputStream stream = status >= 200 && status < 300
                     ? connection.getInputStream()
                     : connection.getErrorStream();

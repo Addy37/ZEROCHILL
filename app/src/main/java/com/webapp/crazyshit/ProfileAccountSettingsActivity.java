@@ -22,7 +22,16 @@ public final class ProfileAccountSettingsActivity extends Activity {
         ProfileEditorPage page = new ProfileEditorPage(this, "Profile settings", this::finish, true);
         int accent = AppearanceTheme.accent(this);
         identity = page.secondary("Your ZEROCHILL account");
-        ProfilePresentation.add(page.body, identity, 4);
+        identity.setTextColor(AppearanceTheme.primaryText(this));
+        identity.setTextSize(15);
+        identity.setLineSpacing(page.dp(3), 1f);
+        identity.setBackground(ProfilePresentation.settingSurface(this, accent, true));
+        identity.setPadding(page.dp(15), page.dp(13), page.dp(15), page.dp(13));
+        ProfileGlyph account = new ProfileGlyph(ProfileGlyph.Kind.IDENTITY, ProfilePresentation.highlight(accent));
+        account.setBounds(0, 0, page.dp(26), page.dp(26));
+        identity.setCompoundDrawablesRelative(account, null, null, null);
+        identity.setCompoundDrawablePadding(page.dp(12));
+        ProfilePresentation.add(page.body, identity, 0);
         heading(page, "PROFILE");
         row(page, "Profile privacy", "Choose who can see your profile and manage follow approval.",
                 ProfileGlyph.Kind.LOCK, () -> guide(1));
@@ -50,25 +59,16 @@ public final class ProfileAccountSettingsActivity extends Activity {
     private void heading(ProfileEditorPage page, String title) {
         TextView view = page.secondary(title);
         view.setLetterSpacing(.08f);
+        view.setTextColor(ProfilePresentation.highlight(AppearanceTheme.accent(this)));
+        androidx.core.view.ViewCompat.setAccessibilityHeading(view, true);
         ProfilePresentation.add(page.body, view, 20);
     }
 
     private void row(ProfileEditorPage page, String label, String detail, ProfileGlyph.Kind kind, Runnable action) {
-        android.widget.LinearLayout card = new android.widget.LinearLayout(this);
-        card.setOrientation(android.widget.LinearLayout.VERTICAL);
-        card.setPadding(page.dp(14),page.dp(12),page.dp(14),page.dp(12));
-        card.setMinimumHeight(page.dp(48));
-        card.setBackground(ProfilePresentation.panel(this,AppearanceTheme.outline(this)));
-        TextView title = page.label(label,15,true);
-        ProfileGlyph glyph = new ProfileGlyph(kind, AppearanceTheme.accent(this));
-        glyph.setBounds(0,0,page.dp(21),page.dp(21));
-        title.setCompoundDrawablesRelative(glyph,null,null,null);
-        title.setCompoundDrawablePadding(page.dp(10));
-        card.addView(title);
-        if (!detail.isEmpty()) ProfilePresentation.add(card,page.secondary(detail),5);
-        card.setContentDescription(label);
+        int accent = "Delete account".equals(label) ? Color.rgb(228, 138, 138) : AppearanceTheme.accent(this);
+        android.widget.LinearLayout card = ProfilePresentation.settingRow(this, kind, label, detail, accent, true);
+        card.setContentDescription(detail.isEmpty() ? label : label + ". " + detail);
         card.setOnClickListener(v -> { if (current() && !signingOut) action.run(); });
-        ZeroChillMotion.installPressFeedback(card);
         ProfilePresentation.add(page.body,card,8);
     }
 

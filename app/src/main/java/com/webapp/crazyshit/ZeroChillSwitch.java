@@ -20,7 +20,7 @@ final class ZeroChillSwitch extends Switch {
         setTrackTintList(null);
         // XML switches are cyan-only. Keep their exact OG look as the default,
         // but use equivalent-size state drawables for other global themes.
-        if (AppearanceTheme.accentChoice(context) != AppearanceTheme.Accent.CYAN
+        if (AppearanceTheme.accent(context) != AppearanceTheme.Accent.CYAN.color
                 || AppearanceTheme.isLight(context)) {
             int width = compactSettings ? 44 : 48;
             int height = compactSettings ? 24 : 28;

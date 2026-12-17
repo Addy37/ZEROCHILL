@@ -23,7 +23,7 @@ public final class CrazyShitRepository {
     public static final String TRENDING = BASE + "trending/";
     public static final String CATEGORIES = BASE + "categories/";
 
-    private static final String USER_AGENT =
+    static final String USER_AGENT =
             "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/139.0 Mobile Safari/537.36";
 
@@ -49,9 +49,14 @@ public final class CrazyShitRepository {
 
     public List<NativeContentItem> fetchFeed(Context context, String baseUrl, int page)
             throws IOException {
-        Document doc = fetchDocument(context, pageUrl(baseUrl, page));
+        return parseFeed(fetchDocument(context, pageUrl(baseUrl, page)), baseUrl, page);
+    }
+
+    List<NativeContentItem> parseFeed(Document doc, String baseUrl, int page) {
+        boolean series = SeriesArtwork.applies(baseUrl);
+        if (series && page == 1) SeriesArtwork.remember(baseUrl, doc);
         if (isHomeFeed(baseUrl)) return parseHomeFeed(doc, page);
-        return parsePlainFeed(doc);
+        return parsePlainFeed(doc, false, series);
     }
 
     private List<NativeContentItem> parseHomeFeed(Document doc, int page) {
@@ -114,22 +119,21 @@ public final class CrazyShitRepository {
             if (mediaCount >= 60) break;
         }
 
-        if (mediaCount == 0) return parsePlainFeed(doc);
+        if (mediaCount == 0) return parsePlainFeed(doc, false, false);
         return result;
     }
 
-    private List<NativeContentItem> parsePlainFeed(Document doc) {
-        return parsePlainFeed(doc, false);
-    }
-
-    private List<NativeContentItem> parsePlainFeed(Document doc, boolean search) {
+    private List<NativeContentItem> parsePlainFeed(Document doc, boolean search, boolean series) {
         LinkedHashMap<String, NativeContentItem> items = new LinkedHashMap<>();
 
         for (Element link : doc.select("a[href*=/cnt/medias/]")) {
             String url = normalizeUrl(link.absUrl("href"));
             if (!isMediaPage(url)) continue;
 
-            NativeContentItem candidate = buildMediaItem(link, url, 0L, search);
+            // The series Play action can point at the same URL as the first real
+            // card. Discard it before insertion, since merge keeps the first title and art.
+            if (series && SeriesArtwork.playControl(link)) continue;
+            NativeContentItem candidate = buildMediaItem(link, url, 0L, search, series);
             NativeContentItem old = items.get(url);
             items.put(url, old == null ? candidate : old.merge(candidate));
         }
@@ -144,14 +148,15 @@ public final class CrazyShitRepository {
     }
 
     private NativeContentItem buildMediaItem(Element link, String url, long publishedAtMillis) {
-        return buildMediaItem(link, url, publishedAtMillis, false);
+        return buildMediaItem(link, url, publishedAtMillis, false, false);
     }
 
     private NativeContentItem buildMediaItem(Element link, String url, long publishedAtMillis,
-                                             boolean search) {
-        Element scope = findCardScope(link);
+                                             boolean search, boolean series) {
+        Element scope = series ? episodeScope(link, url) : findCardScope(link);
         String title = findTitle(link, scope, url);
         String image = findImage(link, scope);
+        if (series && SeriesArtwork.collectionAsset(image)) image = "";
         Meta meta = findMeta(scope, title);
         long published = publishedAtMillis > 0L
                 ? publishedAtMillis
@@ -316,7 +321,7 @@ public final class CrazyShitRepository {
             throws IOException {
         Document doc = fetchDocument(context, url, budget.beginRequest(18000));
         ShowsSearch.checkCancelled();
-        return ShowsSearch.Page.from(doc, parsePlainFeed(doc, true), url, page);
+        return ShowsSearch.Page.from(doc, parsePlainFeed(doc, true, false), url, page);
     }
 
     public String pageUrl(String baseUrl, int page) {
@@ -349,6 +354,22 @@ public final class CrazyShitRepository {
         }
 
         return connection.get();
+    }
+
+    /** Keep sibling title and image links for this episode, but stop before the
+     * series heading or a neighboring episode can supply a missing thumbnail. */
+    private Element episodeScope(Element link, String url) {
+        Element scope = link;
+        for (int i = 0; i < 5; i++) {
+            Element parent = scope.parent();
+            if (parent == null || parent.normalName().equals("body") || parent.normalName().equals("main")) break;
+            if (parent.selectStream("a[href*=/cnt/medias/]").anyMatch(other -> other != link
+                    && (!url.equals(normalizeUrl(other.absUrl("href"))) || SeriesArtwork.playControl(other)))) break;
+            scope = parent;
+            if (scope.normalName().equals("article") || scope.normalName().equals("li")
+                    || scope.hasClass("episode")) break;
+        }
+        return scope;
     }
 
     private Element findCardScope(Element link) {

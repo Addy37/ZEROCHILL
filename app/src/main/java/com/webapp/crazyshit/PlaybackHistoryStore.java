@@ -104,6 +104,15 @@ public final class PlaybackHistoryStore {
         }
     }
 
+    /** Artwork binds on the main thread. Never wait on the history worker or read disk here. */
+    static java.util.Map<String, Item> cachedForArtwork() {
+        java.util.Map<String, Item> result = new java.util.HashMap<>();
+        synchronized (LOCK) {
+            if (cachedItems != null) for (Item item : cachedItems) result.put(item.pageUrl, item);
+        }
+        return result;
+    }
+
     public static List<Item> load(Context context) {
         if (context == null) return new ArrayList<>();
         awaitLoaded(context.getApplicationContext());
@@ -126,13 +135,31 @@ public final class PlaybackHistoryStore {
     public static List<Item> continueWatchingShows(Context context) {
         ArrayList<Item> out = new ArrayList<>();
         for (Item item : load(context)) {
-            if (!item.fromShows || isKnownNonShowsSource(item.pageUrl) ||
+            if (!item.fromShows || item.hiddenFromShowsShelf || isKnownNonShowsSource(item.pageUrl) ||
                     !isShowsContinueCandidate(item)) {
                 continue;
             }
             out.add(item);
         }
         return out;
+    }
+
+    // Only the shelf is dismissed. Episode resume, Library and the weekly progress bar
+    // still use the same record. A new playback record naturally clears the flag.
+    static void dismissFromShowsShelf(Context context, Item selected) {
+        synchronized (LOCK) {
+            if (cachedItems == null) return;
+            for (int i = 0; i < cachedItems.size(); i++) {
+                Item item = cachedItems.get(i);
+                if (!item.pageUrl.equals(selected.pageUrl) || !item.fromShows
+                        || item.lastWatched != selected.lastWatched || item.hiddenFromShowsShelf) continue;
+                cachedItems.set(i, new Item(item.title, item.pageUrl, item.posterUrl, item.positionMs,
+                        item.durationMs, item.lastWatched, item.complete, true, item.content, true));
+                stateVersion++;
+                scheduleWriteLocked(context.getApplicationContext());
+                break;
+            }
+        }
     }
 
     public static void remove(Context context, String pageUrl) {
@@ -221,7 +248,8 @@ public final class PlaybackHistoryStore {
                         Math.max(0L, object.optLong("lastWatched", 0L)),
                         object.optBoolean("complete", false),
                         object.optBoolean("fromShows", false),
-                        OnlyFapVideoMetadata.decode(object.optJSONObject("content"), pageUrl)
+                        OnlyFapVideoMetadata.decode(object.optJSONObject("content"), pageUrl),
+                        object.optBoolean("hiddenFromShowsShelf", false)
                 ));
             }
         } catch (Exception ignored) {
@@ -317,6 +345,7 @@ public final class PlaybackHistoryStore {
                 object.put("lastWatched", item.lastWatched);
                 object.put("complete", item.complete);
                 object.put("fromShows", item.fromShows);
+                if (item.hiddenFromShowsShelf) object.put("hiddenFromShowsShelf", true);
                 if (item.content != null) object.put("content", ContentItemCodec.encode(item.content));
                 array.put(object);
             }
@@ -335,7 +364,7 @@ public final class PlaybackHistoryStore {
                 PawchiveRepository.isDirectMedia(pageUrl);
     }
 
-    private static boolean isContinueCandidate(Item item) {
+    static boolean isContinueCandidate(Item item) {
         if (item == null || item.complete) return false;
         if (item.positionMs < MIN_CONTINUE_MS) return false;
         return item.durationMs <= 0L || !isComplete(item.positionMs, item.durationMs);
@@ -422,6 +451,7 @@ public final class PlaybackHistoryStore {
         public final long lastWatched;
         public final boolean complete;
         public final boolean fromShows;
+        private final boolean hiddenFromShowsShelf;
         public final NativeContentItem content;
 
         Item(
@@ -439,6 +469,13 @@ public final class PlaybackHistoryStore {
 
         Item(String title, String pageUrl, String posterUrl, long positionMs, long durationMs,
              long lastWatched, boolean complete, boolean fromShows, NativeContentItem content) {
+            this(title, pageUrl, posterUrl, positionMs, durationMs, lastWatched, complete, fromShows, content, false);
+        }
+
+        private Item(String title, String pageUrl, String posterUrl, long positionMs, long durationMs,
+                     long lastWatched, boolean complete, boolean fromShows, NativeContentItem content,
+                     boolean hiddenFromShowsShelf) {
+            this.hiddenFromShowsShelf = hiddenFromShowsShelf;
             this.content = content;
             this.title = title == null || title.trim().isEmpty() ? "Video" : title;
             this.pageUrl = pageUrl == null ? "" : pageUrl;

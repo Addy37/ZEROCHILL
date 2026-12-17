@@ -5,9 +5,9 @@ import android.content.Intent;
 import android.content.res.Configuration;
 import android.os.Bundle;
 import android.os.Looper;
-import android.animation.ValueAnimator;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.HorizontalScrollView;
@@ -62,9 +62,13 @@ public class ShowsWatchPageTest {
         assertEquals("My Trip S01E03", heading.getText().toString());
         assertEquals(first.title, ReflectionHelpers.getField(activity, "title"));
         assertEquals(first.url, ReflectionHelpers.getField(activity, "pageUrl"));
+        // The fullscreen title includes social metadata when the summary arrives before rotation.
+        ReflectionHelpers.callStaticMethod(ZeroChillSocialRepository.class, "cacheViewCount",
+                ReflectionHelpers.ClassParameter.from(String.class, ZeroChillSocialRepository.videoViewKey(first.url)),
+                ReflectionHelpers.ClassParameter.from(long.class, 42L));
         orient(activity, Configuration.ORIENTATION_LANDSCAPE);
         View overlay = ReflectionHelpers.getField(activity, "fullscreenOverlay");
-        assertEquals("My Trip S01E03", ((android.widget.TextView) overlay.findViewById(R.id.player_title))
+        assertEquals("My Trip S01E03  ·  42 views", ((android.widget.TextView) overlay.findViewById(R.id.player_title))
                 .getText().toString());
         ShowsWatchSession session = ReflectionHelpers.getField(activity, "showsSession");
         assertEquals(next.title, session.next(first.url).title);
@@ -186,8 +190,58 @@ public class ShowsWatchPageTest {
         render(activity, 360, 800, "shows-watch-portrait.png");
     }
 
+    @Test public void deferredPosterIsRetainedForItsPageOnly() {
+        VideoDetailActivity activity = watch(item("1"), item("2"));
+        ImageView poster = ReflectionHelpers.getField(activity, "startupPoster");
+        ReflectionHelpers.callInstanceMethod(activity, "showStartupPoster");
+        android.graphics.drawable.ColorDrawable cover = new android.graphics.drawable.ColorDrawable(0xff164982);
+        poster.setImageDrawable(cover);
+        ReflectionHelpers.callInstanceMethod(activity, "showStartupPoster");
+        assertSame(cover, poster.getDrawable());
+        ReflectionHelpers.setField(activity, "pageUrl", item("2").url);
+        ReflectionHelpers.callInstanceMethod(activity, "showStartupPoster");
+        assertNull(poster.getDrawable());
+    }
+
+    @Test public void onlyVisibleQueueAndAdjacentArtworkBindUntilScrollOrRotation() throws Exception {
+        NativeContentItem[] items = new NativeContentItem[20];
+        for (int i = 0; i < items.length; i++) {
+            items[i] = new NativeContentItem("media", "Episode " + i,
+                    "https://example.test/" + i, "", "", "", "");
+        }
+        VideoDetailActivity activity = watch(items);
+        orient(activity, Configuration.ORIENTATION_PORTRAIT);
+        LinearLayout list = ReflectionHelpers.getField(activity, "relatedContainer");
+        LinearLayout rail = ReflectionHelpers.getField(activity, "showsLandscapeRail");
+        ScrollView scroll = ReflectionHelpers.getField(activity, "detailsScroll");
+        ImageView first = (ImageView) ((ViewGroup) list.getChildAt(0)).getChildAt(0);
+        ImageView last = (ImageView) ((ViewGroup) list.getChildAt(list.getChildCount() - 1)).getChildAt(0);
+        ImageView sideways = (ImageView) ((ViewGroup) rail.getChildAt(0)).getChildAt(0);
+        render(activity, 360, 800, "shows-watch-queue.png");
+        ReflectionHelpers.callInstanceMethod(activity, "bindShowsThumbnails");
+        assertNotNull(first.getDrawable());
+        assertNull(last.getDrawable());
+        assertNull(sideways.getDrawable());
+        Object fallback = first.getDrawable();
+        ReflectionHelpers.callInstanceMethod(activity, "bindShowsThumbnails");
+        assertSame(fallback, first.getDrawable());
+        scroll.scrollTo(0, scroll.getChildAt(0).getHeight());
+        ReflectionHelpers.callInstanceMethod(activity, "bindShowsThumbnails");
+        assertNotNull(last.getDrawable());
+        assertNull(sideways.getDrawable());
+        orient(activity, Configuration.ORIENTATION_LANDSCAPE);
+        assertNull(sideways.getDrawable());
+        activity.findViewById(R.id.shows_queue).performClick();
+        render(activity, 800, 360, "shows-watch-queue-landscape.png");
+        ReflectionHelpers.callInstanceMethod(activity, "bindShowsThumbnails");
+        assertNotNull(sideways.getDrawable());
+        // Simulate the next page completing while the queue is open.
+        ReflectionHelpers.callInstanceMethod(activity, "renderShowsRelated");
+        assertTrue(ReflectionHelpers.<ShowsLandscapeMotion>getField(activity, "showsLandscapeMotion").isOpen());
+    }
+
     @Test @Config(qualifiers = "w800dp-h360dp-land-mdpi")
-    public void landscapeRailScalesFromReferenceAndVideoRemainsAboveIt() throws Exception {
+    public void landscapeDrawerStartsRetractedAndDoesNotReservePlayerHeight() throws Exception {
         VideoDetailActivity activity = watch(item("1"), item("2"), item("3"));
         orient(activity, Configuration.ORIENTATION_LANDSCAPE);
         LinearLayout rail = ReflectionHelpers.getField(activity, "showsLandscapeRail");
@@ -201,12 +255,13 @@ public class ShowsWatchPageTest {
         assertEquals(View.VISIBLE, actions.getVisibility());
         assertEquals(4, actions.getChildCount());
         render(activity, 800, 360, "shows-watch-landscape.png");
-        assertEquals(360 - scroll.getHeight(), video.getHeight());
+        assertEquals(View.GONE, scroll.getVisibility());
+        assertEquals(360, video.getHeight());
         PlayerView player = ReflectionHelpers.getField(activity, "playerView");
         assertFalse(player.getUseController());
-        assertTrue("compact surface " + player.getWidth() + " container " + video.getWidth()
-                + " params " + player.getLayoutParams().width,
-                player.getWidth() < video.getWidth());
+        assertEquals(video.getWidth(), player.getWidth());
+        assertEquals(video.getHeight(), player.getHeight());
+        assertEquals("Minimize to Live Dock", activity.findViewById(R.id.shows_minimize).getContentDescription());
         View overlay = ReflectionHelpers.getField(activity, "fullscreenOverlay");
         assertEquals(View.GONE, overlay.findViewById(R.id.shows_action_row).getVisibility());
         assertSame(overlay.findViewById(R.id.shows_progress_row),
@@ -230,6 +285,8 @@ public class ShowsWatchPageTest {
         assertEquals(View.GONE, rail.getVisibility());
         orient(activity, Configuration.ORIENTATION_LANDSCAPE);
         assertEquals(View.GONE, details.getVisibility());
+        assertEquals(View.GONE, rail.getVisibility());
+        activity.findViewById(R.id.shows_queue).performClick();
         assertEquals(View.VISIBLE, rail.getVisibility());
         assertFalse(player.getUseController());
         assertSame(surface, player.getVideoSurfaceView());
@@ -261,74 +318,114 @@ public class ShowsWatchPageTest {
     }
 
     @Test @Config(qualifiers = "w800dp-h360dp-land-mdpi")
-    public void videoFillsFittedViewportAsRailHidesAndReversesFromCurrentBounds() throws Exception {
-        VideoDetailActivity activity = watch(item("1"), item("2"));
+    public void controlsAndDrawerNeverChangeMediaBoundsEvenDuringReversal() throws Exception {
+        VideoDetailActivity activity = watch(item("1"), item("2"), item("3"));
         orient(activity, Configuration.ORIENTATION_LANDSCAPE);
-        render(activity, 800, 360, "shows-watch-motion-start.png");
-        ShowsLandscapeMotion motion = ReflectionHelpers.getField(activity, "showsLandscapeMotion");
         PlayerView player = ReflectionHelpers.getField(activity, "playerView");
         View surface = player.getVideoSurfaceView();
+        ShowsFullscreenControls controls = ReflectionHelpers.getField(activity, "fullscreenControls");
         HorizontalScrollView rail = ReflectionHelpers.getField(activity, "showsRailScroll");
-        int compactWidth = player.getWidth();
-        int compactRail = rail.getHeight();
-        motion.visible(false);
-        ValueAnimator animator = ReflectionHelpers.getField(motion, "resize");
-        assertEquals(ShowsLandscapeMotion.RESIZE_MS, animator.getDuration());
-        animator.setCurrentPlayTime(125);
-        render(activity, 800, 360, "shows-watch-motion-mid.png");
-        assertTrue("animated surface " + player.getWidth() + " compact " + compactWidth
-                + " params " + player.getLayoutParams().width + " fraction " + motion.fraction(),
-                player.getWidth() > compactWidth);
-        assertTrue(player.getWidth() < 640);
-        assertTrue(rail.getHeight() > 0 && rail.getHeight() < compactRail);
-        float middle = motion.fraction();
-        motion.visible(true);
-        ValueAnimator reverse = ReflectionHelpers.getField(motion, "resize");
-        assertEquals(middle, (Float) reverse.getAnimatedValue(), .01f);
-        reverse.setCurrentPlayTime(90);
-        float interrupted = motion.fraction();
-        motion.cancel(); // Activity loses focus during the show animation.
-        motion.visible(true); // onResume requests the same visible target.
-        ValueAnimator resumed = ReflectionHelpers.getField(motion, "resize");
-        assertEquals(interrupted, (Float) resumed.getAnimatedValue(), .01f);
-        assertEquals(1f, rail.getAlpha(), .01f);
-        reverse = resumed;
-        reverse.setCurrentPlayTime(250);
-        render(activity, 800, 360, "shows-watch-motion-restored.png");
-        assertEquals(compactWidth, player.getWidth());
-        motion.visible(false);
-        ((ValueAnimator) ReflectionHelpers.getField(motion, "resize")).setCurrentPlayTime(250);
-        render(activity, 800, 360, "shows-watch-motion-expanded.png");
-        assertEquals(640, player.getWidth());
-        assertEquals(360, player.getHeight());
-        assertEquals(0, rail.getHeight());
-        assertFalse(rail.isEnabled());
-        assertSame(surface, player.getVideoSurfaceView());
-        orient(activity, Configuration.ORIENTATION_PORTRAIT);
-        assertEquals(-1, player.getLayoutParams().width);
-        assertEquals(-1, player.getLayoutParams().height);
-        assertSame(surface, player.getVideoSurfaceView());
-        orient(activity, Configuration.ORIENTATION_LANDSCAPE);
-        LinearLayout actions = ReflectionHelpers.getField(activity, "showsLandscapeActions");
-        assertTrue(rail.isEnabled());
-        assertTrue(actions.isEnabled());
+        androidx.media3.ui.AspectRatioFrameLayout frame =
+                player.findViewById(androidx.media3.ui.R.id.exo_content_frame);
+        for (float ratio : new float[] {16f/9, 4f/3, 9f/16, 2.76f}) {
+            frame.setAspectRatio(ratio);
+            controls.hide();
+            render(activity, 800, 360, "shows-watch-hidden.png");
+            android.graphics.Rect original = bounds(surface);
+            assertTrue(original.width() > 0 && original.height() > 0);
+            assertEquals(ratio, original.width() / (float) original.height(), .024);
+            controls.show();
+            render(activity, 800, 360, "shows-watch-visible.png");
+            assertEquals(original, bounds(surface));
+            assertTrue(activity.findViewById(R.id.shows_queue).performClick());
+            assertEquals(View.VISIBLE, rail.getVisibility());
+            render(activity, 800, 360, "shows-watch-expanded.png");
+            assertEquals(original, bounds(surface));
+            activity.onBackPressed();
+            assertFalse(activity.isFinishing());
+            assertEquals(View.GONE, rail.getVisibility());
+            controls.hide();
+            controls.show();
+            render(activity, 800, 360, "shows-watch-reversal.png");
+            assertEquals(original, bounds(surface));
+            assertSame(surface, player.getVideoSurfaceView());
+        }
     }
 
-    @Test public void referenceBoundsFitWithoutCropAtEveryFraction() {
-        for (int[] size : new int[][] {{800,360}, {800,500}, {1536,698}}) {
-            float rail = 199f * Math.min(size[0] / 1536f, size[1] / 698f);
-            ShowsLandscapeMotion.Bounds compact = ShowsLandscapeMotion.bounds(
-                    size[0], size[1], rail, 1f);
-            ShowsLandscapeMotion.Bounds full = ShowsLandscapeMotion.bounds(
-                    size[0], size[1], rail, 0f);
-            ShowsLandscapeMotion.Bounds middle = ShowsLandscapeMotion.bounds(
-                    size[0], size[1], rail, .5f);
-            assertEquals((compact.width + full.width) / 2f, middle.width, .01f);
-            assertEquals(16f / 9f, middle.width / middle.height, .001f);
-            assertTrue(full.left >= 0f && full.top >= 0f);
-            assertTrue(full.left + full.width <= size[0] + .01f);
-            assertTrue(full.top + full.height <= size[1] + .01f);
+    private android.graphics.Rect bounds(View target) {
+        int[] xy = new int[2];
+        target.getLocationInWindow(xy);
+        return new android.graphics.Rect(xy[0], xy[1], xy[0]+target.getWidth(), xy[1]+target.getHeight());
+    }
+
+    @Test public void enteringFullscreenWhilePausedSynchronizesTheThumbWithTheClock() {
+        VideoDetailActivity activity = probe(item("1"), item("2"));
+        orient(activity, Configuration.ORIENTATION_PORTRAIT);
+        Player engine = new androidx.media3.common.SimpleBasePlayer(Looper.getMainLooper()) {
+            @Override protected State getState() {
+                return new State.Builder()
+                        .setAvailableCommands(new Player.Commands.Builder().addAllCommands().build())
+                        .setPlaylist(java.util.Collections.singletonList(new MediaItemData.Builder("clip")
+                                .setDurationUs(40_000_000L).setIsSeekable(true).build()))
+                        .setContentPositionMs(9_000L)
+                        .setPlaybackState(Player.STATE_READY)
+                        .build();
+            }
+        };
+        androidx.media3.ui.PlayerControlView overlay = ReflectionHelpers.getField(activity, "fullscreenOverlay");
+        overlay.setPlayer(engine);
+        ReflectionHelpers.<ShowsFullscreenControls>getField(activity, "fullscreenControls").bind(engine);
+        FullscreenTimeBar bar = overlay.findViewById(androidx.media3.ui.R.id.exo_progress);
+        // The portrait controller owns playback until rotation. A hidden bar can still be at zero.
+        bar.setPosition(0);
+        orient(activity, Configuration.ORIENTATION_LANDSCAPE);
+        assertEquals("0:09", ((android.widget.TextView) overlay.findViewById(
+                androidx.media3.ui.R.id.exo_position)).getText().toString());
+        assertEquals(9_000L, (long) ReflectionHelpers.<Long>getField(bar, "position"));
+        assertEquals(40_000L, (long) ReflectionHelpers.<Long>getField(bar, "duration"));
+    }
+
+    @Test public void seekingHasALargeTargetAndCancelRestoresUnobstructedVideo() throws Exception {
+        VideoDetailActivity activity = watch(item("1"), item("2"));
+        orient(activity, Configuration.ORIENTATION_PORTRAIT);
+        PlayerView player = ReflectionHelpers.getField(activity, "playerView");
+        player.showController();
+        render(activity, 320, 664, "shows-watch-compact.png");
+        View frame = player.getVideoSurfaceView();
+        android.graphics.Rect original = bounds(frame);
+        FullscreenTimeBar bar = player.findViewById(androidx.media3.ui.R.id.exo_progress);
+        assertTrue(bar.getHeight() >= 48);
+        bar.setEnabled(true);
+        bar.setDuration(60_000L);
+        PlayerEffects effects = ReflectionHelpers.getField(activity, "effects");
+        PlayerScrubber scrub = ReflectionHelpers.getField(effects, "seek");
+        View bubble = ReflectionHelpers.getField(scrub, "bubble");
+        android.widget.TextView time = ReflectionHelpers.getField(scrub, "label");
+        MotionEvent down = MotionEvent.obtain(0, 10, MotionEvent.ACTION_DOWN, bar.getWidth()/2f, 3, 0);
+        MotionEvent cancel = MotionEvent.obtain(0, 30, MotionEvent.ACTION_CANCEL, 0, 0, 0);
+        try {
+            assertTrue(bar.onTouchEvent(down));
+            assertEquals(View.VISIBLE, bubble.getVisibility());
+            assertTrue(time.getText().toString().matches("0:(29|30)"));
+            render(activity, 320, 664, "shows-watch-scrub.png");
+            assertEquals(original, bounds(frame));
+            bar.onTouchEvent(cancel);
+            assertEquals(View.GONE, bubble.getVisibility());
+        } finally {
+            down.recycle();
+            cancel.recycle();
         }
+    }
+
+    @Test public void unresolvedLibraryMediaCannotTrapBackOrCreateEmptyDock() {
+        VideoDetailActivity activity = watch(item("1"), item("2"));
+        ReflectionHelpers.setField(activity, "showsOrigin", false);
+        activity.getSharedPreferences("app_prefs", 0).edit().putBoolean("minimize_on_back", true).apply();
+        PlayerView player = ReflectionHelpers.getField(activity, "playerView");
+        assertEquals(View.GONE, player.findViewById(R.id.player_dock).getVisibility());
+        activity.onBackPressed();
+        assertTrue(activity.isFinishing());
+        assertNull(shadowOf(activity).getNextStartedActivity());
     }
 
     @Test public void scopedBackWithUnavailableOriginUsesBoundedFade() {
@@ -369,8 +466,15 @@ public class ShowsWatchPageTest {
         ReflectionHelpers.setField(activity, "player", engine);
         ReflectionHelpers.setField(activity, "mediaUrl", "content://example.test/media/1");
         Object surface = ((PlayerView) ReflectionHelpers.getField(activity, "playerView")).getVideoSurfaceView();
+        ReflectionHelpers.setField(activity, "deferredShowsResolve", true);
+        ReflectionHelpers.setField(activity, "deferredShowsResolveGeneration", 5);
+        View retry = ReflectionHelpers.getField(activity, "showsRetry");
+        retry.setVisibility(View.VISIBLE);
         activity.acceptShowsResolved(item("2"), new CrazyShitRepository.StreamInfo(
                 "content://example.test/media/2", item("2").url, "Episode 2"));
+        assertFalse(ReflectionHelpers.<Boolean>getField(activity, "deferredShowsResolve"));
+        assertTrue(ReflectionHelpers.<Integer>getField(activity, "deferredShowsResolveGeneration") > 5);
+        assertEquals(View.GONE, retry.getVisibility());
         activity.acceptShowsResolved(item("3"), new CrazyShitRepository.StreamInfo(
                 "content://example.test/media/3", item("3").url, "Episode 3"));
         assertEquals(2, mediaSwaps.get());
@@ -383,6 +487,81 @@ public class ShowsWatchPageTest {
         ReflectionHelpers.callInstanceMethod(activity, "handleBack");
         assertTrue(activity.isFinishing());
         assertTrue(((java.util.ArrayDeque<?>) ReflectionHelpers.getField(activity, "relatedHistory")).isEmpty());
+    }
+
+    @Test @Config(qualifiers = "w800dp-h360dp-land-mdpi")
+    public void endScreenReplacesTransportAndNeverMovesPictureWhileRotating() throws Exception {
+        NativeContentItem next = new NativeContentItem("media", "Episode 2 · Across the Valley and into the Mountains Before Dawn",
+                "https://example.test/2", "", "", "", "");
+        WatchProbe activity = probe(item("1"), next);
+        ReflectionHelpers.setField(activity, "recoveryResumed", true);
+        orient(activity, Configuration.ORIENTATION_LANDSCAPE);
+        render(activity, 800, 360, "shows-watch-before-end.png");
+        View surface = ReflectionHelpers.<PlayerView>getField(activity, "playerView").getVideoSurfaceView();
+        android.graphics.Rect original = bounds(surface);
+        View controls = ReflectionHelpers.getField(activity, "fullscreenOverlay");
+        controls.findViewById(R.id.shows_queue).performClick();
+        ReflectionHelpers.callInstanceMethod(activity, "startShowsCountdown");
+        ShowsUpNextView overlay = ReflectionHelpers.getField(activity, "showsNextOverlay");
+        overlay.animate().cancel();
+        overlay.setAlpha(1f);
+        render(activity, 800, 360, "shows-watch-end.png");
+        assertEquals(View.VISIBLE, overlay.getVisibility());
+        assertEquals(View.GONE, controls.getVisibility());
+        assertFalse(ReflectionHelpers.<ShowsLandscapeMotion>getField(activity,"showsLandscapeMotion").isOpen());
+        assertEquals(original, bounds(surface));
+        assertEquals(next.title, overlay.title.getText().toString());
+        assertTrue(overlay.artwork.getWidth() > 200);
+        assertTrue(overlay.play.getHeight() >= 48);
+        assertTrue(overlay.cancel.getLeft() > overlay.play.getRight());
+        assertTrue(overlay.title.getBottom() < overlay.play.getTop());
+        orient(activity, Configuration.ORIENTATION_PORTRAIT);
+        render(activity, 320, 650, "shows-watch-end-compact.png");
+        assertTrue(overlay.play.getBottom() <= overlay.getHeight());
+        assertTrue(overlay.cancel.getRight() <= overlay.getWidth());
+        assertTrue(overlay.title.getBottom() < overlay.play.getTop());
+        assertTrue(overlay.artwork.getWidth() > 0);
+        orient(activity, Configuration.ORIENTATION_LANDSCAPE);
+        render(activity, 640, 285, "shows-watch-end-rotated.png");
+        activity.onBackPressed();
+        assertEquals(View.GONE, overlay.getVisibility());
+        assertEquals(View.VISIBLE, controls.getVisibility());
+        assertFalse(activity.isFinishing());
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6));
+        assertNull(activity.dispatched);
+    }
+
+    @Test public void endScreenLargeTextKeepsActionsReachableOverShortVideo() throws Exception {
+        VideoDetailActivity activity = watch(item("1"), item("2"));
+        ShowsUpNextView end = ReflectionHelpers.getField(activity, "showsNextOverlay");
+        ReflectionHelpers.setField(activity, "recoveryResumed", true);
+        orient(activity, Configuration.ORIENTATION_PORTRAIT);
+        ReflectionHelpers.callInstanceMethod(activity, "startShowsCountdown");
+        end.animate().cancel();
+        end.setAlpha(1f);
+        end.tick(2500L);
+        for (int i = 0; i < end.getChildCount(); i++) {
+            if (end.getChildAt(i) instanceof android.widget.TextView label && label != end.title)
+                label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, label.getTextSize() * 1.35f);
+        }
+        render(activity, 320, 664, "shows-watch-end-large.png");
+        assertTrue(end.play.getHeight() >= 48);
+        assertTrue(end.play.getBottom() <= end.getHeight());
+        assertTrue(end.cancel.getLeft() > end.play.getRight());
+        assertTrue(end.title.getBottom() < end.play.getTop());
+    }
+
+    @Test public void playNowAdvancesOnceWithoutWaitingForTheTimer() {
+        WatchProbe activity = probe(item("1"), item("2"));
+        ReflectionHelpers.setField(activity, "recoveryResumed", true);
+        ReflectionHelpers.callInstanceMethod(activity, "startShowsCountdown");
+        ShowsUpNextView overlay = ReflectionHelpers.getField(activity, "showsNextOverlay");
+        overlay.play.performClick();
+        assertEquals(item("2").url, activity.dispatched.url);
+        activity.dispatched = null;
+        overlay.play.performClick();
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6));
+        assertNull(activity.dispatched);
     }
 
     @Test public void countdownCanBeCancelledAndLastEpisodeHasNoCountdown() {
@@ -409,10 +588,8 @@ public class ShowsWatchPageTest {
         ReflectionHelpers.callInstanceMethod(activity, "startShowsCountdown");
         NativeContentItem next = ReflectionHelpers.getField(activity, "showsCountdownItem");
         assertEquals(item("9").url, next.url);
-        android.widget.FrameLayout overlay = ReflectionHelpers.getField(activity, "showsNextOverlay");
-        LinearLayout content = (LinearLayout) overlay.getChildAt(0);
-        LinearLayout buttons = (LinearLayout) content.getChildAt(content.getChildCount() - 1);
-        buttons.getChildAt(buttons.getChildCount() - 1).performClick();
+        ShowsUpNextView overlay = ReflectionHelpers.getField(activity, "showsNextOverlay");
+        overlay.cancel.performClick();
         assertNull(VideoDetailActivity.pendingShowsNext(activity, item("1").url));
         assertNull(ReflectionHelpers.getField(activity, "showsCountdownItem"));
     }

@@ -1,17 +1,20 @@
-# ZEROCHILL 8.0: The Gadzooks Update
+# ZEROCHILL 9.0 — The Overdrive Update
 
-Make ShitTok yours with Your Mix and Following, smoother gallery transitions, and more reliable OnlyFap galleries.
+Keep watching in the Live Dock, search inside albums and save whole albums to your Library.
 
-- Choose the sources that appear in your Chaos feed with Your Mix.
-- Watch videos from your favorite creators in the new Following feed.
-- Swipe to switch ShitTok feeds, and tap a creator to open their gallery.
-- Cached creator previews and video playback handoffs feel more continuous.
-- OnlyHaven galleries filter unrelated artwork and repeated media variants.
+- Try gestures in the startup tour. Replay it anytime from Help & support in Settings.
+- Minimize videos from Shows, OnlyFap or Library to the Live Dock while you browse.
+- Choose your colors, motion and glass effects in Appearance.
+- Browse Shows by poster and pick up where you left off in Continue Watching.
+- Pinch to resize the OnlyFap gallery grid and swipe through previews.
+- Find saved items in the redesigned Library with improved thumbnails.
+- Search inside albums and save a live link to a whole album in My Collections.
+- Jump from Spotlight to matching files in Bunkr albums.
 
 ## Updating
 
-Install **ZeroChill.apk** over your existing installation to retain your saved data and settings. ZEROCHILL 8.0.0 uses Android version code `8000000`.
+Install **ZeroChill.apk** over your existing stable or beta installation to keep your saved data and settings. ZEROCHILL 9.0.0 uses Android version code `9000000`.
 
-Users on an earlier 8.0 beta who do not receive the update offer can install the signed stable APK directly without uninstalling.
+If the update has not appeared yet, download the APK below and install it without uninstalling ZEROCHILL.
 
-[Compare changes since 7.7.2](https://github.com/Addy37/ZEROCHILL/compare/v7.7.2...v8.0.0)
+[Compare changes since 8.0.0](https://github.com/Addy37/ZEROCHILL/compare/v8.0.0...v9.0.0)

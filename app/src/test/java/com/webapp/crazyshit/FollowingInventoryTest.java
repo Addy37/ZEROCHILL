@@ -327,6 +327,58 @@ public class FollowingInventoryTest {
         }
     }
 
+    @Test public void fullSingleCreatorReserveStillMakesRoomForFreshPeers() {
+        Context context = RuntimeEnvironment.getApplication();
+        CreatorGallerySpec first = CreatorGallerySpec.from(favorite(context, "ReserveAlpha"));
+        favorite(context, "ReserveBeta");
+        FollowingInventory inventory = new FollowingInventory(context, false, (profile, page) ->
+                profile.name.equals("ReserveBeta") && page == 1
+                        ? List.of(video("late", 123, .6f)) : Collections.emptyList());
+        List<FollowingInventory.Candidate> reserve = ReflectionHelpers.getField(inventory, "ready");
+        for (int i = 0; i < 12; i++) reserve.add(
+                new FollowingInventory.Candidate(video("early" + i, i, .6f), first));
+        List<NativeContentItem> served = new java.util.ArrayList<>(videos(inventory.next(() -> true)));
+        assertEquals("early11", served.get(0).title);
+        assertEquals("early10", served.get(1).title); // Immediate fallback while the other page loads.
+        assertEquals("late", served.get(2).title);
+        for (int round = 0; round < 4 && served.size() < 13; round++)
+            served.addAll(videos(inventory.next(() -> true)));
+        assertEquals(13, served.stream().map(item -> item.url).distinct().count());
+        assertEquals(13, served.size());
+    }
+
+    @Test public void scarceAlternativesSeparateTheDominantCreatorWithoutDroppingOldClips() {
+        CreatorGallerySpec a = CreatorGallerySpec.from(creator("FollowingAlpha"));
+        CreatorGallerySpec b = CreatorGallerySpec.from(creator("FollowingBeta"));
+        CreatorGallerySpec c = CreatorGallerySpec.from(creator("FollowingCharlie"));
+        FollowingInventory.Candidate watched = new FollowingInventory.Candidate(video("old", 999, .6f), a);
+        FollowingInventory.Candidate fresh = new FollowingInventory.Candidate(video("fresh", 100, .6f), a);
+        FollowingInventory.Candidate other = new FollowingInventory.Candidate(video("other", 50, .6f), b);
+        FollowingInventory.Candidate last = new FollowingInventory.Candidate(video("last", 30, .6f), c);
+        List<FollowingInventory.Candidate> input = List.of(watched, fresh, other, last);
+        assertEquals(List.of(other, fresh, last, watched), FollowingInventory.order(
+                input, List.of(a.sessionKey), item -> item == watched.item));
+        assertEquals(List.of(fresh, watched), FollowingInventory.order(
+                List.of(watched, fresh), List.of(a.sessionKey), item -> item == watched.item));
+    }
+
+    @Test public void nineReadyCreatorsMaintainEightInterveningClipsAcrossBatches() {
+        List<String> history = new java.util.ArrayList<>();
+        List<FollowingInventory.Candidate> candidates = new java.util.ArrayList<>();
+        for (int i = 0; i < 9; i++) {
+            CreatorGallerySpec spec = CreatorGallerySpec.from(creator("Spaced" + i));
+            if (i < 8) history.add(spec.sessionKey);
+            for (int j = 0; j < 2; j++) candidates.add(
+                    new FollowingInventory.Candidate(video("clip" + i + "-" + j, i, .6f), spec));
+        }
+        List<FollowingInventory.Candidate> ordered = FollowingInventory.order(candidates, history, clip -> false);
+        assertEquals(18, new java.util.HashSet<>(ordered).size());
+        for (FollowingInventory.Candidate clip : ordered) {
+            assertFalse(history.subList(history.size() - 8, history.size()).contains(clip.creator.sessionKey));
+            history.add(clip.creator.sessionKey);
+        }
+    }
+
     @Test public void followingAdmitsPortraitSquareAndLandscapeUsingTheSharedGate() {
         List<NativeContentItem> videos = Arrays.asList(video("portrait", 30, .6f),
                 video("square", 20, 1f), video("landscape", 10, 1.78f));

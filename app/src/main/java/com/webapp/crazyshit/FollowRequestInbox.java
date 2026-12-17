@@ -6,7 +6,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.ImageView;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -42,7 +43,26 @@ final class FollowRequestInbox {
         this.host = host;
         session = ZeroChillSessionStore.preferences(host);
         section = BrowseUi.action(host, "Follow Requests", "Follow Requests", view -> open());
-        section.setMinHeight(dp(48));
+        int accent = AppearanceTheme.accent(host);
+        section.setMinHeight(dp(52));
+        section.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        section.setPadding(dp(14), dp(9), dp(12), dp(9));
+        section.setTextColor(AppearanceTheme.primaryText(host));
+        section.setTypeface(null, android.graphics.Typeface.BOLD);
+        section.setLetterSpacing(-.01f);
+        GradientDrawable surface = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{androidx.core.graphics.ColorUtils.blendARGB(0xff0d1117, accent, .20f), 0xff0d1117});
+        surface.setCornerRadius(dp(16));
+        section.setBackground(surface);
+        ProfileGlyph people = new ProfileGlyph(ProfileGlyph.Kind.CREATORS, ProfilePresentation.highlight(accent));
+        people.setBounds(0, 0, dp(24), dp(24));
+        Drawable arrow = host.getDrawable(R.drawable.ic_more_chevron).mutate();
+        arrow.setAutoMirrored(true);
+        arrow.setTint(AppearanceTheme.secondaryText(host));
+        arrow.setBounds(0, 0, dp(20), dp(20));
+        boolean rtl = host.getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        section.setCompoundDrawables(rtl ? arrow : people, null, rtl ? people : arrow, null);
+        section.setCompoundDrawablePadding(dp(12));
         section.setVisibility(View.GONE);
         ZeroChillMotion.installPressFeedback(section);
     }
@@ -196,9 +216,11 @@ final class FollowRequestInbox {
                 requests.size() + (requests.size() == 1 ? " pending request" : " pending requests"),
                 21, AppearanceTheme.primaryText(host));
         heading.setTypeface(null, android.graphics.Typeface.BOLD);
+        heading.setLetterSpacing(-.02f);
+        androidx.core.view.ViewCompat.setAccessibilityHeading(heading, true);
         ProfilePresentation.add(rows, heading, 6);
         ProfilePresentation.add(rows, BrowseUi.text(host,
-                "You decide who can follow you. Accepting does not automatically follow someone back.",
+                "Accept a request to let someone follow you. You can choose to follow them back.",
                 14, AppearanceTheme.secondaryText(host)), 6);
         for (String id : new ArrayList<>(requests.keySet())) addRequest(id, requests.get(id));
         if (failed) {
@@ -207,10 +229,13 @@ final class FollowRequestInbox {
             TextView empty = BrowseUi.text(host, loading ? "Loading requests…" :
                     "You're all caught up. New follow requests will appear here.",
                     15, AppearanceTheme.secondaryText(host));
-            empty.setPadding(dp(18),dp(22),dp(18),dp(22));
+            empty.setPadding(dp(24), dp(32), dp(24), dp(22));
             empty.setGravity(Gravity.CENTER);
-            empty.setBackground(ProfilePresentation.panel(host,AppearanceTheme.outline(host)));
-            ProfilePresentation.add(rows,empty,16);
+            ProfileGlyph badge = new ProfileGlyph(ProfileGlyph.Kind.CREATORS, ProfilePresentation.highlight(AppearanceTheme.accent(host)));
+            badge.setBounds(0, 0, dp(40), dp(40));
+            empty.setCompoundDrawables(null, badge, null, null);
+            empty.setCompoundDrawablePadding(dp(16));
+            ProfilePresentation.add(rows, empty, 16);
         } else if (!nextCursor.isEmpty()) {
             rows.addView(BrowseUi.action(host, "Load more", "Load more follow requests", action -> load(nextCursor)));
         }
@@ -221,16 +246,16 @@ final class FollowRequestInbox {
         String name = displayName(entry);
         LinearLayout item = new LinearLayout(host);
         item.setOrientation(LinearLayout.VERTICAL);
-        item.setPadding(dp(14), dp(14), dp(14), dp(14));
-        item.setBackground(ProfilePresentation.panel(host, AppearanceTheme.outline(host)));
+        item.setPadding(0, dp(5), 0, dp(4));
 
         LinearLayout identity = new LinearLayout(host);
         identity.setGravity(Gravity.CENTER_VERTICAL);
         identity.setMinimumHeight(dp(48));
-        ImageView avatar = new ImageView(host);
-        AccountAvatarImages.bindUrl(avatar, userId,
-                ZeroChillAccountRepository.avatarUrl(entry.optString("avatar_path")));
-        identity.addView(avatar, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        NotificationAvatar avatar = new NotificationAvatar(host);
+        avatar.setEvent(NotificationAvatar.Event.FOLLOW);
+        avatar.member(userId, name, ZeroChillAccountRepository.avatarUrl(entry.optString("avatar_path")));
+        avatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        identity.addView(avatar, new LinearLayout.LayoutParams(dp(56), dp(56)));
         LinearLayout labels = new LinearLayout(host);
         labels.setOrientation(LinearLayout.VERTICAL);
         labels.setPadding(dp(12), 0, 0, 0);
@@ -241,7 +266,19 @@ final class FollowRequestInbox {
         if (!handle.isEmpty()) labels.addView(BrowseUi.text(host, "@" + handle, 13,
                 AppearanceTheme.secondaryText(host)));
         identity.addView(labels, new LinearLayout.LayoutParams(0, -2, 1f));
+        long requested = timestamp(entry.optString("requested_at"));
+        if (requested > 0L) {
+            TextView when = BrowseUi.text(host, android.text.format.DateUtils.getRelativeTimeSpanString(
+                    requested, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS,
+                    android.text.format.DateUtils.FORMAT_ABBREV_RELATIVE).toString(),
+                    12, AppearanceTheme.secondaryText(host));
+            when.setMaxWidth(dp(96));
+            when.setGravity(Gravity.END);
+            identity.addView(when, new LinearLayout.LayoutParams(-2, -2));
+        }
         identity.setContentDescription("Open " + name + "'s profile");
+        identity.setFocusable(true);
+        ZeroChillMotion.installPressFeedback(identity);
         identity.setOnClickListener(view -> {
             if (!current()) return;
             host.startActivity(new Intent(host, ZeroChillPublicProfileActivity.class)
@@ -253,9 +290,13 @@ final class FollowRequestInbox {
         LinearLayout actions = new LinearLayout(host);
         TextView accept = ProfilePresentation.action(host, "Accept", accent, true);
         TextView decline = ProfilePresentation.action(host, "Decline", accent, false);
+        accept.setBackground(BrowseUi.rounded(host, accent, 16));
+        accept.setTextColor(AppearanceTheme.onAccent(host));
         accept.setContentDescription("Accept " + name + "'s follow request");
         decline.setContentDescription("Decline " + name + "'s follow request");
         TextView followBack = ProfilePresentation.action(host, "Accept & follow back", accent, false);
+        followBack.setBackground(null);
+        followBack.setTextColor(ProfilePresentation.highlight(accent));
         followBack.setContentDescription("Accept " + name + "'s request and follow back");
         accept.setEnabled(!working.contains(id));
         decline.setEnabled(!working.contains(id));
@@ -268,8 +309,11 @@ final class FollowRequestInbox {
         actions.addView(accept, acceptParams);
         actions.addView(decline, new LinearLayout.LayoutParams(0, -2, 1f));
         ProfilePresentation.add(item, actions, 12);
-        ProfilePresentation.add(item, followBack, 8);
-        ProfilePresentation.add(rows, item, 12);
+        ProfilePresentation.add(item, followBack, 0);
+        ProfilePresentation.add(rows, item, 14);
+        View line = new View(host);
+        line.setBackgroundColor(0x22ffffff);
+        rows.addView(line, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1) / 2)));
     }
 
     private void respond(String id, boolean accept, boolean followBack,

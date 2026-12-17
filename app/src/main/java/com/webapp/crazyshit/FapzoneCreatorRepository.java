@@ -13,6 +13,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ExecutorService;
@@ -55,6 +56,15 @@ final class FapzoneCreatorRepository {
             int mode,
             ProgressListener listener
     ) throws IOException {
+        if (mode != MODE_HOT) return fetchForHome(context, mode, listener);
+        List<NativeContentItem> ranked = fetchForHome(context, mode, listener == null ? null :
+                items -> listener.onProgress(new ArrayList<>(items.subList(0, Math.min(LIVE_ITEMS, items.size())))));
+        if (ranked.size() > LIVE_ITEMS)
+            return new ArrayList<>(ranked.subList(0, LIVE_ITEMS));
+        return ranked;
+    }
+
+    List<NativeContentItem> fetchForHome(Context context, int mode, ProgressListener listener) throws IOException {
         if (mode == MODE_TOP_50) {
             return fetchDiscover(context, listener);
         }
@@ -79,7 +89,8 @@ final class FapzoneCreatorRepository {
                 for (FapelloRepository.Model model : pageModels) {
                     if (model == null || !FapelloRepository.isModelUrl(model.url)) continue;
                     models.putIfAbsent(model.url, model);
-                    if (models.size() >= LIVE_ITEMS) break;
+                    // Keep surplus Hot rows from the already downloaded page for overlap backfill.
+                    if (models.size() >= (mode == MODE_HOT ? DISCOVER_CANDIDATES : LIVE_ITEMS)) break;
                 }
             } catch (IOException error) {
                 listingError = error;
@@ -98,7 +109,7 @@ final class FapzoneCreatorRepository {
         ExecutorService workers = Executors.newFixedThreadPool(10);
         ExecutorCompletionService<ResolvedCreator> completed =
                 new ExecutorCompletionService<>(workers);
-        for (int index = 0; index < ordered.size(); index++) {
+        for (int index = 0; index < Math.min(LIVE_ITEMS, ordered.size()); index++) {
             int rank = index;
             FapelloRepository.Model model = ordered.get(index);
             completed.submit(() -> resolve(context, rank, model));
@@ -108,7 +119,7 @@ final class FapzoneCreatorRepository {
         int lastPublished = stale.size();
         long deadline = SystemClock.elapsedRealtime() + FETCH_BUDGET_MS;
         try {
-            for (int i = 0; i < ordered.size(); i++) {
+            for (int i = 0; i < Math.min(LIVE_ITEMS, ordered.size()); i++) {
                 long remaining = deadline - SystemClock.elapsedRealtime();
                 if (remaining <= 0L) break;
                 Future<ResolvedCreator> future = completed.poll(remaining, TimeUnit.MILLISECONDS);
@@ -138,6 +149,14 @@ final class FapzoneCreatorRepository {
         }
 
         ArrayList<NativeContentItem> result = mergeWarm(buildItems(resolved), stale);
+        if (mode == MODE_HOT && ordered.size() > LIVE_ITEMS) {
+            Set<String> seen = new HashSet<>();
+            for (NativeContentItem item : result) seen.add(primaryCreatorKey(item));
+            for (int i = LIVE_ITEMS; i < ordered.size(); i++) {
+                NativeContentItem item = CreatorCatalog.fromModel(ordered.get(i));
+                if (seen.add(primaryCreatorKey(item))) result.add(item);
+            }
+        }
         if (listener != null && !result.isEmpty()) {
             listener.onProgress(new ArrayList<>(result));
         }
@@ -147,6 +166,49 @@ final class FapzoneCreatorRepository {
         }
         if (!stale.isEmpty()) return stale;
         throw new IOException("No OnlyFap creators were available");
+    }
+
+    interface PopularSource {
+        List<OnlyHavenRepository.Creator> load() throws IOException;
+    }
+
+    void loadHaven(Context context, ProgressListener publish) throws IOException {
+        if (!RemoteSourceConfigManager.snapshot().onlyHaven.enabled) return;
+        loadHaven(context, () -> onlyHaven.fetchTrendingCreators(context, 50), publish);
+    }
+
+    void loadHaven(Context context, PopularSource source, ProgressListener publish) throws IOException {
+        SharedPreferences prefs = context.getSharedPreferences(DiscoveryMetadataRecovery.namespace(context, "onlyfap_haven_popular_v1"), Context.MODE_PRIVATE);
+        List<NativeContentItem> cached = new ArrayList<>();
+        try {
+            JSONArray data = new JSONArray(prefs.getString("items", "[]"));
+            for (NativeContentItem item : ContentItemCodec.decodeList(data, 50)) {
+                if (OnlyHavenRepository.isOnlyHavenUrl(item.url) && OnlyFapDiscovery.eligible(item)) cached.add(item);
+            }
+        } catch (org.json.JSONException ignored) { }
+        if (!cached.isEmpty()) {
+            publish.onProgress(cached);
+            long age = System.currentTimeMillis() - prefs.getLong("updated", 0L);
+            if (age >= 0 && age < CACHE_AGE_MS) return;
+        }
+        if (Thread.currentThread().isInterrupted()) return;
+        Map<String, NativeContentItem> ranked = new LinkedHashMap<>();
+        for (OnlyHavenRepository.Creator creator : source.load()) {
+            if (creator == null || creator.isKnownEmpty()) continue;
+            NativeContentItem item = OnlyHavenRepository.creatorItem(creator);
+            if (OnlyHavenRepository.isOnlyHavenUrl(item.url) && OnlyFapDiscovery.eligible(item))
+                ranked.putIfAbsent(OnlyFapCreatorResults.profileKey(item.url), item);
+        }
+        if (ranked.isEmpty() || Thread.currentThread().isInterrupted()) return;
+        List<NativeContentItem> result = new ArrayList<>(ranked.values());
+        publish.onProgress(result);
+        try {
+            prefs.edit().putLong("updated", System.currentTimeMillis())
+                    .putString("items", ContentItemCodec.encodeList(result, 50).toString()).apply();
+        } catch (org.json.JSONException ignored) {
+            // A failed cache write leaves the previous good ranking in place.
+        }
+        CreatorCatalog.remember(context, result);
     }
 
     private List<NativeContentItem> fetchDiscover(
@@ -386,7 +448,7 @@ final class FapzoneCreatorRepository {
         if (mode == MODE_NEW) return "Recently added on Fapello • one combined gallery";
         if (mode == MODE_HOT) return "Hot on Fapello • matched across OnlyFap";
         if (mode == MODE_POPULAR) return "Popular on Fapello • matched across OnlyFap";
-        return "Random picks from Fapello · fresh each visit";
+        return "Random picks across OnlyFap · fresh each visit";
     }
 
     static String badgeFor(int mode) {
@@ -680,9 +742,9 @@ final class FapzoneCreatorRepository {
 
     private List<NativeContentItem> readCache(Context context, int mode, boolean allowStale) {
         ArrayList<NativeContentItem> result = new ArrayList<>();
-        int limit = mode == MODE_TOP_50 ? DISCOVER_CANDIDATES : LIVE_ITEMS;
+        int limit = mode == MODE_TOP_50 || mode == MODE_HOT ? DISCOVER_CANDIDATES : LIVE_ITEMS;
         try {
-            SharedPreferences prefs = context.getSharedPreferences(cacheName(mode), Context.MODE_PRIVATE);
+            SharedPreferences prefs = context.getSharedPreferences(DiscoveryMetadataRecovery.namespace(context, cacheName(mode)), Context.MODE_PRIVATE);
             long updated = prefs.getLong("updated", 0L);
             if (!allowStale && (updated <= 0L ||
                     System.currentTimeMillis() - updated > CACHE_AGE_MS)) return result;
@@ -711,7 +773,7 @@ final class FapzoneCreatorRepository {
     private void writeCache(Context context, int mode, List<NativeContentItem> items) {
         try {
             JSONArray values = ContentItemCodec.encodeList(items, DISCOVER_CANDIDATES);
-            context.getSharedPreferences(cacheName(mode), Context.MODE_PRIVATE)
+            context.getSharedPreferences(DiscoveryMetadataRecovery.namespace(context, cacheName(mode)), Context.MODE_PRIVATE)
                     .edit()
                     .putLong("updated", System.currentTimeMillis())
                     .putString("items", values.toString())

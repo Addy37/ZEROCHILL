@@ -1,0 +1,36 @@
+appId: com.addy37.crazyshitunofficial.dev.toolkit
+name: Shows resume cards and the current weekly feed
+---
+- assertVisible: "Resume Night crossing.*"
+- assertVisible: "Resume Dawn over the northern range.*"
+- assertVisible: "Open Low tide.*"
+- waitForAnimationToEnd
+- takeScreenshot: shelves-multiple
+- longPressOn: "Resume Night crossing.*"
+- assertVisible: "Remove from Continue Watching"
+- takeScreenshot: shelves-actions
+- tapOn: "Remove from Continue Watching"
+- assertNotVisible: "Resume Night crossing.*"
+- assertVisible: "Resume Dawn over the northern range.*"
+- waitForAnimationToEnd
+- takeScreenshot: shelves-single
+# Swipe within the weekly rail even if the single resume card changes height.
+- repeat:
+    times: 5
+    while:
+      notVisible: "Open Blue hour.*"
+    commands:
+      - swipe:
+          from:
+            id: ".*shows_weekly_rail"
+          direction: LEFT
+          duration: 320
+- assertVisible: "Open Blue hour.*"
+- assertNotVisible: "Open Low tide.*"
+- takeScreenshot: shelves-scrolled
+- tapOn: "View all.*"
+- assertVisible: "8 videos"
+- assertVisible: "Open Low tide.*"
+- waitForAnimationToEnd
+- takeScreenshot: shelves-week
+# The runner closes this sheet with MCP and checks the original scroll position.

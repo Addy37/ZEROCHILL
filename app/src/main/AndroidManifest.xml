@@ -137,6 +137,16 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".LibraryBannerActivity"
+            android:enableOnBackInvokedCallback="false"
+            android:exported="false" />
+
+        <activity
+            android:name=".LibraryMediaActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".LikedVideosActivity"
             android:exported="false" />
 

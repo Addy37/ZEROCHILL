@@ -16,7 +16,10 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.annotation.Implementation;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.util.ReflectionHelpers;
 import org.robolectric.annotation.Implements;
 
 import java.lang.reflect.Method;
@@ -60,6 +63,83 @@ public class StartupWizardUiTest {
         signedIn = false;
     }
 
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w360dp-h780dp-mdpi")
+    public void welcomeAndAccessNeverAllowSkippingConfirmation() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        AppearanceTheme.prefs(app).edit().putBoolean("immersive_motion_enabled", false).commit();
+        try (var controller = Robolectric.buildActivity(StartupWizardActivity.class).setup()) {
+            StartupWizardActivity activity = controller.get();
+            View root = ReflectionHelpers.getField(activity, "root");
+            ZeroChillPublicProfileUiTest.capture(root, "wizard38-welcome.png", 360, 780);
+            find(root, "GET STARTED").performClick();
+            ZeroChillPublicProfileUiTest.capture(root, "wizard38-access.png", 360, 780);
+            assertFalse(find(root, "TAKE THE TOUR").isEnabled());
+            View skip = find(root, "Skip tour and customize");
+            assertEquals(View.GONE, skip.getVisibility());
+            skip.performClick();
+            assertNotNull(find(root, "Before you continue"));
+            assertFalse(AccessNoticeDialog.isAccepted(activity));
+            assertFalse(StartupWizardPolicy.isComplete(activity));
+        }
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w360dp-h780dp-mdpi")
+    public void tourOptionalAfterAccessAndBackRestoresSkippedPath() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        AppearanceTheme.prefs(app).edit().putBoolean("immersive_motion_enabled", false).commit();
+        AccessNoticeDialog.markAccepted(app);
+        XMegaDriveAgeSession.markSetupComplete(app);
+        try (var controller = Robolectric.buildActivity(StartupWizardActivity.class).setup()) {
+            StartupWizardActivity activity = controller.get();
+            View root = ReflectionHelpers.getField(activity, "root");
+            find(root, "GET STARTED").performClick();
+            assertTrue(find(root, "TAKE THE TOUR").isEnabled());
+            find(root, "Skip tour and customize").performClick();
+            assertNotNull(find(root, "Make it yours"));
+            assertFalse(StartupWizardPolicy.isComplete(activity));
+            activity = controller.recreate().get();
+            root = ReflectionHelpers.getField(activity, "root");
+            activity.onBackPressed();
+            find(root, "TAKE THE TOUR").performClick();
+            ZeroChillPublicProfileUiTest.capture(root, "wizard38-tour.png", 360, 780);
+            find(root, "CONTINUE").performClick();
+            findDescription(root, "Purple accent").performClick();
+            ZeroChillPublicProfileUiTest.capture(root, "wizard38-setup.png", 360, 780);
+            assertEquals(AppearanceTheme.Accent.PURPLE, AppearanceTheme.accentChoice(activity));
+            android.graphics.drawable.GradientDrawable accountButton = (android.graphics.drawable.GradientDrawable)
+                    find(root, "CREATE ACCOUNT").getBackground();
+            assertEquals(AppearanceTheme.Accent.PURPLE.color, accountButton.getColor().getDefaultColor());
+            ZeroChillSwitch alert = (ZeroChillSwitch) findSwitch(root, "Favorite creator alerts");
+            assertEquals(AppearanceTheme.Accent.PURPLE.color, alert.getTrackTintList()
+                    .getColorForState(new int[]{android.R.attr.state_checked}, 0));
+            findDescription(root, "Back").performClick();
+            assertNotNull(findDescription(root, "Next preview"));
+        }
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w320dp-h690dp-mdpi")
+    public void largeTextFitsReplayFooterOnNarrowPhone() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        AppearanceTheme.prefs(app).edit().putBoolean("immersive_motion_enabled", false).commit();
+        AppearanceTheme.setAccent(app, AppearanceTheme.Accent.PURPLE);
+        RuntimeEnvironment.setFontScale(1.35f);
+        Intent intent = new Intent(app, StartupWizardActivity.class)
+                .putExtra(StartupWizardPolicy.EXTRA_PREVIEW, true);
+        try (var controller = Robolectric.buildActivity(StartupWizardActivity.class, intent).setup()) {
+            StartupWizardActivity activity = controller.get();
+            View root = ReflectionHelpers.getField(activity, "root");
+            ZeroChillPublicProfileUiTest.capture(root, "wizard38-narrow.png", 320, 690);
+            showSettings(activity);
+            ZeroChillPublicProfileUiTest.capture(root, "wizard38-narrow-setup.png", 320, 690);
+            assertTrue(find(root, "FINISH TOUR").getHeight() >= 48);
+            assertTrue(findDescription(root, "Back").getWidth() >= 48);
+            assertTrue(find(root, "Purple").getHeight() > 0);
+        } finally { RuntimeEnvironment.setFontScale(1f); }
+    }
 
     @Test public void accessPageUsesUnifiedSetupActionInsteadOfCheckbox() throws Exception {
         StartupWizardActivity activity = create();

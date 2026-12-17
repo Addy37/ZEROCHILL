@@ -224,6 +224,175 @@ final class CreatorAvatarFallback {
         return bounds.outWidth > 1 && bounds.outHeight > 1;
     }
 
+    static String homeProfile(NativeContentItem creator) {
+        return knownProfile(creator.url) ? OnlyFapCreatorResults.profileKey(creator.url) : "";
+    }
+
+    static boolean homePortraitUrl(String url) {
+        if (!remoteImage(url)) return false;
+        String path = URI.create(url).getPath().toLowerCase(Locale.ROOT);
+        return !path.contains("/data/avatars/default/") && !path.contains("placeholder")
+                && !path.endsWith(".svg");
+    }
+
+    static File cachedHomeSharedCover(Context context, NativeContentItem creator) {
+        String profile = homeProfile(creator);
+        if (profile.isEmpty()) return null;
+        File direct = favoriteCoverFile(context, favoriteSessionKeys(CreatorGallerySpec.from(creator)));
+        if (usableFile(direct)) return direct;
+        // The header may have been constructed from a different saved metadata
+        // revision. Mirror its exact-profile lookup, never a display-name match
+        // or a manually merged group's cover.
+        for (NativeContentItem saved : CreatorCatalog.all(context)) {
+            if (WikiFeetRepository.isRetiredItem(saved) || !profile.equals(homeProfile(saved))) continue;
+            File alternate = favoriteCoverFile(context, favoriteSessionKeys(CreatorGallerySpec.from(saved)));
+            return !direct.equals(alternate) && usableFile(alternate) ? alternate : null;
+        }
+        return null;
+    }
+
+    private static File homePortraitFile(Context app, String profile) {
+        return profile.isEmpty() ? null
+                : favoriteCoverFile(app, Collections.singleton("onlyfap-portrait:" + profile));
+    }
+
+    static File resolveHomePortrait(Context app, NativeContentItem creator, boolean online)
+            throws InterruptedException {
+        String profile = homeProfile(creator);
+        File cover = homePortraitFile(app, profile);
+        if (cover == null) return null;
+        if (usableFile(cover)) {
+            AppPerformance.record("OnlyFap portrait recovery disk hit", 0);
+            return cover;
+        }
+        // The gallery header and Favorites already use the session-keyed cover
+        // cache. Reuse its exact single-profile cover before attempting recovery.
+        // This is a local file lookup, not a new artwork request.
+        File shared = cachedHomeSharedCover(app, creator);
+        if (shared != null) return shared;
+        long deadline = SystemClock.elapsedRealtime() + (online ? 8_000L : 1_500L);
+        OnlyFapHeroMemory.Entry hero = OnlyFapHeroMemory.read(app);
+        if (hero != null && profile.equals(homeProfile(hero.creator)) && homePortraitUrl(hero.imageUrl)
+                && saveFavoritePoster(app, model(hero.imageUrl, hero.referer), cover, deadline, true))
+            return cover;
+
+        String sessionKey = GalleryIndexWorker.resolvedKey(app, CreatorGallerySpec.from(creator));
+        org.json.JSONObject cached = GalleryIndexWorker.record(app, sessionKey);
+        String recent = BunkrGallerySessionStore.recentCreatorId(app, sessionKey);
+        Set<String> sessions = new LinkedHashSet<>(Arrays.asList(recent, cached == null ? "" : cached.optString("session")));
+        Set<String> attempted = new HashSet<>();
+        for (String id : sessions) {
+            if (id == null || id.isEmpty() || SystemClock.elapsedRealtime() >= deadline) continue;
+            BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.restore(app, id);
+            if (snapshot != null && sessionKey.equals(snapshot.creatorQuery)
+                    && tryHomeGallery(app, profile, snapshot.items, cover, deadline, attempted, false)) return cover;
+        }
+        // Records from other sources can share a display name. The provider profile must match.
+        if (online && SystemClock.elapsedRealtime() < deadline) {
+            for (NativeContentItem alternative : CreatorCatalog.all(app)) {
+                String url = alternative.imageUrl.trim();
+                if (url.equals(creator.imageUrl.trim()) || !homePortraitUrl(url)
+                        || !profile.equals(homeProfile(alternative))) continue;
+                String referer = alternative.uploader.isEmpty() ? alternative.url : alternative.uploader;
+                if (!profile.equals(OnlyFapCreatorResults.profileKey(referer))) continue;
+                boolean small = PawchiveRepository.isArtwork(url) || !FapelloRepository.originalUrlFromPreview(url).isEmpty();
+                if (saveFavoritePoster(app, model(url, referer), cover, deadline, !small)) return cover;
+                break;
+            }
+        }
+
+        if (!online || SystemClock.elapsedRealtime() >= deadline) return null;
+        String host = URI.create(creator.url).getHost();
+        if (host == null || PreparedGalleryThumbnails.hostCoolingDown(host)) return null;
+        AppPerformance.record("OnlyFap portrait recovery profile fetch", 0);
+        try {
+            if (WikiFeetRepository.isXProfileUrl(creator.url)) {
+                WikiFeetRepository.Creator exact = new WikiFeetRepository().fetchProfile(
+                        app, WikiFeetRepository.Site.WIKIFEET_X, creator.url);
+                if (profile.equals(OnlyFapCreatorResults.profileKey(exact.url))
+                        && homePortraitUrl(exact.imageUrl) && !exact.imageUrl.equals(creator.imageUrl.trim())
+                        && saveFavoritePoster(app, model(exact.imageUrl, exact.url), cover, deadline, false))
+                    return cover;
+                return null;
+            }
+            return tryHomeGallery(app, profile, firstPage(app, creator.title, creator.url),
+                    cover, deadline, new HashSet<>(), true) ? cover : null;
+        } catch (java.io.IOException error) {
+            if (PreparedGalleryThumbnails.isRateLimited(error)) PreparedGalleryThumbnails.deferHost(host);
+            return null;
+        }
+    }
+
+    private static boolean tryHomeGallery(Context app, String profile, List<NativeContentItem> items,
+            File cover, long deadline, Set<String> attempted, boolean online) throws InterruptedException {
+        // Scan prepared tiles first. Three earlier URLs missing from Glide must not
+        // exhaust the request budget before a later, already prepared image.
+        List<NativeContentItem> eligible = new ArrayList<>();
+        for (boolean photos : new boolean[]{true, false}) {
+            for (int i = 0; i < Math.min(32, items.size()); i++) {
+                if (SystemClock.elapsedRealtime() >= deadline) return false;
+                NativeContentItem item = items.get(i);
+                if (item.isImage() != photos || !ownedHomeGalleryMedia(profile, item)) continue;
+                File local = PreparedGalleryThumbnails.cached(app, item);
+                if (local == null) local = BunkrMediaPreview.cached(app, item);
+                if (local != null && saveCover(app, local, cover, deadline, false)) return true;
+                eligible.add(item);
+            }
+        }
+        // The OnlyHaven grid may have cached the original instead of the preview.
+        // Probe the same Glide model locally, never download an original for a portrait.
+        if (!online) {
+            int probes = 0;
+            for (NativeContentItem item : eligible) {
+                if (probes >= MAX_ART || SystemClock.elapsedRealtime() >= deadline) break;
+                if (!GalleryBlackImage.eligible(item)) continue;
+                probes++;
+                if (saveFavoritePoster(app, BunkrGalleryAdapter.withHeaders(item.url,
+                        BunkrGalleryAdapter.imageReferer(item)), cover, deadline, true)) return true;
+            }
+        }
+        for (NativeContentItem item : eligible) {
+            if (SystemClock.elapsedRealtime() >= deadline || attempted.size() >= MAX_ART) break;
+            String url = homeGalleryThumbnail(item, online);
+            if (url.isEmpty() || !attempted.add(url)) continue;
+            if (saveFavoritePoster(app, BunkrGalleryAdapter.withHeaders(url,
+                    BunkrGalleryAdapter.imageReferer(item)), cover, deadline, !online)) return true;
+        }
+        return false;
+    }
+
+    static String homeGalleryThumbnail(NativeContentItem item, boolean online) {
+        // OnlyHaven uses the same storage-key preview route for photos and videos.
+        // HTML listings may carry only the original. Never fetch it for a card.
+        if (OnlyHavenRepository.isOnlyHavenUrl(item.uploader)) {
+            SourceConfig.OnlyHaven config = OnlyHavenMedia.currentConfig();
+            if (online && config != null && !config.enabled) return "";
+            String preview = OnlyHavenMedia.videoArtwork(item.url, config);
+            if (!preview.isEmpty()) {
+                if (homePortraitUrl(item.imageUrl) && OnlyHavenMedia.sameResource(preview, item.imageUrl))
+                    return item.imageUrl;
+                return preview;
+            }
+        }
+        return eligibleThumbnail(item) && (!online || homePreviewUrl(item)) ? item.imageUrl : "";
+    }
+
+    static boolean ownedHomeGalleryMedia(String profile, NativeContentItem media) {
+        return !profile.isEmpty() && (media.isImage() || media.isVideo()) && !media.isGif()
+                && profile.equals(OnlyFapCreatorResults.profileKey(media.uploader));
+    }
+
+    static boolean homePreviewUrl(NativeContentItem media) {
+        String url = media.imageUrl;
+        if (!homePortraitUrl(url) || url.equals(media.url) || url.equals(media.sourceMediaUrl)) return false;
+        URI parsed = URI.create(url);
+        String path = parsed.getPath();
+        return !FapelloRepository.originalUrlFromPreview(url.split("[?#]", 2)[0]).isEmpty()
+                || PawchiveRepository.isThumbnail(url)
+                || ("img.cum.st".equalsIgnoreCase(parsed.getHost()) && path.startsWith("/thumbnail/")
+                        && path.endsWith("/preview.webp"));
+    }
+
     /**
      * One visible missing cover, not a gallery recache. Prefer a photo, then a video still.
      * Cache probes are local; a small bounded set of existing gallery artwork URLs can be
@@ -232,16 +401,27 @@ final class CreatorAvatarFallback {
     static File resolveFavoriteArtwork(Context context, Set<String> sessionKeys, boolean online,
                                        CreatorCatalog.FavoriteGroup group) {
         File cover = favoriteCoverFile(context, sessionKeys);
-        if (usableFile(cover)) return cover;
-        List<NativeContentItem> media = favoriteGalleryMedia(context, sessionKeys);
         String key = cover.getName();
-        boolean recover;
-        synchronized (FAVORITE_MISSES) {
-            recover = online && FAVORITE_MISSES.getOrDefault(key, 0L) <= SystemClock.elapsedRealtime()
-                    && FAVORITE_IN_FLIGHT.add(key);
-        }
+        boolean recover = false;
         long deadline = SystemClock.elapsedRealtime() + 18_000L;
         try {
+            // A quick rebind can overlap the previous tile's fetch. Wait only on the
+            // worker, then reuse the file or take over if that request was cancelled.
+            if (online) synchronized (FAVORITE_MISSES) {
+                while (FAVORITE_IN_FLIGHT.contains(key)) {
+                    long left = deadline - SystemClock.elapsedRealtime();
+                    if (left <= 0) return null;
+                    FAVORITE_MISSES.wait(left);
+                }
+                recover = FAVORITE_MISSES.getOrDefault(key, 0L) <= SystemClock.elapsedRealtime()
+                        && FAVORITE_IN_FLIGHT.add(key);
+            }
+            if (usableFile(cover)) return cover;
+            if (group != null && group.members.size() <= 1) {
+                File portrait = homePortraitFile(context, homeProfile(group.item));
+                if (portrait != null && usableFile(portrait)) return portrait;
+            }
+            List<NativeContentItem> media = favoriteGalleryMedia(context, sessionKeys);
             for (boolean photos : new boolean[]{true, false}) {
                 List<Object> candidates = favoriteCandidates(context, media, photos);
                 for (Object candidate : candidates) {
@@ -259,19 +439,11 @@ final class CreatorAvatarFallback {
             }
             // Existing local/remote snapshot candidates failed. A visible Favorite can
             // request a single preview without creating a gallery session or a cache job.
-            if (recover && group != null && !Thread.currentThread().isInterrupted()
-                    && SystemClock.elapsedRealtime() < deadline) {
-                List<NativeContentItem> preview = fetchFavoriteCoverPreview(context, group, deadline);
-                for (boolean photos : new boolean[]{true, false}) {
-                    for (Object candidate : favoriteCandidates(context, preview, photos)) {
-                        if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
-                        if (candidate instanceof File && usableFile((File) candidate)) return (File) candidate;
-                        if (candidate instanceof GlideUrl
-                                && saveFavoritePoster(context, (GlideUrl) candidate, cover, deadline, false)) return cover;
-                    }
-                }
+            if (recover && group != null && previewAllowed(deadline)) {
+                File result = fetchFavoriteCoverPreview(context, group, cover, deadline);
+                if (result != null) return result;
             }
-            if (recover) synchronized (FAVORITE_MISSES) {
+            if (recover && !Thread.currentThread().isInterrupted()) synchronized (FAVORITE_MISSES) {
                 FAVORITE_MISSES.put(key, SystemClock.elapsedRealtime() + 120_000L);
             }
             return null;
@@ -279,8 +451,24 @@ final class CreatorAvatarFallback {
             Thread.currentThread().interrupt();
             return null;
         } finally {
-            if (recover) synchronized (FAVORITE_MISSES) { FAVORITE_IN_FLIGHT.remove(key); }
+            if (recover) synchronized (FAVORITE_MISSES) {
+                FAVORITE_IN_FLIGHT.remove(key);
+                FAVORITE_MISSES.notifyAll();
+            }
         }
+    }
+
+    private static File saveFavoritePreview(Context app, List<NativeContentItem> preview, File cover,
+                                            long deadline) throws InterruptedException {
+        for (boolean photos : new boolean[]{true, false}) {
+            for (Object candidate : favoriteCandidates(app, preview, photos)) {
+                if (!previewAllowed(deadline)) return null;
+                if (candidate instanceof File && usableFile((File) candidate)) return (File) candidate;
+                if (candidate instanceof GlideUrl
+                        && saveFavoritePoster(app, (GlideUrl) candidate, cover, deadline, false)) return cover;
+            }
+        }
+        return null;
     }
 
     /** Exact selected profiles first; no cross-source guessing for an explicit identity. */
@@ -308,11 +496,11 @@ final class CreatorAvatarFallback {
 
     /**
      * Reuse existing provider preview methods for the selected creator only. At most two
-     * explicitly linked profiles; for an older name-only favorite use the existing strict
-     * gallery search and confirmed album matching. No pagination, session writes or preloader.
+     * explicitly linked profiles. For a name-only row, prefer verified search artwork
+     * before opening a preview. No gallery pagination, session writes or preloader.
      */
-    static List<NativeContentItem> fetchFavoriteCoverPreview(Context app,
-            CreatorCatalog.FavoriteGroup group, long deadline) throws InterruptedException {
+    static File fetchFavoriteCoverPreview(Context app, CreatorCatalog.FavoriteGroup group,
+            File cover, long deadline) throws InterruptedException {
         List<String> profiles = favoritePreviewProfiles(group);
         if (!profiles.isEmpty()) {
             List<NativeContentItem> candidates = new ArrayList<>();
@@ -331,49 +519,86 @@ final class CreatorAvatarFallback {
                     if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
                 }
             }
-            return candidates;
+            return saveFavoritePreview(app, candidates, cover, deadline);
         }
-        if (WikiFeetRepository.isRetiredItem(group.item)) return Collections.emptyList();
+        if (WikiFeetRepository.isRetiredItem(group.item)) return null;
         String query = group.item.searchQuery.trim().isEmpty() ? group.item.title.trim() : group.item.searchQuery.trim();
-        if (query.length() < 3 || !previewAllowed(deadline)) return Collections.emptyList();
+        if (query.length() < 3 || query.startsWith("pawchive:") || !previewAllowed(deadline)) return null;
         try {
             FapelloRepository repository = new FapelloRepository();
             List<FapelloRepository.Model> matches = repository.searchGalleryModels(app, query, 1);
             if (matches.size() == 1 && CreatorGalleryMatch.fapelloMatches(matches.get(0), query)
                     && previewAllowed(deadline)) {
                 FapelloRepository.Model model = matches.get(0);
+                // Shared rows often contain only a key. The verified search result
+                // can have a usable portrait even when the gallery page is blocked.
+                File portrait = homePortraitFile(app, OnlyFapCreatorResults.profileKey(model.url));
+                if (portrait != null && usableFile(portrait)) return portrait;
+                if (savePortrait(app, model.imageUrl, model.url, cover, deadline)) return cover;
+                if (!previewAllowed(deadline)) return null;
                 List<NativeContentItem> page = repository.fetchCreatorPreview(app, model, true);
-                if (page != null && !page.isEmpty()) return page;
+                if (page != null && !page.isEmpty()) {
+                    File result = saveFavoritePreview(app, page, cover, deadline);
+                    if (result != null) return result;
+                }
             }
         } catch (java.io.IOException ignored) {
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
         }
-        if (!previewAllowed(deadline)) return Collections.emptyList();
+        if (!previewAllowed(deadline)) return null;
         try {
             BunkrRepository repository = new BunkrRepository();
             List<NativeContentItem> albums = repository.searchAlbums(app, query, 1);
             for (NativeContentItem album : albums) {
                 if (!previewAllowed(deadline)) break;
-                if (BunkrCreatorGalleryRepository.confirmedAlbum(album, Collections.singletonList(query)))
-                    return repository.fetchAlbum(app, album.url, 1);
+                if (BunkrCreatorGalleryRepository.confirmedAlbum(album, Collections.singletonList(query))) {
+                    if (savePortrait(app, album.imageUrl, album.url, cover, deadline)) return cover;
+                    if (!previewAllowed(deadline)) return null;
+                    File result = saveFavoritePreview(app, repository.fetchAlbum(app, album.url, 1), cover, deadline);
+                    if (result != null) return result;
+                    break; // One confirmed album per lookup, even when it contains no usable still.
+                }
             }
         } catch (java.io.IOException ignored) {
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
         }
-        return Collections.emptyList();
+        // An unlinked, single creator may exist only on OnlyHaven. Limit this
+        // last check to the configured search API, with no WebView or gallery.
+        if (group.members.isEmpty() && group.item.url.isEmpty() && previewAllowed(deadline)) {
+            try {
+                OnlyHavenRepository.Creator creator = new OnlyHavenRepository().searchCoverCreator(app, query);
+                if (creator != null && savePortrait(app, creator.imageUrl, creator.url, cover, deadline)) return cover;
+            } catch (java.io.IOException ignored) {
+                if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+            }
+        }
+        return null;
+    }
+
+    private static boolean savePortrait(Context app, String url, String profile, File cover,
+                                        long deadline) throws InterruptedException {
+        return stillUrl(url) && homePortraitUrl(url) && previewAllowed(deadline)
+                && saveFavoritePoster(app, model(url, profile), cover, deadline, false);
     }
 
     private static boolean saveFavoritePoster(Context app, GlideUrl source, File file,
                                                long deadline, boolean cacheOnly) throws InterruptedException {
+        return saveCover(app, source, file, deadline, cacheOnly);
+    }
+
+    private static boolean saveCover(Context app, Object source, File file,
+                                     long deadline, boolean cacheOnly) throws InterruptedException {
         FutureTarget<Bitmap> request = null;
         File temporary = null;
-        String host = android.net.Uri.parse(source.toStringUrl()).getHost();
+        GlideUrl remote = source instanceof GlideUrl ? (GlideUrl) source : null;
+        String url = remote == null ? "" : remote.toStringUrl();
+        String host = remote == null ? null : android.net.Uri.parse(url).getHost();
         try {
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
-            if (!cacheOnly) {
+            if (!cacheOnly && remote != null) {
                 if (host == null || PreparedGalleryThumbnails.hostCoolingDown(host)) return false;
-                if (PawchiveRepository.isArtwork(source.toStringUrl())
-                        || PawchiveRepository.isDeliveryFor(source.getHeaders().get("Referer"), source.toStringUrl()))
+                if (PawchiveRepository.isArtwork(url)
+                        || PawchiveRepository.isDeliveryFor(remote.getHeaders().get("Referer"), url))
                     PawchiveMediaRequests.awaitStart();
             }
             long remaining = Math.min(cacheOnly ? 1500L : 6000L, deadline - SystemClock.elapsedRealtime());

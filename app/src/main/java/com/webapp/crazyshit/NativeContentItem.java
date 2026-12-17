@@ -28,6 +28,7 @@ public final class NativeContentItem {
     final String sourceMediaUrl;
     final String sourcePageUrl;
     final String galleryDetail;
+    final SeriesArtwork seriesArtwork;
     final List<String> creatorAliases;
     final List<String> creatorProfileUrls;
 
@@ -111,19 +112,20 @@ public final class NativeContentItem {
             float aspectRatioHint
     ) {
         this(kind, title, url, imageUrl, views, uploader, comments, description, searchQuery,
-                publishedAtMillis, aspectRatioHint, Collections.emptyList(), Collections.emptyList(), "", "", "");
+                publishedAtMillis, aspectRatioHint, Collections.emptyList(), Collections.emptyList(), "", "", "", null);
     }
 
     private NativeContentItem(
             String kind, String title, String url, String imageUrl, String views, String uploader,
             String comments, String description, String searchQuery, long publishedAtMillis,
             float aspectRatioHint, List<String> creatorAliases, List<String> creatorProfileUrls,
-            String sourceMediaUrl, String sourcePageUrl, String galleryDetail
+            String sourceMediaUrl, String sourcePageUrl, String galleryDetail, SeriesArtwork seriesArtwork
     ) {
         this.kind = kind == null ? KIND_MEDIA : kind;
         this.title = title == null ? "" : title;
         this.url = url == null ? "" : url;
-        this.imageUrl = imageUrl == null ? "" : imageUrl;
+        this.imageUrl = seriesArtwork == null ? (imageUrl == null ? "" : imageUrl)
+                : seriesArtwork.cover(imageUrl);
         this.views = views == null ? "" : views;
         this.uploader = uploader == null ? "" : uploader;
         this.comments = comments == null ? "" : comments;
@@ -136,6 +138,7 @@ public final class NativeContentItem {
         this.sourceMediaUrl = sourceMediaUrl;
         this.sourcePageUrl = sourcePageUrl;
         this.galleryDetail = galleryDetail == null ? "" : galleryDetail;
+        this.seriesArtwork = seriesArtwork;
         this.creatorAliases = creatorAliases;
         this.creatorProfileUrls = creatorProfileUrls;
     }
@@ -148,14 +151,14 @@ public final class NativeContentItem {
         return new NativeContentItem(kind, title, url, imageUrl, views, uploader, comments,
                 description, searchQuery, publishedAtMillis, aspectRatioHint,
                 boundedIdentityValues(aliases), boundedIdentityValues(profileUrls),
-                sourceMediaUrl, sourcePageUrl, galleryDetail);
+                sourceMediaUrl, sourcePageUrl, galleryDetail, seriesArtwork);
     }
 
     NativeContentItem withSourceMedia(String mediaUrl, String pageUrl) {
         if (sourceMediaUrl.equals(mediaUrl) && sourcePageUrl.equals(pageUrl)) return this;
         return new NativeContentItem(kind, title, url, imageUrl, views, uploader, comments,
                 description, searchQuery, publishedAtMillis, aspectRatioHint, creatorAliases,
-                creatorProfileUrls, mediaUrl, pageUrl, galleryDetail);
+                creatorProfileUrls, mediaUrl, pageUrl, galleryDetail, seriesArtwork);
     }
 
     NativeContentItem withRefreshedArtwork(NativeContentItem item) {
@@ -163,10 +166,11 @@ public final class NativeContentItem {
         String artwork = item.imageUrl.isEmpty() ? imageUrl : item.imageUrl;
         String media = item.sourceMediaUrl.isEmpty() ? sourceMediaUrl : item.sourceMediaUrl;
         String page = item.sourcePageUrl.isEmpty() ? sourcePageUrl : item.sourcePageUrl;
-        if (artwork.equals(imageUrl) && media.equals(sourceMediaUrl) && page.equals(sourcePageUrl)) return this;
+        if (artwork.equals(imageUrl) && media.equals(sourceMediaUrl) && page.equals(sourcePageUrl)
+                && (item.seriesArtwork == null || item.seriesArtwork == seriesArtwork)) return this;
         return new NativeContentItem(kind, title, url, artwork, views, uploader, comments,
                 description, searchQuery, publishedAtMillis, aspectRatioHint, creatorAliases,
-                creatorProfileUrls, media, page, galleryDetail);
+                creatorProfileUrls, media, page, galleryDetail, item.seriesArtwork == null ? seriesArtwork : item.seriesArtwork);
     }
 
     /** Album or creator totals already known. Never a count of one loaded page. */
@@ -175,7 +179,14 @@ public final class NativeContentItem {
         if (galleryDetail.equals(safe)) return this;
         return new NativeContentItem(kind, title, url, imageUrl, views, uploader, comments,
                 description, searchQuery, publishedAtMillis, aspectRatioHint, creatorAliases,
-                creatorProfileUrls, sourceMediaUrl, sourcePageUrl, safe);
+                creatorProfileUrls, sourceMediaUrl, sourcePageUrl, safe, seriesArtwork);
+    }
+
+    NativeContentItem withSeriesArtwork(SeriesArtwork metadata) {
+        if (!isSeries() || !SeriesArtwork.applies(url) || metadata == null) return this;
+        return new NativeContentItem(kind, title, url, imageUrl, views, uploader, comments,
+                description, searchQuery, publishedAtMillis, aspectRatioHint, creatorAliases,
+                creatorProfileUrls, sourceMediaUrl, sourcePageUrl, galleryDetail, metadata);
     }
 
     private static List<String> boundedIdentityValues(List<String> input) {
@@ -232,6 +243,10 @@ public final class NativeContentItem {
 
     public NativeContentItem merge(NativeContentItem other) {
         if (other == null) return this;
+        SeriesArtwork metadata = seriesArtwork;
+        if (isSeries() && other.seriesArtwork != null && SeriesArtwork.key(url).equals(SeriesArtwork.key(other.url))) {
+            metadata = metadata == null ? other.seriesArtwork : other.seriesArtwork.merge(metadata);
+        }
         return new NativeContentItem(
                 kind,
                 choose(title, other.title),
@@ -246,7 +261,7 @@ public final class NativeContentItem {
                 aspectRatioHint > 0f ? aspectRatioHint : other.aspectRatioHint,
                 creatorAliases, creatorProfileUrls,
                 choose(sourceMediaUrl, other.sourceMediaUrl), choose(sourcePageUrl, other.sourcePageUrl),
-                choose(galleryDetail, other.galleryDetail)
+                choose(galleryDetail, other.galleryDetail), metadata
         );
     }
 

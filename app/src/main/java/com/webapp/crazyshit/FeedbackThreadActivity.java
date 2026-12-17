@@ -99,7 +99,7 @@ public final class FeedbackThreadActivity extends Activity {
         composer.setMinLines(1);
         composer.setMaxLines(5);
         composer.setPadding(dp(14), dp(11), dp(14), dp(11));
-        composer.setBackgroundResource(R.drawable.zc_input_field);
+        composer.setBackground(LibraryDestinationChrome.panel(this, 18, false));
         composer.setFilters(new InputFilter[]{new InputFilter.LengthFilter(2000)});
         composeRow.addView(composer, new LinearLayout.LayoutParams(0, -2, 1f));
 
@@ -161,18 +161,18 @@ public final class FeedbackThreadActivity extends Activity {
         row.setGravity(developer ? Gravity.START : Gravity.END);
 
         MaterialCardView bubble = new MaterialCardView(this);
-        boolean cyan = AppearanceTheme.accentChoice(this) == AppearanceTheme.Accent.CYAN;
+        boolean cyan = AppearanceTheme.accent(this) == AppearanceTheme.Accent.CYAN.color;
         bubble.setCardBackgroundColor(developer ? SURFACE : cyan ? USER_BUBBLE : AppearanceTheme.selectionSurface(this));
         bubble.setStrokeWidth(dp(1));
         bubble.setStrokeColor(
-                developer ? Color.rgb(45, 45, 51) : cyan ? Color.rgb(10, 106, 137) : AppearanceTheme.accent(this)
+                androidx.core.graphics.ColorUtils.setAlphaComponent(AppearanceTheme.accent(this), developer ? 42 : 96)
         );
-        bubble.setRadius(dp(22));
+        bubble.setRadius(dp(17));
         bubble.setCardElevation(0);
 
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(14), dp(11), dp(14), dp(10));
+        body.setPadding(dp(16), dp(12), dp(16), dp(12));
 
         TextView sender = text(
                 developer ? "ZEROCHILL" : "YOU",

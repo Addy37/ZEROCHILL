@@ -9,7 +9,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
-/** Resolves profile rows against metadata already present in Library. No source calls. */
+/** Resolves profile rows from local metadata and explicit public keys. No source calls. */
 final class ProfileContent {
     static final class Tile {
         final String key, title;
@@ -66,13 +66,30 @@ final class ProfileContent {
             if (row == null) continue;
             String key = row.optString("creator_key");
             if (key.isEmpty()) continue;
-            ZeroChillSocialRepository.SharedCreator creator = new ZeroChillSocialRepository.SharedCreator(row, metadata.get(key));
+            NativeContentItem item = metadata.get(key);
+            if (item == null || (item.url.isEmpty() && item.imageUrl.isEmpty() && item.creatorProfileUrls.isEmpty())) {
+                NativeContentItem linked = creatorFromPublicKey(key, row.optString("creator_name").trim());
+                if (linked != null) item = linked;
+            }
+            ZeroChillSocialRepository.SharedCreator creator = new ZeroChillSocialRepository.SharedCreator(row, item);
             Tile tile = new Tile(key, creator.name.isEmpty() ? key : creator.name);
             tile.creator = creator;
             tile.media = creator.metadata;
             result.add(tile);
         }
         return result;
+    }
+
+    private static NativeContentItem creatorFromPublicKey(String key, String name) {
+        // Other providers store unqualified names or handles. Pawchive keys carry the service
+        // and ID, but favorite keys are lowercased so a case-sensitive ID cannot be restored.
+        String prefix = "pawchive:";
+        if (!key.startsWith(prefix)) return null;
+        String[] parts = key.substring(prefix.length()).split("/", 3);
+        if (parts.length != 2 || !parts[1].matches("[0-9]+")) return null;
+        PawchiveRepository.Creator creator = PawchiveRepository.profile(
+                PawchiveRepository.ORIGIN + parts[0] + "/user/" + parts[1], name.isEmpty() ? key : name);
+        return creator == null ? null : PawchiveRepository.creatorItem(creator);
     }
 
     private static Tile video(JSONObject row, String key, Map<String, NativeContentItem> known) {
@@ -101,6 +118,7 @@ final class ProfileContent {
                 Tile tile = new Tile(group.id, group.name);
                 tile.contents = new ArrayList<>();
                 for (FavoriteStore.Item item : saved) if (group.urls.contains(item.url)) tile.contents.add(saved(item));
+                if (tile.contents.isEmpty() && !group.albums.isEmpty()) continue;
                 result.add(tile);
             }
         }

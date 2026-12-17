@@ -2,7 +2,6 @@ package com.webapp.crazyshit;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -77,6 +76,9 @@ public final class ZeroChillSocialSettingsActivity extends Activity {
         title.setPadding(dp(6), dp(12), 0, dp(12));
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
         SecondaryScreenChrome.header(header, title, false);
+        LibrarySocialStyle.header(header, title, null);
+        header.setPadding(dp(6), dp(6), dp(14), dp(6));
+        title.setTextSize(21);
 
         FrameLayout body = new FrameLayout(this);
         root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
@@ -102,8 +104,10 @@ public final class ZeroChillSocialSettingsActivity extends Activity {
         saving = false;
         if (accountId.isEmpty()) {
             progress.setVisibility(View.GONE);
-            content.addView(label("Sign in to manage your social settings.", 14,
-                    Color.rgb(174, 188, 198), false));
+            TextView message = label("Sign in to manage your social settings.", 15, AppearanceTheme.secondaryText(this), false);
+            message.setGravity(Gravity.CENTER);
+            LibrarySocialStyle.empty(message, R.drawable.ic_more_account);
+            content.addView(message, new LinearLayout.LayoutParams(-1, -2));
             TextView signIn = action("SIGN IN");
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(48));
             params.topMargin = dp(16);
@@ -145,8 +149,10 @@ public final class ZeroChillSocialSettingsActivity extends Activity {
     private void renderBlocked(ArrayList<ZeroChillSocialRepository.PublicProfile> users, int request) {
         content.removeAllViews();
         if (users.isEmpty()) {
-            content.addView(label("You haven't blocked anyone.", 14,
-                    Color.rgb(174, 188, 198), false));
+            TextView empty = label("You haven't blocked anyone.", 15, AppearanceTheme.secondaryText(this), false);
+            empty.setGravity(Gravity.CENTER);
+            LibrarySocialStyle.empty(empty, R.drawable.ic_action_block);
+            content.addView(empty, new LinearLayout.LayoutParams(-1, -2));
             return;
         }
         section("BLOCKED USERS");
@@ -162,7 +168,8 @@ public final class ZeroChillSocialSettingsActivity extends Activity {
             avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
             AccountAvatarImages.track(avatar, profile.userId);
             String url = ZeroChillAccountRepository.avatarUrl(profile.avatarPath);
-            if (url.isEmpty()) avatar.setImageResource(R.drawable.ic_more_account);
+            if (url.isEmpty()) avatar.setImageDrawable(new LibrarySocialStyle.Initial(this,
+                    SocialUi.name(profile.displayName, profile.username)));
             else AccountAvatarImages.bind(avatar, profile.userId, profile.avatarPath);
             avatar.setBackground(circle());
             avatar.setClipToOutline(true);
@@ -176,14 +183,17 @@ public final class ZeroChillSocialSettingsActivity extends Activity {
             names.setOrientation(LinearLayout.VERTICAL);
             names.setPadding(dp(10), 0, dp(5), 0);
             row.addView(names, new LinearLayout.LayoutParams(0, -2, 1f));
-            names.addView(label(SocialUi.name(profile.displayName, profile.username), 14,
-                    Color.WHITE, true));
+            names.addView(label(SocialUi.name(profile.displayName, profile.username), 15,
+                    AppearanceTheme.primaryText(this), true));
             if (!profile.displayName.isEmpty()) names.addView(label(SocialUi.cleanName(profile.username),
-                    11, Color.rgb(155, 171, 182), false));
+                    11, AppearanceTheme.secondaryText(this), false));
             TextView unblock = label("Unblock", 12, AppearanceTheme.accent(this), true);
             unblock.setGravity(Gravity.CENTER);
-            unblock.setPadding(dp(8), 0, dp(8), 0);
-            row.addView(unblock, new LinearLayout.LayoutParams(-2, dp(48)));
+            unblock.setPadding(dp(12), dp(5), dp(12), dp(5));
+            unblock.setMinHeight(dp(48));
+            unblock.setBackground(LibrarySocialStyle.card(this, true, 24));
+            unblock.setContentDescription("Unblock " + SocialUi.name(profile.displayName, profile.username));
+            row.addView(unblock, new LinearLayout.LayoutParams(-2, -2));
             ZeroChillMotion.installPressFeedback(unblock);
             unblock.setOnClickListener(v -> {
                 unblock.setEnabled(false);
@@ -216,10 +226,13 @@ public final class ZeroChillSocialSettingsActivity extends Activity {
         TextView note = label(
                 "Account alert choices sync with your ZEROCHILL ID. Message preview and grouping choices stay on this device.",
                 12,
-                Color.rgb(155, 171, 182),
+                AppearanceTheme.secondaryText(this),
                 false
         );
-        note.setLineSpacing(dp(3), 1f);
+        note.setLineSpacing(dp(2), 1f);
+        note.setTextSize(13);
+        note.setBackground(LibrarySocialStyle.card(this, true, 18));
+        note.setPadding(dp(14), dp(14), dp(14), dp(14));
         content.addView(note);
 
         section("SOCIAL");
@@ -257,11 +270,13 @@ public final class ZeroChillSocialSettingsActivity extends Activity {
         TextView dmNote = label(
                 "Previews show message text in Android notifications. Grouping keeps new messages from the same person in one notification.",
                 12,
-                Color.rgb(130, 145, 155),
+                AppearanceTheme.secondaryText(this),
                 false
         );
         LinearLayout.LayoutParams dmParams = new LinearLayout.LayoutParams(-1, -2);
-        dmParams.topMargin = dp(9);
+        dmParams.topMargin = dp(5);
+        dmNote.setPadding(dp(6), 0, dp(6), 0);
+        dmNote.setLineSpacing(dp(2), 1f);
         content.addView(dmNote, dmParams);
 
         section("CREATORS");
@@ -318,49 +333,38 @@ public final class ZeroChillSocialSettingsActivity extends Activity {
 
     private interface ToggleAction { void changed(boolean enabled); }
 
-    private void toggle(String title, boolean checked, ToggleAction action) {
+    private Switch switchRow(String title, boolean checked) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(8), dp(4), dp(8), dp(4));
-        row.setMinimumHeight(dp(52));
-        content.addView(row, new LinearLayout.LayoutParams(-1, -2));
-        View divider = new View(this);
-        divider.setBackgroundColor(AppearanceTheme.outline(this));
-        divider.setAlpha(.45f);
-        content.addView(divider, new LinearLayout.LayoutParams(-1, dp(1)));
-        TextView name = label(title, 14, AppearanceTheme.primaryText(this), false);
+        row.setPadding(dp(14), dp(7), dp(12), dp(7));
+        row.setMinimumHeight(dp(56));
+        row.setBackground(LibrarySocialStyle.card(this, false, 16));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.bottomMargin = dp(6);
+        content.addView(row, params);
+        TextView name = label(title, 15, AppearanceTheme.primaryText(this), false);
+        name.setPadding(0, 0, dp(12), 0);
         row.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
         Switch toggle = new ZeroChillSwitch(this, true);
         toggle.setChecked(checked);
         toggle.setContentDescription(title);
         row.addView(toggle);
-        controls.add(toggle);
         row.setOnClickListener(v -> toggle.setChecked(!toggle.isChecked()));
         ZeroChillMotion.installPressFeedback(row);
+        return toggle;
+    }
+
+    private void toggle(String title, boolean checked, ToggleAction action) {
+        Switch toggle = switchRow(title, checked);
+        controls.add(toggle);
         toggle.setOnCheckedChangeListener((button, enabled) -> {
             if (!updatingControls && !saving) action.changed(enabled);
         });
     }
 
     private void localToggle(String title, String key, boolean checked, boolean requestPermission) {
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(8), dp(4), dp(8), dp(4));
-        row.setMinimumHeight(dp(52));
-        content.addView(row, new LinearLayout.LayoutParams(-1, -2));
-        View divider = new View(this);
-        divider.setBackgroundColor(AppearanceTheme.outline(this));
-        divider.setAlpha(.45f);
-        content.addView(divider, new LinearLayout.LayoutParams(-1, dp(1)));
-        TextView name = label(title, 14, AppearanceTheme.primaryText(this), false);
-        row.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
-        Switch toggle = new ZeroChillSwitch(this, true);
-        toggle.setChecked(checked);
-        toggle.setContentDescription(title);
-        row.addView(toggle);
+        Switch toggle = switchRow(title, checked);
         localControls.add(toggle);
-        row.setOnClickListener(v -> toggle.setChecked(!toggle.isChecked()));
-        ZeroChillMotion.installPressFeedback(row);
         toggle.setOnCheckedChangeListener((button, enabled) -> {
             getSharedPreferences("app_prefs", MODE_PRIVATE).edit().putBoolean(key, enabled).apply();
             if (requestPermission && enabled) NotificationCoordinator.requestPermissionFromSettings(this);
@@ -368,18 +372,28 @@ public final class ZeroChillSocialSettingsActivity extends Activity {
     }
 
     private void section(String title) {
-        TextView label = label(title, 11, AppearanceTheme.accent(this), true);
-        label.setLetterSpacing(0.1f);
+        TextView label = label(title, 12, AppearanceTheme.accent(this), true);
+        int icon = "SOCIAL".equals(title) ? R.drawable.ic_action_comments
+                : "MESSAGES".equals(title) ? R.drawable.ic_action_message
+                : "CREATORS".equals(title) ? R.drawable.ic_action_heart_outline
+                : "APP".equals(title) ? R.drawable.ic_more_update : R.drawable.ic_action_block;
+        LibrarySocialStyle.icon(label, icon, 17, false);
+        androidx.core.view.ViewCompat.setAccessibilityHeading(label, true);
+        label.setLetterSpacing(.07f);
+        label.setPadding(dp(4), 0, 0, 0);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-        params.topMargin = dp(23);
+        params.topMargin = dp(14);
         params.bottomMargin = dp(10);
         content.addView(label, params);
     }
 
     private void showError(Exception error, Runnable retry) {
         content.removeAllViews();
-        content.addView(label(error.getMessage() == null ? "Unable to load settings." : error.getMessage(),
-                14, Color.rgb(174, 188, 198), false));
+        TextView message = label(error.getMessage() == null ? "Unable to load settings." : error.getMessage(),
+                15, AppearanceTheme.secondaryText(this), false);
+        message.setGravity(Gravity.CENTER);
+        LibrarySocialStyle.empty(message, R.drawable.ic_more_settings);
+        content.addView(message, new LinearLayout.LayoutParams(-1, -2));
         TextView again = action("TRY AGAIN");
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(48));
         params.topMargin = dp(16);
@@ -408,11 +422,7 @@ public final class ZeroChillSocialSettingsActivity extends Activity {
     }
 
     private GradientDrawable panel() {
-        GradientDrawable drawable = new GradientDrawable();
-        drawable.setColor(AppearanceTheme.surface(this));
-        drawable.setCornerRadius(dp(16));
-        drawable.setStroke(dp(1), AppearanceTheme.outline(this));
-        return drawable;
+        return LibrarySocialStyle.card(this, false, 18);
     }
 
     private GradientDrawable circle() {

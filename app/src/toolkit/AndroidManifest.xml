@@ -1,0 +1,24 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+
+    <application android:name="android.app.Application" tools:replace="android:name">
+        <provider android:name="com.google.firebase.provider.FirebaseInitProvider" tools:node="remove" />
+        <activity android:name="com.webapp.crazyshit.ShowsToolkitActivity"
+            android:exported="true"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.CrazyShit" />
+        <activity android:name="com.webapp.crazyshit.ShitTokToolkitActivity"
+            android:exported="true"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.CrazyShit" />
+        <activity android:name="com.webapp.crazyshit.SpotlightToolkitActivity"
+            android:exported="true"
+            android:theme="@style/Theme.CrazyShit" />
+        <activity android:name="com.webapp.crazyshit.DockToolkitActivity"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
+            android:exported="true"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.CrazyShit" />
+    </application>
+</manifest>

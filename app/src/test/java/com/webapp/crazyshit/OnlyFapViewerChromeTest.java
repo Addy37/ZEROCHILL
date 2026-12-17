@@ -21,7 +21,10 @@ import static org.junit.Assert.*;
 @Config(application = Application.class, sdk = {35, 36}, qualifiers = "w360dp-h800dp-mdpi")
 public class OnlyFapViewerChromeTest {
     private static class Actions implements OnlyFapViewerChrome.Actions {
-        int close, favorite, playback, fullscreen, more, hide;
+        int close, favorite, playback, fullscreen, more, hide, minimized;
+        boolean eligible;
+        public boolean canMinimize() { return eligible; }
+        public void minimize() { minimized++; }
         public void close() { close++; } public void favorite() { favorite++; }
         public void playback() { playback++; } public void fullscreen() { fullscreen++; }
         public void more(View anchor) { more++; } public void hide() { hide++; }
@@ -104,6 +107,11 @@ public class OnlyFapViewerChromeTest {
             return null;
         });
         dock.updatePlayer(player); dock.updateOrientation(true, false);
+        assertNull(find(dock, "Minimize to Live Dock"));
+        actions.eligible = true;
+        dock.updatePlayer(player);
+        assertTrue(find(dock, "Minimize to Live Dock").performClick());
+        assertEquals(1, actions.minimized);
         find(dock, "Pause video").performClick(); find(dock, "Fullscreen").performClick();
         assertEquals(1, actions.playback); assertEquals(1, actions.fullscreen);
         SeekBar bar = (SeekBar) find(dock, "Video position"); assertTrue(bar.isEnabled());
@@ -112,6 +120,7 @@ public class OnlyFapViewerChromeTest {
                 new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_RIGHT));
         assertTrue(seek[0] > 30000L);
         dock.updatePlayer(null); assertEquals(0, listeners[0]); assertFalse(bar.isEnabled());
+        assertNull(find(dock, "Minimize to Live Dock"));
         dock.dispose(); host.finish();
     }
     @Test public void sharedDockKeepsScrubberAndActionsInOneBottomControlGroup() {
@@ -241,6 +250,42 @@ public class OnlyFapViewerChromeTest {
         ShadowLooper.idleMainLooper(3300L, TimeUnit.MILLISECONDS); assertEquals(1, actions.hide);
         dock.dispose(); host.finish();
     }
+    @Test public void positionClockSleepsOnPausedVideoAndPhotosAndRestartsOnPlay() {
+        Activity host = Robolectric.buildActivity(Activity.class).setup().get();
+        OnlyFapViewerChrome dock = new OnlyFapViewerChrome(host, new Actions());
+        host.setContentView(dock);
+        dock.updateMedia("clip", "Clip", 2, 4, true);
+        int[] reads = {0};
+        boolean[] playing = {false};
+        Player.Listener[] listener = {null};
+        Player player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class[]{Player.class}, (proxy, method, args) -> {
+            switch (method.getName()) {
+                case "getDuration": return 90000L;
+                case "getCurrentPosition": reads[0]++; return 9000L;
+                case "getPlayWhenReady": return playing[0];
+                case "getPlaybackState": return Player.STATE_READY;
+                case "isCommandAvailable": return true;
+                case "addListener": listener[0] = (Player.Listener) args[0]; return null;
+                default: return null;
+            }
+        });
+        dock.updatePlayer(player);
+        int paused = reads[0];
+        ShadowLooper.idleMainLooper(1000L, TimeUnit.MILLISECONDS);
+        assertEquals(paused, reads[0]);
+        playing[0] = true;
+        listener[0].onEvents(player, null);
+        int started = reads[0];
+        ShadowLooper.idleMainLooper(1000L, TimeUnit.MILLISECONDS);
+        assertTrue(reads[0] > started);
+        dock.updateMedia("photo", "Photo", 3, 4, false);
+        int photo = reads[0];
+        ShadowLooper.idleMainLooper(1000L, TimeUnit.MILLISECONDS);
+        assertEquals(photo, reads[0]);
+        dock.dispose();
+        host.finish();
+    }
+
     @Test public void clockSupportsHoursAndNativeDockFitsSmallLandscape() {
         assertEquals("0:00", OnlyFapViewerChrome.clock(-1)); assertEquals("1:01:01", OnlyFapViewerChrome.clock(3661000));
         Activity host = Robolectric.buildActivity(Activity.class).setup().get();

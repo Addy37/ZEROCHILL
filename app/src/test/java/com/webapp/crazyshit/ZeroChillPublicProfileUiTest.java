@@ -2,6 +2,7 @@ package com.webapp.crazyshit;
 
 import android.app.Application;
 import android.app.Dialog;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -20,6 +21,8 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.Shadows;
 import org.robolectric.shadows.ShadowDialog;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.Implementation;
+import org.robolectric.annotation.Implements;
 import org.robolectric.annotation.GraphicsMode;
 
 import java.lang.reflect.Method;
@@ -49,6 +52,7 @@ public class ZeroChillPublicProfileUiTest {
         ZeroChillPublicProfileActivity activity = create();
         render(activity, profile(true, "My bio"));
         assertNull(find(activity.getWindow().getDecorView(), "Send message"));
+        assertNull(findType(activity.getWindow().getDecorView(), LibraryCoverArtwork.class));
         assertNotEquals(View.VISIBLE, findDescription(activity.getWindow().getDecorView(), "Profile options").getVisibility());
         assertEquals(View.VISIBLE, findDescription(activity.getWindow().getDecorView(), "Share profile").getVisibility());
         View edit = find(activity.getWindow().getDecorView(), "Edit profile");
@@ -178,6 +182,7 @@ public class ZeroChillPublicProfileUiTest {
 
     @Test public void memberStyleKeepsMascotAndBadgesWithoutLegacyActivityTotals() throws Exception {
         ZeroChillPublicProfileActivity activity = create();
+        activity.getSharedPreferences("app_prefs", 0).edit().putBoolean("immersive_motion_enabled", false).commit();
         render(activity, new ZeroChillSocialRepository.PublicProfile(profileJson("A member bio")
                 .put("avatar_preset", "lightning").put("accent_preset", "purple")
                 .put("banner_preset", "grid").put("badges", new JSONArray().put("founder").put("bug_hunter"))
@@ -187,10 +192,109 @@ public class ZeroChillPublicProfileUiTest {
         assertNotNull(find(root, "Joined September 2026"));
         assertNotNull(find(root, "Founder"));
         assertNotNull(find(root, "Bug Hunter"));
+        assertNull(findType(root, LibraryCoverArtwork.class));
+        capture(activity.findViewById(android.R.id.content), "library-profile25-member.png", 360, 740);
         assertNull(find(root, "0 comments  ·  12 favorite creators"));
         assertNull(find(root, "12 favorite creators"));
         assertEquals(ProfilePresentation.highlight(AppearanceTheme.Accent.PURPLE.color),
                 ((TextView) find(root, "Send message")).getCurrentTextColor());
+    }
+
+    @Implements(value = ZeroChillSessionStore.class, isInAndroidSdk = false)
+    public static class Viewer {
+        @Implementation protected static String currentUserId(Context context) {
+            return "00000000-0000-0000-0000-000000000002";
+        }
+    }
+
+    @Implements(value = ZeroChillSocialRepository.class, isInAndroidSdk = false)
+    public static class PublicIdentity {
+        static String banner = "orbit";
+        @Implementation protected static void loadProfile(Context context, String target,
+                ZeroChillSocialRepository.Callback<ZeroChillSocialRepository.PublicProfile> callback) throws Exception {
+            callback.complete(new ZeroChillSocialRepository.PublicProfile(profileJson("Here for creators.")
+                    .put("avatar_preset", "skate").put("accent_preset", "purple")
+                    .put("banner_preset", banner).put("badges", new JSONArray().put("founder").put("bug_hunter")), false), null);
+        }
+
+        @Implementation protected static void blockState(Context context, String target,
+                ZeroChillSocialRepository.Callback<Boolean> callback) {
+            callback.complete(false, null);
+        }
+    }
+
+    @Implements(value = MemberProfileRepository.class, isInAndroidSdk = false)
+    public static class Relationships {
+        @Implementation protected static void loadState(Context context, String target,
+                ZeroChillSocialRepository.Callback<MemberProfileRepository.State> callback) throws Exception {
+            callback.complete(new MemberProfileRepository.State(new JSONObject()
+                    .put("follow_state", "follow").put("followers", 25).put("following_count", 12).put("friends", 5)
+                    .put("section_access", new JSONObject().put("creators", false).put("liked", false)
+                            .put("saved", false).put("collections", false))), null);
+        }
+    }
+
+    @Implements(value = FollowRelationshipUpdates.class, isInAndroidSdk = false)
+    public static class Updates {
+        @Implementation protected static Runnable observe(Context context, Runnable listener) { return () -> {}; }
+    }
+
+    @Test @Config(qualifiers = "w390dp-h840dp-mdpi", shadows = {Viewer.class, PublicIdentity.class, Relationships.class, Updates.class})
+    public void signedInMemberShowsAllowedCountsAndKeepsHiddenTabsPrivate() throws Exception {
+        PublicIdentity.banner = "orbit";
+        org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("app_prefs", 0)
+                .edit().putBoolean("immersive_motion_enabled", false).commit();
+        ZeroChillPublicProfileActivity activity = create();
+        try {
+            View root = activity.findViewById(android.R.id.content);
+            assertNotNull(findType(root, LibraryCoverArtwork.class));
+            assertTrue(findDescription(root, "Followers · 25").isShown());
+            assertTrue(find(root, "Follow").isShown());
+            assertTrue(find(root, "Send message").isShown());
+            assertTrue(find(root, "This tab is private.").isShown());
+            capture(root, "library-profile25-signed-in.png", 390, 840);
+            find(root, "Liked").performClick();
+            assertTrue(find(root, "Liked").isSelected());
+        } finally {
+            activity.finish();
+        }
+    }
+
+    @Implements(value = ZeroChillAccountRepository.class, isInAndroidSdk = false)
+    public static class PublicImage {
+        static String url, requested;
+        @Implementation protected static String avatarUrl(String path) {
+            if (!ProfileBannerUpload.path("00000000-0000-0000-0000-000000000001", PublicIdentity.banner).equals(path))
+                return "";
+            requested = path;
+            return url;
+        }
+    }
+
+    @Test @Config(qualifiers = "w390dp-h840dp-mdpi",
+            shadows = {Viewer.class, PublicIdentity.class, PublicImage.class, Relationships.class, Updates.class})
+    public void visitorLoadsTheMembersPublishedBannerInsteadOfTheViewers() throws Exception {
+        Context app = org.robolectric.RuntimeEnvironment.getApplication();
+        app.getSharedPreferences("app_prefs", 0).edit().putBoolean("immersive_motion_enabled", false).commit();
+        PublicIdentity.banner = "photo_abcdef0123456789abcdef0123456789";
+        File file = new File(app.getCacheDir(), "member-landscape.png");
+        try (FileOutputStream out = new FileOutputStream(file)) {
+            assertTrue(ShowsPosterGalleryTest.artwork(3, false).compress(Bitmap.CompressFormat.PNG, 100, out));
+        }
+        PublicImage.url = file.toURI().toString();
+        ZeroChillPublicProfileActivity activity = create();
+        try {
+            View root = activity.findViewById(android.R.id.content);
+            ZeroChillAccountUiTest.awaitPublicPhoto(root);
+            String member = "00000000-0000-0000-0000-000000000001";
+            assertNotEquals(Viewer.currentUserId(app), member);
+            assertEquals(ProfileBannerUpload.path(member, PublicIdentity.banner), PublicImage.requested);
+            assertTrue(find(root, "Follow").isShown());
+            assertTrue(find(root, "This tab is private.").isShown());
+            capture(root, "library-profile25-visitor-photo.png", 390, 840);
+        } finally {
+            activity.finish();
+        }
     }
 
     private static ZeroChillPublicProfileActivity create() {

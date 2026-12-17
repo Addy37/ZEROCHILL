@@ -1,0 +1,136 @@
+appId: com.addy37.crazyshitunofficial.dev.toolkit
+name: Spotlight search and private history
+---
+- assertVisible: "All search"
+# Repeated runs on a disposable AVD can retain the previous fixture pin.
+- runFlow:
+    when:
+      visible: "Unpin search ridge"
+    commands:
+      - tapOn: "Unpin search ridge"
+- tapOn: "Search all sources"
+- takeScreenshot: spotlight-start
+- inputText: "ridge"
+- pressKey: Enter
+# One fixture provider fails once. Independent results stay usable during retry.
+- assertVisible: "Retry Creators"
+- assertVisible: "Ridge after rain"
+- takeScreenshot: spotlight-retry
+- tapOn: "Retry Creators"
+- assertVisible: "View all Creators"
+- assertVisible: "Ridge after rain"
+- assertNotVisible: "Retry Creators"
+- takeScreenshot: spotlight-all
+- longPressOn: "Ridge after rain"
+- assertVisible: "Watch Later"
+- takeScreenshot: spotlight-actions
+- pressKey: Back
+- assertNotVisible: "Watch Later"
+- tapOn: "View all Shows"
+- assertVisible: "Shows.*12.*"
+- assertNotVisible: "View all Shows"
+- takeScreenshot: spotlight-shows
+- scrollUntilVisible:
+    element:
+      text: "Ridge rescue.*"
+    direction: DOWN
+    visibilityPercentage: 85
+- assertVisible: "Ridge from the air.*"
+- assertNotVisible: "Shows.*12.*"
+- takeScreenshot: spotlight-scrolled
+- tapOn: "All search"
+- assertVisible: "View all Creators"
+- assertVisible: "View all Shows"
+# A return to the same scoped results must keep the lower rows in view.
+- tapOn: "Shows search"
+- assertVisible: "Ridge from the air.*"
+- assertNotVisible: "Shows.*12.*"
+- takeScreenshot: spotlight-scroll-return
+- tapOn: "All search"
+- assertVisible: "View all Shows"
+- tapOn: "View all Creators"
+- assertNotVisible: "View all Creators"
+- assertVisible: "Blue Ridge.*"
+# An interrupted run may have left the fixture creator saved.
+- runFlow:
+    when:
+      visible: "Unfavorite Blue Ridge"
+    commands:
+      - tapOn: "Unfavorite Blue Ridge"
+- assertVisible: "Favorite Blue Ridge"
+- takeScreenshot: spotlight-onlyfap
+- tapOn: "Favorite Blue Ridge"
+- assertVisible: "Unfavorite Blue Ridge"
+- takeScreenshot: spotlight-onlyfap-saved
+- tapOn: "Unfavorite Blue Ridge"
+- assertVisible: "Favorite Blue Ridge"
+- tapOn: "Bunkr search"
+- assertVisible: '(?s)Ridge archives.*\b1 file\b.*'
+- takeScreenshot: spotlight-bunkr
+# At 720 x 1600 the strip spans y=168..238 or 211..281 with different
+# status bar insets. y=224 is inside both. A swipe in the gap dismisses Spotlight.
+- swipe:
+    start: 84%, 14%
+    end: 30%, 14%
+    duration: 750
+- tapOn: "Erome search"
+- assertVisible: "Ridge photo journal.*"
+- takeScreenshot: spotlight-erome
+- tapOn: "XMegaDrive search"
+- assertVisible: "Ridge descent.*"
+- assertVisible: "Ridge adventures.*"
+- takeScreenshot: spotlight-xmegadrive
+- swipe:
+    start: 88%, 14%
+    end: 10%, 14%
+    duration: 500
+- tapOn: "BaddieHub search"
+- assertVisible: "Ridge road.*"
+- assertVisible: "Ridge escapes.*"
+- takeScreenshot: spotlight-baddiehub
+- tapOn: "Library search"
+- assertVisible: "Favorite Cedar Ridge"
+- assertVisible: "North Ridge.*"
+- assertVisible: "West Ridge lookout.*"
+- takeScreenshot: spotlight-library
+- swipe:
+    start: 8%, 14%
+    end: 92%, 14%
+    duration: 500
+- runFlow:
+    when:
+      notVisible: "All search"
+    commands:
+      - swipe:
+          start: 8%, 14%
+          end: 92%, 14%
+          duration: 500
+- tapOn: "All search"
+- assertVisible: "View all Shows"
+# The All tab renders paired album tiles independently of each source's list.
+- scrollUntilVisible:
+    element:
+      text: "Ridge archives.*"
+    direction: DOWN
+    centerElement: true
+- takeScreenshot: spotlight-all-bunkr
+- scrollUntilVisible:
+    element:
+      text: "Ridge photo journal.*"
+    direction: DOWN
+    centerElement: true
+- takeScreenshot: spotlight-all-erome
+- tapOn: "Clear search"
+- tapOn: "Pin search ridge"
+- assertVisible: "Unpin search ridge"
+- takeScreenshot: spotlight-pinned
+- tapOn: "Private search"
+- assertNotVisible: "Search again for ridge"
+- tapOn: "Search all sources"
+- inputText: "dusk"
+- pressKey: Enter
+- assertVisible: "Dusk trails"
+- assertNotVisible: "Ridge after rain"
+- takeScreenshot: spotlight-private
+- pressKey: Back
+- assertNotVisible: "Dusk trails"

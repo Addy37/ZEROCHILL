@@ -2,7 +2,6 @@ package com.webapp.crazyshit;
 
 /** Interaction-only values. Independent of playback, inventory and preload policies. */
 final class ShitTokInteractionPolicy {
-    static final long LONG_VIDEO_MS = 60_000L;
     static final long PREVIEW_INTERVAL_MS = 100L;
     static final long PREVIEW_TIMEOUT_MS = 1_500L;
     static final int PREVIEW_CACHE_SIZE = 4;
@@ -10,7 +9,7 @@ final class ShitTokInteractionPolicy {
 
     private ShitTokInteractionPolicy() {}
 
-    static boolean persistentProgress(long durationMs) { return durationMs >= LONG_VIDEO_MS; }
+    static boolean persistentProgress(long durationMs) { return durationMs > 0L; }
 
     static long targetTime(long durationMs, int progress, int max) {
         if (durationMs <= 0L || max <= 0) return 0L;
@@ -18,8 +17,10 @@ final class ShitTokInteractionPolicy {
         return (durationMs / max) * bounded + ((durationMs % max) * bounded) / max;
     }
 
-    static float previewLeft(float centerX, float previewWidth, float containerWidth, float margin) {
-        float right = Math.max(margin, containerWidth - margin - previewWidth);
-        return Math.max(margin, Math.min(right, centerX - previewWidth / 2f));
+    // Accumulate fractional travel, clamping each step so reversing at either end responds immediately.
+    static double scrubFraction(double fraction, float dx, int width, boolean rtl) {
+        if (width <= 0) return fraction;
+        double delta = (double) dx / width;
+        return Math.max(0d, Math.min(1d, fraction + (rtl ? -delta : delta)));
     }
 }

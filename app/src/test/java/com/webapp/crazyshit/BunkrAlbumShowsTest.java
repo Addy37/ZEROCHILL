@@ -75,8 +75,12 @@ public class BunkrAlbumShowsTest {
     }
 
     private NativeFeedBrowserActivity browser() {
+        return browser(new Intent());
+    }
+
+    private NativeFeedBrowserActivity browser(Intent intent) {
         NativeFeedBrowserActivity browser = Robolectric.buildActivity(NativeFeedBrowserActivity.class,
-                new Intent()).get();
+                intent).get();
         browser.setTheme(R.style.Theme_CrazyShit);
         for (String name : new String[]{"creatorQuery", "fapelloProfileUrl", "showImageUrl", "showDescription"})
             ReflectionHelpers.setField(browser, name, "");
@@ -125,6 +129,93 @@ public class BunkrAlbumShowsTest {
         assertEquals(BunkrGalleryActivity.FILTER_PICTURES,
                 viewer.getStringExtra(BunkrGalleryActivity.EXTRA_MEDIA_FILTER));
         assertEquals(image.url, viewer.getStringExtra(BunkrGalleryActivity.EXTRA_INITIAL_URL));
+    }
+
+    @Test public void farAwayMatchAndFilteredViewerLeaveOriginalAlbumIntact() throws Exception {
+        AlbumSearchHits hits = new AlbumSearchHits();
+        hits.add(ALBUM, new org.json.JSONObject().put("slug", "farAway").put("name", "Trip.mp4"), "");
+        Intent intent = new Intent();
+        hits.attach(intent, new NativeContentItem("series", "Album", ALBUM, "", "", "", ""), "my trip");
+        NativeFeedBrowserActivity browser = browser(intent);
+        NativeContentItem video = file("media", "My.Trip_01.mp4", "clip01");
+        List<NativeContentItem> files = Arrays.asList(file("image", "Mountain.jpg", "photo"), video);
+        ReflectionHelpers.callInstanceMethod(browser, "replaceBunkrItems",
+                ReflectionHelpers.ClassParameter.from(List.class, files));
+        AlbumDiscovery controls = ReflectionHelpers.getField(browser, "albumDiscovery");
+        android.widget.LinearLayout rail = ReflectionHelpers.getField(controls, "rail");
+        android.widget.HorizontalScrollView scroll = (android.widget.HorizontalScrollView) rail.getChildAt(1);
+        ((android.view.ViewGroup) scroll.getChildAt(0)).getChildAt(0).performClick();
+        Intent viewer = shadowOf(browser).getNextStartedActivity();
+        assertEquals("https://bunkr.cr/f/farAway", viewer.getStringExtra(BunkrGalleryActivity.EXTRA_INITIAL_URL));
+        BunkrGalleryAdapter grid = ReflectionHelpers.getField(browser, "albumGridAdapter");
+        assertEquals(files, grid.snapshot());
+        android.view.View toggle = ReflectionHelpers.getField(controls, "toggle");
+        toggle.performClick();
+        TextView suggestion = ReflectionHelpers.getField(controls, "suggestion");
+        suggestion.performClick();
+        assertEquals(Arrays.asList(video), grid.snapshot());
+        ReflectionHelpers.callInstanceMethod(browser, "openBunkrGallery",
+                ReflectionHelpers.ClassParameter.from(int.class, 0),
+                ReflectionHelpers.ClassParameter.from(NativeContentItem.class, video),
+                ReflectionHelpers.ClassParameter.from(android.view.View.class, null));
+        viewer = shadowOf(browser).getNextStartedActivity();
+        BunkrGallerySessionStore.Snapshot selection = BunkrGallerySessionStore.snapshot(
+                viewer.getStringExtra(BunkrGalleryActivity.EXTRA_SESSION_ID));
+        assertTrue(selection.endReached);
+        assertEquals(Arrays.asList(video), selection.items);
+        android.widget.EditText field = ReflectionHelpers.getField(controls, "field");
+        field.setText("absent");
+        field.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        assertEquals(0, grid.size());
+        TextView more = ReflectionHelpers.getField(browser, "albumMore");
+        assertEquals("Search next 5 pages", more.getText().toString());
+        assertTrue(controls.closeSearch());
+        assertEquals(files, grid.snapshot());
+        assertFalse(controls.closeSearch());
+    }
+
+    @Implements(value = BunkrRepository.class, isInAndroidSdk = false)
+    public static class LongAlbum {
+        @Implementation protected List<NativeContentItem> fetchAlbum(android.content.Context context,
+                String url, int page) {
+            return java.util.Collections.singletonList(new NativeContentItem("media",
+                    page == 5 ? "Trip.mp4" : "Other.mp4", "https://bunkr.cr/f/item" + page,
+                    "", "", "Bunkr", ""));
+        }
+    }
+
+    @Test @Config(shadows = LongAlbum.class)
+    public void aSearchBatchStopsAfterFivePagesAndFindsLateFiles() throws Exception {
+        NativeFeedBrowserActivity browser = browser();
+        String id = BunkrGallerySessionStore.create("Album", ALBUM);
+        ReflectionHelpers.setField(browser, "bunkrGallerySessionId", id);
+        ReflectionHelpers.setField(browser, "currentPage", 1);
+        ReflectionHelpers.setField(browser, "showsBrowserResumed", true);
+        ReflectionHelpers.callInstanceMethod(browser, "replaceBunkrItems",
+                ReflectionHelpers.ClassParameter.from(List.class, Arrays.asList(file("media", "First.mp4", "first"))));
+        AlbumDiscovery controls = ReflectionHelpers.getField(browser, "albumDiscovery");
+        android.view.View toggle = ReflectionHelpers.getField(controls, "toggle");
+        toggle.performClick();
+        android.widget.EditText input = ReflectionHelpers.getField(controls, "field");
+        input.setText("trip");
+        input.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        TextView more = ReflectionHelpers.getField(browser, "albumMore");
+        BunkrGalleryAdapter grid = ReflectionHelpers.getField(browser, "albumGridAdapter");
+        assertEquals(0, grid.size());
+        assertEquals(1, (int) ReflectionHelpers.getField(browser, "currentPage"));
+        more.performClick();
+        java.util.concurrent.ExecutorService io = ReflectionHelpers.getField(browser, "io");
+        try {
+            for (int i = 0; i < 6; i++) {
+                io.submit(() -> {}).get(5, java.util.concurrent.TimeUnit.SECONDS);
+                shadowOf(android.os.Looper.getMainLooper()).idle();
+            }
+            assertEquals(6, (int) ReflectionHelpers.getField(browser, "currentPage"));
+            assertEquals(1, grid.size());
+            assertEquals("Trip.mp4", grid.snapshot().get(0).title);
+            controls.closeSearch();
+            assertEquals(6, grid.size());
+        } finally { io.shutdownNow(); }
     }
 
     @Test public void orderedAlbumSessionCrossesTheCompactIntentLimitAndNeverPlaysImages() {

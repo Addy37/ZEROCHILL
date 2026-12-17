@@ -58,8 +58,9 @@ final class CrashReporter {
             Thread.setDefaultUncaughtExceptionHandler(
                     new Handler(
                             previous,
-                            (thread, error) ->
-                                    store.capture(
+                            (thread, error) -> {
+                                ZeroChillDiagnostics.crash(error);
+                                store.capture(
                                             CrashReport.capture(
                                                     error,
                                                     thread.getName(),
@@ -74,7 +75,8 @@ final class CrashReporter {
                                                             + " / "
                                                             + Build.DEVICE,
                                                     System.currentTimeMillis(),
-                                                    diagnostics))));
+                                                    diagnostics));
+                            }));
         } catch (Throwable ignored) {
         }
     }

@@ -35,6 +35,7 @@ internal class GlassHeaderView @JvmOverloads constructor(
         setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
     }
     private var backdrop by mutableStateOf<ViewPageBackdrop?>(null)
+    private var libraryMaterial by mutableStateOf(false)
     private var recentMaterial by mutableStateOf(false)
     private var appearanceRevision by mutableIntStateOf(0)
     private val preferences = AppearanceTheme.prefs(activity)
@@ -74,7 +75,9 @@ internal class GlassHeaderView @JvmOverloads constructor(
         } else super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
-    fun setGlassEnabled(enabled: Boolean) {
+    @JvmOverloads
+    fun setGlassEnabled(enabled: Boolean, library: Boolean = false) {
+        libraryMaterial = enabled && library
         glass.visibility = if (enabled) VISIBLE else GONE
         setBackgroundColor(if (enabled) android.graphics.Color.TRANSPARENT else ZeroChillUi.background(activity))
     }
@@ -91,10 +94,11 @@ internal class GlassHeaderView @JvmOverloads constructor(
         post {
             if (!isAttachedToWindow) return@post
             glass.setContent {
-                val config = remember(recentMaterial, appearanceRevision) { (if (resultsSurface && recentMaterial) recentSearchGlassConfig(activity)
+                val config = remember(recentMaterial, libraryMaterial, appearanceRevision) { (if (resultsSurface && recentMaterial) recentSearchGlassConfig(activity)
                     else if (resultsSurface) searchResultsGlassConfig(activity)
                     else if (searchControlSurface) searchControlsGlassConfig(activity)
                     else if (navigationSurface) navigationGlassConfig(activity)
+                    else if (libraryMaterial) libraryHeaderGlassConfig(activity)
                     else headerGlassConfig(activity)).let {
                     if (cornerRadius > 0f) it.copy(lensSideEdges = true) else it
                 } }
@@ -122,6 +126,10 @@ internal fun headerGlassConfig(activity: Activity): GlassEffectConfig =
         surfaceTintColor = Color.Black,
         lensSideEdges = false,
     )
+
+/** Keep the pinned Library title legible over scrolling collection art and captions. */
+internal fun libraryHeaderGlassConfig(activity: Activity): GlassEffectConfig =
+    headerGlassConfig(activity).let { it.copy(surfaceOpacity = it.surfaceOpacity + .32f * (1f - it.surfaceOpacity)) }
 
 /** Search keeps the navbar lens and rim, with a little local diffusion for native text.
  * Both states deliberately use one material; geometry and recording stay native-owned.

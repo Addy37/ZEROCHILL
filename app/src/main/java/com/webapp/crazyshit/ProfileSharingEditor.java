@@ -84,6 +84,7 @@ final class ProfileSharingEditor extends LinearLayout {
     private final BooleanSupplier current;
     private final Consumer<ZeroChillSocialRepository.PublicProfile> onProfile;
     private final Runnable upload;
+    private Runnable bannerPicker;
     private final ArrayDeque<ProfileEditorPage> pages = new ArrayDeque<>();
     private ZeroChillSocialRepository.PublicProfile profile;
     private JSONObject visibility;
@@ -106,6 +107,8 @@ final class ProfileSharingEditor extends LinearLayout {
         this.upload = upload;
         setOrientation(VERTICAL);
     }
+
+    void setBannerPicker(Runnable picker) { bannerPicker = picker; }
 
     void setEditing(boolean value) {
         editing = value;
@@ -227,7 +230,8 @@ final class ProfileSharingEditor extends LinearLayout {
     }
 
     private void heading(String title) {
-        TextView label = ProfilePresentation.text(host, title, 16, AppearanceTheme.primaryText(host), true);
+        TextView label = ProfilePresentation.text(host, title, 18, AppearanceTheme.primaryText(host), true);
+        label.setLetterSpacing(-.012f);
         ViewCompat.setAccessibilityHeading(label, true);
         ProfilePresentation.add(this, label, getChildCount() == 0 ? 0 : 19);
     }
@@ -245,11 +249,8 @@ final class ProfileSharingEditor extends LinearLayout {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(dp(60));
         row.setPadding(dp(12), dp(9), dp(12), dp(9));
-        row.setBackground(ProfilePresentation.panel(host, selected ? accent() : AppearanceTheme.outline(host)));
-        ImageView glyph = new ImageView(host);
-        glyph.setImageDrawable(new ProfileGlyph(icon, accent()));
-        glyph.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        row.addView(glyph, new LayoutParams(dp(23), dp(23)));
+        row.setBackground(ProfilePresentation.settingSurface(host, accent(), selected));
+        row.addView(ProfilePresentation.settingIcon(host, icon, accent()), new LayoutParams(dp(36), dp(36)));
         LinearLayout copy = new LinearLayout(host);
         copy.setOrientation(VERTICAL);
         LayoutParams labels = new LayoutParams(0, -2, 1f);
@@ -313,23 +314,62 @@ final class ProfileSharingEditor extends LinearLayout {
         ProfileEditorPage.Preview live = preview(page);
         ProfilePresentation.Banner[] choice = {banner()};
         updatePreview(live, avatar(), choice[0], accent());
+        page.describe("Your banner appears on your public profile and in your Library.");
+        if (bannerPicker != null) {
+            TextView uploadBanner = ProfilePresentation.action(host, "Upload banner photo", accent(), false);
+            ProfilePresentation.add(page.body, uploadBanner, 10);
+            uploadBanner.setOnClickListener(v -> {
+                if (working || !canOpen()) return;
+                close();
+                bannerPicker.run();
+            });
+        }
+        TextView apply = page.action("Apply banner", accent(), true, () -> {
+            if (working || !canOpen()) return;
+            if (choice[0] == ProfilePresentation.Banner.PHOTO) return;
+            close();
+            if (choice[0] == banner() || !beginWork()) return;
+            LibraryBanner.publishPreset(host, owner, choice[0].id,
+                    result("Couldn't update the profile banner.", () -> {}, false));
+        });
+        if (choice[0] == ProfilePresentation.Banner.PHOTO) {
+            apply.setEnabled(false);
+            apply.setAlpha(.52f);
+        }
         List<LinearLayout> tiles = new ArrayList<>();
-        ProfilePresentation.Banner[] presets = ProfilePresentation.Banner.values();
+        java.util.EnumSet<ProfilePresentation.Banner> artwork = java.util.EnumSet.allOf(ProfilePresentation.Banner.class);
+        artwork.remove(ProfilePresentation.Banner.PHOTO);
+        ProfilePresentation.Banner[] presets = artwork.toArray(new ProfilePresentation.Banner[0]);
+        LinearLayout line = null;
         for (ProfilePresentation.Banner preset : presets) {
-            ProfilePresentation.BannerArt art = new ProfilePresentation.BannerArt(host);
-            art.setStyle(preset, accent());
-            if (preset == ProfilePresentation.Banner.DEFAULT) art.setVisibility(INVISIBLE);
-            LinearLayout tile = visualChoice(bannerLabel(preset), art, -1, 74);
+            ProfilePresentation.BannerSurface art = new ProfilePresentation.BannerSurface(host, false, false);
+            art.bind(preset, accent(), owner, "");
+            boolean plain = preset == ProfilePresentation.Banner.DEFAULT;
+            LinearLayout tile = visualChoice(bannerLabel(preset), art, -1, plain ? 0 : 65);
             tiles.add(tile);
-            ProfilePresentation.add(page.body, tile, 8);
+            if (plain) {
+                tile.getChildAt(0).setVisibility(GONE);
+                tile.setMinimumHeight(dp(48));
+                tile.setGravity(Gravity.CENTER);
+                ProfilePresentation.add(page.body, tile, 10);
+            } else {
+                if (line == null || line.getChildCount() == 2) {
+                    line = new LinearLayout(host);
+                    ProfilePresentation.add(page.body, line, 8);
+                }
+                LayoutParams params = new LayoutParams(0, -1, 1f);
+                if (line.getChildCount() > 0) params.setMarginStart(dp(8));
+                line.addView(tile, params);
+            }
             tile.setOnClickListener(v -> {
                 choice[0] = preset;
+                apply.setEnabled(true);
+                apply.setAlpha(1f);
                 selectVisual(tiles, presets, preset);
                 updatePreview(live, avatar(), preset, accent());
             });
         }
         selectVisual(tiles, presets, choice[0]);
-        page.action("Apply banner", accent(), true, () -> applyStyle("banner_preset", choice[0].id, profile.bannerPreset));
         push(page);
     }
 
@@ -405,7 +445,7 @@ final class ProfileSharingEditor extends LinearLayout {
             boolean checked = options[i] == selected;
             TextView caption = (TextView) tile.getChildAt(1);
             tile.setSelected(checked);
-            tile.setBackground(ProfilePresentation.panel(host, checked ? accent() : AppearanceTheme.outline(host)));
+            tile.setBackground(ProfilePresentation.settingSurface(host, accent(), checked));
             caption.setTextColor(checked ? ProfilePresentation.highlight(accent()) : AppearanceTheme.primaryText(host));
             tile.setContentDescription(caption.getText() + (checked ? ", selected" : ""));
         }
@@ -421,7 +461,7 @@ final class ProfileSharingEditor extends LinearLayout {
 
     private void updatePreview(ProfileEditorPage.Preview view, ProfilePresentation.Avatar avatar,
                                ProfilePresentation.Banner banner, int accent) {
-        view.style(avatar, banner, accent, owner, profile.avatarPath);
+        view.style(avatar, banner, accent, owner, profile.avatarPath, profile.bannerPreset);
     }
 
     private void applyStyle(String field, String choice, String currentValue) {
@@ -555,7 +595,7 @@ final class ProfileSharingEditor extends LinearLayout {
         LinearLayout detail = new LinearLayout(host);
         detail.setOrientation(VERTICAL);
         detail.setPadding(dp(14), dp(12), dp(14), dp(12));
-        detail.setBackground(ProfilePresentation.panel(host, AppearanceTheme.outline(host)));
+        detail.setBackground(ProfilePresentation.settingSurface(host, accent(), false));
         TextView heading = page.label(title, 14, true);
         ProfileGlyph glyph = new ProfileGlyph(icon, accent());
         glyph.setBounds(0, 0, dp(19), dp(19));
@@ -622,7 +662,7 @@ final class ProfileSharingEditor extends LinearLayout {
         if (!beginWork()) return;
         Context app = host.getApplicationContext();
         LOCAL_READS.execute(() -> {
-            List<MediaCollectionStore.Preview> local = MediaCollectionStore.previews(app);
+            List<MediaCollectionStore.Preview> local = MediaCollectionStore.previews(app, false);
             host.runOnUiThread(() -> {
                 if (!current.getAsBoolean()) return;
                 working = false;
@@ -659,7 +699,7 @@ final class ProfileSharingEditor extends LinearLayout {
         LinearLayout card = new LinearLayout(host);
         card.setOrientation(VERTICAL);
         card.setPadding(dp(8), dp(8), dp(8), dp(7));
-        card.setBackground(ProfilePresentation.panel(host, AppearanceTheme.outline(host)));
+        card.setBackground(ProfilePresentation.settingSurface(host, accent(), false));
         LinearLayout covers = new LinearLayout(host);
         for (int i = 0; i < 3; i++) {
             LayoutParams slot = new LayoutParams(0, dp(67), 1f);

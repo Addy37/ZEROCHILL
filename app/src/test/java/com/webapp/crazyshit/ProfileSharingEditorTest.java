@@ -34,7 +34,8 @@ import static org.junit.Assert.*;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(application = Application.class, sdk = 35, qualifiers = "w360dp-h800dp",
-        shadows = {ProfileSharingEditorTest.Profiles.class, ProfileSharingEditorTest.Privacy.class})
+        shadows = {ProfileSharingEditorTest.Profiles.class, ProfileSharingEditorTest.Privacy.class,
+                ProfileSharingEditorTest.Banners.class})
 public class ProfileSharingEditorTest {
     private static final String OWNER = "00000000-0000-0000-0000-000000000001";
     private static final String REMOTE = "00000000-0000-0000-0000-000000000002";
@@ -84,6 +85,15 @@ public class ProfileSharingEditorTest {
                 ZeroChillSocialRepository.Callback<Boolean> callback) {
             removed = id;
             callback.complete(true, null);
+        }
+    }
+
+    @Implements(value = LibraryBanner.class, isInAndroidSdk = false)
+    public static class Banners {
+        @Implementation protected static void publishPreset(Context context, String owner, String id,
+                ZeroChillSocialRepository.Callback<Boolean> callback) {
+            assertEquals(OWNER, owner);
+            Profiles.saveProfileStyle(context, Collections.singletonMap("banner_preset", id), callback);
         }
     }
 
@@ -260,6 +270,52 @@ public class ProfileSharingEditorTest {
         tapRow(editor, "Profile privacy,");
         assertNull(find(menu(), view -> descriptionStarts(view, "Require follow approval,")));
         assertNotNull(find(menu(), view -> descriptionStarts(view, "Watch Later, Only me")));
+    }
+
+    @Test @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    public void bannerPreviewDoesNotPublishUntilApply() throws Exception {
+        editor.getContext().getSharedPreferences("app_prefs", 0).edit().putBoolean("immersive_motion_enabled", false).commit();
+        editor.setBannerPicker(() -> fail("No photo upload before explicit selection"));
+        tapRow(editor, "Banner,");
+        for (LibraryCoverArtwork.Style style : LibraryCoverArtwork.Style.values()) {
+            View tile = find(menu(), view -> descriptionStarts(view, style.label));
+            assertNotNull(style.label, tile);
+            LibraryCoverArtwork art = (LibraryCoverArtwork) find(tile, view -> view instanceof LibraryCoverArtwork);
+            assertEquals(style, art.style());
+            assertTrue(tile.performClick());
+        }
+        assertNotNull(findText(menu(), "Upload banner photo"));
+        ZeroChillPublicProfileUiTest.capture(menu(), "library-profile25-banner.png", 360, 780);
+        assertNull(styleChanges);
+        tapText(menu(), "Apply banner");
+        assertEquals(Collections.singletonMap("banner_preset", "waves"), styleChanges);
+    }
+
+    @Implements(value = LibraryBanner.class, isInAndroidSdk = false)
+    public static class ExistingPhoto {
+        @Implementation protected static void bindPublic(LibraryCoverArtwork art, String owner, String token) {
+            assertEquals(OWNER, owner);
+            art.setBanner(token, true);
+        }
+        @Implementation protected static void publishPreset(Context context, String owner, String id,
+                ZeroChillSocialRepository.Callback<Boolean> callback) {
+            fail("An unchanged photo must never publish a placeholder token.");
+        }
+    }
+
+    @Test @Config(shadows = {Profiles.class, Privacy.class, ExistingPhoto.class})
+    public void existingPhotoCannotBePublishedAsAPreset() throws Exception {
+        String token = "photo_0123456789abcdef0123456789abcdef";
+        profile.put("banner_preset", token);
+        editor.load(false);
+        tapRow(editor, "Banner, Custom photo");
+        View apply = findText(menu(), "Apply banner");
+        assertFalse(apply.isEnabled());
+        apply.performClick();
+        assertNull(styleChanges);
+        assertEquals(token, profile.getString("banner_preset"));
+        tapRow(menu(), "Orbit");
+        assertTrue(apply.isEnabled());
     }
 
     @Test public void visualPickersOpenAndSaveOnlyAfterApply() {

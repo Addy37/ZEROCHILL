@@ -119,6 +119,7 @@ fun LiquidBottomTabs(
      */
     indicatorColor: Color? = null,
     drawContainer: Boolean = true,
+    motion: Float = .5f,
     // ZEROCHILL adaptation: retained ViewPager synchronization and live fake-drag.
     pagerPosition: (() -> Float)? = null,
     isNavigationDragging: () -> Boolean = { false },
@@ -239,9 +240,12 @@ fun LiquidBottomTabs(
                 }
             }
         }
+        // Keep direct pager tracking with motion disabled. The selected slot should
+        // follow the user's finger, then settle immediately on their chosen tab.
+        val amplitude = (motion * 2f).coerceIn(0f, 1.25f)
         val slotPosition = {
             if (isNavigationDragging() && pagerPosition != null) pagerPosition()
-            else dampedDragAnimation.value
+            else if (motion == 0f) selectedTabIndex().toFloat() else dampedDragAnimation.value
         }
 
         val interactiveHighlight = remember(animationScope) {
@@ -249,7 +253,7 @@ fun LiquidBottomTabs(
                 animationScope = animationScope,
                 position = { size, offset ->
                     Offset(
-                        if (isLtr) (slotPosition() + 0.5f) * tabWidth() + panelOffset
+                        if (isLtr) (slotPosition() + 0.5f) * tabWidth() + panelOffset * amplitude
                         else size.width - (slotPosition() + 0.5f) * tabWidth() + panelOffset,
                         size.height / 2f
                     )
@@ -260,7 +264,7 @@ fun LiquidBottomTabs(
         Row(
             Modifier
                 .graphicsLayer {
-                    translationX = panelOffset
+                    translationX = panelOffset * amplitude
                 }
                 // LOCAL CHANGE: the shell is made of the app's glass, like every
                 // other pane. The puck below keeps its own recipe on purpose —
@@ -293,7 +297,7 @@ fun LiquidBottomTabs(
         CompositionLocalProvider(
             LocalLiquidBottomTabsReplica provides true,
             LocalLiquidBottomTabScale provides {
-                lerp(1f, 1.2f, dampedDragAnimation.pressProgress)
+                lerp(1f, 1f + .2f * amplitude, dampedDragAnimation.pressProgress)
             }
         ) {
             // LOCAL CHANGE: only the tabs, tinted, on nothing.
@@ -311,7 +315,7 @@ fun LiquidBottomTabs(
                     .alpha(0f)
                     .layerBackdrop(tabsBackdrop)
                     .graphicsLayer {
-                        translationX = panelOffset
+                        translationX = panelOffset * amplitude
                     }
                     .height(height - 8f.dp)
                     .fillMaxWidth()
@@ -335,17 +339,17 @@ fun LiquidBottomTabs(
             .graphicsLayer {
                 alpha = indicatorAlpha
                 translationX =
-                    if (isLtr) slotPosition() * tabWidth() + panelOffset
-                    else -slotPosition() * tabWidth() + panelOffset
+                    if (isLtr) slotPosition() * tabWidth() + panelOffset * amplitude
+                    else -slotPosition() * tabWidth() + panelOffset * amplitude
             }
         // Grow the sampling surface itself, rather than scaling a capture of
         // the resting slot. Both selector layers keep the same centre and read
         // the page at their actual expanded bounds.
         val slotGrowth = Modifier.layout { measurable, constraints ->
-            val velocity = dampedDragAnimation.velocity / 10f
-            val scaleX = dampedDragAnimation.scaleX /
+            val velocity = dampedDragAnimation.velocity * amplitude / 10f
+            val scaleX = lerp(1f, dampedDragAnimation.scaleX, amplitude) /
                 (1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f))
-            val scaleY = dampedDragAnimation.scaleY *
+            val scaleY = lerp(1f, dampedDragAnimation.scaleY, amplitude) *
                 (1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f))
             val width = constraints.maxWidth
             val height = constraints.maxHeight

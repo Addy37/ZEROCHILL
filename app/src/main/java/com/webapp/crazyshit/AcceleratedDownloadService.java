@@ -18,7 +18,6 @@ import android.os.IBinder;
 import android.provider.MediaStore;
 
 import androidx.annotation.Nullable;
-import androidx.annotation.RequiresApi;
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
 
@@ -50,7 +49,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Foreground downloader that uses parallel byte ranges when the media host supports them. */
-@RequiresApi(Build.VERSION_CODES.Q)
 public final class AcceleratedDownloadService extends Service {
     private static final String CHANNEL_ID = "video_downloads";
     private static final int FOREGROUND_NOTIFICATION_ID = 8_201;
@@ -192,16 +190,33 @@ public final class AcceleratedDownloadService extends Service {
             AtomicBoolean cancellation
     ) {
         Uri destination = null;
+        String destinationTree = "";
+        String retainedUri = "";
+        boolean folderFailure = false;
         File tempDirectory = directory(this, id);
         boolean completed = false;
         AtomicLong downloaded = new AtomicLong();
         long total = -1L;
         try {
-            Probe probe = probe(id, url, headers, cancellation);
-            total = probe.totalBytes;
             VideoDownloadStore.Entry previous = VideoDownloadStore.entry(this, id);
             if (previous == null) throw new CancelledException();
-            if (!previous.localUri.isEmpty()) deleteDestination(Uri.parse(previous.localUri));
+            destinationTree = previous.destinationTree;
+            boolean custom = !destinationTree.isEmpty();
+            if (custom) {
+                retainedUri = previous.localUri;
+                folderFailure = true;
+                DownloadDestination.writableParent(this, destinationTree);
+                if (!retainedUri.isEmpty() && !DownloadDestination.deleteIfPresent(this, destinationTree, Uri.parse(retainedUri)))
+                    throw new java.io.IOException("Couldn't remove incomplete destination");
+                retainedUri = "";
+                folderFailure = false;
+            }
+            boolean singleStream = PawchiveRepository.isDirectMedia(previous.pageUrl);
+            if (custom && (singleStream || Build.VERSION.SDK_INT < 29) && !systemDownloadNetworkAllowed())
+                throw new java.io.IOException("Network roaming or unavailable");
+            Probe probe = singleStream && custom ? new Probe(false, -1L, "") : probe(id, url, headers, cancellation);
+            total = probe.totalBytes;
+            if (!custom && !previous.localUri.isEmpty()) deleteDestination(Uri.parse(previous.localUri));
             File checkpoint = new File(tempDirectory, "resource.json");
             JSONObject saved = null;
             try { saved = new JSONObject(new String(java.nio.file.Files.readAllBytes(checkpoint.toPath()), java.nio.charset.StandardCharsets.UTF_8)); }
@@ -217,8 +232,14 @@ public final class AcceleratedDownloadService extends Service {
                     .put("total", total).put("segments", segments).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
             Map<String, String> validatedHeaders = new LinkedHashMap<>(headers);
             if (!probe.validator.isEmpty() && !probe.validator.startsWith("W/")) validatedHeaders.put("If-Range", probe.validator);
-            destination = createDestination(fileName, mime);
-            if (destination == null) throw new IllegalStateException("No Downloads destination");
+            // SAF documents do not support MediaStore's pending visibility. Create them
+            // only after all media bytes are staged and ready to copy.
+            if (!custom) {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)
+                    throw new IllegalStateException("Default MediaStore destination requires Android 10");
+                destination = createDestination(fileName, mime);
+                if (destination == null) throw new IllegalStateException("No Downloads destination");
+            }
 
             VideoDownloadStore.updateCustom(
                     this,
@@ -226,7 +247,7 @@ public final class AcceleratedDownloadService extends Service {
                     DownloadManager.STATUS_RUNNING,
                     0L,
                     total,
-                    destination.toString(),
+                    destination == null ? "" : destination.toString(),
                     0
             );
 
@@ -263,8 +284,16 @@ public final class AcceleratedDownloadService extends Service {
                 parts.add(part);
             }
             throwIfCancelled(cancellation);
+            if (custom) {
+                folderFailure = true;
+                destination = DownloadDestination.create(this, destinationTree, mime, fileName);
+                VideoDownloadStore.updateCustom(this, id, DownloadManager.STATUS_RUNNING,
+                        downloaded.get(), total, destination.toString(), 0);
+            }
             copyParts(parts, destination, cancellation);
-            publish(destination);
+            throwIfCancelled(cancellation);
+            if (!custom) publish(destination);
+            folderFailure = false;
             long completedBytes = total > 0L ? total : downloaded.get();
             VideoDownloadStore.updateCustom(
                     this,
@@ -278,16 +307,19 @@ public final class AcceleratedDownloadService extends Service {
             completed = true;
             showCompleted(title);
         } catch (CancelledException ignored) {
-            deleteDestination(destination);
-            if (PAUSES.contains(id)) {
+            String remaining = cleanupDestination(destination, destinationTree, retainedUri);
+            if (PAUSES.contains(id) || !destinationTree.isEmpty()) {
                 VideoDownloadStore.updateCustom(this, id, DownloadManager.STATUS_PAUSED,
-                        partialBytes(tempDirectory), total, "", 2);
+                        partialBytes(tempDirectory), total, remaining, 2);
             }
-        } catch (Exception ignored) {
-            deleteDestination(destination);
+        } catch (Exception error) {
+            if (!PAUSES.contains(id)) ZeroChillDiagnostics.download(SmartCacheDiagnostics.classify(
+                    SmartCacheDiagnostics.Provider.UNKNOWN, SmartCacheDiagnostics.Stage.PREPARATION, error).http());
+            String remaining = cleanupDestination(destination, destinationTree, retainedUri);
             VideoDownloadStore.updateCustom(this, id,
                     PAUSES.contains(id) ? DownloadManager.STATUS_PAUSED : DownloadManager.STATUS_FAILED,
-                    partialBytes(tempDirectory), total, "", PAUSES.contains(id) ? 2 : 1);
+                    partialBytes(tempDirectory), total, remaining, PAUSES.contains(id) ? 2
+                            : folderFailure ? DownloadDestination.FOLDER_UNAVAILABLE : 1);
         } finally {
             disconnectAll(id);
             if (completed || (cancellation.get() && !PAUSES.contains(id))) deleteRecursively(tempDirectory);
@@ -518,6 +550,24 @@ public final class AcceleratedDownloadService extends Service {
         return connection;
     }
 
+    // Preserve the system downloader's no-roaming restriction when replacing it
+    // with the custom writer. Pawchive uses one stream, with no range probe.
+    private boolean systemDownloadNetworkAllowed() {
+        android.net.ConnectivityManager manager = getSystemService(android.net.ConnectivityManager.class);
+        if (manager == null) return false;
+        android.net.NetworkInfo network = manager.getActiveNetworkInfo();
+        return network != null && network.isConnected() && !network.isRoaming();
+    }
+
+    private String cleanupDestination(Uri destination, String tree, String retainedUri) {
+        if (destination == null) return retainedUri;
+        if (tree.isEmpty()) {
+            deleteDestination(destination);
+            return "";
+        }
+        return DownloadDestination.deleteIfPresent(this, tree, destination) ? "" : destination.toString();
+    }
+
     private Uri createDestination(String fileName, String mime) {
         ContentValues values = new ContentValues();
         values.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
@@ -614,7 +664,7 @@ public final class AcceleratedDownloadService extends Service {
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_action_download)
                 .setContentTitle(ongoing ? "Downloading " + title : "Download complete")
-                .setContentText(ongoing ? "Saving to Downloads" : title)
+                .setContentText(ongoing ? "Saving video" : title)
                 .setContentIntent(pending)
                 .setOnlyAlertOnce(true)
                 .setOngoing(ongoing)

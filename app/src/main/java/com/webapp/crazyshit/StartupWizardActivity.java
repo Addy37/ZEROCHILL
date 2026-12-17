@@ -1,23 +1,18 @@
 package com.webapp.crazyshit;
 
-import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.animation.ArgbEvaluator;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.graphics.Canvas;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.RectF;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
-import android.view.animation.AccelerateDecelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -64,14 +59,16 @@ public final class StartupWizardActivity extends Activity {
     private boolean hapticsEnabled;
     private boolean awaitingNotificationPermission;
     private boolean transitioning;
-    private ObjectAnimator ambientPulse;
+    private boolean skippedTour;
+    private TextView skipTour;
+    private LinearLayout accentCard;
+    private final ArrayList<ZeroChillSwitch> settingsToggles = new ArrayList<>();
     private LinearLayout accountCardHost;
     private int accountRefreshEpoch;
     private AppearanceTheme.Accent selectedAccent;
     private int previewAccentColor;
     private FrameLayout accentPreviewMascot;
     private TextView accentPreviewChill;
-    private TextView accentPreviewButton;
     private final ArrayList<LinearLayout> accentSwatches = new ArrayList<>();
     private ValueAnimator accentAnimator;
 
@@ -89,7 +86,8 @@ public final class StartupWizardActivity extends Activity {
         updateAlerts = prefs.getBoolean(NotificationCoordinator.PREF_UPDATE_ALERTS, true);
         hapticsEnabled = prefs.getBoolean("haptics_enabled", true);
         selectedAccent = AppearanceTheme.accentChoice(this);
-        previewAccentColor = selectedAccent.color;
+        previewAccentColor = AppearanceTheme.accent(this);
+        if (selectedAccent.color != previewAccentColor) selectedAccent = null;
         cacheSetup = new SmartCacheGuide.Setup(state == null ? null : state.getBundle("wizard_cache_choices"));
         if (state != null) {
             cacheSetupExpanded = state.getBoolean("wizard_cache_expanded");
@@ -98,6 +96,7 @@ public final class StartupWizardActivity extends Activity {
             if (!state.getBoolean("wizard_four_steps", false) && savedPage == 3) savedPage = PAGE_MEET;
             page = Math.max(PAGE_WELCOME, Math.min(PAGE_SETTINGS, savedPage));
             showcaseScene = state.getInt("wizard_scene", 0);
+            skippedTour = state.getBoolean("wizard_skipped_tour");
             preferencesExpanded = state.getBoolean("wizard_preferences_expanded", false);
             ageConfirmed = state.getBoolean("wizard_age", ageConfirmed);
             xmegaAccessAuthorized = state.getBoolean("wizard_access", xmegaAccessAuthorized);
@@ -117,6 +116,10 @@ public final class StartupWizardActivity extends Activity {
         ZeroChillUi.applySystemBars(this);
         buildShell();
         showPage(page, false);
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::navigateBack);
+        }
     }
 
     @Override
@@ -124,6 +127,7 @@ public final class StartupWizardActivity extends Activity {
         out.putInt("wizard_page", page);
         out.putBoolean("wizard_four_steps", true);
         out.putInt("wizard_scene", showcaseScene);
+        out.putBoolean("wizard_skipped_tour", skippedTour);
         out.putBoolean("wizard_preferences_expanded", preferencesExpanded);
         out.putBoolean("wizard_cache_expanded", cacheSetupExpanded);
         out.putBoolean("wizard_cache_seen", cacheGuideSeen);
@@ -154,7 +158,6 @@ public final class StartupWizardActivity extends Activity {
 
     @Override protected void onPause() {
         if (tour != null) tour.pauseTour();
-        cancelAmbientPulse();
         super.onPause();
     }
 
@@ -169,34 +172,37 @@ public final class StartupWizardActivity extends Activity {
         shell.setBackgroundColor(Color.TRANSPARENT);
         root.addView(shell, new FrameLayout.LayoutParams(-1, -1));
 
-        pageHost = new FrameLayout(this);
-        shell.addView(pageHost, new LinearLayout.LayoutParams(-1, 0, 1f));
-
         progressRow = new LinearLayout(this);
         progressRow.setGravity(Gravity.CENTER);
         progressRow.setOrientation(LinearLayout.HORIZONTAL);
-        shell.addView(progressRow, new LinearLayout.LayoutParams(-1, dp(30)));
+        progressRow.setPadding(dp(18), dp(4), dp(18), 0);
+        shell.addView(progressRow, new LinearLayout.LayoutParams(-1, dp(26)));
+
+        pageHost = new FrameLayout(this);
+        shell.addView(pageHost, new LinearLayout.LayoutParams(-1, 0, 1f));
+        pageHost.setForegroundGravity(Gravity.BOTTOM | Gravity.FILL_HORIZONTAL);
 
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setGravity(Gravity.CENTER_VERTICAL);
         actions.setPadding(dp(20), dp(5), dp(20), dp(14));
 
-        backButton = actionButton("BACK", false);
+        backButton = actionButton("", false);
+        backButton.setContentDescription("Back");
+        backButton.setPadding(dp(14), 0, dp(14), 0);
+        backButton.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_player_back, 0, 0, 0);
         backButton.setOnClickListener(v -> {
             if (transitioning) return;
             haptic(v);
-            if (page > PAGE_WELCOME) showPage(page - 1, false);
-            else closeWizard();
+            navigateBack();
         });
-        actions.addView(backButton, new LinearLayout.LayoutParams(dp(92), dp(52)));
-
-        View spacer = new View(this);
-        actions.addView(spacer, new LinearLayout.LayoutParams(dp(12), 1));
+        LinearLayout.LayoutParams backParams = new LinearLayout.LayoutParams(dp(52), dp(52));
+        backParams.setMarginEnd(dp(10));
+        actions.addView(backButton, backParams);
 
         nextButton = actionButton("GET STARTED", true);
         nextButton.setOnClickListener(v -> {
-            if (transitioning) return;
+            if (transitioning || awaitingNotificationPermission || isFinishing()) return;
             haptic(v);
             if (page == PAGE_SETTINGS) {
                 finishWizard();
@@ -204,10 +210,12 @@ public final class StartupWizardActivity extends Activity {
             }
             if (page == PAGE_ACCESS
                     && (!ageConfirmed || !xmegaAccessAuthorized || accessSetupInProgress)) return;
+            if (page == PAGE_ACCESS) skippedTour = false;
             showPage(page + 1, true);
         });
-        actions.addView(nextButton, new LinearLayout.LayoutParams(0, dp(52), 1f));
-        shell.addView(actions, new LinearLayout.LayoutParams(-1, dp(76)));
+        nextButton.setMinHeight(dp(54));
+        actions.addView(nextButton, new LinearLayout.LayoutParams(0, -2, 1f));
+        shell.addView(actions, new LinearLayout.LayoutParams(-1, -2));
 
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> {
             Insets system = insets.getInsets(WindowInsetsCompat.Type.systemBars());
@@ -229,8 +237,14 @@ public final class StartupWizardActivity extends Activity {
     private void showPage(int next, boolean forward) {
         if (transitioning) return;
         next = Math.max(PAGE_WELCOME, Math.min(PAGE_SETTINGS, next));
-        cancelAmbientPulse();
         if (tour != null) { tour.pauseTour(); tour = null; }
+        if (accentAnimator != null) { accentAnimator.end(); accentAnimator = null; }
+        accentCard = null;
+        accentPreviewChill = null;
+        accentPreviewMascot = null;
+        accentSwatches.clear();
+        settingsToggles.clear();
+        skipTour = null;
         accountRefreshEpoch++;
         accountCardHost = null;
         View incoming = buildPage(next);
@@ -290,7 +304,7 @@ public final class StartupWizardActivity extends Activity {
     private LinearLayout pageColumn(ScrollView scroll) {
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
-        column.setPadding(dp(24), dp(26), dp(24), dp(22));
+        column.setPadding(dp(20), dp(16), dp(20), dp(20));
         scroll.addView(column, new ScrollView.LayoutParams(-1, -2));
         return column;
     }
@@ -298,16 +312,20 @@ public final class StartupWizardActivity extends Activity {
     private View buildWelcomePage() {
         ScrollView scroll = pageScroll();
         LinearLayout column = pageColumn(scroll);
-        column.setGravity(Gravity.CENTER_HORIZONTAL);
         column.setGravity(Gravity.CENTER);
-        column.setPadding(dp(24), dp(20), dp(24), dp(20));
+        column.setPadding(0, dp(12), 0, dp(24));
 
-        View mascot = new WizardMascotArt.Welcome(this, previewAccentColor);
-        LinearLayout.LayoutParams mascotParams = new LinearLayout.LayoutParams(dp(192), dp(192));
-        mascotParams.bottomMargin = dp(14);
-        column.addView(mascot, mascotParams);
+        int height = getResources().getConfiguration().screenHeightDp;
+        int stageHeight = Math.min(376, Math.max(182, Math.round(height * .45f)));
+        FrameLayout stage = new FrameLayout(this);
+        stage.setTag("wizard_stage");
+        stage.addView(new WizardSky(this, previewAccentColor), new FrameLayout.LayoutParams(-1, -1));
+        int side = Math.min(stageHeight * 3 / 4, getResources().getConfiguration().screenWidthDp * 72 / 100);
+        stage.addView(new WizardMascotArt.Welcome(this, previewAccentColor),
+                new FrameLayout.LayoutParams(dp(side), dp(side), Gravity.CENTER));
+        column.addView(stage, new LinearLayout.LayoutParams(-1, dp(stageHeight)));
 
-        LinearLayout branding = wordmark(40f);
+        LinearLayout branding = wordmark(48f);
         branding.setTag("wizard_wordmark");
         column.addView(branding);
 
@@ -316,13 +334,14 @@ public final class StartupWizardActivity extends Activity {
         tagline.setLetterSpacing(0.17f);
         tagline.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams taglineParams = new LinearLayout.LayoutParams(-1, -2);
-        taglineParams.topMargin = dp(13);
+        taglineParams.topMargin = dp(5);
         column.addView(tagline, taglineParams);
 
-        TextView shortline = text("Your entertainment. Your rules.", 23f, Color.WHITE, true);
+        TextView shortline = text("Your entertainment. Your rules.", 16f, Color.WHITE, false);
         shortline.setGravity(Gravity.CENTER);
+        shortline.setPadding(dp(20), 0, dp(20), 0);
         LinearLayout.LayoutParams shortParams = new LinearLayout.LayoutParams(-1, -2);
-        shortParams.topMargin = dp(30);
+        shortParams.topMargin = dp(20);
         column.addView(shortline, shortParams);
 
         return scroll;
@@ -332,28 +351,34 @@ public final class StartupWizardActivity extends Activity {
         ScrollView scroll = pageScroll();
         LinearLayout column = pageColumn(scroll);
 
+        column.setGravity(Gravity.CENTER_VERTICAL);
         addEyebrow(column, "18+ ACCESS");
         addTitle(column, "Before you continue");
-        addSubtitle(column,
-                "ZEROCHILL can open adult and sensitive content. Confirm your age before entering.");
+        boolean confirmed = ageConfirmed && xmegaAccessAuthorized;
+        addSubtitle(column, confirmed ? "Review the access notice or continue to the tour."
+                : "Confirm you’re 18 or older to enter ZEROCHILL.");
 
         TextView notice = text("ZEROCHILL can provide access to adult, graphic, violent, and other sensitive material.\n\nContent and source availability may vary by region. Follow local laws and the terms of the services you access.\n\nZEROCHILL is independent and is not affiliated with or endorsed by the websites and services it accesses.", 14f, color(R.color.zc_text_secondary), false);
-        notice.setLineSpacing(dp(3), 1.12f);
+        notice.setLineSpacing(dp(2), 1.08f);
+        notice.setPadding(dp(18), dp(18), dp(18), dp(18));
+        notice.setBackground(panelBackground(20));
         column.addView(notice, cardParams());
 
         accessSetupButton = actionButton(
-                xmegaAccessAuthorized && xmegaAccessReady
-                        ? "✓ ACCESS READY"
-                        : "CONFIRM 18+ & SET UP ACCESS",
+                !confirmed ? "CONFIRM 18+ & SET UP ACCESS" :
+                        xmegaAccessReady ? "✓ ACCESS READY" : "RETRY XMEGADRIVE SETUP",
                 true
         );
         accessSetupButton.setOnClickListener(v -> beginAccessSetup());
-        LinearLayout.LayoutParams setupParams = new LinearLayout.LayoutParams(-1, dp(52));
+        LinearLayout.LayoutParams setupParams = new LinearLayout.LayoutParams(-1, -2);
+        accessSetupButton.setEnabled(!accessSetupInProgress && !(confirmed && xmegaAccessReady));
+        if (accessSetupInProgress) accessSetupButton.setText("SETTING UP…");
+        else if (confirmed && xmegaAccessReady) styleReadyButton();
         setupParams.topMargin = dp(9);
         column.addView(accessSetupButton, setupParams);
 
         accessSetupStatus = text(
-                xmegaAccessAuthorized
+                confirmed
                         ? (xmegaAccessReady
                         ? "✓ Age confirmed. XMegaDrive access is ready."
                         : "Age confirmed. ZEROCHILL will retry XMegaDrive access when needed.")
@@ -366,11 +391,29 @@ public final class StartupWizardActivity extends Activity {
         LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(-1, -2);
         statusParams.topMargin = dp(10);
         column.addView(accessSetupStatus, statusParams);
+        skipTour = text("Skip tour and customize", 14f, AppearanceTheme.primaryText(this), true);
+        skipTour.setGravity(Gravity.CENTER);
+        skipTour.setMinHeight(dp(48));
+        skipTour.setFocusable(true);
+        ZeroChillMotion.installPressFeedback(skipTour);
+        skipTour.setOnClickListener(v -> {
+            if (transitioning || page != PAGE_ACCESS || !ageConfirmed
+                    || !xmegaAccessAuthorized || accessSetupInProgress) return;
+            haptic(v);
+            skippedTour = true;
+            showPage(PAGE_SETTINGS, true);
+        });
+        column.addView(skipTour, new LinearLayout.LayoutParams(-1, -2));
         return scroll;
     }
 
+    private void styleReadyButton() {
+        accessSetupButton.setBackground(secondaryButtonBackground());
+        accessSetupButton.setTextColor(previewAccentColor);
+    }
+
     private void beginAccessSetup() {
-        if (accessSetupInProgress || xmegaAccessAuthorized && xmegaAccessReady) return;
+        if (accessSetupInProgress || (ageConfirmed && xmegaAccessAuthorized && xmegaAccessReady)) return;
         ageConfirmed = true;
         xmegaAccessAuthorized = true;
         accessSetupInProgress = true;
@@ -390,6 +433,7 @@ public final class StartupWizardActivity extends Activity {
             if (accessSetupButton != null) {
                 accessSetupButton.setText(ready ? "✓ ACCESS READY" : "RETRY XMEGADRIVE SETUP");
                 accessSetupButton.setEnabled(!ready);
+                if (ready) styleReadyButton();
                 accessSetupButton.setAlpha(1f);
             }
             if (accessSetupStatus != null) {
@@ -413,9 +457,8 @@ public final class StartupWizardActivity extends Activity {
     private View buildSettingsPage() {
         ScrollView scroll = pageScroll();
         LinearLayout column = pageColumn(scroll);
-        addEyebrow(column, "YOUR DEFAULTS");
         addTitle(column, "Make it yours");
-        addSubtitle(column, "Choose your color. Account setup is optional.");
+        addSubtitle(column, "Choose an accent. You can change it anytime.");
 
         column.addView(buildAccentCard(), cardParams());
 
@@ -428,7 +471,7 @@ public final class StartupWizardActivity extends Activity {
         LinearLayout preferences = new LinearLayout(this);
         preferences.setOrientation(LinearLayout.VERTICAL);
         TextView expand = actionButton(preferencesExpanded ? "−  Notification & haptic preferences" : "+  Notification & haptic preferences", false);
-        column.addView(expand, new LinearLayout.LayoutParams(-1, dp(48)));
+        column.addView(expand, cardParams());
         column.addView(preferences, cardParams());
         preferences.setVisibility(preferencesExpanded ? View.VISIBLE : View.GONE);
         expand.setContentDescription("Notification and haptic preferences, " + (preferencesExpanded ? "expanded" : "collapsed"));
@@ -481,7 +524,7 @@ public final class StartupWizardActivity extends Activity {
         LinearLayout options = new LinearLayout(this);
         options.setOrientation(LinearLayout.VERTICAL);
         TextView expand = actionButton((cacheSetupExpanded ? "−  " : "+  ") + "Smart Cache setup", false);
-        column.addView(expand, new LinearLayout.LayoutParams(-1, dp(48)));
+        column.addView(expand, cardParams());
         column.addView(options, cardParams());
         options.setVisibility(cacheSetupExpanded ? View.VISIBLE : View.GONE);
         expand.setOnClickListener(view -> {
@@ -509,24 +552,27 @@ public final class StartupWizardActivity extends Activity {
     private View buildAccentCard() {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(8), dp(8), dp(8), dp(8));
-
-        TextView title = text("MAKE IT YOUR COLOR", 12f, UiPalette.TEXT_SECONDARY, true);
-        title.setLetterSpacing(.11f);
-        card.addView(title);
+        card.setPadding(dp(10), dp(12), dp(10), dp(10));
+        accentCard = card;
         LinearLayout preview = new LinearLayout(this);
-        preview.setOrientation(LinearLayout.VERTICAL);
+        preview.setOrientation(LinearLayout.HORIZONTAL);
         preview.setGravity(Gravity.CENTER);
         preview.setPadding(dp(8), dp(5), dp(8), dp(13));
         LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(-1, -2);
         previewParams.topMargin = dp(4);
         card.addView(preview, previewParams);
-        accentPreviewMascot = mascot(dp(76));
-        preview.addView(accentPreviewMascot, new LinearLayout.LayoutParams(dp(76), dp(76)));
-        LinearLayout mark = wordmark(27f);
+        accentPreviewMascot = mascot(dp(56));
+        preview.addView(accentPreviewMascot, new LinearLayout.LayoutParams(dp(56), dp(56)));
+        LinearLayout sample = new LinearLayout(this);
+        sample.setOrientation(LinearLayout.VERTICAL);
+        sample.setPadding(dp(10), 0, 0, 0);
+        preview.addView(sample, new LinearLayout.LayoutParams(-2, -2));
+        TextView accentHeading = text("MAKE IT YOUR COLOR", 10f, UiPalette.TEXT_SECONDARY, true);
+        accentHeading.setLetterSpacing(.09f);
+        sample.addView(accentHeading);
+        LinearLayout mark = wordmark(24f);
         accentPreviewChill = (TextView) mark.getChildAt(1);
-        preview.addView(mark);
-        accentPreviewButton = null;
+        sample.addView(mark);
         updateAccentPreviewColor(previewAccentColor);
 
         LinearLayout swatchRows = new LinearLayout(this);
@@ -550,10 +596,10 @@ public final class StartupWizardActivity extends Activity {
             swatch.setOnClickListener(v -> selectAccent(accent, v));
             TextView circle = text("", 23f, Color.BLACK, true);
             circle.setGravity(Gravity.CENTER);
-            swatch.addView(circle, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            swatch.addView(circle, new LinearLayout.LayoutParams(dp(36), dp(36)));
             TextView label = text(accent.label, 11f, color(R.color.zc_text_secondary), true);
             label.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(-1, dp(22));
+            LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(-1, -2);
             labelParams.topMargin = dp(2);
             swatch.addView(label, labelParams);
             swatch.setAccessibilityDelegate(new View.AccessibilityDelegate() {
@@ -565,7 +611,9 @@ public final class StartupWizardActivity extends Activity {
                     info.setChecked(selectedAccent == accent);
                 }
             });
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(72), 1f);
+            swatch.setPadding(0, dp(5), 0, dp(6));
+            swatch.setMinimumHeight(dp(58));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1f);
             row.addView(swatch, params);
             accentSwatches.add(swatch);
         }
@@ -580,6 +628,14 @@ public final class StartupWizardActivity extends Activity {
         selectedAccent = accent;
         AppearanceTheme.setAccent(this, accent);
         updateAccentSwatches();
+        int[][] states = {{android.R.attr.state_checked}, {}};
+        ColorStateList track = new ColorStateList(states, new int[]{accent.color, AppearanceTheme.raised(this)});
+        ColorStateList thumb = new ColorStateList(states,
+                new int[]{AppearanceTheme.onAccent(this), AppearanceTheme.primaryText(this)});
+        for (ZeroChillSwitch toggle : settingsToggles) {
+            toggle.setTrackTintList(track);
+            toggle.setThumbTintList(thumb);
+        }
         if (accentAnimator != null) accentAnimator.cancel();
         if (ZeroChillMotion.animationsEnabled(this)) {
             accentAnimator = ValueAnimator.ofObject(new ArgbEvaluator(), previewAccentColor, accent.color);
@@ -602,6 +658,8 @@ public final class StartupWizardActivity extends Activity {
             TextView circle = (TextView) swatch.getChildAt(0);
             TextView label = (TextView) swatch.getChildAt(1);
             circle.setText(selected ? "✓" : "");
+            circle.setIncludeFontPadding(false);
+            circle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 20f);
             label.setTextColor(selected ? accent.color : color(R.color.zc_text_secondary));
             GradientDrawable bg = new GradientDrawable();
             bg.setShape(GradientDrawable.OVAL);
@@ -623,18 +681,24 @@ public final class StartupWizardActivity extends Activity {
                     (ImageView) accentPreviewMascot.getChildAt(6), accent);
         }
         if (accentPreviewChill != null) accentPreviewChill.setTextColor(accent);
-        if (accentPreviewButton != null) {
-            GradientDrawable background = new GradientDrawable();
-            background.setColor(accent);
-            background.setCornerRadius(dp(12));
-            accentPreviewButton.setBackground(background);
-            accentPreviewButton.setTextColor(selectedAccent == AppearanceTheme.Accent.WHITE
-                    ? Color.rgb(21, 32, 46) : Color.rgb(2, 15, 23));
+        if (accentCard != null) {
+            GradientDrawable surface = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{androidx.core.graphics.ColorUtils.blendARGB(UiPalette.SURFACE, accent, .18f),
+                            UiPalette.SURFACE, 0xff090a0e});
+            surface.setCornerRadius(dp(22));
+            surface.setStroke(dp(1), (accent & 0xffffff) | 0x55000000);
+            accentCard.setBackground(surface);
+        }
+        if (accountCardHost != null) {
+            TextView create = accountCardHost.findViewWithTag("wizard_account_create");
+            if (create != null) {
+                create.setBackground(primaryButtonBackground(true));
+                create.setTextColor(AppearanceTheme.onAccent(this));
+            }
         }
         if (nextButton != null) {
             nextButton.setBackground(primaryButtonBackground(nextButton.isEnabled()));
-            nextButton.setTextColor(selectedAccent == AppearanceTheme.Accent.WHITE
-                    ? Color.rgb(21, 32, 46) : Color.rgb(2, 15, 23));
+            nextButton.setTextColor(AppearanceTheme.onAccent(this));
         }
         if (progressRow != null) {
             for (int i = 0; i < progressRow.getChildCount(); i++) {
@@ -708,17 +772,18 @@ public final class StartupWizardActivity extends Activity {
 
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(-1, dp(46));
+        LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(-1, -2);
         actionParams.topMargin = dp(12);
         card.addView(actions, actionParams);
 
         TextView create = actionButton("CREATE ACCOUNT", true);
+        create.setTag("wizard_account_create");
         create.setContentDescription("Create ZEROCHILL account");
         create.setOnClickListener(v -> {
             haptic(v);
             openAccount(true);
         });
-        actions.addView(create, new LinearLayout.LayoutParams(0, -1, 1f));
+        actions.addView(create, new LinearLayout.LayoutParams(0, -1, 1.35f));
 
         TextView signIn = actionButton("SIGN IN", false);
         signIn.setContentDescription("Sign in to ZEROCHILL");
@@ -785,7 +850,7 @@ public final class StartupWizardActivity extends Activity {
             haptic(v);
             openAccount(false);
         });
-        LinearLayout.LayoutParams manageParams = new LinearLayout.LayoutParams(-1, dp(44));
+        LinearLayout.LayoutParams manageParams = new LinearLayout.LayoutParams(-1, -2);
         manageParams.topMargin = dp(11);
         card.addView(manage, manageParams);
     }
@@ -807,7 +872,7 @@ public final class StartupWizardActivity extends Activity {
             haptic(v);
             openAccount(false);
         });
-        LinearLayout.LayoutParams manageParams = new LinearLayout.LayoutParams(-1, dp(44));
+        LinearLayout.LayoutParams manageParams = new LinearLayout.LayoutParams(-1, -2);
         manageParams.topMargin = dp(11);
         card.addView(manage, manageParams);
     }
@@ -832,26 +897,32 @@ public final class StartupWizardActivity extends Activity {
     }
 
     private void updateChrome() {
+        // Keep the fixed controls distinct as setup scrolls underneath.
+        if (page == PAGE_SETTINGS) {
+            GradientDrawable edge = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{Color.TRANSPARENT, Color.BLACK});
+            edge.setSize(dp(1), dp(16));
+            pageHost.setForeground(edge);
+        } else pageHost.setForeground(null);
         progressRow.removeAllViews();
+        progressRow.setContentDescription("Step " + (page + 1) + " of " + PAGE_COUNT);
         for (int index = 0; index < PAGE_COUNT; index++) {
             View dot = new View(this);
             boolean active = index == page;
             GradientDrawable bg = new GradientDrawable();
-            bg.setColor(active ? previewAccentColor : Color.rgb(61, 65, 72));
+            bg.setColor(active ? previewAccentColor : Color.rgb(47, 51, 58));
             bg.setCornerRadius(dp(5));
             dot.setBackground(bg);
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                    active ? dp(24) : dp(7),
-                    dp(7)
-            );
-            params.leftMargin = dp(4);
-            params.rightMargin = dp(4);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(3), 1f);
+            params.leftMargin = dp(2);
+            params.rightMargin = dp(2);
             progressRow.addView(dot, params);
         }
 
-        backButton.setVisibility(page == PAGE_WELCOME && !preview ? View.INVISIBLE : View.VISIBLE);
+        backButton.setVisibility(page == PAGE_WELCOME && !preview ? View.GONE : View.VISIBLE);
         if (page == PAGE_WELCOME) nextButton.setText("GET STARTED");
         else if (page == PAGE_SETTINGS) nextButton.setText(preview ? "FINISH TOUR" : "ENTER ZEROCHILL");
+        else if (page == PAGE_ACCESS) nextButton.setText("TAKE THE TOUR");
         else nextButton.setText("CONTINUE");
         updateNextButtonState();
     }
@@ -860,10 +931,11 @@ public final class StartupWizardActivity extends Activity {
         if (nextButton == null) return;
         boolean enabled = page != PAGE_ACCESS
                 || (ageConfirmed && xmegaAccessAuthorized && !accessSetupInProgress);
+        if (skipTour != null) skipTour.setVisibility(enabled ? View.VISIBLE : View.GONE);
         nextButton.setEnabled(enabled);
-        nextButton.setAlpha(enabled ? 1f : 0.42f);
+        nextButton.setAlpha(enabled ? 1f : 0.74f);
         nextButton.setBackground(primaryButtonBackground(enabled));
-        nextButton.setTextColor(AppearanceTheme.onAccent(this));
+        nextButton.setTextColor(enabled ? AppearanceTheme.onAccent(this) : Color.WHITE);
     }
 
     private void finishWizard() {
@@ -903,9 +975,10 @@ public final class StartupWizardActivity extends Activity {
 
     private void completeLaunch() {
         awaitingNotificationPermission = false;
+        boolean animate = ZeroChillMotion.animationsEnabled(this);
         if (preview) {
             finish();
-            overridePendingTransition(0, 0);
+            overridePendingTransition(animate ? android.R.anim.fade_in : 0, animate ? android.R.anim.fade_out : 0);
             return;
         }
 
@@ -916,8 +989,8 @@ public final class StartupWizardActivity extends Activity {
             app.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         }
         startActivity(app);
-        overridePendingTransition(0, 0);
         finish();
+        overridePendingTransition(animate ? android.R.anim.fade_in : 0, animate ? android.R.anim.fade_out : 0);
     }
 
     @Override
@@ -931,9 +1004,13 @@ public final class StartupWizardActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (transitioning) return;
+        navigateBack();
+    }
+
+    private void navigateBack() {
+        if (transitioning || awaitingNotificationPermission) return;
         if (page > PAGE_WELCOME) {
-            showPage(page - 1, false);
+            showPage(page == PAGE_SETTINGS && skippedTour ? PAGE_ACCESS : page - 1, false);
             return;
         }
         closeWizard();
@@ -950,40 +1027,17 @@ public final class StartupWizardActivity extends Activity {
     private void onPageVisible(View view) {
         if (page == PAGE_MEET && tour != null && hasWindowFocus()) tour.resumeTour();
         if (page == PAGE_WELCOME && ZeroChillMotion.animationsEnabled(this)) {
-            nextButton.setScaleX(.94f);
-            nextButton.setScaleY(.94f);
-            nextButton.animate().scaleX(1f).scaleY(1f).setDuration(420L)
+            View stage = view.findViewWithTag("wizard_stage");
+            stage.setScaleX(.85f);
+            stage.setScaleY(.85f);
+            stage.animate().scaleX(1f).scaleY(1f).setDuration(480L)
                     .setInterpolator(new android.view.animation.OvershootInterpolator(.9f)).start();
-            View branding = view.findViewWithTag("wizard_wordmark");
-            if (branding != null) {
-                branding.setAlpha(0f);
-                branding.setTranslationY(dp(7));
-                branding.animate().alpha(1f).translationY(0f).setDuration(420L)
-                        .setInterpolator(new DecelerateInterpolator()).start();
-            }
-            View outline = view.findViewWithTag("wizard_mascot_outline");
-            if (outline != null) {
-                ambientPulse = ObjectAnimator.ofFloat(outline, View.ALPHA, .15f, 1f, .72f, 1f);
-                ambientPulse.setDuration(1450L);
-                ambientPulse.setRepeatCount(1);
-                ambientPulse.setRepeatMode(ValueAnimator.RESTART);
-                ambientPulse.start();
-            }
-        }
-
-
-    }
-
-    private void cancelAmbientPulse() {
-        if (ambientPulse != null) {
-            ambientPulse.cancel();
-            ambientPulse = null;
+            ZeroChillMotion.staggerEntrance((View) view.findViewWithTag("wizard_wordmark"));
         }
     }
 
     @Override
     protected void onDestroy() {
-        cancelAmbientPulse();
         if (accentAnimator != null) accentAnimator.cancel();
         super.onDestroy();
     }
@@ -1024,8 +1078,16 @@ public final class StartupWizardActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER);
+        // Keep the wordmark as one logo at large system font scales.
+        int reserve = size > 30 ? 42 : 130;
+        float logo = Math.min(size, (getResources().getConfiguration().screenWidthDp - reserve) / 6.1f);
         TextView zero = text("ZERO", size, Color.rgb(243, 244, 246), true);
         TextView chill = text("CHILL", size, previewAccentColor, false);
+        for (TextView half : new TextView[]{zero, chill}) {
+            half.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, Math.max(14f, logo));
+            half.setLetterSpacing(-.045f);
+            half.setIncludeFontPadding(false);
+        }
         row.addView(zero);
         row.addView(chill);
         return row;
@@ -1106,6 +1168,7 @@ public final class StartupWizardActivity extends Activity {
         card.addView(copy, new LinearLayout.LayoutParams(0, -2, 1f));
 
         ZeroChillSwitch toggle = new ZeroChillSwitch(this);
+        settingsToggles.add(toggle);
         toggle.setChecked(checked);
         toggle.setContentDescription(title);
         toggle.setOnCheckedChangeListener((button, value) -> {
@@ -1127,7 +1190,7 @@ public final class StartupWizardActivity extends Activity {
     }
 
     private void addEyebrow(LinearLayout column, String value) {
-        TextView eyebrow = text(value, 12f, UiPalette.TEXT_SECONDARY, true);
+        TextView eyebrow = text(value, 12f, previewAccentColor, true);
         eyebrow.setLetterSpacing(0.11f);
         column.addView(eyebrow);
     }
@@ -1164,7 +1227,9 @@ public final class StartupWizardActivity extends Activity {
         button.setGravity(Gravity.CENTER);
         button.setClickable(true);
         button.setFocusable(true);
-        button.setLetterSpacing(0.05f);
+        button.setLetterSpacing(0.025f);
+        button.setMinHeight(dp(48));
+        button.setPadding(dp(10), dp(9), dp(10), dp(9));
         button.setBackground(primary
                 ? primaryButtonBackground(true)
                 : secondaryButtonBackground());
@@ -1175,15 +1240,15 @@ public final class StartupWizardActivity extends Activity {
     private GradientDrawable primaryButtonBackground(boolean enabled) {
         GradientDrawable background = new GradientDrawable();
         background.setColor(enabled ? previewAccentColor : Color.rgb(47, 54, 59));
-        background.setCornerRadius(dp(17));
+        background.setCornerRadius(dp(28));
         background.setStroke(dp(1), enabled ? previewAccentColor : Color.rgb(67, 72, 78));
         return background;
     }
 
     private GradientDrawable secondaryButtonBackground() {
         GradientDrawable background = new GradientDrawable();
-        background.setColor(Color.argb(150, 12, 13, 16));
-        background.setCornerRadius(dp(17));
+        background.setColor(UiPalette.SURFACE);
+        background.setCornerRadius(dp(28));
         background.setStroke(dp(1), Color.rgb(54, 59, 66));
         return background;
     }

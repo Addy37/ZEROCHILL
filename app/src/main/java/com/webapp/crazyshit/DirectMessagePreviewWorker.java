@@ -8,6 +8,8 @@ import androidx.work.WorkerParameters;
 
 /** Upgrades an already-posted generic DM notification with authenticated local preview text. */
 public final class DirectMessagePreviewWorker extends Worker {
+    static final String INPUT_RECIPIENT_ID = "recipient_id";
+    static final String INPUT_ACCOUNT_EPOCH = "account_epoch";
     static final String INPUT_MESSAGE_ID = "message_id";
     static final String INPUT_SENDER_ID = "sender_id";
     static final String INPUT_SENDER_NAME = "sender_name";
@@ -26,6 +28,8 @@ public final class DirectMessagePreviewWorker extends Worker {
 
         ZeroChillPushNotificationPresenter.upgradeDirectMessagePreview(
                 getApplicationContext(),
+                clean(getInputData().getString(INPUT_RECIPIENT_ID)),
+                getInputData().getLong(INPUT_ACCOUNT_EPOCH, -1L),
                 messageId,
                 senderId,
                 senderName

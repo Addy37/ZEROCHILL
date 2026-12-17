@@ -31,6 +31,8 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.annotation.Implementation;
+import org.robolectric.annotation.Implements;
 import org.robolectric.util.ReflectionHelpers;
 
 import java.io.ByteArrayInputStream;
@@ -48,6 +50,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
@@ -55,28 +59,66 @@ import static org.junit.Assert.*;
 import static org.robolectric.Shadows.shadowOf;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(application = Application.class, sdk = 35, shadows = CreatorAvatarArtworkTest.CoverPreview.class)
+@Config(application = Application.class, sdk = 35, shadows = {CreatorAvatarArtworkTest.CoverPreview.class,
+        CreatorAvatarArtworkTest.Albums.class, CreatorAvatarArtworkTest.Haven.class})
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class CreatorAvatarArtworkTest {
     private final Context context = RuntimeEnvironment.getApplication();
     private final Map<String, byte[]> responses = new ConcurrentHashMap<>();
     private final List<String> requests = new CopyOnWriteArrayList<>();
 
-    @org.robolectric.annotation.Implements(value = CreatorAvatarFallback.class, isInAndroidSdk = false)
+    @Implements(value = FapelloRepository.class, isInAndroidSdk = false)
     public static class CoverPreview {
         static List<NativeContentItem> items = Collections.emptyList();
+        static List<FapelloRepository.Model> matches;
+        static CountDownLatch hold;
+        static final List<String> searches = new CopyOnWriteArrayList<>();
         static final List<String> lookups = new CopyOnWriteArrayList<>();
-        @org.robolectric.annotation.Implementation
-        protected static List<NativeContentItem> fetchFavoriteCoverPreview(Context context,
-                CreatorCatalog.FavoriteGroup group, long deadline) {
-            lookups.add(group.item.title);
+        @Implementation protected List<FapelloRepository.Model> searchGalleryModels(
+                Context context, String query, int limit) {
+            searches.add(query);
+            if (hold != null) try {
+                if (!hold.await(6, TimeUnit.SECONDS)) throw new AssertionError("Search timed out");
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+                return Collections.emptyList();
+            }
+            return matches;
+        }
+        @Implementation protected List<NativeContentItem> fetchCreatorPreview(Context context,
+                FapelloRepository.Model model, boolean hasAlternative) {
+            lookups.add(model.name);
             return items;
+        }
+    }
+
+    @Implements(value = BunkrRepository.class, isInAndroidSdk = false)
+    public static class Albums {
+        static List<NativeContentItem> results;
+        @Implementation protected List<NativeContentItem> searchAlbums(Context context, String query, int page) {
+            return results;
+        }
+        @Implementation protected List<NativeContentItem> fetchAlbum(Context context, String url, int page) {
+            throw new AssertionError("Unexpected album fetch");
+        }
+    }
+
+    @Implements(value = OnlyHavenRepository.class, isInAndroidSdk = false)
+    public static class Haven {
+        static String body;
+        @Implementation protected String fetchConfiguredText(Context app, SourceConfig.OnlyHaven config, String url) {
+            return body;
         }
     }
 
     @Before public void useLocalImageFixtures() {
         CoverPreview.items = Collections.emptyList();
         CoverPreview.lookups.clear();
+        CoverPreview.searches.clear();
+        CoverPreview.hold = null;
+        CoverPreview.matches = Collections.emptyList();
+        Albums.results = Collections.emptyList();
+        Haven.body = "[]";
         Glide.get(context).getRegistry().replace(GlideUrl.class, InputStream.class,
                 new ModelLoaderFactory<GlideUrl, InputStream>() {
             @Override public ModelLoader<GlideUrl, InputStream> build(MultiModelLoaderFactory factory) {
@@ -274,6 +316,7 @@ public class CreatorAvatarArtworkTest {
     }
 
     @Test public void sharedCreatorWithoutLocalMetadataUsesUnifiedCoverAndDoesNotFavorite() throws Exception {
+        CoverPreview.matches = List.of(new FapelloRepository.Model("Artshared", "https://fapello.com/artshared/", ""));
         String picture = "https://artwork-fixture.invalid/shared-cover.png";
         CoverPreview.items = Collections.singletonList(new NativeContentItem(NativeContentItem.KIND_IMAGE,
                 "Photo", "https://fapello.com/artshared/1/", picture, "", "", ""));
@@ -297,6 +340,103 @@ public class CreatorAvatarArtworkTest {
             assertNull(GalleryIndexWorker.record(context, spec.sessionKey));
             CreatorCoverArtwork.cancel(image);
         }
+    }
+
+    private Future<File> resolveShared(String key, boolean online) throws Exception {
+        ZeroChillSocialRepository.SharedCreator creator = new ZeroChillSocialRepository.SharedCreator(
+                new JSONObject().put("creator_key", key).put("creator_name", "Decorated display name"));
+        CreatorCatalog.FavoriteGroup group = CreatorCoverArtwork.sharedGroup(creator);
+        return CreatorAvatarFallback.COVER_IO.submit(() -> CreatorAvatarFallback.resolveFavoriteArtwork(
+                context, CreatorAvatarFallback.favoriteSessionKeys(CreatorGallerySpec.from(group)), online, group));
+    }
+
+    @Test public void exactHomePortraitCanBeReusedWithoutBorrowingAnotherProfilesArt() throws Exception {
+        NativeContentItem artist = creator("Localartist", "");
+        File portrait = CreatorAvatarFallback.favoriteCoverFile(context, Collections.singleton(
+                "onlyfap-portrait:" + CreatorAvatarFallback.homeProfile(artist)));
+        Files.createDirectories(portrait.getParentFile().toPath());
+        Files.write(portrait.toPath(), pixels(Color.GREEN));
+        for (NativeContentItem item : List.of(artist, creator("Localartist2", ""))) {
+            CreatorCatalog.FavoriteGroup group = CreatorCoverArtwork.singleGroup(item);
+            File result = CreatorAvatarFallback.COVER_IO.submit(() -> CreatorAvatarFallback.resolveFavoriteArtwork(
+                    context, CreatorAvatarFallback.favoriteSessionKeys(CreatorGallerySpec.from(group)),
+                    false, group)).get(3, TimeUnit.SECONDS);
+            assertEquals(item == artist ? portrait : null, result);
+        }
+        assertTrue(CoverPreview.searches.isEmpty());
+        assertTrue(requests.isEmpty());
+    }
+
+    @Test public void simultaneousPublicTilesShareVerifiedPortraitAndReuseItOffline() throws Exception {
+        String image = "https://artwork-fixture.invalid/portrait.png";
+        responses.put(image, pixels(Color.GREEN));
+        CoverPreview.matches = List.of(new FapelloRepository.Model(
+                "Artist", "https://fapello.com/artist/", image));
+        CoverPreview.hold = new CountDownLatch(1);
+        Future<File> first = resolveShared("artist", true);
+        await(() -> CoverPreview.searches.size() == 1);
+        Future<File> second = resolveShared("artist", true);
+        try {
+            await(() -> CreatorAvatarFallback.COVER_IO.getActiveCount() == 2 || second.isDone());
+        } finally { CoverPreview.hold.countDown(); }
+        File result = first.get(8, TimeUnit.SECONDS);
+        assertNotNull(result);
+        assertEquals(result, second.get(8, TimeUnit.SECONDS));
+        assertEquals(result, resolveShared("artist", false).get(3, TimeUnit.SECONDS));
+        assertEquals(List.of("artist"), CoverPreview.searches);
+        assertEquals(List.of(image), requests);
+        assertTrue(CoverPreview.lookups.isEmpty());
+        assertTrue(CreatorFavoriteStore.names(context).isEmpty());
+    }
+
+    @Test public void cancelledLookupCanBeRetriedAndStalePortraitUsesSameCreatorsPhoto() throws Exception {
+        String stale = "https://artwork-fixture.invalid/stale.png";
+        String photo = "https://artwork-fixture.invalid/recovered.jpg";
+        responses.put(photo, pixels(Color.BLUE));
+        CoverPreview.matches = List.of(new FapelloRepository.Model(
+                "Retry", "https://fapello.com/retry/", stale));
+        CoverPreview.items = List.of(new NativeContentItem(NativeContentItem.KIND_IMAGE,
+                "Photo", "https://fapello.com/retry/1/", photo, "", "", ""));
+        CoverPreview.hold = new CountDownLatch(1);
+        Future<File> first = resolveShared("retry", true);
+        await(() -> CoverPreview.searches.size() == 1);
+        assertTrue(first.cancel(true));
+        CoverPreview.hold.countDown();
+        assertNotNull(resolveShared("retry", true).get(8, TimeUnit.SECONDS));
+        assertEquals(List.of("retry", "retry"), CoverPreview.searches);
+        assertEquals(List.of("Retry"), CoverPreview.lookups);
+        assertEquals(List.of(stale, photo), requests);
+    }
+
+    @Test public void videoOnlyPreviewFallsThroughToExactAlbumArtworkWithoutOpeningAlbum() throws Exception {
+        String image = "https://artwork-fixture.invalid/album.jpg";
+        responses.put(image, pixels(Color.BLUE));
+        CoverPreview.matches = List.of(new FapelloRepository.Model(
+                "Albumartist", "https://fapello.com/albumartist/", ""));
+        CoverPreview.items = List.of(new NativeContentItem(NativeContentItem.KIND_MEDIA, "Video",
+                "https://fapello.com/albumartist/1/", "", "", "", ""));
+        Albums.results = List.of(new NativeContentItem(NativeContentItem.KIND_SERIES,
+                "Albumartist", "https://bunkr.cr/a/artist42", image, "", "", ""));
+        assertNotNull(resolveShared("albumartist", true).get(8, TimeUnit.SECONDS));
+        assertEquals(List.of("Albumartist"), CoverPreview.lookups);
+        assertEquals(List.of(image), requests);
+    }
+
+    @Test public void emptyAlbumSearchCanUseOnlyHavenPortraitButRejectsTiesAndNearNames() throws Exception {
+        RemoteSourceConfigManager.initialize(context);
+        String image = "https://artwork-fixture.invalid/haven.webp";
+        responses.put(image, pixels(Color.GREEN));
+        CoverPreview.matches = List.of(new FapelloRepository.Model(
+                "Other", "https://fapello.com/other/", image));
+        String row = "{\"service\":\"onlyfans\",\"id\":\"123\",\"name\":\"Havenartist\","
+                + "\"avatarUrl\":\"" + image + "\"}";
+        Haven.body = "[" + row + "," + row.replace("123", "456") + "]";
+        assertNull(resolveShared("havenartist", true).get(8, TimeUnit.SECONDS));
+        assertTrue(requests.isEmpty());
+        Haven.body = "[" + row.replace("Havenartist", "Exactartist") + "]";
+        assertNotNull(resolveShared("exactartist", true).get(8, TimeUnit.SECONDS));
+        assertEquals(List.of(image), requests);
+        assertTrue(CoverPreview.lookups.isEmpty());
     }
 
     private void favorites(NativeContentItem... creators) {

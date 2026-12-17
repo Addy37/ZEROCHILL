@@ -11,6 +11,7 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.EditText;
+import android.widget.TextView;
 
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -47,9 +48,14 @@ public class InlineCommentsSheetTest {
     @Implements(ZeroChillSocialRepository.class)
     public static class Social {
         static boolean includePostedReply;
+        static ZeroChillSocialRepository.Callback<ArrayList<ZeroChillSocialRepository.Comment>> pendingLoad;
         static ZeroChillSocialRepository.Callback<Boolean> pendingPost;
         @Implementation protected static void loadComments(Context context, String pageUrl,
                 ZeroChillSocialRepository.Callback<ArrayList<ZeroChillSocialRepository.Comment>> callback) {
+            if (pageUrl.endsWith("/test-shittok")) {
+                pendingLoad = callback;
+                return;
+            }
             ArrayList<ZeroChillSocialRepository.Comment> comments = new ArrayList<>();
             try {
                 comments.add(new ZeroChillSocialRepository.Comment(new JSONObject()
@@ -78,6 +84,82 @@ public class InlineCommentsSheetTest {
     @Implements(ZeroChillAccountRepository.class)
     public static class Account {
         @Implementation protected static boolean hasStoredSession(Context context) { return true; }
+    }
+
+    @Test @Config(qualifiers = "w320dp-h800dp-xhdpi")
+    public void feedSheetKeepsDraftThroughRetryAndOnlyCountsLoadedComments() throws Exception {
+        RuntimeEnvironment.setFontScale(1.3f);
+        try (ActivityController<Activity> host = Robolectric.buildActivity(Activity.class).setup()) {
+            Activity activity = host.get();
+            activity.setTheme(R.style.Theme_CrazyShit);
+            AppearanceTheme.setAccent(activity, AppearanceTheme.Accent.PURPLE);
+            NativeContentItem item = new NativeContentItem(NativeContentItem.KIND_MEDIA,
+                    "Video", "https://example.org/test-shittok", "", "", "", "999");
+            InlineCommentsDialog dialog = InlineCommentsDialog.forShitTok(activity, item, null);
+            dialog.show();
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(600));
+            ViewGroup list = ReflectionHelpers.getField(dialog, "commentsContainer");
+            TextView count = ReflectionHelpers.getField(dialog, "headerCount");
+            TextView title = ReflectionHelpers.getField(dialog, "headerTitle");
+            EditText input = ReflectionHelpers.getField(dialog, "composerInput");
+            View send = ReflectionHelpers.getField(dialog, "sendControl");
+            View loading = ReflectionHelpers.getField(dialog, "loading");
+            assertEquals(View.GONE, count.getVisibility());
+            input.setText("Draft");
+            Social.pendingLoad.complete(null, new java.io.IOException());
+            shadowOf(Looper.getMainLooper()).idle();
+            assertEquals(View.GONE, count.getVisibility());
+            assertEquals(View.GONE, loading.getVisibility());
+            TextView retry = (TextView) list.getChildAt(list.getChildCount() - 1);
+            assertEquals("Try again", retry.getText().toString());
+            Social.pendingLoad = null;
+            assertTrue(retry.performClick());
+            assertNotNull(Social.pendingLoad);
+            assertEquals(0, list.getChildCount());
+            assertEquals(View.VISIBLE, loading.getVisibility());
+            Social.pendingLoad.complete(new ArrayList<>(), null);
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300));
+            assertEquals("0", count.getText().toString());
+            assertEquals("Draft", input.getText().toString());
+            assertTrue(send.isEnabled());
+            assertTrue(input.getWidth() > 0);
+            assertTrue(count.getWidth() > 0 && count.getRight() <= ((View) count.getParent()).getWidth());
+            assertTrue(title.getRight() < count.getLeft());
+            View sheet = ReflectionHelpers.getField(dialog, "sheetContent");
+            writeSheet(sheet, "shittok-comments-empty.png");
+
+            assertTrue(send.performClick());
+            Social.pendingPost.complete(true, null);
+            shadowOf(Looper.getMainLooper()).idle();
+            ArrayList<ZeroChillSocialRepository.Comment> posted = new ArrayList<>();
+            posted.add(new ZeroChillSocialRepository.Comment(new JSONObject().put("id", "posted")
+                    .put("display_name", "Morgan").put("user_id", "me").put("body", "Draft"), false));
+            Social.pendingLoad.complete(posted, null);
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(400));
+            assertEquals("1", count.getText().toString());
+            assertEquals("1 comment", title.getContentDescription());
+            assertEquals(1, list.getChildCount());
+            assertEquals(list.getPaddingTop(), list.getChildAt(0).getTop());
+            assertFalse(send.isEnabled());
+            writeSheet(sheet, "shittok-comments-posted.png");
+            dialog.dismiss();
+        } finally {
+            Social.pendingLoad = null;
+            Social.pendingPost = null;
+            RuntimeEnvironment.setFontScale(1f);
+        }
+    }
+
+    private static void writeSheet(View sheet, String name) throws Exception {
+        Bitmap bitmap = Bitmap.createBitmap(sheet.getWidth(), sheet.getHeight(), Bitmap.Config.ARGB_8888);
+        sheet.draw(new Canvas(bitmap));
+        File folder = new File("build/reports/visual-tests");
+        assertTrue(folder.exists() || folder.mkdirs());
+        try (FileOutputStream out = new FileOutputStream(new File(folder, name))) {
+            assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out));
+        } finally {
+            bitmap.recycle();
+        }
     }
 
     @Test public void successfulReplyOpensCollapsedParentAfterReload() throws Exception {

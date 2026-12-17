@@ -21,6 +21,12 @@
             android:layout_height="48dp" android:layout_weight="1"
             android:gravity="center_vertical" android:singleLine="true"
             android:ellipsize="end" android:textColor="#FFFFFF" android:textSize="14sp" />
+        <ImageButton android:id="@+id/shows_queue" style="@style/FullscreenIconButton"
+            android:visibility="gone" android:src="@drawable/ic_watch_queue"
+            android:contentDescription="Show Up next" />
+        <ImageButton android:id="@+id/shows_minimize" style="@style/FullscreenIconButton"
+            android:visibility="gone" android:src="@drawable/ic_action_minimize"
+            android:contentDescription="Minimize to Live Dock" />
         <ImageButton android:id="@+id/player_menu" style="@style/FullscreenIconButton"
             android:src="@drawable/ic_more_overflow" android:contentDescription="@string/fullscreen_more" />
     </LinearLayout>
@@ -60,10 +66,6 @@
         <ImageButton android:id="@id/exo_settings" style="@style/FullscreenIconButton"
             android:src="@drawable/exo_styled_controls_settings" android:visibility="gone"
             android:contentDescription="@string/exo_controls_settings_description" />
-        <!-- Kept hidden while PlayerActivity migrates off the former bottom-row minimize ID. -->
-        <View android:id="@+id/shows_minimize"
-            android:layout_width="0dp" android:layout_height="0dp"
-            android:visibility="gone" android:importantForAccessibility="no" />
         <ImageButton android:id="@+id/shows_fullscreen_toggle" style="@style/FullscreenIconButton"
             android:visibility="gone" android:src="@drawable/ic_action_fullscreen"
             android:contentDescription="@string/fullscreen_enter" />

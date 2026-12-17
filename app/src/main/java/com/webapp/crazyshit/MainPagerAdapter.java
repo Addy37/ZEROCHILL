@@ -82,6 +82,12 @@ public final class MainPagerAdapter extends RecyclerView.Adapter<MainPagerAdapte
         ONLYFAP
     }
 
+    private LibraryPrivacy libraryCover;
+
+    void hideLibrary() {
+        if (libraryCover != null) libraryCover.hideNow();
+    }
+
     private final Activity activity;
     private final Host host;
     private HomeSourceRepository homeRepository = new HomeSourceRepository();
@@ -501,6 +507,7 @@ public final class MainPagerAdapter extends RecyclerView.Adapter<MainPagerAdapte
             pageView.setPadding(0, header, 0, 0);
         }
         holder.container.addView(pageView, pageParams);
+        if (pageIndex == PAGE_LIBRARY) libraryCover = LibraryPrivacy.install(activity, holder.container, true);
     }
 
     private Page buildFeedPage(int index, String prefKey, String baseUrl) {
@@ -871,6 +878,7 @@ public final class MainPagerAdapter extends RecyclerView.Adapter<MainPagerAdapte
             android.view.View sourceView,
             boolean continueResume
     ) {
+        if (ShowsWatchLaunch.isLaunching(activity)) return;
         android.content.Intent intent =
                 new android.content.Intent(activity, VideoDetailActivity.class);
         intent.putExtra(PlayerActivity.EXTRA_PAGE_URL, item.url);
@@ -890,9 +898,7 @@ public final class MainPagerAdapter extends RecyclerView.Adapter<MainPagerAdapte
         }
         ShowsWatchSession.attach(intent, watchItems, false, "Shows");
         ShowsPlaybackOrientationPolicy.requireManualLandscapeFullscreen(intent);
-        ShowsWatchLaunch.markDeferred(intent, sourceView);
-        activity.startActivity(intent);
-        activity.overridePendingTransition(0, 0);
+        ShowsWatchLaunch.start(activity, intent, sourceView);
     }
 
     private void openShowsResume(PlaybackHistoryStore.Item history) {
@@ -1048,6 +1054,7 @@ public final class MainPagerAdapter extends RecyclerView.Adapter<MainPagerAdapte
                     }
             );
             page.showsHub.setHeaderActions(host::onSearch, host::onOpenMore);
+            page.showsHub.setRetry(() -> refresh(page.index));
             android.os.Handler categoryMain = new android.os.Handler(android.os.Looper.getMainLooper());
             page.showsHub.setCategoryLoader(new ShowsCategoryLoader(
                     xMegaDriveIo, categoryMain::post,
@@ -1414,7 +1421,29 @@ public final class MainPagerAdapter extends RecyclerView.Adapter<MainPagerAdapte
             }));
             return;
         }
-        AtomicInteger remaining = new AtomicInteger(2);
+        AtomicInteger remaining = new AtomicInteger(3);
+        OnlyFapDiscovery.Rows previous = page.onlyFapHub.currentDiscovery();
+        java.util.concurrent.FutureTask<OnlyFapDiscovery> allocation = new java.util.concurrent.FutureTask<>(
+                () -> OnlyFapDiscovery.create(activity, previous, rows ->
+                        postPrimaryResult(page, generation, "all-creator-rows", () -> {
+                            if (page.onlyFapHub != null && ContentPreference.getOnlyFap(activity) == preference)
+                                page.onlyFapHub.applyDiscovery(rows);
+                        })));
+        page.onlyFapHubTasks.add(allocation);
+        io.execute(allocation);
+        page.onlyFapHubTasks.add(io.submit(() -> {
+            try {
+                OnlyFapDiscovery discovery = allocation.get();
+                fapzoneCreatorRepository.loadHaven(activity,
+                        items -> discovery.update(OnlyFapDiscovery.HAVEN, items, false));
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            } catch (java.io.IOException | java.util.concurrent.ExecutionException unavailable) {
+                // Any cached ranking has already been published independently.
+            } finally {
+                finishOnlyFapHubSource(page, generation, remaining);
+            }
+        }));
         java.util.concurrent.CountDownLatch regularShelvesReady =
                 new java.util.concurrent.CountDownLatch(1);
         java.util.Map<Integer, List<NativeContentItem>> finalShelves =
@@ -1439,11 +1468,9 @@ public final class MainPagerAdapter extends RecyclerView.Adapter<MainPagerAdapte
                         finalShelves.get(FapzoneCreatorRepository.MODE_POPULAR));
                 if (Thread.currentThread().isInterrupted()) return;
                 if (!items.isEmpty()) CreatorCatalog.remember(activity, items);
-                postPrimaryResult(page, generation, "discover", () -> {
-                    if (generation == page.generation && page.onlyFapHub != null) {
-                        page.onlyFapHub.setTrending(items);
-                    }
-                });
+                allocation.get().update(FapzoneCreatorRepository.MODE_TOP_50, items, false);
+            } catch (java.util.concurrent.ExecutionException unavailable) {
+                return;
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
             } finally {
@@ -1453,6 +1480,7 @@ public final class MainPagerAdapter extends RecyclerView.Adapter<MainPagerAdapte
 
         page.onlyFapHubTasks.add(io.submit(() -> {
             try {
+                OnlyFapDiscovery discovery = allocation.get();
                 int[] modes = {
                         FapzoneCreatorRepository.MODE_NEW,
                         FapzoneCreatorRepository.MODE_HOT,
@@ -1462,54 +1490,27 @@ public final class MainPagerAdapter extends RecyclerView.Adapter<MainPagerAdapte
                     if (Thread.currentThread().isInterrupted()) break;
                     List<NativeContentItem> result = java.util.Collections.emptyList();
                     try {
-                        result = fapzoneCreatorRepository.fetch(
+                        result = fapzoneCreatorRepository.fetchForHome(
                                 activity, mode,
-                                items -> showOnlyFapHubProgress(page, generation, mode, items));
+                                items -> {
+                                    if (mode != FapzoneCreatorRepository.MODE_POPULAR)
+                                        discovery.update(mode, items, false);
+                                });
                     } catch (Exception ignored) {
                     }
                     finalShelves.put(mode, new java.util.ArrayList<>(result));
                     if (!result.isEmpty()) CreatorCatalog.remember(activity, result);
-                    final List<NativeContentItem> items = result;
-                    postPrimaryResult(page, generation, "shelf-" + mode, () -> {
-                        if (generation != page.generation || page.onlyFapHub == null) return;
-                        applyOnlyFapShelf(page.onlyFapHub, mode, items);
-                    });
+                    discovery.update(mode, result, mode == FapzoneCreatorRepository.MODE_POPULAR);
                 }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            } catch (java.util.concurrent.ExecutionException unavailable) {
+                return;
             } finally {
                 regularShelvesReady.countDown();
                 finishOnlyFapHubSource(page, generation, remaining);
             }
         }));
-    }
-
-    private void showOnlyFapHubProgress(
-            Page page,
-            int generation,
-            int mode,
-            List<NativeContentItem> items
-    ) {
-        if (items == null || items.isEmpty()) return;
-        postPrimaryResult(page, generation, "shelf-" + mode, () -> {
-            if (generation != page.generation || page.onlyFapHub == null) return;
-            applyOnlyFapShelf(page.onlyFapHub, mode, items);
-        });
-    }
-
-    private void applyOnlyFapShelf(
-            OnlyFapHubView hub,
-            int mode,
-            List<NativeContentItem> items
-    ) {
-        if (hub == null) return;
-        if (mode == FapzoneCreatorRepository.MODE_NEW) {
-            hub.setNewCreators(items);
-        } else if (mode == FapzoneCreatorRepository.MODE_HOT) {
-            hub.setHot(items);
-        } else if (mode == FapzoneCreatorRepository.MODE_POPULAR) {
-            hub.setPopular(items);
-        } else {
-            hub.setTrending(items);
-        }
     }
 
     private void finishOnlyFapHubSource(
@@ -1580,82 +1581,43 @@ public final class MainPagerAdapter extends RecyclerView.Adapter<MainPagerAdapte
             });
         });
 
-        page.showsHubTasks.add(io.submit(() -> {
-            List<NativeContentItem> result = java.util.Collections.emptyList();
-            try {
-                result = browseRepository.fetchSeries(activity);
-            } catch (Exception ignored) {
-            }
-            final List<NativeContentItem> items = result;
-            postPrimaryResult(page, generation, "crazyshit", () -> {
-                if (generation == page.generation && page.showsHub != null) {
-                    page.showsHub.setCrazyShit(items);
-                }
-            });
-            finishShowsHubSource(page, generation, remaining);
-        }));
+        loadDirectory(page, generation, remaining, io, "crazyshit", "CrazyShit Shows",
+                () -> browseRepository.fetchSeries(activity), page.showsHub::setCrazyShit);
+        loadDirectory(page, generation, remaining, io, "efukt", "EFukt Series",
+                () -> efuktRepository.fetchSeries(activity), page.showsHub::setEfukt);
+        loadDirectory(page, generation, remaining, baddieHubIo, "baddiehub", "BaddieHub Categories",
+                () -> baddieHubRepository.fetchCategories(activity), page.showsHub::setBaddieHubCategories);
+        loadDirectory(page, generation, remaining, io, "categories", "CrazyShit Categories",
+                () -> browseRepository.fetchCategories(activity), page.showsHub::setCategories);
+        loadDirectory(page, generation, remaining, io, "kaotic", "Kaotic Categories",
+                () -> webVideoRepository.fetchCategories(activity, WebVideoSourceRepository.Source.KAOTIC),
+                page.showsHub::setKaoticCategories);
+    }
 
-        page.showsHubTasks.add(io.submit(() -> {
-            List<NativeContentItem> result = java.util.Collections.emptyList();
+    private void loadDirectory(Page page, int generation, AtomicInteger remaining,
+            ExecutorService executor, String key, String name,
+            java.util.concurrent.Callable<List<NativeContentItem>> fetch,
+            java.util.function.Consumer<List<NativeContentItem>> publish) {
+        if (page.generation != generation || activity.isFinishing() || activity.isDestroyed()) return;
+        page.showsHubTasks.removeIf(java.util.concurrent.Future::isDone);
+        page.showsHubTasks.add(executor.submit(() -> {
+            List<NativeContentItem> result;
             try {
-                result = efuktRepository.fetchSeries(activity);
-            } catch (Exception ignored) {
+                result = fetch.call();
+            } catch (Exception failure) {
+                result = null;
             }
             final List<NativeContentItem> items = result;
-            postPrimaryResult(page, generation, "efukt", () -> {
-                if (generation == page.generation && page.showsHub != null) {
-                    page.showsHub.setEfukt(items);
-                }
+            postPrimaryResult(page, generation, key, () -> {
+                if (page.showsHub == null) return;
+                // Empty lists can be intentional for disabled providers. Only failed
+                // reads get retry actions, and a retry never clears successful rails.
+                page.showsHub.directoryResult(name, items == null
+                        ? () -> loadDirectory(page, generation, null, executor, key, name, fetch, publish)
+                        : null);
+                publish.accept(items == null ? java.util.Collections.emptyList() : items);
             });
-            finishShowsHubSource(page, generation, remaining);
-        }));
-
-        page.showsHubTasks.add(baddieHubIo.submit(() -> {
-            List<NativeContentItem> result = java.util.Collections.emptyList();
-            try {
-                result = baddieHubRepository.fetchCategories(activity);
-            } catch (Exception ignored) {
-            }
-            final List<NativeContentItem> items = result;
-            postPrimaryResult(page, generation, "baddiehub", () -> {
-                if (generation == page.generation && page.showsHub != null) {
-                    page.showsHub.setBaddieHubCategories(items);
-                }
-            });
-            finishShowsHubSource(page, generation, remaining);
-        }));
-
-        page.showsHubTasks.add(io.submit(() -> {
-            List<NativeContentItem> result = java.util.Collections.emptyList();
-            try {
-                result = browseRepository.fetchCategories(activity);
-            } catch (Exception ignored) {
-            }
-            final List<NativeContentItem> items = result;
-            postPrimaryResult(page, generation, "categories", () -> {
-                if (generation == page.generation && page.showsHub != null) {
-                    page.showsHub.setCategories(items);
-                }
-            });
-            finishShowsHubSource(page, generation, remaining);
-        }));
-
-        page.showsHubTasks.add(io.submit(() -> {
-            List<NativeContentItem> result = java.util.Collections.emptyList();
-            try {
-                result = webVideoRepository.fetchCategories(
-                        activity,
-                        WebVideoSourceRepository.Source.KAOTIC
-                );
-            } catch (Exception ignored) {
-            }
-            final List<NativeContentItem> items = result;
-            postPrimaryResult(page, generation, "kaotic", () -> {
-                if (generation == page.generation && page.showsHub != null) {
-                    page.showsHub.setKaoticCategories(items);
-                }
-            });
-            finishShowsHubSource(page, generation, remaining);
+            if (remaining != null) finishShowsHubSource(page, generation, remaining);
         }));
     }
 
@@ -1681,7 +1643,7 @@ public final class MainPagerAdapter extends RecyclerView.Adapter<MainPagerAdapte
             if (generation != page.generation) return;
             page.loading = false;
             page.endReached = true;
-            page.showsHubTasks.clear();
+            page.showsHubTasks.removeIf(java.util.concurrent.Future::isDone);
             if (page.showsHub != null) page.showsHub.finishLoading();
         });
     }

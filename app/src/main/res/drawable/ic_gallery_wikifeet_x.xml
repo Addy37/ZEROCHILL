@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <!-- Keep the variant in the mark, independent of system text scaling. -->
+    <path android:fillColor="#A4BDDC"
+        android:pathData="M1,8.2Q0.2,6.4 2.5,5.3L4.4,4.6L8.2,14L12,6Q14,2 18.4,3.1
+            L19.6,3.9Q16.3,3.2 14.9,6.9L10.3,16Q9,18.8 6.8,18L5.2,17.3Z" />
+    <path android:fillColor="#E0ECFF"
+        android:pathData="M1.4,6.4Q5,2.2 8.8,5.8L15.1,13.9L18.7,6.9Q19.9,4.1 17.7,3
+            Q24.6,3 22.1,9L18.8,14.9L15.4,17.9Q13.7,18.2 12.2,16.5L5.6,7.8Q3.6,5.1 1.4,6.4Z" />
+    <path android:strokeColor="#FF70AB" android:strokeLineCap="round" android:strokeWidth="2"
+        android:pathData="M18.4,16.9L22.3,21.4M22.3,16.9L18.4,21.4" />
+</vector>

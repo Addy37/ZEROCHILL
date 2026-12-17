@@ -30,11 +30,11 @@ import java.util.concurrent.TimeUnit;
 /** Demand-driven favorite creator pages and cached gallery inventory. One worker owns its cursors. */
 final class FollowingInventory {
     enum State { MORE, INDEX_PENDING, NO_FAVORITES, EMPTY, UNAVAILABLE, FAILED }
-    private static final int BATCH_SIZE = 12;
+    static final int BATCH_SIZE = 12;
     private static final int CACHE_PER_CREATOR = 6;
     private static final int CACHE_LOOKUPS = 12;
     private static final int RESERVOIR = 60;
-    private static final int RECENT_CREATORS = 5;
+    static final int RECENT_CREATORS = 8;
     private static final int PAGE_LANES = 2;
     private static final int PAGES_PER_REFILL = 6;
     static final long INDEX_WAIT_MS = 8_000L;
@@ -125,7 +125,11 @@ final class FollowingInventory {
         for (Candidate item : ready) identities.add(item.creator.sessionKey);
         int delivered = 0;
         if (!ready.isEmpty() && (!refresh || identities.size() > 1)) {
-            int limit = background.getAsBoolean() ? 3 : ready.size() >= BATCH_SIZE ? BATCH_SIZE : Math.max(1, identities.size());
+            int limit = background.getAsBoolean() ? 3 : BATCH_SIZE;
+            // A full cache from a fast gallery must not consume the entire discovery
+            // budget before other favorites get a turn. Still publish immediately.
+            if (hasMultipleAvailableGalleries() && identities.size() < ShitTokRunwayPolicy.NORMAL)
+                limit = Math.min(limit, Math.max(2, identities.size())); // Keep a swipe ready even if a peer stalls.
             delivered += emit(limit, watched, deliver);
         }
 
@@ -138,7 +142,8 @@ final class FollowingInventory {
             int lanes = background.getAsBoolean() ? 1 : PAGE_LANES;
             int budget = background.getAsBoolean() ? 2 : PAGES_PER_REFILL;
             while (allowed.getAsBoolean() && pending.size() < lanes && requests < budget
-                    && delivered < (background.getAsBoolean() ? 3 : BATCH_SIZE) && ready.size() < RESERVOIR) {
+                    && delivered < (background.getAsBoolean() ? 3 : BATCH_SIZE)
+                    && ready.size() + (pending.size() + 1) * BATCH_SIZE <= RESERVOIR) {
                 Gallery gallery = reserve(tried, checked, cacheFirst);
                 if (gallery == null) break;
                 ProfileCursor cursor = gallery.profiles.peekFirst();
@@ -289,7 +294,7 @@ final class FollowingInventory {
         ArrayList<Candidate> batch = new ArrayList<>();
         Predicate<NativeContentItem> isWatched = memoizeWatched(watched);
         while (batch.size() < limit && !ready.isEmpty()) {
-            Candidate choice = pick(ready, recentCreators, creatorTurns, isWatched);
+            Candidate choice = pick(ready, recentCreators, creatorTurns, isWatched, null);
             ready.remove(choice);
             batch.add(choice);
             remember(choice.creator.sessionKey, recentCreators, creatorTurns, ++turn);
@@ -448,9 +453,21 @@ final class FollowingInventory {
         ArrayList<Candidate> remaining = new ArrayList<>(items);
         ArrayList<Candidate> result = new ArrayList<>(items.size());
         Predicate<NativeContentItem> isWatched = memoizeWatched(watched);
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        for (Candidate clip : items) counts.merge(clip.creator.sessionKey, 1, Integer::sum);
         while (!remaining.isEmpty()) {
-            Candidate choice = pick(remaining, recent, turns, isWatched);
+            // Spending scarce alternatives first strands a run of repeats at
+            // the end. Use a majority clip between them, never twice in a row.
+            String majority = null;
+            for (Map.Entry<String, Integer> entry : counts.entrySet()) {
+                if (entry.getValue() > remaining.size() / 2 && !entry.getKey().equals(recent.peekLast())) {
+                    majority = entry.getKey();
+                    break;
+                }
+            }
+            Candidate choice = pick(remaining, recent, turns, isWatched, majority);
             remaining.remove(choice);
+            counts.merge(choice.creator.sessionKey, -1, Integer::sum);
             result.add(choice);
             remember(choice.creator.sessionKey, recent, turns, ++turn);
         }
@@ -463,13 +480,15 @@ final class FollowingInventory {
     }
 
     private static Candidate pick(List<Candidate> items, ArrayDeque<String> recent,
-            Map<String, Long> turns, Predicate<NativeContentItem> watched) {
-        // Least recently served wins across creators. Among equally eligible
-        // creators prefer unwatched and newer uploads, preserving provider order on ties.
+            Map<String, Long> turns, Predicate<NativeContentItem> watched, String majority) {
+        // Space recent creators furthest apart, then favor unseen and newer clips.
+        // Preserve provider order on ties and keep watched clips eligible.
         return Collections.min(items, Comparator
-                .comparing((Candidate item) -> recent.contains(item.creator.sessionKey))
-                .thenComparingLong(item -> turns.getOrDefault(item.creator.sessionKey, 0L))
+                .comparing((Candidate item) -> majority != null && !majority.equals(item.creator.sessionKey))
+                .thenComparingLong(item -> recent.contains(item.creator.sessionKey)
+                        ? turns.get(item.creator.sessionKey) : 0L)
                 .thenComparing(item -> watched.test(item.item))
+                .thenComparingLong(item -> turns.getOrDefault(item.creator.sessionKey, 0L))
                 .thenComparingLong(item -> -item.item.publishedAtMillis));
     }
 

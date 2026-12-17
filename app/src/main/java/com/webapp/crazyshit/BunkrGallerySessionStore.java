@@ -363,13 +363,16 @@ final class BunkrGallerySessionStore {
                         .put("end", snapshot.endReached)
                         .put("items", ContentItemCodec.encodeList(snapshot.items, 10000));
                 if (!snapshot.cursor.isEmpty()) value.put("cursor", new org.json.JSONObject(snapshot.cursor));
-                ScreenSnapshotStore.save(app, id, value);
                 if (!snapshot.creatorQuery.isEmpty() && !snapshot.items.isEmpty()
                         && !snapshot.cursor.isEmpty()) {
-                    GalleryIndexWorker.sharedProgress(app, snapshot.creatorQuery, id, snapshot.items.size());
-                    app.getSharedPreferences(HOT_PREFS, 0).edit()
+                    // Publish the hot pointer only after the paired media/cursor snapshot is on disk.
+                    boolean saved = ScreenSnapshotStore.saveRecentChecked(app, id, value);
+                    if (saved) app.getSharedPreferences(HOT_PREFS, 0).edit()
                             .putString(creatorKey(snapshot.creatorQuery), id)
                             .apply();
+                    GalleryIndexWorker.sharedProgress(app, snapshot.creatorQuery, id, snapshot.items.size());
+                } else {
+                    ScreenSnapshotStore.save(app, id, value);
                 }
             } catch (Exception ignored) { }
         });

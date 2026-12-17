@@ -236,6 +236,14 @@ public final class EromeRepository {
         return new SearchPage(parsed.items, parsed.hasNext);
     }
 
+    /** Artwork repair never follows the album's pagination links. */
+    List<NativeContentItem> firstPageForArtwork(Context context, String albumUrl) throws IOException {
+        String canonical = canonicalAlbum(albumUrl);
+        if (canonical.isEmpty()) throw new IOException("Not an Erome album URL");
+        preparePreference(context);
+        return EromePages.parseAlbum(get(context, canonical), canonical).items;
+    }
+
     public List<NativeContentItem> fetchAlbum(Context context, String albumUrl) throws IOException {
         String canonical = canonicalAlbum(albumUrl);
         if (canonical.isEmpty()) throw new IOException("Not an Erome album URL");

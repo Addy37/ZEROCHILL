@@ -17,6 +17,8 @@ import androidx.annotation.OptIn;
 import androidx.media3.common.Player;
 import androidx.media3.common.SimpleBasePlayer;
 import androidx.media3.common.util.UnstableApi;
+import androidx.recyclerview.widget.RecyclerView;
+import androidx.viewpager2.widget.ViewPager2;
 
 import com.bumptech.glide.load.DataSource;
 import com.bumptech.glide.request.transition.Transition;
@@ -174,6 +176,43 @@ public class GalleryMediaRevealTest {
         idle(400);
         assertNoSpinner(holder);
         adapter.onViewRecycled(holder);
+    }
+
+    @Test public void singleVideoWithoutArtworkBindsBeforeTheNextPagerLayout() {
+        setMotion(false);
+        BunkrGalleryPagerAdapter adapter = adapter(NativeContentItem.KIND_MEDIA);
+        ViewPager2 pager = new ViewPager2(activity);
+        pager.setAdapter(adapter);
+        attachContent(pager);
+        idle(50);
+        RecyclerView list = (RecyclerView) pager.getChildAt(0);
+        BunkrGalleryPagerAdapter.Holder visible = (BunkrGalleryPagerAdapter.Holder)
+                list.findViewHolderForAdapterPosition(0);
+        assertNotNull(visible);
+        assertEquals(View.VISIBLE, visible.play.getVisibility());
+        assertNull(visible.playerView.getPlayer());
+        Player player = new IdlePlayer();
+        // A direct stream can start before RecyclerView consumes the state payload.
+        list.suppressLayout(true);
+        try {
+            adapter.activateVideo(0, player);
+            assertSame(player, visible.playerView.getPlayer());
+            assertEquals(View.VISIBLE, visible.playerView.getVisibility());
+            assertEquals(View.GONE, visible.play.getVisibility());
+            assertEquals(View.VISIBLE, visible.image.getVisibility());
+            adapter.onVideoFirstFrame(adapter.itemAt(0).url, player);
+            assertEquals(View.GONE, visible.image.getVisibility());
+            adapter.clearActiveVideo();
+            assertNull(visible.playerView.getPlayer());
+            assertEquals(View.GONE, visible.playerView.getVisibility());
+            assertEquals(View.VISIBLE, visible.play.getVisibility());
+            adapter.onVideoFirstFrame(adapter.itemAt(0).url, player);
+            assertEquals(View.VISIBLE, visible.image.getVisibility());
+        } finally {
+            list.suppressLayout(false);
+            pager.setAdapter(null);
+            player.release();
+        }
     }
 
     @Test public void videoPosterStaysOverLiveSurfaceUntilFirstFrameAndSurvivesRelease() {

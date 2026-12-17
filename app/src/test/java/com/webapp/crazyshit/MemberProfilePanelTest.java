@@ -104,6 +104,50 @@ public final class MemberProfilePanelTest {
         activity.setContentView(scroll);
     }
 
+    @Test @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w360dp-h780dp-mdpi")
+    public void memberPanelKeepsHiddenRelationshipsPrivateAcrossThemeChanges() throws Exception {
+        state = new MemberProfileRepository.State(new JSONObject().put("follow_state", "follow")
+                .put("following_count", 7).put("followers", 14));
+        MemberProfilePanel panel = panel(null);
+        try {
+            body.setBackgroundColor(Color.BLACK);
+            Object[] pages = ReflectionHelpers.getField(panel, "pages");
+            ReflectionHelpers.setField(pages[0], "fetched", 1);
+            ReflectionHelpers.setField(pages[0], "visible", false);
+            panel.load();
+            panel.setAccent(AppearanceTheme.Accent.PURPLE.color);
+            assertFalse(byDescription(body, "Friends · Private").isClickable());
+            assertTrue(byDescription(body, "Followers · 14").isClickable());
+            assertTrue(text(body, "Creators").isSelected());
+            ZeroChillPublicProfileUiTest.capture(scroll, "library-profile25-relationships.png", 360, 350);
+        } finally {
+            panel.close();
+        }
+    }
+
+    @Test public void exhaustingLikedRepairsStillAllowsSavedToRecoverAPreview() {
+        MemberProfilePanel panel = panel(null);
+        try {
+            Object[] pages = ReflectionHelpers.getField(panel, "pages");
+            for (MemberProfilePanel.Tab tab : new MemberProfilePanel.Tab[]{
+                    MemberProfilePanel.Tab.LIKED, MemberProfilePanel.Tab.SAVED}) {
+                Object page = pages[tab.ordinal()];
+                List<ProfileContent.Tile> rows = ReflectionHelpers.getField(page, "tiles");
+                rows.add(new ProfileContent.Tile("fixture", "Video"));
+                ReflectionHelpers.callInstanceMethod(panel, "renderPage",
+                        ReflectionHelpers.ClassParameter.from(MemberProfilePanel.Tab.class, tab),
+                        ReflectionHelpers.ClassParameter.from(boolean.class, false));
+                ProfileGrid grid = ReflectionHelpers.getField(page, "grid");
+                ProfileGrid.RepairBudget budget = ReflectionHelpers.getField(grid, "budget");
+                assertTrue(budget.take("first"));
+                assertFalse(budget.take("first"));
+                for (int i = 1; i < 12; i++) assertTrue(budget.take("video-" + i));
+                assertFalse(budget.take("over-limit"));
+            }
+        } finally { panel.close(); }
+    }
+
     @Test public void followingAndRelationshipPagesUpdateFromServer() {
         MemberProfilePanel panel = panel(null);
         TextView follow = new TextView(activity);

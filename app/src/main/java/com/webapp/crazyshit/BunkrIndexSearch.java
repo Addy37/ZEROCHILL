@@ -34,7 +34,14 @@ final class BunkrIndexSearch {
         final int page;
         final int pages;
 
+        final AlbumSearchHits hits;
+
         Page(List<NativeContentItem> albums, int page, int pages) {
+            this(albums, page, pages, new AlbumSearchHits());
+        }
+
+        Page(List<NativeContentItem> albums, int page, int pages, AlbumSearchHits hits) {
+            this.hits = hits;
             this.albums = albums;
             this.page = page;
             this.pages = pages;
@@ -69,7 +76,8 @@ final class BunkrIndexSearch {
             current = Math.max(1, root.optInt("page", current));
             if (root.has("pages")) pages = root.optInt("pages");
         } catch (JSONException ignored) { }
-        return new Page(parseResults(body), current, pages);
+        AlbumSearchHits hits = new AlbumSearchHits();
+        return new Page(parseResults(body, hits), current, pages, hits);
     }
 
     static List<NativeContentItem> parseResponse(Connection.Response response) throws IOException {
@@ -89,6 +97,10 @@ final class BunkrIndexSearch {
     }
 
     static List<NativeContentItem> parseResults(String body) throws IOException {
+        return parseResults(body, new AlbumSearchHits());
+    }
+
+    static List<NativeContentItem> parseResults(String body, AlbumSearchHits matches) throws IOException {
         final JSONObject root;
         try {
             root = new JSONObject(body);
@@ -116,6 +128,7 @@ final class BunkrIndexSearch {
             if (!artwork.startsWith("https://") || !BunkrRepository.isUsableArtwork(artwork)) {
                 artwork = "";
             }
+            matches.add(albumUrl, hit, artwork);
             int files = Math.max(0, hit.optInt("file_count", 0));
             String description = files > 0 ? files + " files" : "Bunkr album";
             albums.putIfAbsent(albumUrl, new NativeContentItem(

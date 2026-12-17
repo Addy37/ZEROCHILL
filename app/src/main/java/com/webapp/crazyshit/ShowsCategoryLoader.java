@@ -19,6 +19,9 @@ final class ShowsCategoryLoader {
     private int generation;
     private boolean active;
     private boolean closed;
+    private Runnable failed;
+
+    void onFailure(Runnable action) { failed = action; }
 
     ShowsCategoryLoader(ExecutorService io, Executor main,
             Callable<List<NativeContentItem>> fetch, Consumer<List<NativeContentItem>> publish) {
@@ -58,6 +61,7 @@ final class ShowsCategoryLoader {
                 if (closed || !active || request != generation) return;
                 task = null;
                 // A failed/empty request can retry on the next activation.
+                if (items == null && failed != null) failed.run();
                 if (items == null || items.isEmpty()) return;
                 cached = new ArrayList<>(items);
                 publish.accept(cached);

@@ -51,14 +51,13 @@ public final class ZeroChillAccountSecurityActivity extends Activity {
         title.setPadding(dp(8), dp(8), 0, dp(8));
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-        SecondaryScreenChrome.header(header, title, false);
-        shell.addView(header, new LinearLayout.LayoutParams(-1, -2));
+        LibraryDestinationChrome.attachHeader(shell, header, title);
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(22), dp(24), dp(22), dp(32));
+        content.setPadding(dp(16), dp(12), dp(16), dp(32));
         scroll.addView(content);
         setContentView(shell);
         if ("email".equals(mode)) emailForm();
@@ -181,13 +180,18 @@ public final class ZeroChillAccountSecurityActivity extends Activity {
     }
 
     private void heading(String value) {
-        TextView heading = label(value, 12, UiPalette.TEXT_MUTED);
+        TextView heading = label("delete".equals(mode) ? "PERMANENT ACTION" : "ACCOUNT SECURITY",
+                12, "delete".equals(mode) ? UiPalette.DESTRUCTIVE : AppearanceTheme.accent(this));
+        heading.setContentDescription(value);
+        heading.setTypeface(null, android.graphics.Typeface.BOLD);
         heading.setLetterSpacing(0.1f);
         content.addView(heading);
     }
 
     private void copy(String value) {
-        TextView copy = label(value, 14, Color.rgb(177, 188, 198));
+        TextView copy = label(value, 15, AppearanceTheme.primaryText(this));
+        copy.setBackground(LibraryDestinationChrome.panel(this, 16, !"delete".equals(mode)));
+        copy.setPadding(dp(16), dp(14), dp(16), dp(14));
         copy.setLineSpacing(dp(4), 1f);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
         params.topMargin = dp(12);
@@ -201,7 +205,7 @@ public final class ZeroChillAccountSecurityActivity extends Activity {
         field.setInputType(type);
         field.setSingleLine(true);
         field.setTextColor(Color.WHITE);
-        field.setHintTextColor(Color.rgb(126, 137, 147));
+        field.setHintTextColor(AppearanceTheme.secondaryText(this));
         field.setTextSize(15);
         field.setPadding(dp(16), 0, dp(16), 0);
         field.setBackgroundResource(R.drawable.zc_input_field);

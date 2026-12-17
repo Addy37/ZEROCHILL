@@ -40,6 +40,7 @@ public class OnlyFapGalleryGlideTest {
     private RecyclerView list;
     private BunkrGalleryAdapter adapter;
     private final Map<String, DataFetcher.DataCallback<? super InputStream>> pending = new ConcurrentHashMap<>();
+    private final Map<String, Integer> fetches = new ConcurrentHashMap<>();
 
     @Before public void setup() throws Exception {
         controller = Robolectric.buildActivity(Activity.class).setup(); activity = controller.get();
@@ -53,6 +54,7 @@ public class OnlyFapGalleryGlideTest {
                             public LoadData<InputStream> buildLoadData(GlideUrl url, int w, int h, com.bumptech.glide.load.Options options) {
                                 return new LoadData<>(new ObjectKey(url.toStringUrl()), new DataFetcher<InputStream>() {
                                     public void loadData(Priority priority, DataCallback<? super InputStream> callback) {
+                                        fetches.merge(url.toStringUrl(), 1, Integer::sum);
                                         pending.put(url.toStringUrl(), callback);
                                     }
                                     public void cleanup() { }
@@ -86,6 +88,10 @@ public class OnlyFapGalleryGlideTest {
         list.measure(View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY));
         list.layout(0, 0, 400, 800); list.getViewTreeObserver().dispatchOnPreDraw();
+    }
+    private void setScrollState(int state) {
+        org.robolectric.util.ReflectionHelpers.callInstanceMethod(list, "setScrollState",
+                org.robolectric.util.ReflectionHelpers.ClassParameter.from(int.class, state));
     }
     private BunkrGalleryAdapter.Holder first() {
         return (BunkrGalleryAdapter.Holder) list.findViewHolderForAdapterPosition(0);
@@ -121,6 +127,64 @@ public class OnlyFapGalleryGlideTest {
         await(() -> first().image.getDrawable() != null && first().image.getDrawable().getIntrinsicWidth() > 0);
         assertEquals(Math.round(first().itemView.getWidth() / 4f), first().itemView.getHeight());
     }
+    @Test public void readyThumbnailPresentsDuringContinuousFling() throws Exception {
+        adapter.setViewportAcceleration(true);
+        NativeContentItem tile = item("fling");
+        adapter.replace(Collections.singletonList(tile), false);
+        layout();
+        // Manual VSync keeps the fixture's artificial settling state from recursively
+        // scheduling same-time frame callbacks in Robolectric.
+        org.robolectric.shadows.ShadowChoreographer.setPaused(true);
+        org.robolectric.shadows.ShadowChoreographer.setFrameDelay(java.time.Duration.ofMillis(16));
+        setScrollState(RecyclerView.SCROLL_STATE_SETTLING);
+        try {
+            complete(tile, 96, 96);
+            await(() -> first().artworkReady);
+            float progress = org.robolectric.util.ReflectionHelpers.getField(first().image, "progress");
+            assertTrue("Decoded thumbnail must begin presenting while settling", progress > 0f);
+            assertEquals(RecyclerView.SCROLL_STATE_SETTLING, list.getScrollState());
+            assertNotNull(first().revealAnimator);
+            assertEquals(400L, first().revealAnimator.getDuration());
+        } finally {
+            setScrollState(RecyclerView.SCROLL_STATE_IDLE);
+        }
+    }
+
+    @Test public void readyThumbnailBypassesMatteUnderFramePressure() throws Exception {
+        adapter.setViewportAcceleration(true);
+        NativeContentItem tile = item("pressure");
+        adapter.replace(Collections.singletonList(tile), false);
+        layout();
+        GalleryWorkload.FramePressure frame = org.robolectric.util.ReflectionHelpers.getField(adapter, "framePressure");
+        long now = android.os.SystemClock.uptimeMillis();
+        for (int i = 0; i < 4; ++i) frame.sample(1 + i * 40_000_000L, now);
+        complete(tile, 96, 96);
+        await(() -> first().artworkReady);
+        assertEquals(1f, (float) org.robolectric.util.ReflectionHelpers.getField(first().image, "progress"), 0f);
+        assertNull(first().revealAnimator);
+        assertFalse(first().revealPending);
+    }
+
+    @Test public void viewportPreparationAndDisplayReuseTheSameGlideArtwork() throws Exception {
+        adapter.setViewportAcceleration(true);
+        NativeContentItem tile = item("warm");
+        GalleryThumbnailPipeline pipeline = new GalleryThumbnailPipeline(activity);
+        try {
+            pipeline.setViewport(this, java.util.Map.of(tile.url, 101), null);
+            pipeline.enqueueArtwork(tile, tile.imageUrl, () -> Glide.with(activity)
+                    .load(new GlideUrl(tile.imageUrl)).override(384, 384).dontTransform()
+                    .diskCacheStrategy(com.bumptech.glide.load.engine.DiskCacheStrategy.ALL));
+            pipeline.drain();
+            complete(tile, 96, 96);
+            await(() -> pipeline.outstanding() == 0);
+            adapter.replace(Collections.singletonList(tile), false);
+            await(() -> first() != null && first().artworkReady);
+            assertEquals(1, (int) fetches.get(tile.imageUrl));
+        } finally {
+            pipeline.close();
+        }
+    }
+
     @Test public void canceledGlideResultCannotResizeReplacementItem() throws Exception {
         NativeContentItem old = item("old"), replacement = item("replacement");
         adapter.replace(Collections.singletonList(old), false); layout();

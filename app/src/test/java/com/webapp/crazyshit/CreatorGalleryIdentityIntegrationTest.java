@@ -325,6 +325,24 @@ public class CreatorGalleryIdentityIntegrationTest {
         assertEquals(1, FapelloRecovery.lookups);
     }
 
+    @Test public void spotlightCarriesCanonicalGalleryHandleForNumberedListingRoute() {
+        FapelloRepository.Model model = new FapelloRepository.Model(
+                "Haesicks", "https://fapello.com/haesicks-2/", "");
+        CreatorGallerySpec spec = CreatorGallerySpec.from(CreatorCatalog.fromModel(model));
+        assertEquals(model.url, spec.profileHint);
+        assertEquals("haesicks", spec.aliases.get(0));
+        assertTrue(BunkrCreatorGalleryRepository.confirmedAlbum(album("Haesicks Part 2"), spec.aliases));
+        assertFalse(BunkrCreatorGalleryRepository.confirmedAlbum(album("Haesicks and Other Creator"), spec.aliases));
+    }
+
+    @Test public void spotlightDoesNotStripExplicitProviderHandle() {
+        FapelloRepository.Model model = new FapelloRepository.Model(
+                "Fixture", "https://fapello.com/fixture-2/", "", "fixture-2", "");
+        CreatorGallerySpec spec = CreatorGallerySpec.from(CreatorCatalog.fromModel(model));
+        assertEquals(Collections.singletonList("fixture-2"), spec.aliases);
+        assertFalse(BunkrCreatorGalleryRepository.confirmedAlbum(album("Fixture"), spec.aliases));
+    }
+
     @Test @Config(shadows = ShelfAlbums.class)
     public void mainShelfCarriesConfirmedAlbumAlongsideSelectedProfile() {
         FapelloRepository.Model model = new FapelloRepository.Model(

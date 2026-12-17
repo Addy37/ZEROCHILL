@@ -1,6 +1,7 @@
 package com.webapp.crazyshit;
 
 import android.app.Activity;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
@@ -18,25 +19,20 @@ final class OledThemeController {
     private static final int OLED_BLACK = Color.BLACK;
     private static final int OLED_CARD = Color.rgb(9, 9, 11);
     private static final int OLED_STROKE = Color.rgb(29, 29, 33);
+    private static final ColorStateList CARD_TINT = ColorStateList.valueOf(OLED_CARD);
+    private static final ColorStateList STROKE_TINT = ColorStateList.valueOf(OLED_STROKE);
 
     private OledThemeController() {
     }
 
     static void applySoon(Activity activity) {
-        if (activity == null || activity.isFinishing()) return;
-        View decor = activity.getWindow().getDecorView();
-        decor.post(() -> apply(activity));
-        decor.postDelayed(() -> apply(activity), 140L);
-        decor.postDelayed(() -> apply(activity), 520L);
+        if (activity == null || activity.isFinishing() || ownsSurface(activity)) return;
+        UiFoundationCoordinator.postPasses(activity, R.id.oled_theme_passes,
+                () -> apply(activity), 140L, 520L);
     }
 
     private static void apply(Activity activity) {
-        if (activity == null || activity.isFinishing()) return;
-        // These viewers own their transition backdrops; painting the content
-        // container black would cover the browsing page beneath them.
-        if (activity instanceof BunkrGalleryActivity ||
-                activity instanceof ShowsWatchActivity ||
-                CreatorGalleryTransition.ownsRevealWindow(activity)) return;
+        if (activity == null || activity.isFinishing() || ownsSurface(activity)) return;
         boolean enabled = AppearanceTheme.isOled(activity);
         if (!enabled) {
             // Do not normalize light or dark themed screens back to true black.
@@ -46,19 +42,36 @@ final class OledThemeController {
 
         Window window = activity.getWindow();
         if (window != null) {
-            window.setStatusBarColor(OLED_BLACK);
-            window.setNavigationBarColor(OLED_BLACK);
+            if (window.getStatusBarColor() != OLED_BLACK) window.setStatusBarColor(OLED_BLACK);
+            if (window.getNavigationBarColor() != OLED_BLACK) window.setNavigationBarColor(OLED_BLACK);
             if (Build.VERSION.SDK_INT >= 29) {
-                window.setNavigationBarContrastEnforced(false);
-                window.setStatusBarContrastEnforced(false);
+                if (window.isNavigationBarContrastEnforced()) window.setNavigationBarContrastEnforced(false);
+                if (window.isStatusBarContrastEnforced()) window.setStatusBarContrastEnforced(false);
             }
         }
 
         View content = activity.findViewById(android.R.id.content);
         if (content != null) {
-            content.setBackgroundColor(OLED_BLACK);
-            normalize(content);
+            Drawable background = content.getBackground();
+            if (!(background instanceof ColorDrawable)
+                    || ((ColorDrawable) background).getColor() != OLED_BLACK) {
+                content.setBackgroundColor(OLED_BLACK);
+            }
+            android.os.Trace.beginSection("zc.resume.oled");
+            try {
+                normalize(content);
+            } finally {
+                android.os.Trace.endSection();
+            }
         }
+    }
+
+    private static boolean ownsSurface(Activity activity) {
+        // Transition hosts own their backdrops, and Settings applies its Compose palette on creation.
+        return activity instanceof SettingsActivity
+                || activity instanceof BunkrGalleryActivity
+                || activity instanceof ShowsWatchActivity
+                || CreatorGalleryTransition.ownsRevealWindow(activity);
     }
 
     private static void normalize(View view) {
@@ -67,14 +80,18 @@ final class OledThemeController {
         if (view instanceof MaterialCardView) {
             MaterialCardView card = (MaterialCardView) view;
             if (!NativeFeedAdapter.STYLE_TAG.equals(card.getTag()) && card.getTag(R.id.zerochill_surface_styled) == null) {
-                card.setCardBackgroundColor(OLED_CARD);
-                if (card.getStrokeWidth() > 0) card.setStrokeColor(OLED_STROKE);
+                if (!CARD_TINT.equals(card.getCardBackgroundColor())) {
+                    card.setCardBackgroundColor(CARD_TINT);
+                }
+                if (card.getStrokeWidth() > 0 && !STROKE_TINT.equals(card.getStrokeColorStateList())) {
+                    card.setStrokeColor(STROKE_TINT);
+                }
             }
         } else if (!(view instanceof TextView) && !(view instanceof ImageView)) {
             Drawable background = view.getBackground();
             if (background instanceof ColorDrawable) {
                 int color = ((ColorDrawable) background).getColor();
-                if (Color.alpha(color) >= 160 && isDarkNeutral(color)) {
+                if (color != OLED_BLACK && Color.alpha(color) >= 160 && isDarkNeutral(color)) {
                     view.setBackgroundColor(OLED_BLACK);
                 }
             }

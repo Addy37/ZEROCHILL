@@ -56,9 +56,15 @@ final class SmartCacheStorage {
     static String blocked(Context context, File target, long bytes, boolean alreadyOnDisk) {
         long free = context.getNoBackupFilesDir().getUsableSpace();
         long needed = alreadyOnDisk ? 0 : bytes;
-        if (free < RESERVE || needed > free - RESERVE) return "Device storage reserve reached";
+        if (free < RESERVE || needed > free - RESERVE) {
+            ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.STORAGE, ZeroChillDiagnostics.Event.STORAGE_BLOCK, 1);
+            return "Device storage reserve reached";
+        }
         long cap = limit(context);
-        if (cap != 0 && used(context) - target.length() + bytes > cap) return "Smart Cache storage limit reached";
+        if (cap != 0 && used(context) - target.length() + bytes > cap) {
+            ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.STORAGE, ZeroChillDiagnostics.Event.STORAGE_BLOCK, 2);
+            return "Smart Cache storage limit reached";
+        }
         return "";
     }
 

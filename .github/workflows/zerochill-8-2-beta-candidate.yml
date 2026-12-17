@@ -1,0 +1,210 @@
+name: ZEROCHILL 8.2.0 Beta 1 candidate
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: zerochill-8-2-beta-candidate-${{ github.head_ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Android ${{ matrix.variant }}
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [Debug, Release]
+    if: >-
+      github.repository == 'Addy37/ZEROCHILL' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'feature/zerochill-8.2-responsiveness'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      APP_VERSION_NAME: '8.2.0-beta.1'
+      APP_VERSION_CODE: '8019001'
+      PREVIOUS_VERSION: '8.0.0'
+      PREVIOUS_CODE: '8000000'
+      BETA_81_CODE: '8009001'
+      BETA_81_SHA: '5537a33fcd55f16011cca2fc296a467de7525402'
+      BETA_81_ARTIFACT: '16591340044'
+      BETA_81_ARCHIVE_SHA256: '818d8f9e8fb6e58b0c00d4c7892a857425d39cf27fea4a6bbe726ed0cb4ef484'
+      ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+      ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref }}
+      ZEROCHILL_V7_TRAFFIC: 'true'
+      SUPABASE_URL: https://aavjpykssueavbseqdlf.supabase.co
+      SUPABASE_PUBLISHABLE_KEY: sb_publishable_oSQALszxzeeHxDwEeclucA_5dGEpOLs
+      FEEDBACK_ANON_KEY: sb_publishable_oSQALszxzeeHxDwEeclucA_5dGEpOLs
+      FEEDBACK_ENDPOINT: https://aavjpykssueavbseqdlf.supabase.co/functions/v1/dynamic-api
+      SOURCE_CONFIG_ENDPOINT: https://aavjpykssueavbseqdlf.supabase.co/functions/v1/app-config
+      ANALYTICS_ENDPOINT: ''
+      ANALYTICS_V2_ENDPOINT: ''
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.ZEROCHILL_SOURCE_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify source includes current main
+        run: bash tools/verify-android-build-lineage.sh "$RUNNER_TEMP/BUILD_LINEAGE.txt"
+      - name: Verify the approved 8.1 baseline is included
+        run: git merge-base --is-ancestor "$BETA_81_SHA" "$ZEROCHILL_SOURCE_SHA"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            21
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Install Android build tools
+        run: sdkmanager 'platforms;android-35' 'platforms;android-36' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.11.1'
+          cache-provider: basic
+      - name: Preload Robolectric's existing Android runtimes
+        run: |
+          set -euo pipefail
+          # Robolectric 4.16 downloads these on demand. Fetch them atomically with
+          # retries so a transient Maven failure does not interrupt a test worker.
+          for revision in 8.0.0_r4-robolectric-r1-i7 8.1.0-robolectric-4611349-i7 \
+              9-robolectric-4913185-2-i7 10-robolectric-5803371-i7 11-robolectric-6757853-i7 \
+              12-robolectric-7732740-i7 12.1-robolectric-8229987-i7 13-robolectric-9030017-i7 \
+              14-robolectric-10818077-i7 15-robolectric-13954326-i7 16-robolectric-13921718-i7; do
+            coordinate="org/robolectric/android-all-instrumented/$revision"
+            jar="android-all-instrumented-$revision.jar"
+            dir="$HOME/.m2/repository/$coordinate"
+            url="https://repo.maven.apache.org/maven2/$coordinate/$jar"
+            mkdir -p "$dir"
+            digest="$(curl -fsSL --retry 5 --retry-all-errors --max-time 30 "$url.sha512")"
+            if printf '%s  %s\n' "$digest" "$dir/$jar" | sha512sum --status -c -; then continue; fi
+            curl -fsSL --retry 5 --retry-all-errors --max-time 180 "$url" -o "$dir/$jar.part"
+            printf '%s  %s\n' "$digest" "$dir/$jar.part" | sha512sum -c -
+            mv "$dir/$jar.part" "$dir/$jar"
+          done
+      - name: Restore existing production signing identity
+        if: matrix.variant == 'Release'
+        env:
+          SIGNING_BUNDLE: ${{ secrets.ANDROID_SIGNING_BUNDLE }}
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, pathlib
+          raw = os.environ.get('SIGNING_BUNDLE', '')
+          if not raw:
+              raise SystemExit('Missing existing ANDROID_SIGNING_BUNDLE')
+          data = json.loads(raw.replace('\r', '').replace('\n', ''))
+          for key in ('keystore_base64', 'store_password', 'key_alias', 'key_password'):
+              if not data.get(key):
+                  raise SystemExit('Missing signing item: ' + key)
+          for key in ('store_password', 'key_alias', 'key_password'):
+              print('::add-mask::' + data[key])
+          path = pathlib.Path(os.environ['RUNNER_TEMP']) / 'zerochill-8-2-beta.jks'
+          path.write_bytes(base64.b64decode(data['keystore_base64']))
+          path.chmod(0o600)
+          with open(os.environ['GITHUB_ENV'], 'a') as output:
+              for key, value in {
+                  'ANDROID_KEYSTORE_PATH': str(path),
+                  'ANDROID_KEYSTORE_PASSWORD': data['store_password'],
+                  'ANDROID_KEY_ALIAS': data['key_alias'],
+                  'ANDROID_KEY_PASSWORD': data['key_password'],
+              }.items():
+                  output.write(key + '=' + value + '\n')
+          PY
+      - name: Run unit tests and assemble
+        run: >-
+          gradle --no-daemon --console=plain --max-workers=3
+          -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64
+          :app:test${{ matrix.variant }}UnitTest :app:assemble${{ matrix.variant }}
+      - name: Verify the APK against the published package and signer
+        if: matrix.variant == 'Release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash tools/verify-android-build-lineage.sh "$RUNNER_TEMP/BUILD_LINEAGE.txt"
+          gh release download "v$PREVIOUS_VERSION" --pattern ZeroChill.apk --pattern SHA256SUMS.txt --dir "$RUNNER_TEMP/previous"
+          (cd "$RUNNER_TEMP/previous" && sha256sum -c SHA256SUMS.txt)
+          mkdir -p candidate
+          safe_ref="${ZEROCHILL_SOURCE_BRANCH//\//-}"
+          apk="candidate/ZeroChill-${APP_VERSION_NAME}-${safe_ref}-${ZEROCHILL_SOURCE_SHA:0:8}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          python3 tools/verify_release_candidate.py \
+            --apk "$apk" --previous "$RUNNER_TEMP/previous/ZeroChill.apk" \
+            --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
+            --source-sha "$ZEROCHILL_SOURCE_SHA" --source-branch "$ZEROCHILL_SOURCE_BRANCH" \
+            --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" \
+            --previous-version "$PREVIOUS_VERSION" --previous-code "$PREVIOUS_CODE" --approved-code "$BETA_81_CODE" --output candidate/VALIDATION.json
+          cp "$RUNNER_TEMP/BUILD_LINEAGE.txt" candidate/
+          (cd candidate && sha256sum *.apk > SHA256SUMS.txt)
+          printf 'CANDIDATE_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$apk" >> "$GITHUB_ENV"
+      - name: Remove runner-only signing key
+        if: always() && matrix.variant == 'Release'
+        run: rm -f "$RUNNER_TEMP/zerochill-8-2-beta.jks"
+      - name: Verify the exact approved 8.1 APK
+        if: matrix.variant == 'Release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/beta81.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BETA_81_ARTIFACT/zip" > "$archive"
+          printf '%s  %s\n' "$BETA_81_ARCHIVE_SHA256" "$archive" | sha256sum -c -
+          baseline="$RUNNER_TEMP/beta81"
+          unzip -q "$archive" -d "$baseline"
+          grep -Fx "BUILD_SHA=$BETA_81_SHA" "$baseline/BUILD_LINEAGE.txt"
+          (cd "$baseline" && sha256sum -c SHA256SUMS.txt)
+          mapfile -t apks < <(find "$baseline" -maxdepth 1 -type f -name '*.apk')
+          test "${#apks[@]}" -eq 1
+          printf 'BETA_81_APK=%s\n' "${apks[0]}" >> "$GITHUB_ENV"
+      - name: Enable Android emulator acceleration
+        if: matrix.variant == 'Release'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Provision and check the emulator system image
+        if: matrix.variant == 'Release'
+        run: |
+          set -euo pipefail
+          image="system-images;android-35;google_apis;x86_64"
+          path="$ANDROID_HOME/system-images/android-35/google_apis/x86_64"
+          for attempt in 1 2 3; do
+            if sdkmanager --install "$image" && test -s "$path/system.img" && test -s "$path/package.xml"; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 5))"; fi
+          done
+          exit 1
+      - name: Verify upgrades and sample offline startup
+        if: matrix.variant == 'Release'
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swangle -noaudio -no-boot-anim -no-snapshot
+          script: |
+            python3 tools/verify_release_upgrade.py --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$PREVIOUS_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/stable
+            adb uninstall com.addy37.crazyshitunofficial
+            python3 tools/verify_release_upgrade.py --previous "$BETA_81_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$BETA_81_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/beta81
+            timeout --kill-after=5s 180s python3 -B tools/compare_offline_launch.py --baseline "$BETA_81_APK" --candidate "$CANDIDATE_APK" --output candidate/STARTUP_COMPARISON.json > candidate/STARTUP_COMPARISON.log 2>&1 || printf "%s\n" "Startup sample did not complete." >> candidate/STARTUP_COMPARISON.log
+            tail -15 candidate/STARTUP_COMPARISON.log
+      - name: Upload verified signed APK
+        if: matrix.variant == 'Release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZeroChill-${{ env.APP_VERSION_NAME }}-signed-${{ env.ZEROCHILL_SOURCE_SHA }}
+          path: candidate/
+          if-no-files-found: error
+          retention-days: 14

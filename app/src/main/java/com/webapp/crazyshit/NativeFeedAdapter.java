@@ -26,6 +26,8 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.bumptech.glide.Glide;
+import com.bumptech.glide.RequestBuilder;
+import com.bumptech.glide.RequestManager;
 import com.bumptech.glide.load.DataSource;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.bumptech.glide.load.engine.GlideException;
@@ -90,11 +92,54 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
     private int viewMode = VIEW_LIST;
     private boolean closed;
     private boolean episodePresentation;
+    private boolean episodeActive = true;
+    private final Set<String> deferredEpisodeArtwork = new HashSet<>();
     private int episodeNumberOffset;
+    private String seriesTitle = "";
+
+    void setSeriesTitle(String title) {
+        seriesTitle = title == null ? "" : title.trim();
+    }
+    private RequestManager episodeGlide;
+    private OnlyFapArtworkQueue episodeQueue;
+    private int episodeWidthPx, episodeHeightPx;
+    private int lastEpisodeEdge = -1;
+
+    @Override public void onAttachedToRecyclerView(@NonNull RecyclerView list) {
+        super.onAttachedToRecyclerView(list);
+        if (episodePresentation) {
+            episodeGlide = Glide.with(list);
+            episodeQueue = new OnlyFapArtworkQueue(episodeGlide);
+        }
+    }
+
+    @Override public void onDetachedFromRecyclerView(@NonNull RecyclerView list) {
+        clearEpisodePreloads();
+        episodeQueue = null;
+        episodeGlide = null;
+        super.onDetachedFromRecyclerView(list);
+    }
+
+    private void clearEpisodePreloads() {
+        lastEpisodeEdge = -1;
+        if (episodeQueue != null) episodeQueue.clear();
+    }
 
     void setEpisodePresentation(boolean episode) {
         episodePresentation = episode;
         if (episode) setViewMode(VIEW_LIST);
+    }
+
+    void setEpisodeActive(boolean active) {
+        if (closed || !episodePresentation || episodeActive == active) return;
+        episodeActive = active;
+        for (RenderedThumbnailResolver resolver : thumbnailResolvers) resolver.setActive(active);
+        if (!active) {
+            clearEpisodePreloads();
+        } else if (!deferredEpisodeArtwork.isEmpty()) {
+            for (String page : deferredEpisodeArtwork) notifyThumbnailChanged(page);
+            deferredEpisodeArtwork.clear();
+        }
     }
 
     void setEpisodeNumberOffset(int offset) {
@@ -141,6 +186,8 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
     public void close() {
         if (closed) return;
         closed = true;
+        clearEpisodePreloads();
+        deferredEpisodeArtwork.clear();
         try {
             playbackPrefs.unregisterOnSharedPreferenceChangeListener(playbackListener);
         } catch (Exception ignored) {
@@ -161,6 +208,8 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
     List<NativeContentItem> snapshot() { return new ArrayList<>(items); }
 
     public void replace(List<NativeContentItem> next) {
+        clearEpisodePreloads();
+        deferredEpisodeArtwork.clear();
         items.clear();
         itemUrls.clear();
         if (next != null) {
@@ -172,7 +221,7 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
         }
         reloadPlaybackStates();
         notifyDataSetChanged();
-        preloadRange(0, Math.min(12, items.size()));
+        if (!episodePresentation) preloadRange(0, Math.min(12, items.size()));
     }
 
     public void append(List<NativeContentItem> next) {
@@ -193,7 +242,8 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
         int added = items.size() - start;
         if (added > 0) {
             notifyItemRangeInserted(start, added);
-            preloadRange(start, Math.min(items.size(), start + 10));
+            if (episodePresentation) lastEpisodeEdge = -1;
+            else preloadRange(start, Math.min(items.size(), start + 10));
         }
     }
 
@@ -206,9 +256,33 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
     }
 
     public void preloadVisible(int first, int last) {
+        if (episodePresentation) {
+            preloadNextEpisodes(last);
+            return;
+        }
         int from = Math.max(0, first);
         int to = Math.min(items.size(), Math.max(from, last + 5));
         preloadRange(from, to);
+    }
+
+    // First layout and subsequent row boundaries provide the actual viewport. Never
+    // resolve missing artwork speculatively or fetch a whole page before first paint.
+    private void preloadNextEpisodes(int last) {
+        if (closed || !episodeActive || episodeQueue == null || episodeWidthPx <= 0 || last < 0
+                || lastEpisodeEdge == last) return;
+        lastEpisodeEdge = last;
+        int width = episodeWidthPx, height = episodeHeightPx;
+        List<OnlyFapArtworkQueue.Artwork> plan = new ArrayList<>(2);
+        for (int i = last + 1; i < items.size() && i <= last + 2; i++) {
+            NativeContentItem item = items.get(i);
+            if (item.isSection() || item.imageUrl.trim().isEmpty()
+                    || (!seriesTitle.isEmpty() && SeriesArtwork.collectionAsset(item.imageUrl))
+                    || failedDirectThumbnails.contains(item.url) || resolvedThumbnails.containsKey(item.url)) continue;
+            String key = item.url + "\n" + item.imageUrl + "\n" + width + "x" + height;
+            plan.add(new OnlyFapArtworkQueue.Artwork(key, () ->
+                    thumbnailRequest(episodeGlide, item, item.imageUrl).override(width, height)));
+        }
+        episodeQueue.prioritize(plan, 1);
     }
 
     public int size() {
@@ -224,17 +298,13 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
     public void setResolvedThumbnail(String pageUrl, String thumbnailUrl) {
         if (closed || pageUrl == null || pageUrl.isEmpty()) return;
         thumbnailJobs.remove(pageUrl);
-        if (thumbnailUrl == null || thumbnailUrl.isEmpty()) {
+        if (thumbnailUrl == null || thumbnailUrl.isEmpty() || (episodePresentation && !itemUrls.contains(pageUrl))
+                || (!seriesTitle.isEmpty() && SeriesArtwork.collectionAsset(thumbnailUrl))) {
             requestedThumbnails.remove(pageUrl);
             return;
         }
         resolvedThumbnails.put(pageUrl, thumbnailUrl);
-        for (int i = 0; i < items.size(); i++) {
-            if (pageUrl.equals(items.get(i).url)) {
-                notifyItemChanged(i, "thumbnail");
-                break;
-            }
-        }
+        notifyThumbnailChanged(pageUrl);
     }
 
     private void reloadPlaybackStates() {
@@ -264,6 +334,10 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
                 item.imageUrl != null && !item.imageUrl.trim().isEmpty() &&
                 !failedDirectThumbnails.contains(item.url)) return;
         String rejected = rejectedUrl == null ? "" : rejectedUrl;
+        // A failed direct cover stays in failedDirectThumbnails even after repair. Rebinding
+        // that row must not enqueue another lookup or cached callback for the same page.
+        if (episodePresentation && rejected.isEmpty()
+                && (resolvedThumbnails.containsKey(item.url) || thumbnailJobs.containsKey(item.url))) return;
         if (rejected.isEmpty() && failedDirectThumbnails.contains(item.url)) rejected = item.imageUrl;
         if (resolvedThumbnails.containsKey(item.url) && rejected.isEmpty()) return;
         RenderedThumbnailResolver resolver = thumbnailJobs.get(item.url);
@@ -300,40 +374,50 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
     }
 
     private Holder createEpisodeHolder(ViewGroup parent) {
-        MaterialCardView card = baseCard(parent, 16, 5, 18, -1);
-        card.setCardBackgroundColor(Color.rgb(18, 26, 35));
+        MaterialCardView card = baseCard(parent, 14, 5, 14, -1);
+        card.setCardBackgroundColor(AppearanceTheme.surface(parent.getContext()));
         card.setStrokeWidth(0);
         card.setCardElevation(0f);
         LinearLayout row = new LinearLayout(parent.getContext());
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(parent, 10), dp(parent, 10), dp(parent, 10), dp(parent, 10));
+        row.setPaddingRelative(dp(parent, 6), dp(parent, 6), dp(parent, 12), dp(parent, 6));
         card.addView(row, new MaterialCardView.LayoutParams(-1, -2));
 
         // A fixed slot prevents missing or portrait artwork from changing row geometry.
         int availableDp = parent.getWidth() > 0
                 ? Math.round(parent.getWidth() / parent.getResources().getDisplayMetrics().density)
                 : parent.getResources().getConfiguration().screenWidthDp;
-        int width = Math.min(132, Math.max(88, (availableDp - 64) / 2));
-        MediaViews media = addMedia(parent, row, 80, width);
-        media.frame.setBackground(rounded(Color.rgb(20, 31, 41), dp(parent, 13)));
+        // At larger text sizes reserve room for the number and status beside the image.
+        float share = parent.getResources().getConfiguration().fontScale >= 1.25f ? .38f : .46f;
+        int width = Math.min(176, Math.max(88, Math.round((availableDp - 48) * share)));
+        MediaViews media = addMedia(parent, row, Math.round(width * 9f / 16f), width);
+        episodeWidthPx = media.frame.getLayoutParams().width;
+        episodeHeightPx = media.frame.getLayoutParams().height;
+        media.frame.setBackground(rounded(AppearanceTheme.raised(parent.getContext()), dp(parent, 6)));
         media.frame.setForeground(null);
+        media.play.setText("");
+        media.play.setBackgroundResource(R.drawable.ic_player_play);
+        media.play.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        media.play.setAlpha(0.65f);
+        media.play.setLayoutParams(new FrameLayout.LayoutParams(dp(parent, 28), dp(parent, 28), Gravity.CENTER));
         media.play.setVisibility(View.GONE);
 
         LinearLayout copy = new LinearLayout(parent.getContext());
         copy.setOrientation(LinearLayout.VERTICAL);
         copy.setGravity(Gravity.CENTER_VERTICAL);
-        copy.setPadding(dp(parent, 12), 0, 0, 0);
+        copy.setPaddingRelative(dp(parent, 12), 0, 0, 0);
         row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1f));
         TextView number = new TextView(parent.getContext());
-        number.setTextSize(10);
+        number.setTextSize(12);
+        number.setLetterSpacing(0.05f);
         number.setTypeface(null, android.graphics.Typeface.BOLD);
-        number.setSingleLine(true);
+        number.setMaxLines(2);
         number.setTextColor(AppearanceTheme.accent(parent.getContext()));
         copy.addView(number, new LinearLayout.LayoutParams(-1, -2));
         TextView title = new TextView(parent.getContext());
-        title.setTextSize(14);
-        title.setTextColor(Color.WHITE);
+        title.setTextSize(15f);
+        title.setTextColor(AppearanceTheme.primaryText(parent.getContext()));
         title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         title.setMaxLines(3);
         title.setEllipsize(TextUtils.TruncateAt.END);
@@ -342,6 +426,15 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2);
         titleParams.topMargin = dp(parent, 5);
         copy.addView(title, titleParams);
+        // Never cover the thumbnail or maintenance badge with scaled watch-state text.
+        media.frame.removeView(media.watchBadge);
+        media.watchBadge.setGravity(Gravity.START);
+        media.watchBadge.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        media.watchBadge.setTextSize(12f);
+        media.watchBadge.setTextColor(AppearanceTheme.secondaryText(parent.getContext()));
+        media.watchBadge.setElevation(0f);
+        media.watchBadge.setPadding(0, dp(parent, 4), 0, 0);
+        copy.addView(media.watchBadge, new LinearLayout.LayoutParams(-1, -2));
         TextView unusedComments = new TextView(parent.getContext());
         TextView unusedDescription = new TextView(parent.getContext());
         return new Holder(card, media, new CopyViews(title, new TextView(parent.getContext()),
@@ -711,15 +804,11 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
             bindSection(holder, item);
             return;
         }
-        if (!payloads.isEmpty() && payloads.contains("thumbnail")) {
-            loadThumbnail(holder, item);
-            return;
-        }
-        if (!payloads.isEmpty() && payloads.contains("playback")) {
-            bindPlaybackState(holder, item);
-            return;
-        }
-        bind(holder, position);
+        boolean thumbnail = payloads.contains("thumbnail");
+        boolean playback = payloads.contains("playback");
+        if (thumbnail) loadThumbnail(holder, item);
+        if (playback) bindPlaybackState(holder, item);
+        if (!thumbnail && !playback) bind(holder, position);
     }
 
     private void bind(Holder holder, int position) {
@@ -732,18 +821,37 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
         boolean meme = item.isMeme();
         holder.image.setTag(R.id.shows_watch_source_page, item.url);
         String visibleTitle = displayTitle(item);
-        holder.title.setText(visibleTitle);
-        if (holder.episodeNumber != null)
-            holder.episodeNumber.setText(String.format(Locale.US, "EPISODE %02d", episodeNumberOffset + position + 1));
-        if (holder.episodeNumber != null) holder.episodeNumber.setTextColor(AppearanceTheme.accent(context));
-        holder.info.setText(buildInfo(item));
-        String description = BunkrRepository.albumDisplayDescription(item);
+        if (holder.episodeNumber != null) {
+            int number = episodeNumberOffset + position + 1;
+            // Many series repeat the same parent title on every row. Lead with the episode
+            // number there, retaining the source title for playback, sharing and accessibility.
+            boolean repeated = !seriesTitle.isEmpty() && seriesTitle.equalsIgnoreCase(visibleTitle.trim());
+            String label = context.getString(R.string.shows_episode_number, number);
+            holder.episodeNumber.setText(label);
+            holder.episodeNumber.setTextColor(AppearanceTheme.accent(context));
+            if (repeated) {
+                String details = item.views.isEmpty() ? "" : context.getString(R.string.shows_view_count, item.views);
+                holder.title.setText(details);
+                holder.card.setContentDescription(seriesTitle + ", " + label + ", " + details);
+            } else {
+                holder.title.setText(visibleTitle);
+                holder.card.setContentDescription(null);
+            }
+            holder.episodeNumber.setTextSize(repeated ? 15f : 12f);
+            holder.title.setVisibility(repeated && item.views.isEmpty() ? View.GONE : View.VISIBLE);
+            holder.title.setTextColor(repeated ? AppearanceTheme.secondaryText(context)
+                    : AppearanceTheme.primaryText(context));
+        } else {
+            holder.title.setText(visibleTitle);
+            holder.info.setText(buildInfo(item));
+        }
+        String description = episodePresentation ? "" : BunkrRepository.albumDisplayDescription(item);
         boolean showDescription = !episodePresentation && viewMode != VIEW_CARDS
                 && viewMode != VIEW_POSTERS && !description.isEmpty();
         holder.description.setVisibility(showDescription ? View.VISIBLE : View.GONE);
         holder.description.setText(showDescription ? description : "");
         holder.play.setVisibility(meme || episodePresentation ? View.GONE : View.VISIBLE);
-        holder.image.setScaleType(meme ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
+        holder.image.setScaleType(fitArtwork(item) ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
         bindPlaybackState(holder, item);
 
         holder.comments.setVisibility(View.GONE);
@@ -817,11 +925,32 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
         holder.progressTrack.setVisibility(View.GONE);
         holder.progressFill.setScaleX(0f);
         holder.card.setStrokeWidth(0);
+        if (episodePresentation) androidx.core.view.ViewCompat.setStateDescription(holder.card, null);
         if (item == null || item.isMeme()) return;
 
         PlaybackHistoryStore.Item history = playbackByUrl.get(item.url);
         if (history == null) return;
 
+        if (episodePresentation) {
+            boolean resume = PlaybackHistoryStore.isShowsContinueCandidate(history);
+            String duration = history.durationMs > 0 ? formatTime(history.durationMs) : "";
+            if (resume) {
+                holder.watchBadge.setText("Resume · " + formatTime(history.positionMs)
+                        + (duration.isEmpty() ? "" : " / " + duration));
+            } else if (history.complete || history.positionMs >= MIN_FEED_PROGRESS_MS) {
+                holder.image.setAlpha(.75f);
+                holder.watchBadge.setText("Watched" + (duration.isEmpty() ? "" : " · " + duration));
+            } else return;
+            holder.watchBadge.setVisibility(View.VISIBLE);
+            if (holder.card.getContentDescription() != null) {
+                androidx.core.view.ViewCompat.setStateDescription(holder.card, holder.watchBadge.getText());
+            }
+            if (resume && history.durationMs > 0L) {
+                holder.progressFill.setScaleX(history.positionMs / (float) history.durationMs);
+                holder.progressTrack.setVisibility(View.VISIBLE);
+            }
+            return;
+        }
         if (history.complete) {
             holder.image.setAlpha(0.74f);
             holder.watchBadge.setText("✓ Watched");
@@ -868,14 +997,35 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
         return drawable;
     }
 
+    private boolean fitArtwork(NativeContentItem item) {
+        return item.isMeme() || (episodePresentation && item.aspectRatioHint > 0f && item.aspectRatioHint < 1f);
+    }
+
+    private RequestBuilder<Drawable> thumbnailRequest(RequestManager manager, NativeContentItem item, String imageUrl) {
+        Object source = imageUrl.startsWith("file://") ? imageUrl : withSiteHeaders(imageUrl, item.url);
+        RequestBuilder<Drawable> request = manager.load(source)
+                .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC).dontAnimate();
+        // The watch launch snapshot draws the same decoded resource on a software canvas.
+        if (episodePresentation) request = request.disallowHardwareConfig();
+        return fitArtwork(item) ? request.fitCenter() : request.centerCrop();
+    }
+
     private void loadThumbnail(Holder holder, NativeContentItem item) {
         if (holder.image == null || item == null || item.isSection()) return;
+        if (episodePresentation) SharedArtworkReveal.finishNow(holder.image);
         String resolved = resolvedThumbnails.get(item.url);
         boolean usingDirect = (resolved == null || resolved.isEmpty()) &&
                 item.imageUrl != null && !item.imageUrl.isEmpty() &&
                 !failedDirectThumbnails.contains(item.url);
         String imageUrl = usingDirect ? item.imageUrl : resolved;
+        if (!seriesTitle.isEmpty() && SeriesArtwork.collectionAsset(imageUrl)) {
+            failedDirectThumbnails.add(item.url);
+            imageUrl = null;
+        }
 
+        if (episodePresentation) {
+            holder.play.setVisibility(item.isVideo() && TextUtils.isEmpty(imageUrl) ? View.VISIBLE : View.GONE);
+        }
         if (imageUrl == null || imageUrl.isEmpty()) {
             Glide.with(holder.image).clear(holder.image);
             holder.image.setImageDrawable(new ColorDrawable(
@@ -883,19 +1033,18 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
             return;
         }
 
-        Object source = imageUrl.startsWith("file://") ? imageUrl : withSiteHeaders(imageUrl, item.url);
-        com.bumptech.glide.RequestBuilder<Drawable> request = Glide.with(holder.image)
-                .load(source)
-                .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
-                .dontAnimate()
-                .transition(SharedArtworkReveal.artwork("native-feed", item.url, false))
+        RequestBuilder<Drawable> request = thumbnailRequest(Glide.with(holder.image), item, imageUrl)
+                .transition(episodePresentation
+                        ? SharedArtworkReveal.showsShelfArtwork(item.url, () -> closed || !episodeActive)
+                        : SharedArtworkReveal.artwork("native-feed", item.url, false))
                 .placeholder(new ColorDrawable(ZeroChillUi.color(
                         holder.image.getContext(), R.color.zc_surface_glass_strong)))
                 .error(new ColorDrawable(ZeroChillUi.color(
                         holder.image.getContext(), R.color.zc_surface_glass_strong)));
-        // Shows episode artwork must be readable by the launch snapshot canvas.
-        if (episodePresentation) request.disallowHardwareConfig();
-        if (item.isMeme()) request.fitCenter(); else request.centerCrop();
+        if (episodePresentation) {
+            ViewGroup.LayoutParams slot = ((View) holder.image.getParent()).getLayoutParams();
+            request = request.override(slot.width, slot.height);
+        }
         final String attemptedUrl = imageUrl;
         request.listener(new RequestListener<Drawable>() {
             @Override
@@ -905,10 +1054,13 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
                     Target<Drawable> target,
                     boolean firstResource
             ) {
+                if (episodePresentation) ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.SHOWS,
+                        ZeroChillDiagnostics.Event.ARTWORK_OMITTED, SmartCacheDiagnostics.Provider.UNKNOWN, 1);
                 if (sameUrl(attemptedUrl, item.imageUrl)) failedDirectThumbnails.add(item.url);
                 String alternate = resolvedThumbnails.get(item.url);
                 if (sameUrl(alternate, attemptedUrl)) resolvedThumbnails.remove(item.url);
                 holder.image.post(() -> {
+                    if (closed || !itemUrls.contains(item.url)) return;
                     requestThumbnail(item, attemptedUrl);
                     notifyThumbnailChanged(item.url);
                 });
@@ -925,11 +1077,14 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
             ) {
                 return false;
             }
-        });
-        request.into(holder.image);
+        }).into(holder.image);
     }
 
     private void notifyThumbnailChanged(String pageUrl) {
+        if (episodePresentation && !episodeActive) {
+            deferredEpisodeArtwork.add(pageUrl);
+            return;
+        }
         for (int i = 0; i < items.size(); i++) {
             if (pageUrl.equals(items.get(i).url)) {
                 notifyItemChanged(i, "thumbnail");
@@ -963,6 +1118,16 @@ public final class NativeFeedAdapter extends RecyclerView.Adapter<NativeFeedAdap
     @Override
     public void onViewRecycled(@NonNull Holder holder) {
         if (holder.image != null) {
+            if (episodePresentation) {
+                SharedArtworkReveal.finishNow(holder.image);
+                holder.image.setTag(R.id.shows_watch_source_page, null);
+                holder.card.setOnClickListener(null);
+                holder.card.setOnLongClickListener(null);
+                holder.card.setContentDescription(null);
+                holder.progressFill.setScaleX(0f);
+                holder.play.setVisibility(View.GONE);
+                holder.maintenance.bind(null);
+            }
             Glide.with(holder.image).clear(holder.image);
             holder.image.setAlpha(1f);
         }

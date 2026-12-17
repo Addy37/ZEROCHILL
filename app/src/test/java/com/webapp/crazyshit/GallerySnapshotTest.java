@@ -102,18 +102,11 @@ public class GallerySnapshotTest {
         BunkrGallerySessionStore.recordCreatorBatch(
                 context, id, Collections.singletonList(item), false, cursor);
 
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
-        JSONObject persisted = null;
-        do {
-            persisted = ScreenSnapshotStore.read(context, id);
-            if (id.equals(BunkrGallerySessionStore.recentCreatorId(context, query))
-                    && persisted != null && persisted.has("cursor")) {
-                break;
-            }
-            Thread.sleep(10);
-        } while (System.nanoTime() < deadline);
-        assertEquals(id, BunkrGallerySessionStore.recentCreatorId(context, query));
+        // Wait for the persistence transaction, not the warm in-memory session.
+        awaitGalleryPersistence();
+        JSONObject persisted = ScreenSnapshotStore.read(context, id);
         assertNotNull(persisted);
+        assertTrue(persisted.has("cursor"));
 
         Map<?, ?> sessions =
                 ReflectionHelpers.getStaticField(BunkrGallerySessionStore.class, "SESSIONS");
@@ -125,6 +118,33 @@ public class GallerySnapshotTest {
         assertNotNull(restored);
         assertEquals(1, restored.items.size());
         assertEquals(item.url, restored.items.get(0).url);
+    }
+
+    private static void awaitGalleryPersistence() throws Exception {
+        java.util.concurrent.ExecutorService io = ReflectionHelpers.getStaticField(
+                BunkrGallerySessionStore.class, "SNAPSHOT_IO");
+        io.submit(() -> { }).get(15, TimeUnit.SECONDS);
+    }
+
+    @Test public void failedRecentWriteDoesNotPublishAnUnrestorableSession() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        File notDirectory = File.createTempFile("gallery-blocked", ".tmp", app.getCacheDir());
+        Context context = new ContextWrapper(app) {
+            @Override public Context getApplicationContext() { return this; }
+            @Override public File getCacheDir() { return notDirectory; }
+        };
+        String query = "UnwritableGalleryFixture";
+        String id = BunkrGallerySessionStore.createCreator(query, "", query);
+        NativeContentItem item = new NativeContentItem(NativeContentItem.KIND_IMAGE, "Photo",
+                "https://example.com/fixture.jpg", "", "", "", "");
+        BunkrGallerySessionStore.recordCreatorBatch(context, id, Collections.singletonList(item),
+                false, new JSONObject().put("query", query).put("next", 2));
+        awaitGalleryPersistence();
+        Map<?, ?> sessions = ReflectionHelpers.getStaticField(BunkrGallerySessionStore.class, "SESSIONS");
+        sessions.clear();
+        assertNull(BunkrGallerySessionStore.recentCreatorId(context, query));
+        assertNull(ScreenSnapshotStore.read(context, id));
+        notDirectory.delete();
     }
 
     @Test public void mediaAndCursorRecoverTogetherWithoutAnActivityCallback() throws Exception {

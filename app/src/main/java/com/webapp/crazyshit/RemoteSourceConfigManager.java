@@ -91,6 +91,9 @@ final class RemoteSourceConfigManager {
             }
         }
         if (ACTIVE.get() == null) restorePrevious(prefs, null);
+        SourceConfig active = ACTIVE.get();
+        if (active != null) ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.CONFIG, ZeroChillDiagnostics.Event.CONFIG_VERSION, (int) Math.min(Integer.MAX_VALUE, active.configVersion));
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.CONFIG, ZeroChillDiagnostics.Event.CONFIG_ORIGIN, switch (activeOrigin) { case "bundled" -> 0; case "cached" -> 1; case "remote" -> 2; case "rollback" -> 3; default -> 4; });
     }
 
     static SourceConfig snapshot() {
@@ -259,6 +262,7 @@ final class RemoteSourceConfigManager {
 
     private static void recordError(Context context, String error) {
         if (context == null) return;
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.CONFIG, ZeroChillDiagnostics.Event.CONFIG_FAILED, 1);
         String safe = error == null ? "Unknown refresh error" : error.trim();
         if (safe.length() > 240) safe = safe.substring(0, 240);
         prefs(context.getApplicationContext()).edit().putString(LAST_REFRESH_ERROR, safe).apply();
@@ -273,6 +277,8 @@ final class RemoteSourceConfigManager {
         editor.putString(ACTIVE_JSON, candidate.serialized()).commit();
         ACTIVE.set(candidate);
         activeOrigin = "remote";
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.CONFIG, ZeroChillDiagnostics.Event.CONFIG_VERSION, (int) Math.min(Integer.MAX_VALUE, candidate.configVersion));
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.CONFIG, ZeroChillDiagnostics.Event.CONFIG_ORIGIN, 2);
         initializationError = "";
         Log.i(TAG, "Remote configuration version " + candidate.configVersion + " passed validation and is active");
     }

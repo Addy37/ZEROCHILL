@@ -38,6 +38,11 @@ public class ZeroChillAccountUiTest {
 
     @Implements(value = ZeroChillAccountRepository.class, isInAndroidSdk = false)
     public static class Accounts {
+        static String publishedImage = "";
+        @Implementation protected static String avatarUrl(String path) {
+            return ProfileBannerUpload.isPhoto(Style.published) && ProfileBannerUpload.path(OWNER, Style.published).equals(path)
+                    ? publishedImage : "";
+        }
         @Implementation protected static boolean isConfigured() { return true; }
         @Implementation protected static boolean hasStoredSession(Context context) { return true; }
         @Implementation protected static void current(Context context,
@@ -207,9 +212,113 @@ public class ZeroChillAccountUiTest {
                 after.getWindow().getDecorView(), "Bio")).getText().toString());
     }
 
+    @Implements(value = ZeroChillSocialRepository.class, isInAndroidSdk = false)
+    public static class Style {
+        static String published = "moonrise";
+        @Implementation protected static void loadInbox(Context context,
+                ZeroChillSocialRepository.Callback<java.util.ArrayList<ZeroChillSocialRepository.Conversation>> callback) {
+            callback.complete(new java.util.ArrayList<>(), null);
+        }
+        @Implementation protected static void loadProfile(Context context, String id,
+                ZeroChillSocialRepository.Callback<ZeroChillSocialRepository.PublicProfile> callback) throws Exception {
+            callback.complete(new ZeroChillSocialRepository.PublicProfile(new org.json.JSONObject()
+                    .put("user_id", id).put("display_name", "Addy37").put("username", "addy37test")
+                    .put("avatar_preset", "").put("banner_preset", published).put("created_at", "2026-09-30T00:00:00Z"), true), null);
+        }
+    }
+
+    @Implements(value = MemberProfileRepository.class, isInAndroidSdk = false)
+    public static class Member {
+        @Implementation protected static void loadState(Context context, String owner,
+                ZeroChillSocialRepository.Callback<MemberProfileRepository.State> cb) throws Exception {
+            cb.complete(new MemberProfileRepository.State(new org.json.JSONObject()
+                    .put("followers", 25).put("following_count", 12).put("friends", 5)), null);
+        }
+        @Implementation protected static void loadPage(Context context, String owner, String section, String cursor,
+                ZeroChillSocialRepository.Callback<MemberProfileRepository.Page> cb) throws Exception {
+            cb.complete(new MemberProfileRepository.Page(new org.json.JSONObject().put("visible", true)), null);
+        }
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w390dp-h840dp-mdpi", shadows = {Accounts.class, Sessions.class, Style.class, Member.class})
+    public void draftNameOnlyUpdatesPreview() throws Exception {
+        Style.published = "moonrise";
+        ProfileSetupActivity.markIntroduced(org.robolectric.RuntimeEnvironment.getApplication(), OWNER);
+        ZeroChillAccountActivity activity = create(null);
+        render(activity);
+        View root = activity.findViewById(android.R.id.content);
+        activity.getSharedPreferences("app_prefs", 0).edit().putBoolean("immersive_motion_enabled", false).commit();
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+        while (System.nanoTime() < deadline && find(root, "Nothing here yet.") == null) {
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            Thread.sleep(10);
+        }
+        assertNotNull(find(root, "Nothing here yet."));
+        ZeroChillPublicProfileUiTest.capture(root, "library-profile25-account.png", 390, 840);
+        find(root, "Edit profile").performClick();
+        ProfileEditorPage page = (ProfileEditorPage) findType(root, ProfileEditorPage.class);
+        assertNotNull(findType(page, LibraryCoverArtwork.class));
+        EditText field = (EditText) findDescription(page, "Display name");
+        field.setText("Nico Rivers");
+        View preview = findType(page, ProfileEditorPage.Preview.class);
+        assertNotNull(find(preview, "Nico Rivers"));
+        assertNotNull(find(findType(root, ProfilePresentation.Hero.class), "Addy37"));
+        ZeroChillPublicProfileUiTest.capture(root, "library-profile25-edit.png", 390, 840);
+
+        findDescriptionPrefix(page, "Banner, Moonrise").performClick();
+        View picker = org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView();
+        assertTrue(find(picker, "Upload banner photo").performClick());
+        var upload = Shadows.shadowOf(activity).getNextStartedActivityForResult();
+        assertEquals(LibraryBannerActivity.class.getName(), upload.intent.getComponent().getClassName());
+        File banner = new File(activity.getCacheDir(), "public-banner.png");
+        try (FileOutputStream out = new FileOutputStream(banner)) {
+            assertTrue(ShowsPosterGalleryTest.artwork(3, false).compress(Bitmap.CompressFormat.PNG, 100, out));
+        }
+        Accounts.publishedImage = banner.toURI().toString();
+        Style.published = "photo_0123456789abcdef0123456789abcdef";
+        activity.onActivityResult(upload.requestCode, android.app.Activity.RESULT_CANCELED, null);
+        assertNotNull(findDescriptionPrefix(page, "Banner, Moonrise"));
+        activity.onActivityResult(upload.requestCode, android.app.Activity.RESULT_OK, null);
+        assertNotNull(findDescriptionPrefix(page, "Banner, Custom photo"));
+        assertEquals("Nico Rivers", field.getText().toString());
+        assertTrue(page.isShown());
+        awaitPublicPhoto(preview);
+        activity.onBackPressed();
+        View hero = findType(root, ProfilePresentation.Hero.class);
+        assertTrue(hero.isShown());
+        awaitPublicPhoto(hero);
+        ZeroChillPublicProfileUiTest.capture(root, "library-profile25-photo.png", 390, 840);
+    }
+
+    static void awaitPublicPhoto(View parent) throws Exception {
+        LibraryCoverArtwork art = (LibraryCoverArtwork) findType(parent, LibraryCoverArtwork.class);
+        assertTrue(art.isShown());
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(6);
+        while (System.nanoTime() < deadline && org.robolectric.util.ReflectionHelpers.getField(art, "photo") == null) {
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            Thread.sleep(10);
+        }
+        assertNotNull(org.robolectric.util.ReflectionHelpers.getField(art, "photo"));
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void settingsPreserveIdentityAndSecurityActions() throws Exception {
+        org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("app_prefs", 0)
+                .edit().putBoolean("immersive_motion_enabled", false).commit();
+        try (var controller = Robolectric.buildActivity(ProfileAccountSettingsActivity.class).setup()) {
+            View root = controller.get().findViewById(android.R.id.content);
+            assertNotNull(findDescription(root, "Change password"));
+            assertNotNull(find(root, "Profile privacy"));
+            assertNotNull(find(root, "Delete account"));
+            ZeroChillPublicProfileUiTest.capture(root, "library-profile25-settings.png", 360, 840);
+        }
+    }
+
     @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
     public void accountRendersAtNarrowWidthAndLargeFont() throws Exception {
         ZeroChillAccountActivity activity = create(null);
+        activity.getSharedPreferences("app_prefs", 0).edit().putBoolean("immersive_motion_enabled", false).commit();
         activity.getResources().getConfiguration().fontScale = 1.5f;
         render(activity);
         View root = activity.findViewById(android.R.id.content);

@@ -95,6 +95,25 @@ public class OnlyFapFilteredHeroTest {
     }
     @After public void close() { hub.close(); Glide.tearDown(); }
 
+    @Test public void allContentRetriesSelectionWhenShelvesFinishBeforeAnEmptyResultPublishes() {
+        changeMode(ContentPreference.ALL);
+        ReflectionHelpers.setField(hub, "active", true);
+        ReflectionHelpers.setField(hub, "favoritesLoading", true);
+        call("requestHeroCandidates");
+        io.runNext();
+        List<NativeContentItem> recent = creators(2);
+        hub.applyDiscovery(new OnlyFapDiscovery.Rows(recent, List.of(), List.of(), List.of()));
+        hub.finishLoading();
+        ShadowLooper.idleMainLooper();
+        assertEquals(1, io.queue.size());
+        io.runNext();
+        ShadowLooper.idleMainLooper();
+        assertEquals(1, (int) ReflectionHelpers.getField(hub, "heroResolveInFlight"));
+        assertEquals(1, io.queue.size());
+        Set<String> requested = ReflectionHelpers.getField(hub, "requestedHeroCreators");
+        assertTrue(requested.contains(CreatorFavoriteStore.key(recent.get(0))));
+    }
+
     @Test public void categoryRefillRequestsMultipleCreatorsOneAtATimeAndStopsAtEight() {
         List<NativeContentItem> category = creators(40);
         hub.setPreferenceCreators(category);

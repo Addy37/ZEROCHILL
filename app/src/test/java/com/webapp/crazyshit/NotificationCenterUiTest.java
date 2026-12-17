@@ -45,12 +45,12 @@ public class NotificationCenterUiTest {
             UpdateInboxActivity activity = controller.get();
             NotificationInboxTestIdle.await(activity);
             TextView selected = text(activity, "allFilter");
-            android.graphics.drawable.InsetDrawable inset =
-                    (android.graphics.drawable.InsetDrawable) selected.getBackground();
+            android.graphics.drawable.LayerDrawable indicator =
+                    (android.graphics.drawable.LayerDrawable) selected.getBackground();
             android.graphics.drawable.GradientDrawable surface =
-                    (android.graphics.drawable.GradientDrawable) inset.getDrawable();
+                    (android.graphics.drawable.GradientDrawable) indicator.getDrawable(0);
             assertEquals(AppearanceTheme.accent(activity), surface.getColor().getDefaultColor());
-            assertEquals(AppearanceTheme.onAccent(activity), selected.getCurrentTextColor());
+            assertEquals(AppearanceTheme.primaryText(activity), selected.getCurrentTextColor());
             UpdateInboxStore.recordAppUpdate(activity, "accent-preview", "Accent test", false);
             render(activity);
             RecyclerView recycler = (RecyclerView) value(activity, "recycler");

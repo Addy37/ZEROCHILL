@@ -1,5 +1,218 @@
 # ZEROCHILL build lineage
 
+## ZEROCHILL 9.0.0 — The Overdrive Update
+
+`release/zerochill-9-0-0` promotes the approved `8.4.0-beta.44` feature set
+from PR #571, source `4ffbf3108a9541e0515ae4453d5dc526ce7769e2`,
+code `8039045`, run `50055379171`, artifact `17117703314`.
+The stable build uses code `9000000` and requires full Debug and Release
+tests, signature checks and in-place upgrades from the published
+`8.0.0` (code `8000000`) and signed Beta 44. Publish the verified APK
+unchanged as `ZeroChill.apk` with `SHA256SUMS.txt`.
+
+## ZEROCHILL 8.4.0 Beta 44 collection artwork
+
+`fix/collection-artwork` continues signed Beta 43 from PR #570,
+source `f0861ac315a406a4e1a93a833feac697fb641b81`, code `8039044`,
+run `50051664861`, artifact `17116642629`. This candidate uses
+`8.4.0-beta.44` and code `8039045`. Fast Beta checks saved media
+and album cover recovery, visibility, lifecycle, provider fallbacks,
+Library navigation, diagnostics and versions. No changes to collection
+storage, package, signing identity, backend or provider configuration.
+Phone verification and full release qualification remain pending.
+
+## ZEROCHILL 8.4.0 Beta 43 album discovery
+
+`feature/album-discovery` continues signed Beta 42 from PR #569,
+source `e4e9f03c3a180760873cee952f981ce9a47610b3`, code `8039043`,
+run `49978623395`, artifact `17082003690`. This candidate uses
+`8.4.0-beta.43` and code `8039044`. Fast Beta checks Spotlight file
+matches, in-album search and paging, private live album links in My
+Collections, backup compatibility, sharing boundaries, diagnostics
+and versions. Existing collection data remains readable. Package,
+signer, backend and provider configuration are unchanged. Phone
+verification and full release qualification remain pending.
+
+## ZEROCHILL 8.4.0 Beta 42 public creator covers
+
+`fix/profile-creator-covers` continues signed Beta 41 from PR #568,
+source `d974fda3dc6d655a7055101b8f30071c52b16518`, code `8039042`,
+run `49973849105`, artifact `17079338043`. This candidate uses
+`8.4.0-beta.42` and code `8039043`. Fast Beta checks public creator
+portraits, scrolling, cancellation, provider matching, media previews,
+account isolation, diagnostics and versions. Package, signer, provider
+configuration and saved data are unchanged. Phone verification and
+full release qualification remain pending.
+
+## ZEROCHILL 8.4.0 Beta 41 profile media phone candidate
+
+`fix/profile-media-recovery` continues the signed Beta 40 from PR #567,
+source `ff624eb83da72fd06ee86a5e1ed6ce49e5980eb6`, code `8039041`,
+run `49970409747`, artifact `17079195281`. This candidate uses
+`8.4.0-beta.41` and code `8039042`. Fast Beta covers profile previews,
+account isolation, player attachment, lifecycle, diagnostics and versions.
+Package, signer, provider configuration and saved data are unchanged.
+Live phone verification and full release qualification remain pending.
+
+## ZEROCHILL 8.4.0 Beta 40 Overdrive splash phone candidate
+
+`feature/overdrive-splash` continues Beta 39 from PR #566, source
+`99662e8203aaf2404aae32b45770c403ba4f019e`, code `8039040`, run
+`49956332573`, signed artifact `17072131701`. This candidate uses
+`8.4.0-beta.40` and code `8039041`. Fast Beta covers the 750 ms launch,
+saved accents, reduced motion, startup routing and version checks. Package,
+signing, providers and user data are unchanged. Phone acceptance and full
+release qualification remain pending.
+
+## ZEROCHILL 8.4.0 Beta 39 gallery watermark phone candidate
+
+Draft PR #566 (`feature/gallery-badges`) continues the approved Beta 38
+from #565, source `2aca2d398131c18a62b455ddd2c6ac657f5279a9`, code `8039039`,
+run `49952335197`, artifact `17070881569`. This candidate uses
+`8.4.0-beta.39` and code `8039040`. Fast Beta covers gallery watermarks,
+source identity, layout, artwork and favorites. No changes to package,
+signing, provider requests or saved data. Phone review and full release
+qualification remain pending.
+
+## ZEROCHILL 8.4.0 Beta 38 welcome and Live Dock phone candidate
+
+Draft PR #565 (`feature/welcome-dock`) builds on the owner-approved Beta 37
+from #564, source `18a16a77673d61185b80520ebc6264e924447909`, code `8039038`,
+run `49948378264`, artifact `17067942642`. This candidate uses
+`8.4.0-beta.38` and code `8039039`. Fast Beta covers the tour, release
+highlights, dock and updater. The separate accelerated toolkit exercises
+the UI with offline fixtures and a disposable package. It does not install
+a signed update. Package, signing, providers and saved content are unchanged.
+Phone testing and full release qualification remain pending.
+
+## ZEROCHILL 8.4.0 Beta 37 Library phone candidate
+
+Draft PR #564 (`feature/library-fit`) continues Beta 36 from #563,
+source `facb95b2ce551a112c89b0b7c6e7ca08b68948ac`, code `8039037`,
+run `49940096708`, artifact `17064193691`. The approved Library
+layout at `f0305e98` moves Continue Watching above collections and Smart
+Cache below saved media. This candidate uses `8.4.0-beta.37` and code
+`8039038`. Package, signing, providers and storage are unchanged.
+Fast Beta checks the Library and shared header. Phone testing and full
+emulator upgrade checks remain pending.
+
+## ZEROCHILL 8.4.0 Beta 36 home shelves phone candidate
+
+Draft PR #563 (`feature/home-shelves`) builds on the owner-approved Beta 35
+from #562, source `d815624ed6ca6e42a9aa296bde4885aea216c4ca`, code `8039036`,
+run `49932343584`, artifact `17062420335`. The later #562 head `c2bb8176`
+only adjusted tooling. This candidate uses `8.4.0-beta.36` and code `8039037`.
+It refines OnlyFap home, Continue Watching and This Week. Shelf dismissal
+sets an optional history flag and preserves playback position. No provider,
+package or signing change. Fast Beta and the separate offline Android
+shelves journey run on the PR. Phone review pending.
+
+## ZEROCHILL 8.4.0 Beta 35 Shows end screen phone candidate
+
+Draft PR #562 (`feature/cinematic-player`) follows the tested Beta 34
+`e7ee3831ff0304658de44d90f4523837523ddfcb`, run `49922502305`,
+artifact `17055454989`, code `8039035`. The new candidate uses
+`8.4.0-beta.35` and code `8039036`. Shows now shades the full screen
+through the cutout and replaces the controls with a responsive five-second
+Up next view at completion. Package, signer, providers and storage stay
+unchanged. Fast Beta and the separate player journey remain on the PR.
+Phone review pending.
+
+## ZEROCHILL 8.4.0 Beta 34 cinematic player phone candidate
+
+Draft PR #562 (`feature/cinematic-player`) continues signed Beta 33 at
+`62c118d2c9285d41804e6960a5c80f2ffebe48e9`, run `49920570252`,
+artifact `17056712013`, code `8039034`. The candidate uses `8.4.0-beta.34`
+and code `8039035`. The emulator caught a stale paused scrubber on rotation
+after the Beta 33 build started. Media3 now refreshes the timeline as the
+overlay opens. Only the offline test host needed a rotation configuration
+change. Current main remains `01e999e33d24d40466a113a5ff812628b20a39ac`.
+Keep Beta 33 internal. Phone review pending on the corrected build.
+
+## ZEROCHILL 8.4.0 Beta 33 cinematic player internal candidate
+
+Draft PR #562 (`feature/cinematic-player`) continues #561 at
+`7edf0e0964f7b155744d06d089fb42470c0e9b69` including current main
+`01e999e33d24d40466a113a5ff812628b20a39ac`. Signed Beta 32 came from
+run `49911605028`, artifact `17053028028`, code `8039033`. The candidate
+uses `8.4.0-beta.33` and code `8039034`. Landscape controls and the optional
+queue overlay a fixed picture. Shows, Library and eligible creator videos
+can minimize to Live Dock. The handoff is account-bound and in memory.
+No backend, source configuration, signer or package changes. Fast Beta
+and a separate offline player journey are tracked on the PR. Phone review pending.
+
+## ZEROCHILL 8.4.0 Beta 32 Live Dock and Appearance phone candidate
+
+Draft PR #561 (`feature/live-dock-studio`) continues #560 at
+`0894908292310b1ae0e442c10c9bcd93242e5abb` including main
+`01e999e33d24d40466a113a5ff812628b20a39ac`. Signed Beta 31 came from
+`5f9fca987bd77153c33bbab6dc3656dd8408a10e`, run `49897920986`,
+artifact `17047116138`, code `8039032`. The candidate uses `8.4.0-beta.32`
+and code `8039033`. It adds gesture controls and a shared dock preview with
+saved themes. Appearance preferences remain compatible and backups merge
+new theme entries. No provider, backend or signer changes. Fast Beta and
+separate offline Maestro checks are tracked on the PR. Phone approval pending.
+
+## ZEROCHILL 8.4.0 Beta 31 Spotlight artwork phone candidate
+
+Draft PR #560 (`feature/spotlight-artwork`) continues #559 at
+`d00d225a00a76798886b71ed3fb082856df7c6a2` including main
+`01e999e33d24d40466a113a5ff812628b20a39ac`. Signed Beta 30 came from
+`e4dc968867c7b07d449ad7a48d5f8d7ea80c87dd`, run `49888808701`,
+artifact `17043615882`, code `8039031`. The candidate uses `8.4.0-beta.31`
+and code `8039032`. It fits album covers and moves creator favorites off
+the artwork. The PR tracks Fast Beta and separate offline Maestro evidence.
+No provider, backend, storage or signer changes. Phone approval pending.
+
+## ZEROCHILL 8.4.0 Beta 30 Spotlight tabs phone candidate
+
+Draft PR #559 (`feature/spotlight-tabs`) continues the approved Beta 29 in #558
+at `1e2ac123a6022207f81c11590cff36fde0bb7ca0`, including current main
+`01e999e33d24d40466a113a5ff812628b20a39ac`. The signed Beta 29 baseline is
+run `49879348545`, artifact `17037614819`, code `8039030`. Beta 30 uses
+`8.4.0-beta.30` and code `8039031`. The seven focused tabs share All’s card
+styling and retain their own filters and full result lists. The PR tracks
+Fast Beta verification and a separate offline Spotlight emulator run.
+No provider, backend, storage or signing changes. Phone approval pending.
+
+## ZEROCHILL 8.4.0 Beta 29 Spotlight phone candidate
+
+Draft PR #558 (`feature/spotlight-3`) follows the approved Beta 28 in #557
+at `484d80717c2cdda4bf4bb20cc1fb359b97602729`, including current main
+`01e999e33d24d40466a113a5ff812628b20a39ac`. The Beta 28 baseline is
+run `49841795670`, artifact `17019534052`, code `8039029`. Beta 29 uses
+`8.4.0-beta.29` and code `8039030`. All uses local suggestions until
+submission. Existing tabs retain live search. Spotlight reads legacy
+recents and adds device-local source tags, pins, recent creator shortcuts
+and a private session toggle. The PR tracks signed candidate verification
+and a separate offline emulator run. No provider, backend or signer changes.
+Phone approval and stable publication remain separate decisions.
+
+## ZEROCHILL 8.4.0 Beta 28 Following phone candidate
+
+Draft PR #557 (`feature/following-rotation`) continues #556 at
+`e6928c9783dfaafcd81164001f25523f5a9ff5a0`, including main at
+`01e999e33d24d40466a113a5ff812628b20a39ac`. The signed Beta 27 baseline
+is `e447be91815f518f9b759812d9bb7f754e02a65f`, run `49832009945`,
+artifact `17017371048`, code `8039028`. Beta 28 uses `8.4.0-beta.28`
+and code `8039029`. Following spaces playable upcoming clips across creator
+arrivals while retaining the current player and swipe history. The PR records
+the candidate and separate offline device checks. No provider, backend, data
+format or signing changes. Phone review and stable publication remain separate.
+
+## ZEROCHILL 8.4.0 Beta 27 ShitTok phone candidate
+
+Draft PR #556 starts at the approved Beta 26 from #555, commit
+`0efb3d1ae79db9a9e268dfcfc6c845db4ee9c3a8`, including main at
+`01e999e33d24d40466a113a5ff812628b20a39ac`. The signed Beta 26 baseline
+is run `49809062232`, artifact `17006656810`, code `8039027`.
+The next candidate is `8.4.0-beta.27`, code `8039028`, on
+`feature/shittok-gestures`. It keeps creator taps and adds a leftward pull
+from the right quarter of eligible videos. The shared gallery handoff runs
+on release only. See the PR for validation, including the separate offline
+ShitTok toolkit scenario. No backend, saved-data or signing changes.
+Phone review and any stable publication remain separate decisions.
+
 ## ZEROCHILL 8.0.0 Beta 14 release-readiness candidate
 
 Continues the staged fixes at `327fe299e83aae49fc61bb5ffa2eb963193ace51` and signed

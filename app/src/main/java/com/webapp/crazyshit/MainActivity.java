@@ -139,6 +139,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.LIFECYCLE, ZeroChillDiagnostics.Event.APP_CREATED, state == null ? 0 : 1);
+        SourceConfig config = RemoteSourceConfigManager.snapshotOrNull();
+        if (config != null) ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.CONFIG, ZeroChillDiagnostics.Event.CONFIG_VERSION, (int) Math.min(Integer.MAX_VALUE, config.configVersion));
         getWindow().setStatusBarColor(Color.rgb(13, 13, 15));
         getWindow().setNavigationBarColor(Color.BLACK);
 
@@ -522,10 +525,8 @@ public class MainActivity extends Activity {
                         ));
                     } else if (!image && which == 3) {
                         String pageTitle = webView.getTitle();
-                        FavoriteStore.add(this,
-                                pageTitle == null ? "Saved video" : pageTitle,
-                                url);
-                        ZeroChillToast.makeText(this, "Saved to Watch Later.", ZeroChillToast.LENGTH_SHORT).show();
+                        LibrarySaveActions.setWatchLater(this, OnlyFapVideoMetadata.basic(
+                                pageTitle == null ? "Saved video" : pageTitle, url, ""), true, null);
                         haptic(webView);
                     }
                 })
@@ -1526,11 +1527,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.LIFECYCLE, ZeroChillDiagnostics.Event.APP_RESUMED, 1);
         communityViews.setForeground(true);
     }
 
     @Override
     protected void onPause() {
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.LIFECYCLE, ZeroChillDiagnostics.Event.APP_PAUSED, 1);
         communityViews.setForeground(false);
         super.onPause();
     }

@@ -197,6 +197,9 @@ final class CreatorSuggestionsController {
                 if (closed || !active || token != generation || requestedMode != ContentPreference.onlyFapMode(ContentPreference.get(activity)) || activity.isFinishing()
                         || activity.isDestroyed()
                         || !requestedQuery.equals(input.getText().toString().trim())) return;
+                java.util.Map<String, CreatorProfileAvailability.Status> observed =
+                        CreatorProfileAvailability.snapshot(activity);
+                visible.removeIf(item -> CreatorProfileAvailability.hidden(observed, item));
                 adapter.replace(visible, () -> {
                     if (closed || !active || token != generation
                             || !requestedQuery.equals(input.getText().toString().trim())) return;

@@ -146,6 +146,28 @@ public class ShitTokCategoryPrebufferTest {
         }
     }
 
+    @Test public void categoryCheckpointRecoversAssignedStreamAfterCacheEviction() {
+        try (ShitTokContinuityTest.Fixture f = new ShitTokContinuityTest.Fixture()) {
+            NativeContentItem clip = f.items.get(0);
+            CrazyShitRepository.StreamInfo assigned = f.owner.stream(clip.url);
+            assertNotNull(assigned);
+            f.cache.clear(); // The player's source outlives its LRU entry.
+            f.engines.get(0).position = 31_000L;
+            ShitTokContinuityTest.state(f.engines.get(0), Player.STATE_READY);
+            f.owner.setUserPaused(clip.url, true);
+            org.robolectric.util.ReflectionHelpers.setField(f.feed, "queuePreference", ContentPreference.ALL);
+            ShitTokContentPreference.set(f.host.get(), ContentPreference.FOLLOWING);
+            ShitTokContinuityTest.call(f.feed, "applyContentPreference");
+            ShitTokFeedSessionStore sessions = org.robolectric.util.ReflectionHelpers.getField(f.feed, "feedSessions");
+            ShitTokFeedSessionStore.Session saved = sessions.get(ShitTokSourceMode.ALL, ContentPreference.ALL);
+            assertEquals(clip.url, saved.selectedUrl);
+            assertSame(assigned, saved.streams.get(clip.url));
+            assertEquals(31_000L, saved.positionMs);
+            assertTrue(saved.paused);
+            assertSame(f.engines.get(0).player, f.owner.player(clip.url));
+        }
+    }
+
     @Test public void wrongCategoryAndCoveredSearchCannotStartSilentPreparation() {
         FakePlayer fake = new FakePlayer();
         ShitTokPlaybackOwner owner = new ShitTokPlaybackOwner(

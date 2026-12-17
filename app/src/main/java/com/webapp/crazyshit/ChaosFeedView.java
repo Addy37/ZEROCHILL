@@ -167,6 +167,7 @@ public final class ChaosFeedView extends FrameLayout {
     private final java.util.concurrent.Semaphore inventoryResolutionSlots = new java.util.concurrent.Semaphore(3, true);
     private final Runnable recoveryRunnable = () -> { consecutiveDryLoads = 0; requestContinuity(); };
     private static final int MAX_QUEUED_AHEAD = 24;
+    private static final int MAX_ADMISSION_CANDIDATES = 48;
     private static final int MAX_STREAM_CACHE = 32;
     private static final long RECENT_SAVE_DELAY_MS = 750L;
     private static final long STREAM_RETRY_DELAY_MS = 450L;
@@ -210,11 +211,35 @@ public final class ChaosFeedView extends FrameLayout {
     private final ShitTokCreatorMetadataLoader creatorMetadata;
     private final Map<String, Boolean> creatorFavoriteCache = new HashMap<>();
     private final Set<String> resolving = new HashSet<>();
+    private final Map<String, PlaybackRetry> playbackRetries = new HashMap<>();
+
+    private static final class PlaybackRetry {
+        volatile boolean cancelled;
+    }
+
+    private void cancelPlaybackRetry(String url) {
+        PlaybackRetry retry = playbackRetries.remove(url);
+        if (retry != null) {
+            retry.cancelled = true;
+            resolving.remove(url);
+        }
+    }
+
+    private void clearResolutions() {
+        swipeOrigin = -1;
+        recentSwipeAt = 0L;
+        playbackOwner.endSwipePreparation();
+        cancelSwipePlayerMaintenance();
+        for (PlaybackRetry retry : playbackRetries.values()) retry.cancelled = true;
+        playbackRetries.clear();
+        resolving.clear();
+    }
     private final Set<String> unplayable = new HashSet<>();
     private final Set<String> resolveRetried = new HashSet<>();
     private final Set<ChaosHolder> playerHolders =
             Collections.newSetFromMap(new IdentityHashMap<>());
     private ShitTokPlaybackOwner playbackOwner;
+    private final ShitTokSwipeDiagnostics swipeDiagnostics = new ShitTokSwipeDiagnostics();
     private final ShitTokFrameDiagnostics frameDiagnostics = new ShitTokFrameDiagnostics();
     private final Deque<Runnable> deferredUiApplies = new ArrayDeque<>();
     private volatile int feedGeneration;
@@ -227,6 +252,8 @@ public final class ChaosFeedView extends FrameLayout {
     private final ShitTokFeedSessionStore feedSessions = new ShitTokFeedSessionStore();
     private final Map<String, CreatorGallerySpec> followingCreators = new java.util.concurrent.ConcurrentHashMap<>();
     private final ArrayList<NativeContentItem> followingReady = new ArrayList<>();
+    private final LinkedHashSet<String> followingVisited = new LinkedHashSet<>();
+    private boolean followingOrderPending;
     private Set<String> followingFavoriteNames = Collections.emptySet();
     private volatile FollowingInventory followingInventory;
     private FollowingInventory.State followingState = FollowingInventory.State.MORE;
@@ -235,6 +262,7 @@ public final class ChaosFeedView extends FrameLayout {
     private String timedSelectionUrl = "";
     private long timedSelectionAt;
     private void clearVerticalFrameTiming() {
+        swipeDiagnostics.cancel();
         timedSelectionUrl = "";
         timedSelectionAt = 0L;
     }
@@ -254,7 +282,7 @@ public final class ChaosFeedView extends FrameLayout {
     private volatile boolean forwardSwipeIntent;
     private float continuityTouchX, continuityTouchY;
     private boolean continuityTouchTracking;
-    private ChaosHolder horizontalTouchHolder;
+    private ChaosHolder horizontalTouchHolder, seekTouchHolder;
     private final Runnable continuityRunnable = this::maintainContinuity;
     private final ShitTokAspectPriority aspectPriority = new ShitTokAspectPriority();
     private final ShitTokSessionResume sessionResume = new ShitTokSessionResume();
@@ -328,6 +356,11 @@ public final class ChaosFeedView extends FrameLayout {
     private boolean settledSelectionPending;
     private int maintenancePosition = -1;
     private boolean maintenanceResolveIssued;
+    private boolean maintenanceScheduled;
+    private int warmQueueDiscarded;
+    private int recentSwipeDirection = 1;
+    private long recentSwipeAt;
+    private int swipeOrigin = -1;
     private final Runnable saveRecentRunnable = this::saveRecentNow;
     private final Runnable playerPrepareMaintenanceRunnable = this::runDeferredPrepareMaintenance;
 
@@ -372,6 +405,7 @@ public final class ChaosFeedView extends FrameLayout {
                 if (position >= 0) prepareVisible(position);
             }
             @Override public void onLeaseRetired(String url) {
+                cancelPlaybackRetry(url);
                 for (ChaosHolder holder : new ArrayList<>(playerHolders)) {
                     if (holder.item != null && url.equals(holder.item.url)) holder.detachLease();
                 }
@@ -516,6 +550,8 @@ public final class ChaosFeedView extends FrameLayout {
                 cancelSwipePlayerMaintenance();
                 int previousPosition = selectedPosition;
                 boolean changed = position != previousPosition;
+                if (changed && categoryCover != null && !categoryCover.matches(items.get(position).url))
+                    clearCategoryCover();
                 if (changed) {
                     ShitTokSmartRanker.leaveSelection();
                     resetTemporaryPinch();
@@ -523,7 +559,11 @@ public final class ChaosFeedView extends FrameLayout {
                 if (changed) {
                     maintenancePosition = position;
                     consecutiveDryLoads = 0;
-                    if (position > previousPosition) runway.forward(android.os.SystemClock.elapsedRealtime());
+                    if (userDragInProgress) {
+                        recentSwipeDirection = position > previousPosition ? 1 : -1;
+                        recentSwipeAt = SystemClock.elapsedRealtime();
+                    }
+                    if (position > previousPosition) runway.forward(SystemClock.elapsedRealtime());
                 }
                 if (changed) {
                     clearVerticalFrameTiming();
@@ -531,6 +571,13 @@ public final class ChaosFeedView extends FrameLayout {
                             && !pendingCategoryActivation && categoryTapAtMs == 0L) {
                         timedSelectionUrl = items.get(position).url;
                         timedSelectionAt = android.os.SystemClock.elapsedRealtime();
+                        if (userDragInProgress && ShitTokPoolDiagnostics.isEnabled()) {
+                            long now = SystemClock.uptimeMillis();
+                            ExoPlayer target = playbackOwner.player(timedSelectionUrl);
+                            ChaosHolder holder = holderAt(position);
+                            swipeDiagnostics.select(now, target != null && target.getPlaybackState() == Player.STATE_READY,
+                                    holder != null && playbackOwner.hasRenderedFrame(timedSelectionUrl, holder.playerView));
+                        }
                     }
                     playbackVisit++;
                     replaySelectedOnSettle = true;
@@ -544,6 +591,7 @@ public final class ChaosFeedView extends FrameLayout {
                 if (manualFullscreen && position != selectedPosition) exitManualFullscreen();
                 selectedPosition = position;
                 selectedUrl = items.get(position).url;
+                recordFollowingSelection();
                 if (changed) creatorMetadata.select(null);
                 if (changed) {
                     sessionResume.clear();
@@ -570,22 +618,23 @@ public final class ChaosFeedView extends FrameLayout {
     public boolean dispatchTouchEvent(MotionEvent event) {
         if (searchCoverActive) return true;
         if (galleryOpeningToken != null || creatorGalleryHandoff) return true;
-        if (categoryDragSettle != null && event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-            stopCategorySettle();
-            if (categorySettleCommits) updateCategoryDrag(1f);
-            finishCategoryDrag(categorySettleCommits);
-        }
-        if (event.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN
-                && categoryDragTarget != null && !categoryDragCommitted) clearCategoryDrag();
-        if (categoryPreviewFading && event.getActionMasked() == MotionEvent.ACTION_DOWN)
+        if (dispatchPageTouch(event)) return true;
+        if (event.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN && categoryDragTarget != null)
             clearCategoryDrag();
         if (fullscreenInputLocked()) return super.dispatchTouchEvent(event);
         if (event.getActionMasked() == MotionEvent.ACTION_MOVE && horizontalTouchHolder != null) {
             horizontalTouchHolder.protectHorizontalIntent(event);
         }
+        if (event.getActionMasked() == MotionEvent.ACTION_MOVE && seekTouchHolder != null
+                && event.getPointerCount() == 1 && seekTouchHolder.seekIntent(event)
+                    == ShitTokHorizontalSwipe.Intent.HORIZONTAL) {
+            // Protect the first diagonal MOVE before the vertical RecyclerView sees it.
+            ViewParentCompat.disallow(seekTouchHolder.seekBar, true);
+        }
         // Observe the existing paging slop without consuming or changing pager gestures.
         // ViewPager2 can stay IDLE when dragged beyond its last item.
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            if (ShitTokPoolDiagnostics.isEnabled()) swipeDiagnostics.down(event.getDownTime());
             continuityTouchX = event.getX();
             continuityTouchY = event.getY();
             continuityTouchTracking = true;
@@ -605,7 +654,26 @@ public final class ChaosFeedView extends FrameLayout {
                 || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
             continuityTouchTracking = false;
         }
-        return super.dispatchTouchEvent(event);
+        boolean handled = super.dispatchTouchEvent(event);
+        if (event.getActionMasked() == MotionEvent.ACTION_MOVE && swipeOrigin >= 0
+                && pager.getScrollState() == ViewPager2.SCROLL_STATE_DRAGGING) {
+            float dx = event.getX() - continuityTouchX;
+            float dy = event.getY() - continuityTouchY;
+            int direction = event.getPointerCount() == 1
+                    ? swipePreparationDirection(dx, dy, ViewConfiguration.get(activity).getScaledPagingTouchSlop())
+                    : 0;
+            int target = swipeOrigin + direction;
+            playbackOwner.preferSwipeSource(direction != 0 && target >= 0 && target < items.size()
+                    ? items.get(target).url : null);
+        } else if (event.getActionMasked() == MotionEvent.ACTION_CANCEL || event.getPointerCount() > 1) {
+            playbackOwner.endSwipePreparation();
+        }
+        return handled;
+    }
+
+    static int swipePreparationDirection(float dx, float dy, float slop) {
+        if (Math.abs(dy) <= Math.max(slop, Math.abs(dx))) return 0;
+        return dy < 0 ? 1 : -1;
     }
 
     static boolean isForwardContinuityDrag(float dx, float dy, float slop) {
@@ -695,8 +763,8 @@ public final class ChaosFeedView extends FrameLayout {
                 + " currentMinUsable=" + (modeMinRunway == Integer.MAX_VALUE ? -1 : modeMinRunway)
                 + " currentRefills=" + modeRefills + " currentDryRefills=" + modeDryRefills;
         ShitTokPoolDiagnostics.record("runway", detail);
-        ShitTokPoolDiagnostics.snapshot("Uptime ms: " + now + "\n" + detail + "\n" + frameDiagnostics.summary()
-                + "\n" + playbackOwner.summary()
+        ShitTokPoolDiagnostics.snapshot("Uptime ms: " + now + "\n" + detail + "\n" + frameDiagnostics.summary() + "\n" + swipeDiagnostics.summary()
+                + "\n" + playbackOwner.summary() + " warmQueueDiscarded=" + warmQueueDiscarded
                 + "\nHeap used MiB: " + ((Runtime.getRuntime().totalMemory()
                         - Runtime.getRuntime().freeMemory()) / (1024L * 1024L))
                 + " nativeAllocatedMiB=" + android.os.Debug.getNativeHeapAllocatedSize() / (1024L * 1024L)
@@ -739,6 +807,8 @@ public final class ChaosFeedView extends FrameLayout {
             removed = true;
         }
         if (removed) { plannedPosition = -1; syncHolderPositionsAfterQueuePrune(); }
+        if (queuePreference == ContentPreference.FOLLOWING && (removed || followingOrderPending))
+            sequenceFilteredFuture();
         } finally { endQueueUpdate(); }
         reconcilePlaybackWindow();
         continuityWorkNeeded = needsContinuity();
@@ -775,11 +845,18 @@ public final class ChaosFeedView extends FrameLayout {
         if (queueUpdateDepth > 0 || syncingQueuePager) return;
         if (searchCoverActive) return;
         if (state == ViewPager2.SCROLL_STATE_DRAGGING) {
+            if (categoryCover != null) clearCategoryCover();
+            categoryTapAtMs = 0L;
             playbackVisit++;
             replaySelectedOnSettle = true;
             userDragInProgress = true;
+            swipeOrigin = selectedPosition;
+            playbackOwner.beginSwipePreparation(ChaosPreloadPolicy.allowsLookAhead(activity));
+        } else if (state == ViewPager2.SCROLL_STATE_IDLE) {
+            userDragInProgress = false;
+            swipeOrigin = -1;
+            playbackOwner.endSwipePreparation();
         }
-        else if (state == ViewPager2.SCROLL_STATE_IDLE) userDragInProgress = false;
         userPaging = state != ViewPager2.SCROLL_STATE_IDLE;
         if (userPaging) {
             if (galleryReturnWatch != null) resetCreatorSwipePreview();
@@ -851,6 +928,7 @@ public final class ChaosFeedView extends FrameLayout {
         try {
             syncQueueSelection();
             if (!queueChanged) return;
+            recordFollowingSelection();
             cancelSwipePlayerMaintenance();
             if (selectedPosition != queueSelectedPosition || !selectedUrl.equals(queueSelectedUrl)) {
                 cancelPendingAutoAdvance();
@@ -930,7 +1008,7 @@ public final class ChaosFeedView extends FrameLayout {
     }
 
     private void applyDeferredUi() {
-        if (closed || isPaging()) return;
+        if (closed || isPaging() || categoryDragTarget != null) return;
         while (!deferredUiApplies.isEmpty() && !isPaging()) {
             long started = android.os.SystemClock.elapsedRealtime();
             Trace.beginSection("zc.shittok.refill_apply");
@@ -941,7 +1019,7 @@ public final class ChaosFeedView extends FrameLayout {
 
     public String playbackDiagnostics() {
         recordRunway("report");
-        return playbackOwner.summary() + "\n" + frameDiagnostics.summary() + "\n" + AppPerformance.summary()
+        return playbackOwner.summary() + "\n" + frameDiagnostics.summary() + "\n" + swipeDiagnostics.summary() + "\n" + AppPerformance.summary()
                 + "\n" + ShitTokPoolDiagnostics.report();
     }
 
@@ -960,8 +1038,11 @@ public final class ChaosFeedView extends FrameLayout {
         ChaosHolder holder = holderAt(selectedPosition);
         // A canceled swipe must retain the user's explicit pause.
         if (holder == null || !holder.userPaused) playSelected();
-        if (holder != null && selectedUrl.equals(timedSelectionUrl)
-                && playbackOwner.hasRenderedFrame(selectedUrl, holder.playerView)) clearVerticalFrameTiming();
+        if (selectedUrl.equals(timedSelectionUrl)) {
+            boolean rendered = holder != null && playbackOwner.hasRenderedFrame(selectedUrl, holder.playerView);
+            if (ShitTokPoolDiagnostics.isEnabled()) swipeDiagnostics.settle(SystemClock.uptimeMillis(), rendered);
+            if (rendered) clearVerticalFrameTiming();
+        }
         requestContinuity();
         if (!settledSelectionPending) return;
         settledSelectionPending = false;
@@ -976,9 +1057,10 @@ public final class ChaosFeedView extends FrameLayout {
 
     public void setActive(boolean value) {
         if (!value) clearVerticalFrameTiming();
-        if (value) applyContentPreference();
+        if (value) { applyContentPreference(); scheduleCategoryPages(); }
         if (!value && active) { recordRunway("leavingFeed"); pauseRunwayClock(); }
         if (!value) {
+            cancelScrubForDeparture();
             cancelHorizontalCategorySlide();
             cancelGalleryPreviewWork();
             creatorMetadata.select(null);
@@ -987,6 +1069,7 @@ public final class ChaosFeedView extends FrameLayout {
         }
         if (value && !active) consecutiveDryLoads = 0;
         active = value;
+        playbackOwner.setForegroundActive(active && hostResumed);
         syncLoadingIndicators();
         if (!value) {
             sourceMixer.stopPreference();
@@ -1028,6 +1111,8 @@ public final class ChaosFeedView extends FrameLayout {
     public void onHostResume() {
         if (!hostResumed) consecutiveDryLoads = 0;
         hostResumed = true;
+        scheduleCategoryPages();
+        playbackOwner.setForegroundActive(active);
         setFeedPagingEnabled(!searchCoverActive && !pendingCategoryActivation);
         if (active) { applyContentPreference(); /* Category changes are shown by the ShitTok strip, not the OnlyFap notice. */ }
         syncLoadingIndicators();
@@ -1072,7 +1157,13 @@ public final class ChaosFeedView extends FrameLayout {
         }
     }
 
+    private void cancelScrubForDeparture() {
+        ChaosHolder holder = holderAt(selectedPosition);
+        if (holder != null) holder.endScrubPreview(false, false);
+    }
+
     public void onHostPause() {
+        cancelScrubForDeparture();
         clearVerticalFrameTiming();
         if (creatorGalleryHandoff || creatorSwipeSourceSnapshot != null)
             PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_GALLERY_HOST_PAUSE,
@@ -1084,6 +1175,7 @@ public final class ChaosFeedView extends FrameLayout {
         resetTemporaryPinch();
         dismissFocusControls();
         hostResumed = false;
+        playbackOwner.setForegroundActive(false);
         creatorMetadata.select(null);
         sourceMixer.stopPreference();
         cancelInventoryBatch();
@@ -1145,6 +1237,7 @@ public final class ChaosFeedView extends FrameLayout {
 
     public void onConfigurationChanged() {
         cancelHorizontalCategorySlide();
+        scheduleCategoryPages();
         if (!isLandscape()) landscapeFullscreenDismissed = false;
         if (fullscreenInputLocked()) {
             cancelPendingAutoAdvance();
@@ -1212,7 +1305,7 @@ public final class ChaosFeedView extends FrameLayout {
     streamCache.clear();
     creatorMetadata.clear();
     creatorFavoriteCache.clear();
-    resolving.clear();
+    clearResolutions();
     unplayable.clear();
     resolveRetried.clear();
     // General discovery avoids immediately dealing the same clips. Following can
@@ -1233,6 +1326,7 @@ public final class ChaosFeedView extends FrameLayout {
     }
 
     public void close() {
+        playbackOwner.setForegroundActive(false);
         clearVerticalFrameTiming();
         returnCategories.clear();
         feedSessions.clear();
@@ -1327,6 +1421,7 @@ public final class ChaosFeedView extends FrameLayout {
     private void onChaosMixChanged() {
         if (closed) return;
         categoryFrames.remove(ContentPreference.ALL);
+        scheduleCategoryPages();
         ChaosStartupPreloader.stopPreparation();
         warmCategories.remove(ShitTokSourceMode.ALL, ContentPreference.ALL);
         playbackOwner.clearCategoryStandby();
@@ -1336,7 +1431,7 @@ public final class ChaosFeedView extends FrameLayout {
         cancelInventoryBatch();
         for (NativeContentItem item : orientationPending) sourceMixer.abandon(item);
         orientationPending.clear();
-        resolving.clear();
+        clearResolutions();
         cancelPendingAutoAdvance();
         consecutiveDryLoads = 0;
         playbackOwner.cancelSilentReturnPrebuffer();
@@ -1393,22 +1488,119 @@ public final class ChaosFeedView extends FrameLayout {
     private ImageView departingCategoryFrame;
     private int horizontalCategoryDirection = 1;
     private ShitTokCategoryStrip categoryStrip;
+    // Settling and empty/preparing pages have no stable PlayerView to own a new gesture.
+    // Keep the pointer in window coordinates even if the adapter attaches mid-drag.
+    private VelocityTracker pageVelocity;
+    private float pageDownX, pageDownY, pageOffset;
+    private boolean pageMoved, pageVertical, pageRegrab, pageWasCommitting;
+
+    private boolean dispatchPageTouch(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            endPageTouch();
+            if ((categoryDragSettle == null && !pendingCategoryActivation)
+                    || categoryStrip == null || !active || !hostResumed || closed || fullscreenInputLocked()
+                    || interactionOverlayOpen()
+                    || categoryZone(this, event.getX()) == ShitTokHorizontalSwipe.Zone.EDGE) return false;
+            pageRegrab = categoryDragSettle != null;
+            pageWasCommitting = categorySettleCommits;
+            pageOffset = pageRegrab ? pager.getTranslationX() : 0;
+            if (pageRegrab) stopCategorySettle();
+            pageDownX = event.getRawX();
+            pageDownY = event.getRawY();
+            pageVertical = pageMoved = false;
+            pageVelocity = VelocityTracker.obtain();
+            ViewParentCompat.disallow(this, true);
+        }
+        if (pageVelocity == null) return false;
+        if (event.getPointerCount() != 1 || action == MotionEvent.ACTION_CANCEL) {
+            endPageTouch();
+            if (categoryDragTarget != null) settleCategoryDrag(false, 0);
+            return true;
+        }
+        recordCategoryVelocity(pageVelocity, event);
+        float dx = event.getRawX() - pageDownX;
+        float dy = event.getRawY() - pageDownY;
+        if (action == MotionEvent.ACTION_MOVE) {
+            if (!pageVertical && categoryDragTarget == null) {
+                ShitTokHorizontalSwipe.Intent intent = ShitTokHorizontalSwipe.intent(dx, dy,
+                        Math.max(dp(14), ViewConfiguration.get(activity).getScaledTouchSlop()));
+                pageVertical = intent == ShitTokHorizontalSwipe.Intent.VERTICAL;
+                if (intent == ShitTokHorizontalSwipe.Intent.HORIZONTAL && beginCategoryDrag(dx, event.getEventTime()))
+                    setFeedPagingEnabled(false);
+            }
+            if (categoryDragTarget != null) {
+                pageMoved |= dx != 0;
+                trackCategoryDrag(pageOffset + dx);
+            }
+        } else if (action == MotionEvent.ACTION_UP) {
+            if (categoryDragTarget != null) {
+                if (pageRegrab && !pageMoved) settleCategoryDrag(pageWasCommitting, 0);
+                else releaseCategoryDrag(pageOffset + dx, pageVelocity);
+            } else if (!pageVertical && Math.max(Math.abs(dx), Math.abs(dy)) < dp(14)
+                    && empty.getVisibility() == VISIBLE && empty.isClickable()) empty.performClick();
+            endPageTouch();
+        }
+        return true;
+    }
+
+    private void endPageTouch() {
+        if (pageVelocity == null) return;
+        pageVelocity.recycle();
+        pageVelocity = null;
+        ViewParentCompat.disallow(this, false);
+    }
+
+    private ShitTokHorizontalSwipe.Zone categoryZone(View view, float x) {
+        androidx.core.view.WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(view);
+        androidx.core.graphics.Insets edges = insets == null ? androidx.core.graphics.Insets.NONE
+                : insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemGestures());
+        return ShitTokHorizontalSwipe.zone(x, view.getWidth(),
+                Math.max(dp(16), edges.left), Math.max(dp(16), edges.right));
+    }
+
+    private static void recordCategoryVelocity(VelocityTracker tracker, MotionEvent event) {
+        float x = event.getRawX() - event.getX();
+        float y = event.getRawY() - event.getY();
+        event.offsetLocation(x, y);
+        tracker.addMovement(event);
+        event.offsetLocation(-x, -y);
+    }
+
+    private void releaseCategoryDrag(float dx, VelocityTracker velocity) {
+        trackCategoryDrag(dx);
+        velocity.computeCurrentVelocity(1_000);
+        float speed = velocity.getXVelocity();
+        settleCategoryDrag(ShitTokHorizontalSwipe.completes(categoryDragProgress,
+                speed * categoryDragDirection, dp(650)), speed);
+    }
+
     private static final class CategoryFrame {
         final String url;
         final Bitmap bitmap;
+        final int width, height, inset;
 
-        CategoryFrame(String url, Bitmap bitmap) {
+        CategoryFrame(String url, Bitmap bitmap, int width, int height, int inset) {
             this.url = url;
             this.bitmap = bitmap;
+            this.width = width;
+            this.height = height;
+            this.inset = inset;
+        }
+
+        boolean fits(String identity, int w, int h, int bottom) {
+            return url.equals(identity) && width == w && height == h && inset == bottom;
         }
     }
 
     private final EnumMap<ContentPreference, CategoryFrame> categoryFrames = new EnumMap<>(ContentPreference.class);
-    private ImageView categoryPreview;
+    private final ShitTokCategoryPage[] categoryPages = new ShitTokCategoryPage[3];
+    // The committed cover belongs to the current queue. The incoming page belongs to the drag.
+    private ShitTokCategoryPage categoryPreview, categoryCover;
     private ShitTokCategoryStrip.Tab categoryDragFrom, categoryDragTarget;
+    private ShitTokCategoryStrip.Tab[] categoryOrder;
     private int categoryDragDirection, categoryDragWidth;
     private float categoryDragProgress;
-    private boolean categoryDragCommitted;
     private ValueAnimator categoryDragSettle;
     private boolean categorySettleCommits;
     private boolean categoryPreviewFading;
@@ -1418,12 +1610,48 @@ public final class ChaosFeedView extends FrameLayout {
     void bindCategoryStrip(ShitTokCategoryStrip strip) {
         categoryStrip = strip;
         strip.driveTransitions(this::applyContentPreference);
-        if (categoryPreview != null) return;
-        categoryPreview = new ImageView(activity);
-        categoryPreview.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        categoryPreview.setBackgroundColor(Color.rgb(20, 20, 22));
-        categoryPreview.setVisibility(View.INVISIBLE);
-        addView(categoryPreview, indexOfChild(initialProgress), new FrameLayout.LayoutParams(-1, -1));
+        if (categoryPages[0] != null) return;
+        for (int i = 0; i < categoryPages.length; i++) {
+            categoryPages[i] = new ShitTokCategoryPage(activity);
+            addView(categoryPages[i], indexOfChild(initialProgress), new FrameLayout.LayoutParams(-1, -1));
+        }
+        scheduleCategoryPages();
+    }
+
+    private final Runnable stagePages = this::stageCategoryPages;
+
+    private void stageCategoryPages() {
+        if (closed || !active || !hostResumed || categoryStrip == null || categoryDragTarget != null
+                || !isAttachedToWindow() || activity.isDestroyed()) return;
+        ShitTokCategoryStrip.Tab current = ShitTokCategoryStrip.Tab.selected(activity);
+        for (ShitTokCategoryStrip.Tab tab : ShitTokCategoryStrip.primaryOrder(activity)) {
+            if (tab != current) bindCategoryPage(tab, categoryPreviewItem(tab.preference), true);
+        }
+    }
+
+    private void scheduleCategoryPages() {
+        if (categoryStrip == null || closed) return;
+        removeCallbacks(stagePages);
+        post(stagePages);
+    }
+
+    private ShitTokCategoryPage bindCategoryPage(ShitTokCategoryStrip.Tab tab, NativeContentItem item,
+                                                 boolean stage) {
+        ShitTokCategoryPage page = categoryPages[tabOrder(tab.preference)];
+        int bottom = portraitViewportBottomInset();
+        String url = item == null ? "" : item.url;
+        CategoryFrame retained = categoryFrames.get(tab.preference);
+        Bitmap frame = retained != null && retained.fits(url, pager.getWidth(), pager.getHeight(), bottom)
+                ? retained.bitmap : null;
+        // Revalidate identity at entry even if a mix, block or cache expiry raced staging.
+        // Never initiate a Glide request or change the pager hierarchy from MOVE.
+        if (frame == null && page.tab() == tab && page.hasPosterRequest(url, bottom)) return page;
+        if (stage || page.tab() != tab || !page.matches(url) || frame != page.frame()) {
+            GlideUrl poster = !stage || frame != null || item == null || item.imageUrl.isEmpty()
+                    ? null : imageWithHeaders(item.imageUrl, url);
+            page.bind(tab, url, frame, poster, item != null && item.aspectRatioHint > 1.1f, bottom);
+        }
+        return page;
     }
 
     @Override protected void dispatchDraw(Canvas canvas) {
@@ -1437,56 +1665,58 @@ public final class ChaosFeedView extends FrameLayout {
         canvas.restoreToCount(save);
     }
 
-    private boolean beginCategoryDrag(ShitTokCategoryStrip.Tab target, float dx) {
-        if (target == null || categoryStrip == null || categoryDragTarget != null
-                || departingCategoryFrame != null || !active || !hostResumed || closed
-                || isPaging() || pendingCategoryActivation || interactionOverlayOpen()
-                || pager.getWidth() <= 0) return false;
+    private int horizontalSequence;
 
+    private boolean beginCategoryDrag(float dx, long eventTime) {
+        if (categoryStrip == null || categoryDragTarget != null
+                || departingCategoryFrame != null || !active || !hostResumed || closed
+                || isPaging() || interactionOverlayOpen() || pager.getWidth() <= 0) return false;
+        ShitTokCategoryStrip.Tab from = ShitTokCategoryStrip.Tab.selected(activity);
+        categoryOrder = ShitTokCategoryStrip.primaryOrder(activity);
+        ShitTokCategoryStrip.Tab target = ShitTokHorizontalSwipe.destination(categoryOrder, from, dx);
+        if (target == null) return false;
         if (galleryReturnWatch != null) resetCreatorSwipePreview();
-        categoryDragFrom = ShitTokCategoryStrip.Tab.selected(activity);
-        categoryDragTarget = target;
-        categoryDragDirection = dx > 0 ? 1 : -1;
+        categoryDragFrom = from;
         categoryDragWidth = pager.getWidth();
-        categoryPreview.setVisibility(View.VISIBLE);
-        showCategoryPreview(target);
-        updateCategoryDrag(ShitTokHorizontalSwipe.progress(dx, categoryDragDirection, categoryDragWidth));
+        showCategoryPreview(target, dx);
+        post(this::copyOutgoingCategory);
+        if (ShitTokPoolDiagnostics.isEnabled()) {
+            int sequence = ++horizontalSequence;
+            androidx.core.view.OneShotPreDrawListener.add(this, () -> {
+                if (sequence == horizontalSequence && categoryDragTarget != null)
+                    ShitTokPoolDiagnostics.record("horizontalPreDraw", "intentMs="
+                            + (SystemClock.uptimeMillis() - eventTime));
+            });
+            ShitTokPoolDiagnostics.record("horizontalStart", "retained=" + (categoryPreview.frame() != null)
+                    + " artwork=" + (categoryPreview.getDrawable() != null));
+        }
         return true;
     }
 
-    private void showCategoryPreview(ShitTokCategoryStrip.Tab target) {
-        Glide.with(categoryPreview).clear(categoryPreview);
-        categoryPreview.setImageDrawable(null);
-        categoryPreview.setAlpha(1f);
-        NativeContentItem previewItem = categoryPreviewItem(target.preference);
-        CategoryFrame retained = categoryFrames.get(target.preference);
-        if (retained != null && previewItem != null && retained.url.equals(previewItem.url)) {
-            categoryPreview.setPadding(0, 0, 0, 0);
-            categoryPreview.setScaleType(ImageView.ScaleType.FIT_XY);
-            categoryPreview.setBackgroundColor(Color.BLACK);
-            categoryPreview.setImageBitmap(retained.bitmap);
-        } else if (previewItem != null && !previewItem.imageUrl.isEmpty()) {
-            // Use existing Glide artwork only. A gesture never triggers a new download.
-            boolean horizontal = previewItem.aspectRatioHint > 1.1f;
-            categoryPreview.setPadding(0, 0, 0, portraitViewportBottomInset());
-            configurePosterPresentation(categoryPreview, horizontal);
-            if (horizontal) categoryPreview.setBackgroundColor(Color.BLACK);
-            Glide.with(categoryPreview).load(imageWithHeaders(previewItem.imageUrl, previewItem.url))
-                    .onlyRetrieveFromCache(true).dontAnimate().into(categoryPreview);
-        } else {
-            categoryPreview.setPadding(0, 0, 0, 0);
-            categoryPreview.setBackgroundColor(Color.rgb(20, 20, 22));
+    private void showCategoryPreview(ShitTokCategoryStrip.Tab target, float dx) {
+        if (categoryDragTarget != null) categoryPreview.setVisibility(View.INVISIBLE);
+        categoryDragTarget = target;
+        categoryDragDirection = dx > 0 ? 1 : -1;
+        categoryPreview = bindCategoryPage(target, categoryPreviewItem(target.preference), false);
+        categoryPreview.setVisibility(View.VISIBLE);
+    }
+
+    private void trackCategoryDrag(float dx) {
+        if (dx * categoryDragDirection < 0) {
+            ShitTokCategoryStrip.Tab other = ShitTokHorizontalSwipe.destination(categoryOrder, categoryDragFrom, dx);
+            if (other != null) showCategoryPreview(other, dx);
         }
+        updateCategoryDrag(ShitTokHorizontalSwipe.progress(dx, categoryDragDirection, categoryDragWidth));
     }
 
     private NativeContentItem categoryPreviewItem(ContentPreference mode) {
-        ShitTokFeedSessionStore.Session session = feedSessions.get(queueSources, mode);
+        ShitTokFeedSessionStore.Session session = feedSessions.get(ShitTokSourceMode.ALL, mode);
         if (session != null) {
             NativeContentItem selected = session.queue.get(session.selectedIndex);
-            if (eligibleCategoryPreview(selected, mode)) return selected;
+            return eligibleCategoryPreview(selected, mode) ? selected : null;
         }
         long now = SystemClock.elapsedRealtime();
-        for (ShitTokWarmCategoryCache.Entry entry : warmCategories.peek(queueSources, mode)) {
+        for (ShitTokWarmCategoryCache.Entry entry : warmCategories.peek(ShitTokSourceMode.ALL, mode)) {
             if (now - entry.at <= ShitTokWarmCategoryCache.MAX_AGE_MS
                     && eligibleCategoryPreview(entry.item, mode)) return entry.item;
         }
@@ -1499,6 +1729,39 @@ public final class ChaosFeedView extends FrameLayout {
                 && (mode != ContentPreference.FOLLOWING || followingCreators.containsKey(item.url));
     }
 
+    private boolean categoryCopyPending;
+
+    private void copyOutgoingCategory() {
+        if (categoryCopyPending || io.isShutdown() || categoryDragTarget == null || pendingCategoryActivation
+                || closed || !hostResumed || !active || queueSources != ShitTokSourceMode.ALL
+                || !hasSelectedPage() || queuePreference == null) return;
+        ChaosHolder holder = holderAt(selectedPosition);
+        String url = items.get(selectedPosition).url;
+        if (holder == null || !playbackOwner.hasRenderedFrame(url, holder.playerView)) return;
+        int token = playbackOwner.token(url), selection = categorySelectionVersion, generation = feedGeneration;
+        int width = pager.getWidth(), height = pager.getHeight(), bottom = portraitViewportBottomInset();
+        ContentPreference mode = queuePreference;
+        View surface = holder.playerView.getVideoSurfaceView();
+        if (!(surface instanceof android.view.TextureView)) return;
+        android.graphics.SurfaceTexture texture = ((android.view.TextureView) surface).getSurfaceTexture();
+        categoryCopyPending = ShitTokTransitionSnapshotStore.copyCategoryFrame(
+                pager, holder.mediaLayer, surface, holder.liveAmbientBackdrop.getVisibility() == VISIBLE
+                        || holder.ambientBackdrop.getVisibility() == VISIBLE, io, frame -> {
+                    categoryCopyPending = false;
+                    boolean valid = frame != null && !closed && active && hostResumed
+                            && selection == categorySelectionVersion && generation == feedGeneration
+                            && queuePreference == mode && holder == holderAt(selectedPosition)
+                            && token == playbackOwner.token(url) && holder.playerView.getVideoSurfaceView() == surface
+                            && texture != null && texture == ((android.view.TextureView) surface).getSurfaceTexture()
+                            && playbackOwner.hasRenderedFrame(url, holder.playerView)
+                            && pager.getWidth() == width && pager.getHeight() == height
+                            && bottom == portraitViewportBottomInset();
+                    if (valid) categoryFrames.put(mode, new CategoryFrame(url, frame, width, height, bottom));
+                    else if (frame != null) frame.recycle();
+                    ShitTokPoolDiagnostics.record("horizontalCopy", valid ? "accepted" : "unavailableOrStale");
+                });
+    }
+
     private Bitmap rememberCategoryFrame(ContentPreference mode, String url) {
         if (url == null) return null;
         ChaosHolder holder = holderAt(selectedPosition);
@@ -1508,15 +1771,18 @@ public final class ChaosFeedView extends FrameLayout {
                 pager, holder.mediaLayer, holder.playerView.getVideoSurfaceView(),
                 holder.liveAmbientBackdrop.getVisibility() == View.VISIBLE
                         || holder.ambientBackdrop.getVisibility() == View.VISIBLE);
-        if (frame != null) categoryFrames.put(mode, new CategoryFrame(url, frame));
+        if (frame != null && queueSources == ShitTokSourceMode.ALL)
+            categoryFrames.put(mode, new CategoryFrame(url, frame, pager.getWidth(), pager.getHeight(),
+                    portraitViewportBottomInset()));
         return frame;
     }
 
     private void updateCategoryDrag(float progress) {
         categoryDragProgress = progress;
         float width = categoryDragDirection * categoryDragWidth;
-        pager.setTranslationX(width * progress);
-        categoryPreview.setTranslationX(width * (progress - 1f));
+        float offset = width * progress;
+        translateCurrentPage(offset);
+        categoryPreview.setTranslationX(offset - width);
         categoryStrip.setCategoryDrag(categoryDragFrom, categoryDragTarget, progress,
                 categoryDragSettle != null && categorySettleCommits);
     }
@@ -1532,12 +1798,14 @@ public final class ChaosFeedView extends FrameLayout {
         ValueAnimator settle = ValueAnimator.ofFloat(categoryDragProgress, end);
         categoryDragSettle = settle;
         categorySettleCommits = commit;
-        settle.setDuration(ShitTokHorizontalSwipe.settleDuration(
-                Math.abs(end - categoryDragProgress) * categoryDragWidth,
-                velocity * categoryDragDirection * (commit ? 1f : -1f),
-                getResources().getDisplayMetrics().density));
+        float distance = Math.abs(end - categoryDragProgress) * categoryDragWidth;
+        float speed = velocity * categoryDragDirection * (commit ? 1f : -1f);
+        long duration = ShitTokHorizontalSwipe.settleDuration(distance, speed,
+                getResources().getDisplayMetrics().density);
+        settle.setDuration(duration);
+        float slope = speed * duration / (1_000f * distance);
         long started = SystemClock.elapsedRealtime();
-        settle.setInterpolator(ZeroChillMotion.EASE_OUT);
+        settle.setInterpolator(t -> ShitTokHorizontalSwipe.settleFraction(t, slope));
         settle.addUpdateListener(animation -> updateCategoryDrag((float) animation.getAnimatedValue()));
         settle.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(android.animation.Animator animation) {
@@ -1548,6 +1816,32 @@ public final class ChaosFeedView extends FrameLayout {
             }
         });
         settle.start();
+        if (commit) {
+            ShitTokCategoryStrip.Tab target = categoryDragTarget;
+            post(() -> {
+                if (categoryDragSettle == settle && target == categoryDragTarget)
+                    prepareCategoryLanding(target);
+            });
+        }
+    }
+
+    // A single sample-range standby can overlap a committed slide without moving the
+    // selected lease, attaching another surface or granting a second audio permission.
+    private void prepareCategoryLanding(ShitTokCategoryStrip.Tab target) {
+        if (closed || pendingCategoryActivation || !active || !hostResumed
+                || !ChaosPreloadPolicy.allowsLookAhead(activity) || !playbackOwner.allowsSpeculativeWork()) return;
+        ContentPreference mode = target.preference;
+        NativeContentItem item = categoryPreviewItem(mode);
+        if (item == null || !categoryPreview.matches(item.url)
+                || playbackOwner.hasPreparedReturnLease(item.url)) return;
+        ShitTokFeedSessionStore.Session saved = feedSessions.get(ShitTokSourceMode.ALL, mode);
+        CrazyShitRepository.StreamInfo stream = saved == null ? null : saved.streams.get(item.url);
+        if (saved == null) {
+            for (ShitTokWarmCategoryCache.Entry entry : warmCategories.peek(ShitTokSourceMode.ALL, mode)) {
+                if (item.url.equals(entry.item.url)) { stream = entry.stream; break; }
+            }
+        }
+        if (stream != null) playbackOwner.prepareCategoryStandby(item.url, stream, saved == null ? 0L : saved.positionMs);
     }
 
     private void finishCategoryDrag(boolean commit) {
@@ -1556,12 +1850,17 @@ public final class ChaosFeedView extends FrameLayout {
             tryPendingAutoAdvance();
             return;
         }
-        // The incoming preview covers the pager while Beta 2 restores the real queue and surface.
-        categoryDragCommitted = true;
-        categoryPreview.setClickable(true);
-        pager.setTranslationX(0f);
-        categoryStrip.selectTab(categoryDragTarget);
+        ShitTokCategoryStrip.Tab destination = categoryDragTarget;
+        clearCategoryCover();
+        categoryCover = categoryPreview;
+        if (ShitTokPoolDiagnostics.isEnabled())
+            ShitTokPoolDiagnostics.record("horizontalCommit", "cover=" + (categoryCover.getDrawable() != null));
+        categoryDragTarget = categoryDragFrom = null;
+        translateCurrentPage(0f);
+        categoryStrip.selectTab(destination);
         categoryStrip.setCategoryDrag(null, null, 0f);
+        scheduleCategoryPages();
+        if (!deferredUiApplies.isEmpty()) post(this::applyDeferredUi);
     }
 
     private void stopCategorySettle() {
@@ -1571,22 +1870,35 @@ public final class ChaosFeedView extends FrameLayout {
         interrupted.cancel();
     }
 
+    private void clearCategoryCover() {
+        if (categoryCover == null) return;
+        categoryPreviewFading = false;
+        categoryCover.animate().withEndAction(null).cancel();
+        categoryCover.setVisibility(INVISIBLE);
+        categoryCover.setAlpha(1f);
+        categoryCover.setTranslationX(0f);
+        categoryCover = null;
+    }
+
     private void clearCategoryDrag() {
         if (categoryDragTarget == null) return;
+        ShitTokPoolDiagnostics.record("horizontalCancel", "");
         categoryDragTarget = categoryDragFrom = null;
-        categoryDragCommitted = false;
         stopCategorySettle();
-        categoryPreviewFading = false;
-        categoryPreview.animate().withEndAction(null).cancel();
-        categoryPreview.setAlpha(1f);
         categoryStrip.setCategoryDrag(null, null, 0f);
-        pager.setTranslationX(0f);
-        categoryPreview.setClickable(false);
+        translateCurrentPage(0f);
         categoryPreview.setVisibility(View.INVISIBLE);
-        Glide.with(categoryPreview).clear(categoryPreview);
-        categoryPreview.setImageDrawable(null);
         setFeedPagingEnabled(active && hostResumed && !closed && !searchCoverActive
                 && !pendingCategoryActivation && pinchingHolder == null && !interactionOverlayOpen());
+        scheduleCategoryPages();
+        if (!deferredUiApplies.isEmpty()) post(this::applyDeferredUi);
+    }
+
+    private void translateCurrentPage(float offset) {
+        pager.setTranslationX(offset);
+        if (categoryCover != null) categoryCover.setTranslationX(offset);
+        initialProgress.setTranslationX(offset);
+        empty.setTranslationX(offset);
     }
 
     /** Tabs animate only the feed content; the header and dock never move. */
@@ -1649,9 +1961,11 @@ public final class ChaosFeedView extends FrameLayout {
     }
 
     private void revealCategoryAfterFrame(int selection) {
-        if (departingCategoryFrame == null && !categoryDragCommitted) return;
+        if (departingCategoryFrame == null && categoryCover == null) return;
         ChaosHolder holder = holderAt(selectedPosition);
-        if (holder != null && playbackOwner.hasRenderedFrame(selectedUrl, holder.playerView)) {
+        if (holder != null && (playbackOwner.hasRenderedFrame(selectedUrl, holder.playerView)
+                || categoryCover != null && categoryCover.getDrawable() == null
+                && holder.poster.getDrawable() instanceof android.graphics.drawable.BitmapDrawable)) {
             finishHorizontalCategorySlide();
         } else {
             // Preserve the existing animation duration. Keep the outgoing card while the
@@ -1659,37 +1973,34 @@ public final class ChaosFeedView extends FrameLayout {
             postDelayed(() -> {
                 if (selection != categorySelectionVersion || pendingCategoryActivation) return;
                 ChaosHolder current = holderAt(selectedPosition);
-                if (!categoryDragCommitted || current != null && (current.failurePending
-                        || current.userPaused && current.poster.getDrawable() != null
+                if (categoryCover == null || current != null && (current.failurePending
+                        || (current.userPaused || categoryCover.getDrawable() == null)
+                        && current.poster.getDrawable() instanceof android.graphics.drawable.BitmapDrawable
                         || playbackOwner.hasRenderedFrame(selectedUrl, current.playerView))) {
                     finishHorizontalCategorySlide();
-                } else if (categoryPreview != null) {
-                    // Keep the still while buffering, and allow a new gesture or control tap.
-                    categoryPreview.setClickable(false);
                 }
-            }, categoryDragCommitted ? 1_000L : 200L);
+            }, categoryCover != null ? 1_000L : 200L);
         }
     }
 
     private void finishHorizontalCategorySlide() {
-        if (categoryDragCommitted) {
+        if (categoryCover != null) {
             if (pendingCategoryActivation || categoryPreviewFading) return;
             ChaosHolder holder = holderAt(selectedPosition);
-            if (holder == null) return;
+            if (holder == null || !holder.isBoundTo(selectedUrl, selectedPosition)) return;
             View surface = holder.playerView.getVideoSurfaceView();
             if (holder.root.isLayoutRequested() || (surface != null && surface.isLayoutRequested())) {
                 int selection = categorySelectionVersion;
                 pager.postOnAnimation(() -> {
-                    if (categoryDragCommitted && selection == categorySelectionVersion) finishHorizontalCategorySlide();
+                    if (categoryCover != null && selection == categorySelectionVersion) finishHorizontalCategorySlide();
                 });
                 return;
             }
             categoryPreviewFading = true;
-            categoryPreview.setClickable(false);
-            if (categoryPreview.getDrawable() != null && ZeroChillMotion.animationsEnabled(activity)) {
-                categoryPreview.animate().alpha(0f).setDuration(80L)
-                        .withEndAction(this::clearCategoryDrag).start();
-            } else clearCategoryDrag();
+            if (ZeroChillMotion.animationsEnabled(activity)) {
+                categoryCover.animate().alpha(0f).setDuration(80L)
+                        .withEndAction(this::clearCategoryCover).start();
+            } else clearCategoryCover();
             return;
         }
         final ImageView old = departingCategoryFrame;
@@ -1728,7 +2039,9 @@ public final class ChaosFeedView extends FrameLayout {
     }
 
     private void cancelHorizontalCategorySlide() {
+        endPageTouch();
         clearCategoryDrag();
+        clearCategoryCover();
         stopCategoryTapSlide();
         categoryTapFrom = categoryTapTo = null;
         if (categoryStrip != null) categoryStrip.setCategoryDrag(null, null, 0f);
@@ -1759,13 +2072,15 @@ public final class ChaosFeedView extends FrameLayout {
         }
         if (queuePreference == current && queueSources == currentSources) return;
         if (galleryReturnWatch != null || creatorGalleryHandoff) resetCreatorSwipePreview();
-        boolean swipeHandoff = categoryDragCommitted && categoryDragTarget.preference == current;
-        Bitmap visibleStill = null;
-        if (!swipeHandoff && categoryDragCommitted && categoryPreview.getScaleType() == ImageView.ScaleType.FIT_XY
-                && categoryPreview.getDrawable() instanceof android.graphics.drawable.BitmapDrawable) {
-            visibleStill = ((android.graphics.drawable.BitmapDrawable) categoryPreview.getDrawable()).getBitmap();
+        boolean swipeHandoff = categoryCover != null && categoryCover.tab() != null
+                && categoryCover.tab().preference == current
+                && currentSources == ShitTokSourceMode.ALL;
+        Bitmap visibleStill = categoryCover == null ? null : categoryCover.frame();
+        if (!swipeHandoff) {
+            endPageTouch();
+            clearCategoryDrag();
+            clearCategoryCover();
         }
-        if (!swipeHandoff) clearCategoryDrag();
         String selection = currentSources.key(current);
         if (!selection.equals(invalidatedSelection)) {
             invalidatedSelection = selection;
@@ -1797,15 +2112,17 @@ public final class ChaosFeedView extends FrameLayout {
                 long position = currentTime > 0L
                         ? currentTime : Math.max(sessionResume.positionFor(outgoingUrl), remembered);
                 if (outgoingPlayer != null) playbackOwner.remember(outgoingUrl, position);
+                CrazyShitRepository.StreamInfo assigned = playbackOwner.stream(outgoingUrl);
+                if (assigned != null) streamCache.putIfAbsent(outgoingUrl, assigned);
                 feedSessions.save(queueSources, previous, items, selectedPosition, position,
                         playbackOwner.isUserPaused(outgoingUrl), streamCache);
             }
-            Bitmap retained = rememberCategoryFrame(previous, outgoingSelectedForParking);
+            // Only header taps need a frozen outgoing card. A drag already moved the live pager.
+            Bitmap retained = swipeHandoff ? null : rememberCategoryFrame(previous, outgoingSelectedForParking);
             if (!swipeHandoff) beginHorizontalCategorySlide(previous, current, retained == null ? visibleStill : retained);
             // Preserve a READY outgoing player's media buffer after the transition snapshot.
             // This player stays muted and borrows the third slot until a swipe or short timeout.
-            if (outgoingSelectedForParking != null)
-                playbackOwner.parkSelectedForCategoryReturn(outgoingSelectedForParking);
+            playbackOwner.parkSelectedForCategoryReturn(outgoingSelectedForParking);
             if (current == ContentPreference.FOLLOWING) checkFollowingFavorites();
             ShitTokFeedSessionStore.Session saved = feedSessions.get(currentSources, current);
             queuePreference = current;
@@ -1814,11 +2131,18 @@ public final class ChaosFeedView extends FrameLayout {
             pendingCategoryActivation = true;
             pendingCategoryReturnUrl = saved == null ? "" : saved.selectedUrl;
             categorySelectionVersion++;
-            resolving.clear();
+            clearResolutions();
             removeCallbacks(showCategoryWait);
             categoryWaitingVisible = false;
             empty.setVisibility(View.GONE);
             empty.setClickable(false);
+            if (saved != null && currentSources == ShitTokSourceMode.ALL
+                    && eligibleCategoryPreview(saved.queue.get(saved.selectedIndex), current)) {
+                playbackOwner.holdCategoryStandbyForReturn(
+                        saved.selectedUrl, saved.streams.get(saved.selectedUrl), saved.positionMs);
+            } else {
+                playbackOwner.holdCategoryStandbyForReturn("", null, 0L);
+            }
             playbackOwner.cancelSilentReturnPrebuffer();
             playbackOwner.permission(false, chaosMuted);
             for (ChaosHolder holder : new ArrayList<>(playerHolders)) silencePlayer(holder.player);
@@ -1880,6 +2204,10 @@ public final class ChaosFeedView extends FrameLayout {
                 }
             }
             seedWarmCategory();
+            if (swipeHandoff && categoryCover != null && !categoryCover.matches(pendingCategoryReturnUrl)) {
+                int index = indexOfUrl(pendingCategoryReturnUrl);
+                bindCategoryPage(categoryCover.tab(), index >= 0 ? items.get(index) : null, false);
+            }
             verifiedQueueEmpty = items.isEmpty();
             int returnIndex = indexOfUrl(pendingCategoryReturnUrl);
             CrazyShitRepository.StreamInfo returningStream = returnIndex < 0 ? null
@@ -1899,15 +2227,16 @@ public final class ChaosFeedView extends FrameLayout {
                     "cached=" + cachedReturn + " queuedAhead=" + queuedAhead
                             + " priority=" + (deferredReturnDiscoveryUntilMs != 0L));
             publishQueueChange(() -> adapter.notifyDataSetChanged());
-            sourceMixer.requestPreference(activity, () -> post(this::loadMorePool), false);
-            // Allow the remembered video to open the already-cached stream before
-            // the horizontal transition completes. It has no audio permission.
-            post(this::prebufferReturningCategory);
-            post(this::loadMorePool);
-            post(this::activatePendingCategory);
         } finally {
             endQueueUpdate();
         }
+        // Promote an existing READY lease before the replacement pager layout.
+        // Defer new source construction so it cannot hold up the slide's final frame.
+        if (hasMatchingPreparedReturn(pendingCategoryReturnUrl)) prebufferReturningCategory();
+        else post(this::prebufferReturningCategory);
+        sourceMixer.requestPreference(activity, () -> post(this::loadMorePool), false);
+        post(this::loadMorePool);
+        post(this::activatePendingCategory);
     }
 
     /** Adopt already verified inventory at the same queue boundary as a saved session. */
@@ -1930,6 +2259,7 @@ public final class ChaosFeedView extends FrameLayout {
             ShitTokOrientationAdmission.Result result) {
         if (closed || result.items.isEmpty()) return;
         warmCategories.save(sources, mode, result.items, result.streams, android.os.SystemClock.elapsedRealtime());
+        scheduleCategoryPages();
         if ((mode == ContentPreference.FOLLOWING && queuePreference == ContentPreference.ALL
                 || mode == ContentPreference.ALL && queuePreference == ContentPreference.FOLLOWING)
                 && active && hostResumed && !searchCoverActive && !isPaging()
@@ -1938,7 +2268,7 @@ public final class ChaosFeedView extends FrameLayout {
             CrazyShitRepository.StreamInfo stream = result.streams.get(starter.url);
             if (stream != null && (mode != ContentPreference.ALL || ChaosMix.allows(activity, starter))
                     && !hiddenUrls.contains(starter.url) && !ShitTokBlockedCreatorStore.isBlocked(blockedCreatorKeys, starter))
-                playbackOwner.prepareCategoryStandby(starter.url, stream);
+                playbackOwner.prepareCategoryStandby(starter.url, stream, null);
         }
         if (!active || !hostResumed || !pendingCategoryActivation || queuePreference != mode
                 || searchCoverActive || isPaging() || !items.isEmpty()) return;
@@ -1951,23 +2281,35 @@ public final class ChaosFeedView extends FrameLayout {
         post(this::activatePendingCategory);
     }
 
+    private boolean hasMatchingPreparedReturn(String url) {
+        if (url.isEmpty() || !playbackOwner.hasPreparedReturnLease(url)) return false;
+        CrazyShitRepository.StreamInfo cached = streamCache.get(url);
+        CrazyShitRepository.StreamInfo assigned = playbackOwner.stream(url);
+        return cached != null && assigned != null && cached.mediaUrl != null
+                && cached.mediaUrl.equals(assigned.mediaUrl);
+    }
+
     /** Prepare one cached return clip without starting playback or a new player pool. */
     private void prebufferReturningCategory() {
         if (closed || !active || !hostResumed || searchCoverActive
                 || !pendingCategoryActivation || pendingCategoryReturnUrl.isEmpty()) return;
         String url = pendingCategoryReturnUrl;
-        if (indexOfUrl(url) < 0) return;
+        int index = indexOfUrl(url);
+        if (index < 0 || !eligiblePreference(items.get(index), queuePreference)
+                || unplayable.contains(url)) return;
         CrazyShitRepository.StreamInfo stream = streamCache.get(url);
         if (stream == null || stream.mediaUrl == null || stream.mediaUrl.isEmpty()) return;
         // Reusing a retained READY lease is cheaper than even silent re-preparation.
-        boolean reused = playbackOwner.hasPreparedReturnLease(url);
         // One selected lease, no preloaded neighbors. The regular vertical
         // playlist neighbors are acquired when the category becomes active.
         playbackOwner.select(url, null, null, false);
-        if (reused) ShitTokPoolDiagnostics.record("categoryRetainedReturnHit", "url=" + url
-                + " bufferedMs=" + playbackOwner.selectedBufferedMs());
-        if (playbackOwner.prebufferSelectedReturn(url, stream)) {
-            ShitTokPoolDiagnostics.record("categoryReturnPrebuffer", url);
+        boolean reused = hasMatchingPreparedReturn(url);
+        playbackOwner.timeCategoryResume(url, categoryTapAtMs, reused);
+        if (reused) {
+            ShitTokPoolDiagnostics.record("categoryRetainedReturnHit",
+                    "bufferedMs=" + playbackOwner.selectedBufferedMs());
+        } else if (playbackOwner.prebufferSelectedReturn(url, stream)) {
+            ShitTokPoolDiagnostics.record("categoryReturnPrebuffer", "");
         }
         // A pending lease will invoke onLeaseChanged and retry this once ready.
     }
@@ -2072,7 +2414,9 @@ public final class ChaosFeedView extends FrameLayout {
         removeCallbacks(showCategoryWait);
         categoryWaitingVisible = false;
         syncLoadingIndicators();
-        setFeedPagingEnabled(!searchCoverActive);
+        if (categoryCover != null && !categoryCover.matches(items.get(next).url))
+            bindCategoryPage(categoryCover.tab(), items.get(next), false);
+        setFeedPagingEnabled(!searchCoverActive && categoryDragTarget == null);
         if (next == selectedPosition) {
             // Returning to the same URL requires explicit permission restoration:
             // ViewPager2 emits no selection callback for an unchanged index.
@@ -2226,11 +2570,14 @@ public final class ChaosFeedView extends FrameLayout {
 
     private void resetFollowing(boolean refresh) {
         categoryFrames.remove(ContentPreference.FOLLOWING);
+        scheduleCategoryPages();
         followingFavoriteNames = CreatorFavoriteStore.names(activity);
         sourceMixer.preferencePreparation.forgetAttempt(ShitTokSourceMode.ALL.key(ContentPreference.FOLLOWING));
         followingInventory = new FollowingInventory(activity, refresh);
         followingCreators.clear();
         followingReady.clear();
+        followingVisited.clear();
+        followingOrderPending = false;
         followingRetryAfter = 0L;
         warmCategories.remove(ShitTokSourceMode.ALL, ContentPreference.FOLLOWING);
         if (queuePreference != ContentPreference.ALL) playbackOwner.clearCategoryStandby();
@@ -2350,7 +2697,8 @@ public final class ChaosFeedView extends FrameLayout {
         initialProgress.setVisibility(loading ? View.VISIBLE : View.GONE);
         empty.setVisibility(loading ? View.GONE : View.VISIBLE);
         if (loading) return;
-        cancelHorizontalCategorySlide();
+        if (categoryDragTarget == null && pageVelocity == null) cancelHorizontalCategorySlide();
+        else clearCategoryCover();
         removeCallbacks(showCategoryWait);
         categoryWaitingVisible = false;
         String message;
@@ -2364,6 +2712,24 @@ public final class ChaosFeedView extends FrameLayout {
         }
         empty.setText(message);
         empty.setClickable(followingState != FollowingInventory.State.NO_FAVORITES);
+    }
+
+    // Six raw results from one creator don't give us six choices. Keep discovery
+    // bounded even if one gallery is much faster or another is in cooldown.
+    private boolean needsFollowingReserve() {
+        int count = followingReady.size() + orientationPending.size();
+        if (count < ShitTokRunwayPolicy.NORMAL) return true;
+        if (count >= FollowingInventory.BATCH_SIZE || followingFavoriteNames.size() <= 1) return false;
+        Set<String> creators = new HashSet<>();
+        for (NativeContentItem clip : followingReady) {
+            CreatorGallerySpec spec = followingCreators.get(clip.url);
+            if (spec != null) creators.add(spec.sessionKey);
+        }
+        for (NativeContentItem clip : orientationPending) {
+            CreatorGallerySpec spec = followingCreators.get(clip.url);
+            if (spec != null) creators.add(spec.sessionKey);
+        }
+        return creators.size() < Math.min(ShitTokRunwayPolicy.NORMAL, followingFavoriteNames.size());
     }
 
     private void loadMorePool() {
@@ -2384,7 +2750,7 @@ public final class ChaosFeedView extends FrameLayout {
             return;
         }
         if (!needsContinuity()) return;
-        if (followingReady.size() < 6 && (items.isEmpty() || playbackOwner.allowsSpeculativeWork()))
+        if (!poolLoading && needsFollowingReserve() && (items.isEmpty() || playbackOwner.allowsSpeculativeWork()))
             requestFollowingInventory(false);
         if (poolLoading || followingReady.isEmpty() && orientationPending.isEmpty() && !orientationAdmission.hasPending()) return;
     } else requestPreferenceCandidates();
@@ -2434,7 +2800,9 @@ public final class ChaosFeedView extends FrameLayout {
     final long batchDiagnosticToken = ShitTokPoolDiagnostics.modeToken();
     final int batchPosition = selectedPosition, batchTarget = desiredRunway();
     final List<NativeContentItem> followingOffer = followingBatch
-            ? new ArrayList<>(followingReady) : Collections.emptyList();
+            ? new ArrayList<>(followingReady.subList(0, Math.min(followingReady.size(),
+                    Math.max(0, MAX_ADMISSION_CANDIDATES - orientationPending.size())))) : Collections.emptyList();
+    final List<String> followingPrefix = followingBatch ? followingPrefix(items.size()) : Collections.emptyList();
     final ArrayList<NativeContentItem> pendingCandidates = new ArrayList<>(orientationPending);
     orientationPending.clear();
     final Set<String> hiddenSnapshot = new HashSet<>(hiddenUrls);
@@ -2452,7 +2820,7 @@ public final class ChaosFeedView extends FrameLayout {
         long explorationDeadline = System.nanoTime()
                 + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(UNSEEN_EXPLORATION_MS);
         java.util.concurrent.BlockingQueue<NativeContentItem> candidates =
-                new java.util.concurrent.ArrayBlockingQueue<>(48);
+                new java.util.concurrent.ArrayBlockingQueue<>(MAX_ADMISSION_CANDIDATES);
         java.util.concurrent.BlockingQueue<NativeContentItem> historyFallback =
                 new java.util.concurrent.ArrayBlockingQueue<>(MAX_HISTORY_FALLBACK);
         Set<String> offered = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -2511,8 +2879,9 @@ public final class ChaosFeedView extends FrameLayout {
             Trace.beginSection("zc.shittok.batch_fetch");
             try {
                 if (followingBatch) {
-                    offer.accept(pendingCandidates);
-                    offer.accept(followingOffer);
+                    // A later creator can enter verification ahead of a fast gallery's backlog.
+                    pendingCandidates.addAll(followingOffer);
+                    offer.accept(orderFollowing(pendingCandidates, followingPrefix));
                 } else if (!batchSources.creatorInventory(batchPreference)) {
                     List<NativeContentItem> recovered = sourceMixer.takeReadyCandidates();
                     offer.accept(recovered);
@@ -2626,8 +2995,7 @@ public final class ChaosFeedView extends FrameLayout {
                                 batchSources.key(batchPreference) + " batchMs="
                                         + (android.os.SystemClock.elapsedRealtime() - batchStartedAt));
                         recordFirstAdmission();
-                        publishQueueChange(() -> adapter.notifyItemRangeInserted(before, added));
-                        sequenceFilteredFuture();
+                        publishAdmission(before, added);
                         syncLoadingIndicators();
                         empty.setVisibility(View.GONE);
                         reconcilePlaybackWindow();
@@ -2658,13 +3026,13 @@ public final class ChaosFeedView extends FrameLayout {
             refillCount++; modeRefills++; refillTotalMs += duration; refillMaxMs = Math.max(refillMaxMs, duration);
             ShitTokPoolDiagnostics.record("refillComplete", "admitted=" + verified.items.size() + " ms=" + duration);
             for (NativeContentItem candidate : leftovers) {
-                if (orientationPending.size() >= 48) { sourceMixer.abandon(candidate); continue; }
+                if (orientationPending.size() >= MAX_ADMISSION_CANDIDATES) { sourceMixer.abandon(candidate); continue; }
                 orientationPending.addLast(candidate);
             }
             refillDeferred = verified.deferred;
             streamCache.putAll(verified.streams);
             int before = items.size();
-            appendUnique(followingBatch ? orderFollowing(prioritizedFresh) : prioritizedFresh);
+            appendUnique(prioritizedFresh);
 
             int freshAdded = publishedFresh[0] + items.size() - before;
             if (freshAdded == 0 && !verified.deferred) { consecutiveDryLoads++; dryRefillCount++; modeDryRefills++; }
@@ -2676,8 +3044,7 @@ public final class ChaosFeedView extends FrameLayout {
             if (added > 0) {
                 recordFirstAdmission();
                 long mutationAt = android.os.SystemClock.elapsedRealtime();
-                publishQueueChange(() -> adapter.notifyItemRangeInserted(before, added));
-                sequenceFilteredFuture();
+                publishAdmission(before, added);
                 ShitTokPoolDiagnostics.record("adapterInsert", "count=" + added + " ms=" + (android.os.SystemClock.elapsedRealtime()-mutationAt));
                 syncLoadingIndicators();
                 empty.setVisibility(View.GONE);
@@ -2868,32 +3235,6 @@ public final class ChaosFeedView extends FrameLayout {
         }
     }
 
-    private void beginEromeSwipePreview(NativeContentItem clip, String transitionToken) {
-        ensureCreatorSwipePreview();
-        if (creatorSwipePreview == null || clip == null) return;
-        creatorSwipePreview.animate().withEndAction(null);
-        creatorSwipePreview.animate().cancel();
-        creatorSwipePreview.showEromeAlbum(clip.title, clip.uploader);
-        FrameLayout hostView = creatorSwipeHost();
-        float width = hostView == null ? Math.max(1, getWidth()) : Math.max(1, hostView.getWidth());
-        creatorSwipePreview.setTranslationX(width);
-        installCreatorSwipeSourceSnapshot(transitionToken);
-        creatorSwipePreview.bringToFront();
-    }
-
-    private void beginCreatorSwipePreview(CreatorGallerySpec spec, String clip, String transitionToken) {
-        ensureCreatorSwipePreview();
-        if (creatorSwipePreview == null || spec == null) return;
-        creatorSwipePreview.animate().withEndAction(null).cancel();
-        creatorSwipePreview.showCreator(spec, preparedGallery != null && clip.equals(galleryPreviewClip)
-                && spec.sessionKey.equals(preparedGallery.spec.sessionKey) ? preparedGallery : null);
-        FrameLayout hostView = creatorSwipeHost();
-        float width = hostView == null ? Math.max(1, getWidth()) : Math.max(1, hostView.getWidth());
-        creatorSwipePreview.setTranslationX(width);
-        installCreatorSwipeSourceSnapshot(transitionToken);
-        creatorSwipePreview.bringToFront();
-    }
-
     private void installCreatorSwipeSourceSnapshot(String transitionToken) {
         FrameLayout hostView = creatorSwipeHost();
         View content = creatorSwipeSourceView();
@@ -2953,108 +3294,6 @@ public final class ChaosFeedView extends FrameLayout {
                 content.setAlpha(1f);
             }
         }
-    }
-
-    private void updateCreatorSwipePreview(float dx) {
-        View content = creatorSwipeSourceView();
-        if (creatorSwipePreview == null || content == null) return;
-        float width = Math.max(1f, content.getWidth());
-        float contentTranslation = creatorSwipeContentTranslation(dx, width);
-        if (creatorSwipeSourceSnapshot != null) {
-            creatorSwipeSourceSnapshot.setTranslationX(contentTranslation);
-        } else {
-            content.setTranslationX(contentTranslation);
-            content.setAlpha(1f);
-        }
-        creatorSwipePreview.setTranslationX(
-                creatorSwipePreviewTranslation(dx, width)
-        );
-    }
-
-    private void cancelCreatorSwipePreview() {
-        View content = creatorSwipeSourceView();
-        ImageView frozen = creatorSwipeSourceSnapshot;
-        if (!ZeroChillMotion.animationsEnabled(activity)) {
-            resetCreatorSwipePreview();
-            return;
-        }
-        if (frozen != null) {
-            frozen.animate().cancel();
-            frozen.animate()
-                    .translationX(0f)
-                    .setDuration(ZeroChillMotion.QUICK_MS)
-                    .withEndAction(() -> clearCreatorSwipeSourceSnapshot(true))
-                    .start();
-        } else if (content != null) {
-            content.animate().cancel();
-            content.animate()
-                    .translationX(0f)
-                    .alpha(1f)
-                    .setDuration(ZeroChillMotion.QUICK_MS)
-                    .start();
-        }
-        if (creatorSwipePreview == null || creatorSwipePreview.getVisibility() != View.VISIBLE) {
-            return;
-        }
-        creatorSwipePreview.animate().cancel();
-        FrameLayout hostView = creatorSwipeHost();
-        float width = hostView == null ? Math.max(1, getWidth()) : Math.max(1, hostView.getWidth());
-        creatorSwipePreview.animate()
-                .translationX(width)
-                .setDuration(ZeroChillMotion.QUICK_MS)
-                .withEndAction(() -> creatorSwipePreview.setVisibility(View.GONE))
-                .start();
-    }
-
-    private void commitCreatorSwipePreview(
-            String transitionToken,
-            float velocity,
-            Runnable openGallery
-    ) {
-        if (openGallery == null) return;
-        View content = creatorSwipeSourceView();
-        if (content == null || creatorSwipePreview == null) {
-            openGallery.run();
-            return;
-        }
-        float width = Math.max(1f, content.getWidth());
-        content.animate().cancel();
-        if (creatorSwipeSourceSnapshot != null) creatorSwipeSourceSnapshot.animate().cancel();
-        creatorSwipePreview.animate().cancel();
-
-        View movingSource = creatorSwipeSourceSnapshot != null
-                ? creatorSwipeSourceSnapshot
-                : content;
-        if (!ZeroChillMotion.animationsEnabled(activity)) {
-            movingSource.setTranslationX(-width);
-            creatorSwipePreview.setTranslationX(0f);
-            ShitTokTransitionSnapshotStore.captureGalleryPreview(
-                    transitionToken, creatorSwipePreview);
-            creatorGalleryHandoff = true;
-            openGallery.run();
-            return;
-        }
-
-        float progress = Math.max(
-                0f,
-                Math.min(1f, Math.abs(movingSource.getTranslationX()) / width)
-        );
-        long duration = ShitTokHorizontalSwipe.settleDuration((1f - progress) * width, velocity,
-                getResources().getDisplayMetrics().density);
-        movingSource.animate()
-                .translationX(-width)
-                .setDuration(duration)
-                .start();
-        creatorSwipePreview.animate()
-                .translationX(0f)
-                .setDuration(duration)
-                .withEndAction(() -> {
-                    ShitTokTransitionSnapshotStore.captureGalleryPreview(
-                            transitionToken, creatorSwipePreview);
-                    creatorGalleryHandoff = true;
-                    openGallery.run();
-                })
-                .start();
     }
 
     private void watchGalleryReturnFrame() {
@@ -3234,7 +3473,6 @@ public final class ChaosFeedView extends FrameLayout {
             String mediaIdentity = candidateStream == null ? "" : ShitTokContentIdentity.media(candidateStream.mediaUrl);
             if (sessionIdentities.contains(identity) || (!mediaIdentity.isEmpty() && sessionIdentities.contains(mediaIdentity))) continue;
             if (!acceptUnique(item, hiddenUrls, sessionUrls)) continue;
-            if (queuePreference == ContentPreference.FOLLOWING) recordFollowingDistribution(item);
             items.add(item);
             sourceMixer.contributed(item);
             sessionIdentities.add(identity);
@@ -3249,28 +3487,54 @@ public final class ChaosFeedView extends FrameLayout {
         }
     }
 
-    private void sequenceFilteredFuture() {
-        if (!creatorInventory() || queuePreference == ContentPreference.FOLLOWING || isPaging()) return;
+    private void publishAdmission(int before, int added) {
+        // Only reconcile the player window once the new neighbors are in their final positions.
         beginQueueUpdate();
         try {
+            publishQueueChange(() -> adapter.notifyItemRangeInserted(before, added));
+            sequenceFilteredFuture();
+        } finally { endQueueUpdate(); }
+    }
+
+    private void sequenceFilteredFuture() {
+        if (!creatorInventory() || isPaging()) return;
         int first = Math.min(items.size(), selectedPosition + 1);
-        if (items.size() - first < 2) return;
-        ShitTokCreatorDiversity diversity = new ShitTokCreatorDiversity();
-        for (int i = Math.max(0, first - ShitTokCreatorDiversity.WINDOW); i < first; i++)
-            diversity.remember(items.get(i));
-        List<NativeContentItem> ordered = diversity.order(new ArrayList<>(items.subList(first, items.size())));
-        boolean moved = false;
-        for (int i = 0; i < ordered.size(); i++) {
-            int target = first + i, from = items.indexOf(ordered.get(i));
-            if (from == target) continue;
-            items.add(target, items.remove(from));
-            publishQueueChange(() -> adapter.notifyItemMoved(from, target));
-            moved = true;
+        int end = items.size();
+        boolean following = queuePreference == ContentPreference.FOLLOWING;
+        if (following) {
+            // Never reorder a return path after swiping back, or bring an
+            // unresolved clip ahead of a playable one.
+            followingOrderPending = false;
+            end = first + usableUpcomingCount();
+            for (int i = first; i < end; i++) {
+                if (followingVisited.contains(items.get(i).url)) first = i + 1;
+            }
         }
-        if (moved) {
-            syncHolderPositionsAfterQueuePrune();
-            plannedPosition = -1; plannedUrl = "";
+        if (end - first < 2) return;
+        List<NativeContentItem> future = new ArrayList<>(items.subList(first, end));
+        List<NativeContentItem> ordered;
+        if (following) {
+            ordered = orderFollowing(future, followingPrefix(first));
+        } else {
+            ShitTokCreatorDiversity diversity = new ShitTokCreatorDiversity();
+            for (int i = Math.max(0, first - ShitTokCreatorDiversity.WINDOW); i < first; i++)
+                diversity.remember(items.get(i));
+            ordered = diversity.order(future);
         }
+        if (future.equals(ordered)) return;
+        beginQueueUpdate();
+        try {
+            int moves = 0;
+            for (int i = 0; i < ordered.size(); i++) {
+                int target = first + i;
+                if (items.get(target) == ordered.get(i)) continue;
+                int from = target + items.subList(target, end).indexOf(ordered.get(i));
+                items.add(target, items.remove(from));
+                publishQueueChange(() -> adapter.notifyItemMoved(from, target));
+                moves++;
+            }
+            if (following) ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.SHITTOK,
+                    ZeroChillDiagnostics.Event.FOLLOWING_MOVES, SmartCacheDiagnostics.Provider.UNKNOWN, moves);
         } finally { endQueueUpdate(); }
     }
 
@@ -3282,16 +3546,21 @@ public final class ChaosFeedView extends FrameLayout {
         return preference == ContentPreference.ALL || preference == ContentPreference.FOLLOWING;
     }
 
-    private List<NativeContentItem> orderFollowing(List<NativeContentItem> verified) {
+    private List<String> followingPrefix(int end) {
         ArrayList<String> preceding = new ArrayList<>();
-        for (int i = Math.max(0, items.size() - 16); i < items.size(); i++) {
+        for (int i = Math.max(0, end - FollowingInventory.RECENT_CREATORS); i < end; i++) {
             CreatorGallerySpec creator = followingCreators.get(items.get(i).url);
             if (creator != null) preceding.add(creator.sessionKey);
         }
+        return preceding;
+    }
+
+    private List<NativeContentItem> orderFollowing(List<NativeContentItem> candidates, List<String> preceding) {
         ArrayList<FollowingInventory.Candidate> clips = new ArrayList<>();
-        for (NativeContentItem item : verified) {
+        for (NativeContentItem item : candidates) {
             CreatorGallerySpec creator = followingCreators.get(item.url);
-            if (creator != null && !sessionUrls.contains(item.url)) clips.add(new FollowingInventory.Candidate(item, creator));
+            if (creator == null) return candidates;
+            clips.add(new FollowingInventory.Candidate(item, creator));
         }
         ArrayList<NativeContentItem> ordered = new ArrayList<>();
         for (FollowingInventory.Candidate candidate : FollowingInventory.order(clips, preceding,
@@ -3299,12 +3568,16 @@ public final class ChaosFeedView extends FrameLayout {
         return ordered;
     }
 
-    private void recordFollowingDistribution(NativeContentItem item) {
+    private void recordFollowingSelection() {
+        if (queuePreference != ContentPreference.FOLLOWING || !hasSelectedPage()) return;
+        NativeContentItem item = items.get(selectedPosition);
         CreatorGallerySpec creator = followingCreators.get(item.url);
-        if (creator == null) return;
+        if (creator == null || !followingVisited.add(item.url)) return;
+        if (followingVisited.size() > ShitTokFeedSessionStore.MAX_ITEMS)
+            followingVisited.remove(followingVisited.iterator().next());
         followingEmittedCount++;
         followingDistribution.merge(creator.sessionKey, 1, Integer::sum);
-        for (int i = items.size() - 1; i >= Math.max(0, items.size() - 5); i--) {
+        for (int i = selectedPosition - 1; i >= Math.max(0, selectedPosition - 5); i--) {
             CreatorGallerySpec earlier = followingCreators.get(items.get(i).url);
             if (earlier != null && earlier.sessionKey.equals(creator.sessionKey)) {
                 followingRepeatCount++;
@@ -3378,6 +3651,12 @@ public final class ChaosFeedView extends FrameLayout {
     }
 
     private void timedAdmissionApply(String phase, Runnable apply) {
+        // Only postpone replenishment of an already populated queue. Let an empty
+        // destination load, and keep the existing batch identity checks on delivery.
+        if (categoryDragTarget != null && !pendingCategoryActivation && hasSelectedPage()) {
+            deferredUiApplies.addLast(() -> timedAdmissionApply(phase, apply));
+            return;
+        }
         long started = android.os.SystemClock.elapsedRealtime();
         Trace.beginSection("zc.shittok.admission_apply");
         try { apply.run(); }
@@ -3440,7 +3719,7 @@ public final class ChaosFeedView extends FrameLayout {
                 if (generation != autoAdvanceGeneration || !autoAdvancePending
                         || !active || !hostResumed || selectedPosition != fromPosition) return;
                 if (fullscreenInputLocked() || pinchingHolder != null || categoryDragTarget != null
-                        || interactionOverlayOpen()) return;
+                        || interactionOverlayOpen() || holdingClip()) return;
                 if (fromPosition + 1 >= items.size()) return;
                 RecyclerView recycler = pagerRecycler();
                 if (queueUpdateDepth > 0 || (recycler != null && recycler.hasPendingAdapterUpdates())) {
@@ -3458,9 +3737,14 @@ public final class ChaosFeedView extends FrameLayout {
         loadMorePool();
     }
 
+    private boolean holdingClip() {
+        ChaosHolder current = holderAt(selectedPosition);
+        return creatorGalleryHandoff || current != null && (current.scrubbing || current.creatorSwipeTracking);
+    }
+
     private void tryPendingAutoAdvance() {
         if (fullscreenInputLocked() || searchCoverActive || interactionOverlayOpen()) return;
-        if (!autoAdvancePending || pinchingHolder != null || categoryDragTarget != null) return;
+        if (!autoAdvancePending || pinchingHolder != null || categoryDragTarget != null || holdingClip()) return;
         int fromPosition = autoAdvanceFrom;
         if (!active || !hostResumed || selectedPosition != fromPosition) {
             autoAdvancePending = false;
@@ -3480,11 +3764,12 @@ public final class ChaosFeedView extends FrameLayout {
         int ahead = ChaosPreloadPolicy.allowsLookAhead(activity)
                 && playbackOwner.allowsSpeculativeWork() ? 2 : 0;
         if (!active) ahead = Math.min(ahead, 2);
-        for (int offset = 0; offset <= ahead; offset++) {
-            resolveAt(position + offset);
+        resolveAt(position);
+        int direction = preferredSwipeDirection();
+        for (int offset = 1; offset <= ahead; offset++) {
+            resolveAt(position + direction * offset);
+            resolveAt(position - direction * offset);
         }
-        if (ahead > 0 && position > 0) resolveAt(position - 1);
-        if (ahead > 0 && position > 1) resolveAt(position - 2);
         requestContinuity();
     }
 
@@ -3597,6 +3882,8 @@ public final class ChaosFeedView extends FrameLayout {
                     unplayable.remove(item.url);
                     if (indexOfUrl(item.url) > selectedPosition) consecutiveDryLoads = 0;
                     streamCache.put(item.url, resolved);
+                    if (queuePreference == ContentPreference.FOLLOWING && indexOfUrl(item.url) > selectedPosition)
+                        followingOrderPending = true;
                 }
                 if (playbackOwner.accepts(item.url, leaseToken)) prepareVisible(indexOfUrl(item.url));
                 else {
@@ -3722,22 +4009,34 @@ public final class ChaosFeedView extends FrameLayout {
                 scheduledPosition >= 0 && scheduledPosition == selectedPosition;
     }
 
-    private void scheduleSwipePlayerMaintenance(int position) {
-        cancelSwipePlayerMaintenance();
-        maintenancePosition = position;
-        maintenanceResolveIssued = false;
-        pendingWarmPreparePositions.clear();
-        if (!shouldRunSwipeMaintenance(
-                active, hostResumed, userPaging, maintenancePosition, selectedPosition)) {
-            return;
-        }
-        postDelayed(playerPrepareMaintenanceRunnable, SWIPE_PREPARE_IDLE_DELAY_MS);
+    private int preferredSwipeDirection() {
+        return recentSwipeAt > 0 && SystemClock.elapsedRealtime() - recentSwipeAt <= ShitTokRunwayPolicy.DECAY_MS
+                ? recentSwipeDirection : 1;
+    }
 
+    private void scheduleSwipePlayerMaintenance(int position) {
+        if (maintenancePosition != position) {
+            cancelSwipePlayerMaintenance();
+            maintenancePosition = position;
+        }
+        if (shouldRunSwipeMaintenance(active, hostResumed, isPaging(), maintenancePosition, selectedPosition))
+            postSwipeMaintenance(SWIPE_PREPARE_IDLE_DELAY_MS);
+    }
+
+    private void postSwipeMaintenance(long delay) {
+        if (maintenanceScheduled) return;
+        maintenanceScheduled = true;
+        postDelayed(playerPrepareMaintenanceRunnable, delay);
     }
 
     private void cancelSwipePlayerMaintenance() {
+        if (!pendingWarmPreparePositions.isEmpty()) {
+            warmQueueDiscarded += pendingWarmPreparePositions.size();
+            if (ShitTokPoolDiagnostics.isEnabled())
+                ShitTokPoolDiagnostics.record("warmQueueDiscarded", "count=" + warmQueueDiscarded);
+        }
         removeCallbacks(playerPrepareMaintenanceRunnable);
-
+        maintenanceScheduled = false;
         pendingWarmPreparePositions.clear();
         maintenanceResolveIssued = false;
     }
@@ -3758,7 +4057,7 @@ public final class ChaosFeedView extends FrameLayout {
         if (!shouldQueueWarmPlayer(
                 active,
                 hostResumed,
-                userPaging,
+                isPaging(),
                 ChaosPreloadPolicy.allowsLookAhead(activity) && (playbackOwner.allowsSpeculativeWork()
                         || (position == selectedPosition + 1 && position < items.size()
                             && playbackOwner.allowsContinuityPreparation(items.get(position).url))),
@@ -3766,28 +4065,35 @@ public final class ChaosFeedView extends FrameLayout {
                 selectedPosition)) {
             return;
         }
+        NativeContentItem item = items.get(position);
+        CrazyShitRepository.StreamInfo cached = streamCache.get(item.url);
+        CrazyShitRepository.StreamInfo prepared = playbackOwner.stream(item.url);
+        ChaosHolder holder = holderAt(position);
+        if (cached != null && prepared != null && java.util.Objects.equals(cached.mediaUrl, prepared.mediaUrl)
+                && (holder == null || holder.uiPlayerListener != null && holder.stream == cached)) return;
         if (maintenancePosition != selectedPosition) {
+            cancelSwipePlayerMaintenance();
             maintenancePosition = selectedPosition;
-            maintenanceResolveIssued = false;
         }
         if (!pendingWarmPreparePositions.contains(position)) {
-            pendingWarmPreparePositions.addLast(position);
+            if (position == selectedPosition + preferredSwipeDirection()) pendingWarmPreparePositions.addFirst(position);
+            else pendingWarmPreparePositions.addLast(position);
         }
-        removeCallbacks(playerPrepareMaintenanceRunnable);
-        postDelayed(playerPrepareMaintenanceRunnable, SWIPE_PREPARE_STAGGER_MS);
+        postSwipeMaintenance(SWIPE_PREPARE_IDLE_DELAY_MS);
     }
 
     private void runDeferredPrepareMaintenance() {
         int position = maintenancePosition;
-        if (!shouldRunSwipeMaintenance(
-                active, hostResumed, userPaging, position, selectedPosition)) {
+        if (searchCoverActive || pendingCategoryActivation || !shouldRunSwipeMaintenance(
+                active, hostResumed, isPaging(), position, selectedPosition)) {
+            maintenanceScheduled = false;
             return;
         }
         if (!maintenanceResolveIssued) {
             maintenanceResolveIssued = true;
             if (playbackOwner.allowsSpeculativeWork()) resolveAhead(position);
         }
-
+        // Cache hits and owner callbacks can enqueue while this pass is running.
         Integer target = null;
         while (!pendingWarmPreparePositions.isEmpty()) {
             int candidate = pendingWarmPreparePositions.removeFirst();
@@ -3799,22 +4105,22 @@ public final class ChaosFeedView extends FrameLayout {
                 break;
             }
         }
-        if (target == null) return;
-
-        if (target < items.size()) {
+        if (target != null) {
             NativeContentItem item = items.get(target);
             CrazyShitRepository.StreamInfo stream = streamCache.get(item.url);
-            if (stream != null) {
-                playbackOwner.source(item.url, stream, playbackOwner.token(item.url));
+            if (stream != null && playbackOwner.source(item.url, stream, playbackOwner.token(item.url))) {
                 ChaosHolder holder = holderAt(target);
-                if (holder != null) holder.prepare(stream, false);
+                CrazyShitRepository.StreamInfo assigned = playbackOwner.stream(item.url);
+                if (holder != null && assigned != null && java.util.Objects.equals(assigned.mediaUrl, stream.mediaUrl))
+                    holder.prepare(stream, false);
             }
         }
+        maintenanceScheduled = false;
 
         if (!pendingWarmPreparePositions.isEmpty() &&
                 shouldRunSwipeMaintenance(
-                        active, hostResumed, userPaging, position, selectedPosition)) {
-            postDelayed(playerPrepareMaintenanceRunnable, SWIPE_PREPARE_STAGGER_MS);
+                        active, hostResumed, isPaging(), position, selectedPosition)) {
+            postSwipeMaintenance(SWIPE_PREPARE_STAGGER_MS);
         }
     }
 
@@ -3850,6 +4156,11 @@ public final class ChaosFeedView extends FrameLayout {
     }
 
     private void releaseAllPlayers() {
+        Trace.beginSection("zc.shittok.release");
+        try { releaseFeedPlayers(); } finally { Trace.endSection(); }
+    }
+
+    private void releaseFeedPlayers() {
         for (ChaosHolder holder : new ArrayList<>(playerHolders)) {
             holder.releasePlayer();
         }
@@ -4138,6 +4449,7 @@ public final class ChaosFeedView extends FrameLayout {
         if (index == selectedPosition) sessionResume.clear();
         streamCache.remove(item.url);
         unplayable.remove(item.url);
+        cancelPlaybackRetry(item.url);
         resolving.remove(item.url);
         resolveRetried.remove(item.url);
         items.remove(index);
@@ -4313,6 +4625,11 @@ public final class ChaosFeedView extends FrameLayout {
             actions.mute = () -> setChaosMuted(!chaosMuted);
             actions.muteLabel = chaosMuted ? "Unmute" : "Mute";
         } else {
+            actions.clearView = () -> {
+                if (holder.ownsPlayback() && holder.item == selectedItem && !fullscreenInputLocked()) {
+                    setClearDisplay(true);
+                }
+            };
             actions.autoScrollOn = autoScrollEnabled;
             actions.canBlock = !blockCreatorName(selectedItem).isEmpty();
             actions.notInterested = () -> hideFromChaos(selectedItem);
@@ -4368,25 +4685,31 @@ public final class ChaosFeedView extends FrameLayout {
     }
 
     private void retryPlayback(ChaosHolder holder, PlaybackException originalError) {
-        if (closed || !sourceRequestsEnabled) return;
+        if (closed || !sourceRequestsEnabled || !active || !hostResumed || isPaging()) return;
         if (holder == null || holder.item == null || holder.item.url.isEmpty()) return;
         NativeContentItem retryItem = holder.item;
         String pageUrl = retryItem.url;
         int position = holder.boundPosition;
+        final int retryToken = playbackOwner.token(pageUrl);
+        if (retryToken < 0 || holderAt(position) != holder || resolving.contains(pageUrl)) return;
 
         holder.showRetrying();
         PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_RETRY_STARTED, pageUrl, holder.diagnosticStream() == null ? null : holder.diagnosticStream().mediaUrl, holder.player, originalError);
         holder.releasePlayer();
         playbackOwner.invalidateSource(pageUrl);
         final int retryGeneration = feedGeneration;
-        final int retryToken = playbackOwner.token(pageUrl);
+        final int retryCategory = categorySelectionVersion;
         streamCache.remove(pageUrl);
         unplayable.remove(pageUrl);
         if (showSelectedMaintenance(holder, position, retryItem, originalError)) return;
         resolveRetried.add(pageUrl);
         resolving.add(pageUrl);
+        PlaybackRetry retry = new PlaybackRetry();
+        playbackRetries.put(pageUrl, retry);
 
         io.execute(() -> {
+            if (retry.cancelled || closed || retryGeneration != feedGeneration
+                    || retryCategory != categorySelectionVersion) return;
             CrazyShitRepository.StreamInfo refreshed = null;
             Throwable refreshError = null;
             try {
@@ -4397,23 +4720,31 @@ public final class ChaosFeedView extends FrameLayout {
             CrazyShitRepository.StreamInfo resolved = refreshed;
             Throwable failure = refreshError;
             activity.runOnUiThread(() -> {
-                if (closed || retryGeneration != feedGeneration) {
+                if (closed || retryGeneration != feedGeneration || retryCategory != categorySelectionVersion
+                        || playbackRetries.get(pageUrl) != retry) {
+                    ShitTokPoolDiagnostics.record("retryStale", "discarded=true");
                     PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_RETRY_STALE, pageUrl, null, null, failure);
                     return;
                 }
-                resolving.remove(pageUrl);
+                cancelPlaybackRetry(pageUrl);
+                if (!active || !hostResumed || !playbackOwner.accepts(pageUrl, retryToken)) {
+                    ShitTokPoolDiagnostics.record("retryStale", "discarded=true");
+                    return;
+                }
                 boolean valid = resolved != null
                         && resolved.mediaUrl != null
                         && !resolved.mediaUrl.isEmpty();
-                boolean ownsRequest = playbackOwner.accepts(pageUrl, retryToken)
-                        && !isPaging() && holder.isBoundTo(pageUrl, position);
+                int currentPosition = indexOfUrl(pageUrl);
+                if (currentPosition < 0) return;
+                ChaosHolder currentHolder = holderAt(currentPosition);
+                boolean ownsRequest = !isPaging() && !searchCoverActive && currentHolder == holder;
                 PlaybackFailureHistory.record(valid ? PlaybackFailureHistory.Event.FEED_RETRY_RESOLVED
                         : PlaybackFailureHistory.Event.FEED_RETRY_FAILED, pageUrl,
                         valid ? resolved.mediaUrl : null, null, failure);
                 if (!ownsRequest) PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_RETRY_STALE, pageUrl, null, null, failure);
                 if (!valid && (BunkrMaintenance.isConfirmed(failure) || BunkrMaintenance.isKnown(pageUrl))) {
-                    if (!ownsRequest || !showSelectedMaintenance(holder, position, retryItem, failure)) {
-                        prepareVisible(position);
+                    if (!ownsRequest || !showSelectedMaintenance(holder, currentPosition, retryItem, failure)) {
+                        prepareVisible(currentPosition);
                         requestContinuity();
                     }
                     return;
@@ -4426,7 +4757,7 @@ public final class ChaosFeedView extends FrameLayout {
                 }
 
                 if (!ownsRequest) {
-                    prepareVisible(position);
+                    prepareVisible(currentPosition);
                     return;
                 }
                 if (!valid) {
@@ -4434,7 +4765,7 @@ public final class ChaosFeedView extends FrameLayout {
                     return;
                 }
                 playbackOwner.source(pageUrl, resolved, retryToken);
-                holder.prepare(resolved, active && hostResumed && position == selectedPosition);
+                holder.prepare(resolved, currentPosition == selectedPosition);
             });
         });
     }
@@ -4507,21 +4838,15 @@ public final class ChaosFeedView extends FrameLayout {
 
     private void toggleSaved(NativeContentItem item, TextView button) {
         if (item == null) return;
-        if (FavoriteStore.contains(activity, item.url)) {
-            FavoriteStore.remove(activity, item.url);
-            ZeroChillToast.makeText(activity, "Removed from Watch Later.", ZeroChillToast.LENGTH_SHORT).show();
-        } else {
-            FavoriteStore.add(activity, item);
-            ShitTokSmartRanker.action(item, ShitTokSmartRanker.Action.FAVORITE);
-            ZeroChillToast.makeText(activity, "Saved to Watch Later.", ZeroChillToast.LENGTH_SHORT).show();
-        }
-        updateSaveButton(item, button);
-        ChaosHolder selected = holderAt(selectedPosition);
-        if (selected != null && selected.item != null
-                && selected.item.url.equals(item.url)) {
-            updateSaveButton(item, selected.save);
-            updateSaveButton(item, selected.landscapeSave);
-        }
+        boolean saved = LibrarySaveActions.toggleWatchLater(activity, item, () -> {
+            updateSaveButton(item, button);
+            ChaosHolder selected = holderAt(selectedPosition);
+            if (selected != null && selected.item != null && selected.item.url.equals(item.url)) {
+                updateSaveButton(item, selected.save);
+                updateSaveButton(item, selected.landscapeSave);
+            }
+        });
+        if (saved) ShitTokSmartRanker.action(item, ShitTokSmartRanker.Action.FAVORITE);
     }
 
     private void updateSaveButton(NativeContentItem item, TextView button) {
@@ -4548,11 +4873,7 @@ public final class ChaosFeedView extends FrameLayout {
         pager.setScaleY(1f);
         setFeedPagingEnabled(false);
         cancelPendingAutoAdvance();
-        commentsDialog = new InlineCommentsDialog(
-                activity,
-                item.url,
-                item.title,
-                item.comments,
+        commentsDialog = InlineCommentsDialog.forShitTok(activity, item,
                 new InlineCommentsDialog.ResizeListener() {
                     @Override
                     public void onSheetTopChanged(int topOnScreen) {
@@ -4742,7 +5063,7 @@ public final class ChaosFeedView extends FrameLayout {
         final TextView save;
         final TextView comments;
         final ImageView pausePlayOverlay;
-        final SeekBar seekBar;
+        final ShitTokSeekBar seekBar;
         final LinearLayout progressRow;
         final TextView elapsedTime;
         final TextView remainingTime;
@@ -4788,6 +5109,8 @@ public final class ChaosFeedView extends FrameLayout {
         ExoPlayer scrubPlayer;
         long scrubStartPosition, pendingScrubPosition;
         boolean scrubWasPlaying;
+        float seekDownX, seekDownY, seekLastX;
+        double seekFraction;
         boolean everStarted;
         boolean playbackSuspended;
         boolean retryAttempted;
@@ -4809,13 +5132,12 @@ public final class ChaosFeedView extends FrameLayout {
         ShitTokHorizontalSwipe.Zone horizontalZone = ShitTokHorizontalSwipe.Zone.EDGE;
         ShitTokHorizontalSwipe.Intent horizontalIntent = ShitTokHorizontalSwipe.Intent.UNDECIDED;
         final int horizontalSlop = Math.max(dp(14), ViewConfiguration.get(activity).getScaledTouchSlop());
-        final float categoryFlingVelocity = dp(650);
         VelocityTracker categoryVelocity;
         boolean categorySwipeTracking;
         boolean creatorSwipeTracking;
-        boolean creatorSwipeOpensErome;
-        String creatorSwipeAlbumUrl = "";
-        String creatorSwipeTransitionToken = "";
+        NativeContentItem swipeCreator, swipeClip;
+        TextView galleryPull;
+        boolean moveGalleryPull;
         final FrameLayout sourceMark;
         final ImageView sourceMarkIcon;
         final TextView sourceMarkGlyph;
@@ -4973,7 +5295,9 @@ public final class ChaosFeedView extends FrameLayout {
             title = new ShitTokOverlayTextView(activity);
             title.setTextColor(Color.WHITE);
             title.setTextSize(18);
-            title.setTypeface(null, android.graphics.Typeface.BOLD);
+            title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+            title.setLetterSpacing(-.015f);
+            title.setIncludeFontPadding(false);
             title.setMaxLines(3);
             title.setEllipsize(TextUtils.TruncateAt.END);
             title.setLineSpacing(dp(2), 1f);
@@ -4988,9 +5312,10 @@ public final class ChaosFeedView extends FrameLayout {
             metaRow = new LinearLayout(activity);
             metaRow.setOrientation(LinearLayout.HORIZONTAL);
             metaRow.setGravity(Gravity.CENTER_VERTICAL);
-            metaRow.setPadding(0, dp(7), 0, 0);
+            metaRow.setPadding(0, dp(5), 0, 0);
             meta = new ShitTokOverlayTextView(activity);
             meta.setTextSize(13);
+            meta.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
             meta.setSingleLine(true);
             meta.setEllipsize(TextUtils.TruncateAt.END);
             meta.setMaxWidth(dp(220));
@@ -5174,6 +5499,20 @@ public final class ChaosFeedView extends FrameLayout {
                     "shittok_share"
             );
             actionRail.addView(share, actionParams());
+
+            // A little local contrast behind each glyph keeps bright footage readable.
+            for (int i = 0; i < actionRail.getChildCount(); i++) {
+                TextView action = (TextView) actionRail.getChildAt(i);
+                GradientDrawable shade = new GradientDrawable();
+                shade.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+                shade.setGradientRadius(dp(23));
+                shade.setGradientCenter(.5f, .37f);
+                shade.setColors(new int[]{0x52040810, 0x21040810, 0x00040810});
+                action.setBackground(shade);
+                action.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
+                action.setMaxLines(1);
+                action.setFocusable(true);
+            }
 
             fullscreen = textIconActionButton(
                     R.drawable.ic_action_fullscreen,
@@ -5379,19 +5718,20 @@ public final class ChaosFeedView extends FrameLayout {
 
             pausePlayOverlay = new ImageView(activity);
             pausePlayOverlay.setImageResource(R.drawable.ic_shittok_play_overlay);
-            pausePlayOverlay.setAlpha(0.72f);
+            pausePlayOverlay.setBackground(circleDrawable(0x7405070D, 0x52FFFFFF, 1));
+            pausePlayOverlay.setAlpha(.94f);
             pausePlayOverlay.setClickable(false);
             pausePlayOverlay.setFocusable(false);
             pausePlayOverlay.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             pausePlayOverlay.setVisibility(View.GONE);
             FrameLayout.LayoutParams pausePlayParams =
-                    new FrameLayout.LayoutParams(dp(82), dp(82), Gravity.CENTER);
+                    new FrameLayout.LayoutParams(dp(62), dp(62), Gravity.CENTER);
             mediaLayer.addView(pausePlayOverlay, pausePlayParams);
 
-            seekBar = new SeekBar(activity);
+            seekBar = new ShitTokSeekBar(activity);
             seekBar.setMax(1000);
             seekBar.setProgress(0);
-            seekBar.setPadding(0, dp(18), 0, 0);
+            seekBar.setPadding(0, dp(40), 0, 0);
             seekBar.setContentDescription("Video progress");
             seekBar.setProgressTintList(ColorStateList.valueOf(AppearanceTheme.accent(activity)));
             seekBar.setProgressBackgroundTintList(ColorStateList.valueOf(Color.argb(150, 210, 210, 215)));
@@ -5404,7 +5744,7 @@ public final class ChaosFeedView extends FrameLayout {
             progressRow.addView(elapsedTime, new LinearLayout.LayoutParams(-2, -1));
             progressRow.addView(seekBar, new LinearLayout.LayoutParams(0, -1, 1f));
             progressRow.addView(remainingTime, new LinearLayout.LayoutParams(-2, -1));
-            FrameLayout.LayoutParams seekParams = new FrameLayout.LayoutParams(-1, dp(48), Gravity.BOTTOM);
+            FrameLayout.LayoutParams seekParams = new FrameLayout.LayoutParams(-1, dp(56), Gravity.BOTTOM);
             seekParams.setMargins(dp(8), 0, dp(8), dp(1));
             progressRow.setVisibility(View.INVISIBLE);
             // Explicit controls keep touch priority where their bounds meet the hit row.
@@ -5431,14 +5771,10 @@ public final class ChaosFeedView extends FrameLayout {
                             && playbackOwner.isAttached(item.url, playerView),
                     pinching -> {
                         if (pinching) {
-                            resetHorizontalTouch();
-                            if (categoryDragTarget != null && !categoryDragCommitted) clearCategoryDrag();
                             cancelInteractionUi();
+                            resetHorizontalTouch();
+                            if (categoryDragTarget != null) clearCategoryDrag();
                             pinchingHolder = this;
-                            if (creatorSwipeTracking) {
-                                cancelCreatorSwipeTouch();
-                                resetCreatorSwipePreview();
-                            }
                             root.removeCallbacks(hideControlsRunnable);
                             root.removeCallbacks(progressTick);
                             setFeedPagingEnabled(false);
@@ -5576,10 +5912,10 @@ public final class ChaosFeedView extends FrameLayout {
                 return true;
             });
 
-            seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            SeekBar.OnSeekBarChangeListener seekListener = new SeekBar.OnSeekBarChangeListener() {
                 @Override
                 public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                    if (!fromUser || player == null) return;
+                    if (!fromUser || player == null || !ownsPlayback()) return;
                     long duration = player.getDuration();
                     if (duration <= 0L || (landscapeFullscreen() && !canSeekFullscreen())) return;
                     long target = ShitTokInteractionPolicy.targetTime(duration, progress, bar.getMax());
@@ -5593,7 +5929,7 @@ public final class ChaosFeedView extends FrameLayout {
                 @Override
                 public void onStartTrackingTouch(SeekBar bar) {
                     if (videoTaps != null) videoTaps.cancel();
-                    if (player == null || player.getDuration() <= 0L
+                    if (scrubbing || !ownsPlayback() || player == null || player.getDuration() <= 0L
                             || (landscapeFullscreen() && !canSeekFullscreen())) return;
                     fullscreenGestures.cancel();
                     scrubPlayer = player;
@@ -5618,16 +5954,96 @@ public final class ChaosFeedView extends FrameLayout {
                     else if (player != null && player.isPlaying()) showControlsTemporarily();
                     else showControlsPersistent();
                 }
-            });
-            // SeekBar invokes onStopTrackingTouch for ACTION_CANCEL too. Cancel first so
-            // its normal callback cannot commit a destination the user did not release on.
+            };
+            seekBar.setOnSeekBarChangeListener(seekListener);
             seekBar.setOnTouchListener((view, event) -> {
-                if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                int action = event.getActionMasked();
+                // Android also calls onStopTrackingTouch after CANCEL. Clear pending seeks first.
+                if (action == MotionEvent.ACTION_CANCEL || (!landscapeFullscreen() && event.getPointerCount() > 1)) {
+                    resetSeekTouch();
                     endScrubPreview(false, true);
                     updateProgress();
+                    return !landscapeFullscreen();
                 }
-                return false;
+                if (landscapeFullscreen()) return false;
+                if (action == MotionEvent.ACTION_DOWN) {
+                    if (!ownsPlayback() || clearDisplay || interactionOverlayOpen()
+                            || player == null || player.getDuration() <= 0) return true;
+                    seekTouchHolder = this;
+                    seekDownX = seekLastX = event.getRawX();
+                    seekDownY = event.getRawY();
+                    return true;
+                }
+                if (seekTouchHolder != this) return true;
+                if (!ownsPlayback() || player == null || player.getDuration() <= 0) {
+                    resetSeekTouch();
+                    endScrubPreview(false, false);
+                    return true;
+                }
+                if (!scrubbing) {
+                    ShitTokHorizontalSwipe.Intent intent = seekIntent(event);
+                    if (intent == ShitTokHorizontalSwipe.Intent.VERTICAL) {
+                        resetSeekTouch(); // Leave vertical interception to the feed.
+                        return true;
+                    }
+                    if (intent == ShitTokHorizontalSwipe.Intent.UNDECIDED) {
+                        if (action == MotionEvent.ACTION_UP) {
+                            resetSeekTouch();
+                            // Keep deliberate taps absolute. A drag never jumps to the down coordinate.
+                            if (Math.hypot(event.getRawX() - seekDownX, event.getRawY() - seekDownY)
+                                    <= horizontalSlop) {
+                                double f = ShitTokInteractionPolicy.scrubFraction(0, event.getX() - seekBar.trackInset(),
+                                        seekBar.trackWidth(), false);
+                                if (view.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL) f = 1 - f;
+                                seekListener.onStartTrackingTouch(seekBar);
+                                if (scrubbing) {
+                                    setScrubTarget(f);
+                                    seekListener.onStopTrackingTouch(seekBar);
+                                }
+                            }
+                        }
+                        return true;
+                    }
+                    seekListener.onStartTrackingTouch(seekBar);
+                    if (!scrubbing) { resetSeekTouch(); return true; }
+                    seekFraction = (double) scrubStartPosition / player.getDuration();
+                }
+                // After lock, ignore Y entirely. Raw X remains stable outside the bar.
+                seekFraction = ShitTokInteractionPolicy.scrubFraction(seekFraction,
+                        event.getRawX() - seekLastX, seekBar.trackWidth(), view.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL);
+                seekLastX = event.getRawX();
+                setScrubTarget(seekFraction);
+                if (action == MotionEvent.ACTION_UP) {
+                    resetSeekTouch();
+                    seekListener.onStopTrackingTouch(seekBar);
+                }
+                return true;
             });
+        }
+
+        private void setScrubTarget(double fraction) {
+            long duration = player.getDuration();
+            pendingScrubPosition = Math.round(fraction * duration);
+            seekBar.setProgress((int) Math.round(fraction * seekBar.getMax()));
+            showScrubPreview(pendingScrubPosition, duration);
+        }
+
+        private ShitTokHorizontalSwipe.Intent seekIntent(MotionEvent event) {
+            return ShitTokHorizontalSwipe.intent(event.getRawX() - seekDownX,
+                    event.getRawY() - seekDownY, horizontalSlop);
+        }
+
+        private void resetSeekTouch() {
+            if (seekTouchHolder == this) seekTouchHolder = null;
+        }
+
+        private void setScrubChrome(boolean hide) {
+            for (View v : new View[]{lower, creatorAvatarControl, fullscreen}) {
+                v.animate().cancel();
+                if (hide && ZeroChillMotion.animationsEnabled(activity)) {
+                    v.animate().alpha(0f).setDuration(ZeroChillMotion.QUICK_MS).start();
+                } else v.setAlpha(hide ? 0f : 1f);
+            }
         }
 
         private void beginScrubPreview() {
@@ -5660,40 +6076,58 @@ public final class ChaosFeedView extends FrameLayout {
             ExoPlayer scrubbed = scrubPlayer;
             scrubPlayer = null;
             scrubbing = false;
+            resetSeekTouch();
+            if (!landscapeFullscreen()) setScrubChrome(false);
             if (scrubPreview != null) scrubPreview.end();
             scrubPreviewView.hide();
             ViewParentCompat.disallow(seekBar, false);
             setFeedPagingEnabled(true);
-            if (scrubbed != null && scrubbed == player && ownsPlayback()) {
-                if (commit && (!landscapeFullscreen() || canSeekFullscreen()))
+            boolean current = scrubbed != null && scrubbed == player && ownsPlayback();
+            boolean seek = current && commit && (!landscapeFullscreen() || canSeekFullscreen());
+            ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.SHITTOK, ZeroChillDiagnostics.Event.SCRUB_RELEASE,
+                    SmartCacheDiagnostics.Provider.UNKNOWN, seek ? 1 : 0);
+            if (seek) cancelPendingAutoAdvance();
+            else if (autoAdvancePending) pager.post(ChaosFeedView.this::tryPendingAutoAdvance);
+            if (current) {
+                if (seek)
                     scrubbed.seekTo(Math.max(0L,
                         Math.min(pendingScrubPosition, Math.max(0L, scrubbed.getDuration()))));
-                if (restorePlayback && scrubWasPlaying) scrubbed.play();
+                if (restorePlayback && scrubWasPlaying && !userPaused) scrubbed.play();
+                if (restorePlayback && !landscapeFullscreen()) syncPausedChrome();
             }
         }
 
         private boolean handleVideoHorizontalTouch(MotionEvent event) {
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
+                if (creatorSwipeTracking) finishCreatorPull(false);
                 pinch.videoTouchStarted();
                 resetHorizontalTouch();
                 horizontalDownX = event.getRawX();
                 horizontalDownY = event.getRawY();
-                androidx.core.view.WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(playerView);
-                androidx.core.graphics.Insets edges = insets == null ? androidx.core.graphics.Insets.NONE
-                        : insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemGestures());
-                horizontalZone = ShitTokHorizontalSwipe.zone(event.getX(), playerView.getWidth(),
-                        Math.max(dp(16), edges.left), Math.max(dp(16), edges.right));
-                if (horizontalZone != ShitTokHorizontalSwipe.Zone.EDGE) horizontalTouchHolder = this;
+                horizontalZone = categoryZone(playerView, event.getX());
+                // Reserve only a leftward pull starting on the right of an eligible video.
+                // Resolve eligibility once so late creator metadata cannot hijack a tab drag.
+                if (horizontalZone == ShitTokHorizontalSwipe.Zone.CATEGORY
+                        && ShitTokHorizontalSwipe.creatorStart(event.getX(), playerView.getWidth())
+                        && !fullscreenInputLocked() && creatorIdentity != null
+                        && ShitTokGalleryAccess.of(item, creatorIdentity).kind == ShitTokGalleryAccess.Kind.CREATOR) {
+                    horizontalZone = ShitTokHorizontalSwipe.Zone.GALLERY;
+                    swipeCreator = creatorIdentity;
+                    swipeClip = item;
+                }
+                if (horizontalZone != ShitTokHorizontalSwipe.Zone.EDGE) {
+                    horizontalTouchHolder = this;
+                    categoryVelocity = VelocityTracker.obtain();
+                    recordCategoryVelocity(categoryVelocity, event);
+                }
                 return false;
             }
             if (event.getPointerCount() > 1) {
                 if (categorySwipeTracking) clearCategoryDrag();
-                boolean pagingWasLocked = creatorSwipeTracking;
-                cancelCreatorSwipeTouch();
+                if (creatorSwipeTracking) finishCreatorPull(false);
                 resetHorizontalTouch();
                 videoTaps.cancel();
-                if (pagingWasLocked) setFeedPagingEnabled(true);
                 ViewParentCompat.disallow(playerView, false);
                 return true;
             }
@@ -5702,60 +6136,59 @@ public final class ChaosFeedView extends FrameLayout {
             float dx = event.getRawX() - horizontalDownX;
             float dy = event.getRawY() - horizontalDownY;
             if (action == MotionEvent.ACTION_MOVE) {
-                if (videoTaps.blocksHorizontalDrag(horizontalZone == ShitTokHorizontalSwipe.Zone.GALLERY))
+                if (videoTaps.blocksHorizontalDrag(false))
                     horizontalZone = ShitTokHorizontalSwipe.Zone.EDGE;
                 if (canDecideHorizontalIntent()) {
                     horizontalIntent = ShitTokHorizontalSwipe.intent(dx, dy, horizontalSlop);
                     if (horizontalIntent == ShitTokHorizontalSwipe.Intent.HORIZONTAL) {
-                        if (horizontalZone == ShitTokHorizontalSwipe.Zone.CATEGORY) {
-                            ShitTokCategoryStrip.Tab target = ShitTokHorizontalSwipe.destination(
-                                    ShitTokCategoryStrip.primaryOrder(activity),
-                                    ShitTokCategoryStrip.Tab.selected(activity), dx);
-                            categorySwipeTracking = beginCategoryDrag(target, dx);
-                            if (categorySwipeTracking) categoryVelocity = VelocityTracker.obtain();
+                        if (horizontalZone == ShitTokHorizontalSwipe.Zone.GALLERY && dx < 0) {
+                            if (canPullCreator()) beginCreatorPull();
+                        } else {
+                            categorySwipeTracking = beginCategoryDrag(dx, event.getEventTime());
                         }
-                        if (categorySwipeTracking) {
+                        if (categorySwipeTracking || creatorSwipeTracking) {
                             videoTaps.cancel();
                             ViewParentCompat.disallow(playerView, true);
                             setFeedPagingEnabled(false);
                         }
                     }
                 }
-                if (categorySwipeTracking) {
-                    recordCategoryVelocity(event);
-                    if (categoryDragTarget != null) {
-                        if (dx * categoryDragDirection < -horizontalSlop) {
-                            ShitTokCategoryStrip.Tab other = ShitTokHorizontalSwipe.destination(
-                                    ShitTokCategoryStrip.primaryOrder(activity), categoryDragFrom, dx);
-                            if (other != null) {
-                                categoryDragTarget = other;
-                                categoryDragDirection = -categoryDragDirection;
-                                showCategoryPreview(other);
-                            }
-                        }
-                        updateCategoryDrag(ShitTokHorizontalSwipe.progress(dx, categoryDragDirection, categoryDragWidth));
-                    }
+                if (categoryVelocity != null && horizontalIntent != ShitTokHorizontalSwipe.Intent.VERTICAL)
+                    recordCategoryVelocity(categoryVelocity, event);
+                if (creatorSwipeTracking) {
+                    float progress = Math.max(0, Math.min(1f, -dx / galleryPullDistance()));
+                    galleryPull.setAlpha(.35f + .65f * progress);
+                    if (moveGalleryPull) galleryPull.setTranslationX(dp(54) * (1f - progress));
+                    galleryPull.setSelected(shouldOpenCreatorGallerySwipe(dx, dy, galleryPullDistance()));
                     return true;
                 }
-             }
+                if (categorySwipeTracking) {
+                    if (categoryDragTarget != null) trackCategoryDrag(dx);
+                    return true;
+                }
+            }
 
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                 boolean released = action == MotionEvent.ACTION_UP;
+                if (creatorSwipeTracking) {
+                    recordCategoryVelocity(categoryVelocity, event);
+                    categoryVelocity.computeCurrentVelocity(1_000);
+                    finishCreatorPull(released && categoryVelocity.getXVelocity() < dp(650)
+                            && shouldOpenCreatorGallerySwipe(dx, dy, galleryPullDistance()));
+                    return true;
+                }
                 if (categorySwipeTracking) {
                     if (categoryDragTarget != null) {
-                        recordCategoryVelocity(event);
-                        categoryVelocity.computeCurrentVelocity(1_000);
-                        float progress = ShitTokHorizontalSwipe.progress(dx, categoryDragDirection, categoryDragWidth);
-                        boolean commit = released && ShitTokHorizontalSwipe.completes(progress,
-                                categoryVelocity.getXVelocity() * categoryDragDirection, categoryFlingVelocity);
-                        if (released) updateCategoryDrag(progress);
-                        settleCategoryDrag(commit, released ? categoryVelocity.getXVelocity() : 0f);
+                        if (released) {
+                            recordCategoryVelocity(categoryVelocity, event);
+                            releaseCategoryDrag(dx, categoryVelocity);
+                        } else settleCategoryDrag(false, 0);
                     }
                     resetHorizontalTouch();
                     ViewParentCompat.disallow(playerView, false);
                     return true;
                 }
-                 resetHorizontalTouch();
+                resetHorizontalTouch();
             }
             return false;
         }
@@ -5770,7 +6203,7 @@ public final class ChaosFeedView extends FrameLayout {
             // The nested vertical RecyclerView sees MOVE before PlayerView. Give a
             // clearly horizontal move a chance to reach its original video target.
             if (event.getPointerCount() == 1 && canDecideHorizontalIntent()
-                    && !videoTaps.blocksHorizontalDrag(horizontalZone == ShitTokHorizontalSwipe.Zone.GALLERY)
+                    && !videoTaps.blocksHorizontalDrag(false)
                     && ShitTokHorizontalSwipe.intent(event.getRawX() - horizontalDownX,
                             event.getRawY() - horizontalDownY, horizontalSlop)
                             == ShitTokHorizontalSwipe.Intent.HORIZONTAL) {
@@ -5778,18 +6211,11 @@ public final class ChaosFeedView extends FrameLayout {
             }
         }
 
-        private void recordCategoryVelocity(MotionEvent event) {
-            float x = event.getRawX() - event.getX();
-            float y = event.getRawY() - event.getY();
-            event.offsetLocation(x, y);
-            categoryVelocity.addMovement(event);
-            event.offsetLocation(-x, -y);
-        }
-
         private void resetHorizontalTouch() {
             if (horizontalTouchHolder == this) horizontalTouchHolder = null;
             horizontalZone = ShitTokHorizontalSwipe.Zone.EDGE;
             horizontalIntent = ShitTokHorizontalSwipe.Intent.UNDECIDED;
+            swipeCreator = swipeClip = null;
             categorySwipeTracking = false;
             if (categoryVelocity != null) {
                 categoryVelocity.recycle();
@@ -5797,72 +6223,88 @@ public final class ChaosFeedView extends FrameLayout {
             }
         }
 
-        private void beginCreatorSwipeTouch() {
-            if (galleryOpeningToken != null || creatorGalleryHandoff) return;
-            String album = ShitTokEromeGallery.albumUrl(item);
-            CreatorGallerySpec spec = swipeGallerySpec();
-            if (album.isEmpty() && spec == null) return;
-            if (creatorSwipeSourceSnapshot != null
-                    || creatorSwipePreview != null && creatorSwipePreview.getVisibility() == View.VISIBLE)
-                resetCreatorSwipePreview();
+        private boolean canPullCreator() {
+            // Catalog enrichment may replace a fallback object during an otherwise valid pull.
+            if (swipeClip != item || swipeCreator == null || creatorIdentity == null) return false;
+            if (swipeCreator != creatorIdentity
+                    && (!swipeCreator.url.isEmpty() && !swipeCreator.url.equals(creatorIdentity.url)
+                        || !CreatorNameMatcher.normalized(swipeCreator.title)
+                            .equals(CreatorNameMatcher.normalized(creatorIdentity.title)))) return false;
+            return ownsPlayback()
+                    && !searchCoverActive && !fullscreenInputLocked() && !interactionOverlayOpen()
+                    && !creatorGalleryHandoff && galleryOpeningToken == null && categoryDragTarget == null
+                    && !pinch.ownsTouchSequence() && !pinch.suppressesFeedChrome() && !scrubbing;
+        }
+
+        private float galleryPullDistance() {
+            return Math.max(dp(72), playerView.getWidth() * .18f);
+        }
+
+        // Nothing touches the video surface, snapshot store or gallery loader during MOVE.
+        private void beginCreatorPull() {
             creatorSwipeTracking = true;
-            if (item != null) PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_SWIPE_BEGIN, item.url, null, player, null);
-            creatorSwipeOpensErome = !album.isEmpty();
-            creatorSwipeAlbumUrl = album;
-            View sourceSurface = creatorSwipeSourceView();
-            rememberGalleryBounds(sourceSurface);
-            creatorSwipeTransitionToken = ShitTokTransitionSnapshotStore.beginCapture(activity,
-                    sourceSurface == null ? root : sourceSurface, playerView.getVideoSurfaceView());
-            if (creatorSwipeOpensErome) beginEromeSwipePreview(item, creatorSwipeTransitionToken);
-            else beginCreatorSwipePreview(spec, item.url, creatorSwipeTransitionToken);
-        }
-
-        private void finishCreatorSwipeTouch(boolean openGallery, float velocity) {
-            setFeedPagingEnabled(true);
-            ViewParentCompat.disallow(playerView, false);
-            if (!openGallery || !creatorSwipeOpensErome && creatorIdentity == null) {
-                cancelCreatorSwipeTouch();
-                return;
+            moveGalleryPull = ZeroChillMotion.animationsEnabled(activity);
+            if (galleryPull == null) {
+                galleryPull = new TextView(activity);
+                galleryPull.setTag("shittok_creator_pull");
+                galleryPull.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                galleryPull.setText("Gallery");
+                galleryPull.setTextSize(14);
+                galleryPull.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                galleryPull.setGravity(Gravity.CENTER);
+                galleryPull.setPadding(dp(12), dp(10), dp(16), dp(10));
+                galleryPull.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_player_back, 0, 0, 0);
+                galleryPull.setCompoundDrawablePadding(dp(6));
+                FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-2, -2,
+                        Gravity.RIGHT | Gravity.TOP);
+                params.rightMargin = dp(12);
+                root.addView(galleryPull, params);
             }
-            creatorSwipeTracking = false;
-            if (item != null) PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_SWIPE_COMMIT, item.url, null, player, null);
-            boolean erome = creatorSwipeOpensErome;
-            String album = creatorSwipeAlbumUrl;
-            String token = creatorSwipeTransitionToken;
-            creatorSwipeTransitionToken = "";
-            haptic(playerView);
-            ShitTokAccessHint.learned(activity);
-            cancelAccessHint();
-            NativeContentItem clip = item;
-            galleryOpeningToken = token;
-            commitCreatorSwipePreview(token, velocity, () -> {
-                if (!token.equals(galleryOpeningToken) || !ownsPlayback() || item != clip) {
-                    if (clip != null) PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_SWIPE_HANDOFF_REJECTED, clip.url, null, player, null);
-                    creatorGalleryHandoff = false;
-                    resetCreatorSwipePreview();
-                    return;
-                }
-                if (clip != null) PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_SWIPE_HANDOFF, clip.url, null, player, null);
-                if (erome) openEromeGallery(clip, album, true, token);
-                else openCreatorGallery(true, token);
-            });
+            int accent = AppearanceTheme.accent(activity);
+            GradientDrawable background = new GradientDrawable();
+            background.setColor(new ColorStateList(new int[][]{new int[]{android.R.attr.state_selected}, new int[]{}},
+                    new int[]{accent, 0xEC0C0D13}));
+            background.setCornerRadius(dp(32));
+            background.setStroke(dp(1), accent);
+            galleryPull.setBackground(background);
+            ColorStateList ink = new ColorStateList(new int[][]{new int[]{android.R.attr.state_selected}, new int[]{}},
+                    new int[]{AppearanceTheme.onAccent(activity), Color.WHITE});
+            galleryPull.setTextColor(ink);
+            galleryPull.setCompoundDrawableTintList(ink);
+            int viewport = root.getHeight() - root.getPaddingBottom();
+            galleryPull.setTranslationY(Math.max(dp(60), Math.min(viewport * .25f, viewport - dp(490))));
+            galleryPull.setTranslationX(0);
+            galleryPull.setVisibility(View.VISIBLE);
         }
 
-        private void cancelCreatorSwipeTouch() {
-            if (!creatorSwipeTracking) return;
-            if (item != null) PlaybackFailureHistory.record(PlaybackFailureHistory.Event.FEED_SWIPE_CANCEL, item.url, null, player, null);
+        private void finishCreatorPull(boolean released) {
+            boolean open = released && canPullCreator();
             creatorSwipeTracking = false;
-            cancelCreatorSwipePreview();
-            ShitTokTransitionSnapshotStore.remove(creatorSwipeTransitionToken);
-            creatorSwipeTransitionToken = "";
+            galleryPull.setVisibility(View.INVISIBLE);
+            resetHorizontalTouch();
+            ViewParentCompat.disallow(playerView, false);
+            setFeedPagingEnabled(active && hostResumed && !closed && !searchCoverActive
+                    && !pendingCategoryActivation && !interactionOverlayOpen());
+            ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.SHITTOK,
+                    ZeroChillDiagnostics.Event.CREATOR_SWIPE_RELEASE, SmartCacheDiagnostics.Provider.UNKNOWN,
+                    open ? 1 : 0);
+            if (open) {
+                cancelPendingAutoAdvance();
+                haptic(playerView);
+                // Use the button's single handoff and Back lifecycle, only after a committed pull.
+                openCreatorGallery(false, "");
+            } else if (autoAdvancePending) pager.post(ChaosFeedView.this::tryPendingAutoAdvance);
         }
 
         private void cancelInteractionUi() {
+            if (creatorSwipeTracking) finishCreatorPull(false);
+            else if (swipeCreator != null && !categorySwipeTracking) resetHorizontalTouch();
             if (player != null) playbackOwner.endSpeedBoost(player);
             if (speedBadge != null) {
                 speedBadge.animate().withEndAction(null).cancel();
                 speedBadge.setVisibility(View.GONE);
             }
+            resetSeekTouch();
             if (scrubbing) endScrubPreview(false, true);
             if (videoTaps != null) videoTaps.cancel();
             if (fullscreenGestures != null) fullscreenGestures.cancel();
@@ -5993,8 +6435,9 @@ public final class ChaosFeedView extends FrameLayout {
 
         private void prepareCountedAction(TextView button) {
             if (button == null) return;
-            button.setPadding(dp(10), dp(2), dp(10), dp(2));
+            button.setPadding(dp(2), dp(2), dp(2), dp(2));
             button.setCompoundDrawablePadding(dp(1));
+            button.setAutoSizeTextTypeUniformWithConfiguration(8, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
         }
 
         private LinearLayout.LayoutParams actionParams() {
@@ -6071,7 +6514,10 @@ public final class ChaosFeedView extends FrameLayout {
             accessIcon.setImageTintList(ColorStateList.valueOf(accent));
             tintAccessChevrons(accent);
             accessPill.setContentDescription(access.contentDescription);
-            // Gallery access is tap-only. Do not teach the retired swipe gesture.
+            if (access.kind == ShitTokGalleryAccess.Kind.CREATOR) {
+                accessPill.setContentDescription(access.contentDescription
+                        + " Or swipe left from the right side of the video.");
+            }
         }
 
         private void tintAccessChevrons(int accent) {
@@ -6242,12 +6688,14 @@ public final class ChaosFeedView extends FrameLayout {
         private void favoriteCreator(View view) {
             if (creatorIdentity == null || CreatorFavoriteStore.contains(activity, creatorIdentity)) return;
             haptic(view);
-            CreatorFavoriteStore.toggle(activity, creatorIdentity);
+            NativeContentItem creator = creatorIdentity;
+            String mediaUrl = item.url;
+            LibrarySaveActions.toggleCreator(activity, creator, () -> {
+                creatorFavoriteCache.put(mediaUrl, CreatorFavoriteStore.contains(activity, creator));
+                if (creator == creatorIdentity) refreshCreatorFavoriteBadge();
+            });
             ShitTokSmartRanker.action(item, ShitTokSmartRanker.Action.CREATOR_FAVORITE);
-            refreshCreatorFavoriteBadge();
             pulse(view == landscapeFavorite ? landscapeFavorite : creatorFavoriteBadge, 1.15f);
-            ZeroChillToast.makeText(activity,
-                    "Added " + creatorIdentity.title + " to Favorite Creators.", ZeroChillToast.LENGTH_SHORT).show();
             showControlsTemporarily();
         }
 
@@ -6294,6 +6742,7 @@ public final class ChaosFeedView extends FrameLayout {
             creatorFavoriteBadge.setTextColor(AppearanceTheme.onAccent(activity));
             seekBar.setProgressTintList(ColorStateList.valueOf(accent));
             seekBar.setThumbTintList(ColorStateList.valueOf(accent));
+            scrubPreviewView.accent(accent);
             updateVideoLikeButton();
             if (item != null) {
                 updateSaveButton(item, save);
@@ -6325,7 +6774,7 @@ public final class ChaosFeedView extends FrameLayout {
         }
 
         void revealSettledControls() {
-            if (pinch.suppressesFeedChrome() || clearDisplay || !ZeroChillMotion.animationsEnabled(activity)) return;
+            if (pinch.suppressesFeedChrome() || clearDisplay || scrubbing || !ZeroChillMotion.animationsEnabled(activity)) return;
             for (View view : new View[] {lower, creatorAvatarControl, landscapeHeader, landscapeActions}) {
                 if (view.getVisibility() != View.VISIBLE) continue;
                 view.animate().cancel();
@@ -6565,7 +7014,6 @@ public final class ChaosFeedView extends FrameLayout {
                     videoLiked ? AppearanceTheme.accent(activity) : Color.WHITE
             ));
             like.setText(videoLikeCount > 0 ? String.valueOf(videoLikeCount) : "");
-            like.setTextSize(10);
             like.setTextColor(videoLiked ? AppearanceTheme.accent(activity) : Color.WHITE);
             like.setContentDescription(
             videoLiked ? "Unlike video" : "Like video"
@@ -6612,7 +7060,6 @@ public final class ChaosFeedView extends FrameLayout {
                     0
             );
             comments.setText(commentCount > 0 ? String.valueOf(commentCount) : "");
-            comments.setTextSize(10);
             comments.setTextColor(Color.WHITE);
             comments.setContentDescription(
                     commentCount == 1 ? "Open 1 comment"
@@ -6722,6 +7169,8 @@ public final class ChaosFeedView extends FrameLayout {
                 @Override
                 public void onRenderedFirstFrame() {
                     if (listenerGeneration != feedGeneration || !validUiCallback(createdPlayer, listenerUrl, listenerToken)) return;
+                    if (boundPosition == selectedPosition && listenerUrl.equals(timedSelectionUrl)
+                            && ShitTokPoolDiagnostics.isEnabled()) swipeDiagnostics.frame(SystemClock.uptimeMillis());
                     postOwnerUi(createdPlayer, listenerUrl, listenerToken, () -> {
                         syncPoster();
                         if (boundPosition != selectedPosition) return;
@@ -6768,6 +7217,7 @@ public final class ChaosFeedView extends FrameLayout {
                 @Override
                 public void onPlaybackStateChanged(int state) {
                     if (listenerGeneration != feedGeneration || !validUiCallback(createdPlayer, listenerUrl, listenerToken)) return;
+                    ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.SHITTOK, ZeroChillDiagnostics.Event.PLAYBACK_STATE, SmartCacheDiagnostics.Provider.UNKNOWN, state);
                     final int completionVisit = playbackVisit;
                     final boolean completionOwned = ownsPlayback();
                     postOwnerUi(createdPlayer, listenerUrl, listenerToken, () -> {
@@ -6858,6 +7308,7 @@ public final class ChaosFeedView extends FrameLayout {
 
                 @Override
                 public void onPlayerError(PlaybackException error) {
+                ZeroChillDiagnostics.playback(error);
                     if (listenerGeneration != feedGeneration || !validUiCallback(createdPlayer, listenerUrl, listenerToken)) return;
                     postOwnerUi(createdPlayer, listenerUrl, listenerToken, () -> {
                         if (createdPlayer.getPlayerError() != error
@@ -7004,6 +7455,11 @@ public final class ChaosFeedView extends FrameLayout {
         }
 
         void detachLease() {
+            Trace.beginSection("zc.shittok.detach");
+            try { detachHolderLease(); } finally { Trace.endSection(); }
+        }
+
+        private void detachHolderLease() {
             communityViews.unbind();
             stopLiveAmbient(false);
             endScrubPreview(false, false);
@@ -7265,18 +7721,19 @@ public final class ChaosFeedView extends FrameLayout {
 
         private void syncPausedChrome() {
             if (pinch.suppressesFeedChrome()) return;
-            boolean show = !landscapeFullscreen() && shouldShowPausedChrome(userPaused, clearDisplay);
+            boolean show = !scrubbing && !landscapeFullscreen() && shouldShowPausedChrome(userPaused, clearDisplay);
             pausePlayOverlay.animate().cancel();
             if (show) {
-                if (pausePlayOverlay.getVisibility() != View.VISIBLE) {
+                if (pausePlayOverlay.getVisibility() != View.VISIBLE && ZeroChillMotion.animationsEnabled(activity)) {
                     pausePlayOverlay.setAlpha(0f);
                     pausePlayOverlay.setVisibility(View.VISIBLE);
                     pausePlayOverlay.animate()
-                            .alpha(0.72f)
-                            .setDuration(140L)
+                            .alpha(.94f)
+                            .setDuration(ZeroChillMotion.QUICK_MS)
                             .start();
                 } else {
-                    pausePlayOverlay.setAlpha(0.72f);
+                    pausePlayOverlay.setVisibility(View.VISIBLE);
+                    pausePlayOverlay.setAlpha(.94f);
                 }
             } else {
                 pausePlayOverlay.setVisibility(View.GONE);
@@ -7329,18 +7786,19 @@ public final class ChaosFeedView extends FrameLayout {
             elapsedTime.setVisibility(timeVisibility);
             remainingTime.setVisibility(timeVisibility);
             boolean portraitProgress = !landscape;
+            seekBar.style(portraitProgress, portraitProgress && scrubbing);
             if (progressInteractive == null || progressInteractive != interactive
                     || progressPortrait == null || progressPortrait != portraitProgress) {
                 progressInteractive = interactive;
                 progressPortrait = portraitProgress;
-                // Preserve the 48dp hit row while keeping playback's track quiet.
+                // Touch bounds are independent of the painted line.
                 int trackHeight = interactive ? 4 : 2;
                 if (android.os.Build.VERSION.SDK_INT >= 29) {
                     seekBar.setMinHeight(dp(trackHeight));
                     seekBar.setMaxHeight(dp(trackHeight));
                 }
                 if (seekBar.getThumb() != null) seekBar.getThumb().mutate().setAlpha(interactive ? 255 : 0);
-                seekBar.setAlpha(interactive ? 1f : .62f);
+                seekBar.setAlpha(interactive ? 1f : .85f);
             }
         }
 
@@ -7435,12 +7893,16 @@ public final class ChaosFeedView extends FrameLayout {
                 else target.addView(progressRow, root.indexOfChild(lower), params);
                 progressChromeVisible = null;
             }
-            // Move the portrait track's center up so its bottom meets the video edge.
-            layOutOverlayChild(progressRow, left, 0, right, landscape ? safeBottom + dp(48) : -dp(13));
+            layOutOverlayChild(progressRow, left, 0, right, landscape ? safeBottom + dp(48) : 0);
             FrameLayout.LayoutParams progress = (FrameLayout.LayoutParams) progressRow.getLayoutParams();
+            int hitHeight = dp(landscape ? 48 : 56);
+            if (progress.height != hitHeight) {
+                progress.height = hitHeight;
+                progressRow.setLayoutParams(progress);
+            }
             elapsedTime.setVisibility(landscape ? View.VISIBLE : View.GONE);
             remainingTime.setVisibility(landscape ? View.VISIBLE : View.GONE);
-            seekBar.setPadding(0, landscape ? 0 : dp(18), 0, 0);
+            seekBar.setPadding(0, landscape ? 0 : dp(40), 0, 0);
             // True fullscreen keeps the landscape media edge-to-edge. Header, scrubber and
             // actions are overlays so none of them reduce the fitted video viewport.
             int reservedBottom = horizontalVideo ? dp(44) : 0;
@@ -7546,9 +8008,11 @@ public final class ChaosFeedView extends FrameLayout {
             controlsVisible = true;
             resetEntranceOffsets();
             applyControlLayout();
-            lower.setAlpha(1f);
-            creatorAvatarControl.setAlpha(1f);
-            fullscreen.setAlpha(1f);
+            if (!scrubbing) {
+                lower.setAlpha(1f);
+                creatorAvatarControl.setAlpha(1f);
+                fullscreen.setAlpha(1f);
+            } else setScrubChrome(true);
             syncPausedChrome();
         }
 
@@ -7750,6 +8214,8 @@ public final class ChaosFeedView extends FrameLayout {
         void showMaintenanceFailure() {
             maintenanceFailure = true;
             failurePending = true;
+            if (categoryCover != null && !pendingCategoryActivation && this == holderAt(selectedPosition))
+                clearCategoryCover();
             syncLoading();
             failure.setText(activity.getString(R.string.bunkr_maintenance_title) + "\n"
                     + activity.getString(R.string.bunkr_maintenance_message));
@@ -7776,6 +8242,8 @@ public final class ChaosFeedView extends FrameLayout {
             RatingFeedbackPrompt.recordPlaybackError(activity);
             syncLoading();
             failurePending = true;
+            if (categoryCover != null && !pendingCategoryActivation && this == holderAt(selectedPosition))
+                clearCategoryCover();
             if (item != null) ShitTokSmartRanker.failed(item.url);
             syncLoading();
             if (item != null && boundPosition > selectedPosition) {

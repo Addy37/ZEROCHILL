@@ -28,6 +28,9 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumMap;
+import java.util.function.Consumer;
+import com.webapp.crazyshit.SpotlightSearch.Page;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -39,23 +42,38 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
-/** Native search scoped to one content area at a time. */
+/** Scoped live search and explicit, grouped Spotlight searches share a single glass overlay. */
 final class SearchPanel {
     static final List<String> SCOPE_LABELS = Arrays.asList(
-            "Shows", "OnlyFap", "Bunkr", "Erome", "XMegaDrive", "BaddieHub", "Library");
+            "All", "Shows", "OnlyFap", "Bunkr", "Erome", "XMegaDrive", "BaddieHub", "Library");
     private static final long ONLYFAP_DEBOUNCE_MS = 240L;
     private static final long XMEGA_DEBOUNCE_MS = 420L;
     private static final long REMOTE_DEBOUNCE_MS = 350L;
     private static final long LIBRARY_DEBOUNCE_MS = 100L;
 
     enum Scope {
-        SHOWS, ONLYFAP, BUNKR_ALBUMS, EROME, XMEGADRIVE, BADDIEHUB, LIBRARY
+        SHOWS, ONLYFAP, BUNKR_ALBUMS, EROME, XMEGADRIVE, BADDIEHUB, LIBRARY, ALL
     }
 
     /** Browser work is allowed only for a real XMegaDrive query. */
     static boolean runsXMegaDrive(Scope scope, String query) {
         return scope == Scope.XMEGADRIVE && query != null && query.trim().length() >= 2;
     }
+
+    interface Provider {
+        List<NativeContentItem> search(String source, String query) throws Exception;
+    }
+
+    private Provider provider;
+    void setProviderForTests(Provider provider) { this.provider = provider; }
+
+    private SpotlightResults grouped;
+    private SpotlightSearch universal;
+    private volatile boolean privateMode;
+    private ImageView privacy;
+    private boolean picking;
+    private String sessionQuery = "";
+    private final EnumMap<Scope, Tab> tabs = new EnumMap<>(Scope.class);
 
     private final Activity activity;
     private final Intent intent;
@@ -107,6 +125,7 @@ final class SearchPanel {
     private EditText input;
     private ZeroChillProgressBar progress;
     private TextView status;
+    private android.widget.ScrollView statusPane;
     private RecyclerView recycler;
     private GlobalSearchAdapter adapter;
     private OnlyFapCreatorSearchAdapter onlyFapAdapter;
@@ -120,6 +139,7 @@ final class SearchPanel {
     private List<NativeContentItem> rankedShows = new ArrayList<>();
     private List<NativeContentItem> xmegaResults = new ArrayList<>();
     private List<NativeContentItem> bunkrResults = new ArrayList<>();
+    private AlbumSearchHits albumHits = new AlbumSearchHits();
     private List<NativeContentItem> eromeResults = new ArrayList<>();
     private int eromePage = 1;
     private boolean eromeHasNext;
@@ -128,7 +148,10 @@ final class SearchPanel {
     private boolean bunkrHasNext;
     private List<NativeContentItem> baddieResults = new ArrayList<>();
     private List<NativeContentItem> library = new ArrayList<>();
+    private List<MediaCollectionStore.Preview> libraryCollections = new ArrayList<>();
+    private String libraryOwner = "";
     private Scope scope = Scope.SHOWS;
+    private LibraryPrivacy libraryCover;
     private String activeQuery = "";
     private int generation;
     private final android.os.Handler searchHandler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -155,13 +178,28 @@ final class SearchPanel {
     private boolean destroyed;
     private String snapshotId = ScreenSnapshotStore.newId();
     private Parcelable restoredScroll;
+    private Tab pendingAnchor;
     private long searchStarted;
     private boolean firstResultsRecorded;
     private long searchFirstResultMs = -1L;
     private long searchCompletedMs = -1L;
 
+    private final CreatorProfileAvailability.Watch availabilityWatch =
+            new CreatorProfileAvailability.Watch(this::refreshAvailability);
+
+    private void refreshAvailability() {
+        if (destroyed || scope != Scope.ONLYFAP || creatorSnapshot == OnlyFapResultSnapshot.EMPTY) return;
+        OnlyFapResultSnapshot updated = creatorSnapshot.refresh(CreatorProfileAvailability.snapshot(activity));
+        if (updated != creatorSnapshot) {
+            publishCreators(updated);
+            showCreatorSearchStatus();
+        }
+    }
+
     void create(Bundle state) {
+        availabilityWatch.start(activity);
         scope = initialScope(state);
+        privateMode = state != null && state.getBoolean("private");
         onlyFapSource = SearchProviderControls.savedSource(activity);
         onlyFapCategory = SearchProviderControls.savedCategory(activity);
         if (state != null) {
@@ -179,11 +217,18 @@ final class SearchPanel {
             input.setSelection(input.length());
             restoredScroll = state.getParcelable("scroll");
             activeQuery = state.getString("active", "");
+            sessionQuery = input.getText().toString().trim();
+            if (SpotlightLinks.looksLikeLink(activeQuery)) activeQuery = "";
+            highlight(sessionQuery);
             previewMode = state.getBoolean("preview", false);
             if (!previewMode) input.clearFocus();
             if (!activeQuery.isEmpty()) {
                 final String savedQuery = activeQuery;
-                if (scope == Scope.ONLYFAP) startOnlyFapSearch(savedQuery);
+                if (scope == Scope.ALL) {
+                    startAll(savedQuery);
+                    grouped.restoreScroll(state.getParcelable("groupScroll"));
+                }
+                else if (scope == Scope.ONLYFAP) startOnlyFapSearch(savedQuery);
                 else {
                     final int token = ++generation;
                     final Scope savedScope = scope;
@@ -201,11 +246,12 @@ final class SearchPanel {
             if (supplied != null && !supplied.trim().isEmpty()) {
                 input.setText(supplied.trim());
                 input.setSelection(input.length());
-                runSearch();
+                if (scope != Scope.ALL && !SpotlightLinks.looksLikeLink(supplied)) runSearch();
             } else input.requestFocus();
         }
         restoring = false;
-        showRecentSearches();
+        if (showingRecent()) showRecentSearches();
+        else if (scope != Scope.ALL) showLayers(false, false);
         if (activeQuery.isEmpty()) queryChanged(input.getText().toString());
         updateContentVisibility();
     }
@@ -232,6 +278,7 @@ final class SearchPanel {
     private static Scope parseScope(String value) {
         if (value == null) return null;
         switch (value.trim().toLowerCase(Locale.US)) {
+            case "all": return Scope.ALL;
             case "shows": return Scope.SHOWS;
             case "onlyfap":
             case "bunkr": return Scope.ONLYFAP;
@@ -302,10 +349,14 @@ final class SearchPanel {
         FrameLayout.LayoutParams listParams = new FrameLayout.LayoutParams(-1, -1);
         listParams.topMargin = -dp(68);
         resultLayer.addView(recycler, listParams);
-        status = BrowseUi.text(activity, "", 12, BrowseUi.MUTED);
-        status.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        status.setPadding(dp(12), dp(14), dp(12), dp(8));
-        resultLayer.addView(status, new FrameLayout.LayoutParams(-1, -2));
+        statusPane = new android.widget.ScrollView(activity);
+        statusPane.setPadding(dp(14), dp(12), dp(14), dp(8));
+        statusPane.setVisibility(View.GONE);
+        status = BrowseUi.text(activity, "", 14, AppearanceTheme.secondaryText(activity));
+        status.setGravity(Gravity.CENTER);
+        status.setLineSpacing(dp(3), 1f);
+        statusPane.addView(status, new FrameLayout.LayoutParams(-1, -2));
+        resultLayer.addView(statusPane, new FrameLayout.LayoutParams(-1, -1));
         recentPanel = new LinearLayout(activity);
         recentPanel.setOrientation(LinearLayout.VERTICAL);
         android.widget.ScrollView recentScroll = new android.widget.ScrollView(activity);
@@ -313,8 +364,32 @@ final class SearchPanel {
         recentScroll.addView(recentPanel);
         recentLayer = recentScroll;
         content.addView(recentScroll, new FrameLayout.LayoutParams(-1, -1));
-        searchState = BrowseUi.text(activity, "", 11, BrowseUi.MUTED);
-        searchState.setPadding(dp(14), dp(4), dp(14), dp(8));
+        grouped = new SpotlightResults(activity, new SpotlightResults.Listener() {
+            public void open(Scope source, NativeContentItem item) {
+                if (canUseAll()) openResult(source, item);
+            }
+            public void more(Scope source) {
+                if (canUseAll()) selectScope(source, chipFor(source));
+            }
+            public void retry(String name) {
+                if (canUseAll()) universal.retry(name);
+            }
+            public void collection(MediaCollectionStore.Preview preview) {
+                if (canUseAll() && !LibraryPrivacy.enabled(activity)
+                        && MediaCollectionStore.find(activity, preview.group.id) != null)
+                    activity.startActivity(FavoritesActivity.collection(activity, preview.group.id));
+            }
+            public void actions(Scope source, NativeContentItem item) {
+                if (canUseAll()) SpotlightActions.show(activity, item, () -> open(source, item), grouped::refresh, source == Scope.LIBRARY);
+            }
+        });
+        grouped.view().setVisibility(View.GONE);
+        content.addView(grouped.view(), new FrameLayout.LayoutParams(-1, -1));
+        libraryCover = LibraryPrivacy.install(activity, content, false);
+        libraryCover.scope(scope == Scope.LIBRARY);
+        searchState = BrowseUi.text(activity, "", 13, AppearanceTheme.secondaryText(activity));
+        searchState.setMinHeight(dp(48));
+        searchState.setGravity(Gravity.CENTER_VERTICAL);
         searchState.setVisibility(View.GONE);
         searchState.setOnClickListener(v -> {
             if (activeQuery.isEmpty() || destroyed) return;
@@ -335,6 +410,7 @@ final class SearchPanel {
         });
         LinearLayout footer = new LinearLayout(activity);
         footer.setGravity(Gravity.CENTER_VERTICAL);
+        footer.setPadding(dp(12), dp(4), dp(12), 0);
         progress = new ZeroChillProgressBar(activity);
         progress.setVisibility(View.GONE);
         footer.addView(progress, new LinearLayout.LayoutParams(dp(40), dp(28)));
@@ -348,86 +424,125 @@ final class SearchPanel {
         updateContentVisibility();
     }
 
+    private void showStatus(String message, View.OnClickListener listener) {
+        status.setOnClickListener(listener);
+        status.setClickable(listener != null);
+        status.setFocusable(listener != null);
+        statusPane.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
+        status.setVisibility(statusPane.getVisibility());
+        if (message.isEmpty()) return;
+        SpotlightChrome.status(status, scope, message, input.getText().toString().trim().length() < 2);
+        statusPane.scrollTo(0, 0);
+    }
+
+    private String searching() {
+        return "Searching " + scopeLabel(scope) + "…";
+    }
+
     private boolean showingRecent() { return input.getText().toString().trim().isEmpty(); }
 
+    private void showLayers(boolean local, boolean all) {
+        picking = local && !showingRecent();
+        shadeResults(!local);
+        recentLayer.setVisibility(local ? View.VISIBLE : View.GONE);
+        grouped.view().setVisibility(all ? View.VISIBLE : View.GONE);
+        resultLayer.setVisibility(local || all ? View.INVISIBLE : View.VISIBLE);
+        searchFooter.setVisibility(local || all ? View.GONE : View.VISIBLE);
+    }
+
     private void showRecentSearches() {
-        if (recentPanel == null) return;
-        recentPanel.removeAllViews();
-        List<String> history = RecentSearchStore.load(activity);
-        LinearLayout heading = new LinearLayout(activity);
-        heading.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = BrowseUi.text(activity, "Recent searches", 16, Color.WHITE);
-        title.setPadding(dp(14), 0, 0, 0);
-        heading.addView(title, new LinearLayout.LayoutParams(0, dp(48), 1f));
-        title.setGravity(Gravity.CENTER_VERTICAL);
-        TextView clearHistory = BrowseUi.action(activity, "Clear all", "Clear all recent searches", v -> {
-            RecentSearchStore.clear(activity);
-            showRecentSearches();
-            updateContentVisibility();
+        if (recentPanel == null || !showingRecent()) return;
+        SpotlightHistory.bind(recentPanel, scope, privateMode, new SpotlightHistory.Listener() {
+            public void search(Scope source, String query) { choose(source, query); }
+            public void creator(NativeContentItem item) { openCreator(item); }
+            public void changed() { showRecentSearches(); updateContentVisibility(); }
         });
-        clearHistory.setTextSize(13.5f);
-        clearHistory.setBackgroundColor(Color.TRANSPARENT);
-        heading.addView(clearHistory, new LinearLayout.LayoutParams(-2, dp(48)));
-        recentPanel.addView(heading);
-        for (String query : history) {
-            LinearLayout row = new LinearLayout(activity);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            TextView label = BrowseUi.text(activity, query, 17, Color.WHITE);
-            label.setSingleLine(true);
-            label.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            label.setGravity(Gravity.CENTER_VERTICAL);
-            label.setPadding(dp(14), 0, dp(8), 0);
-            label.setContentDescription("Search again for " + query);
-            label.setOnClickListener(v -> {
-                input.setText(query);
-                input.setSelection(input.length());
-                runSearch();
-            });
-            row.addView(label, new LinearLayout.LayoutParams(0, dp(56), 1f));
-            TextView remove = BrowseUi.action(activity, "×", "Remove recent search " + query, v -> {
-                RecentSearchStore.remove(activity, query);
-                showRecentSearches();
-                updateContentVisibility();
-            });
-            remove.setBackgroundColor(Color.TRANSPARENT);
-            row.addView(remove, new LinearLayout.LayoutParams(dp(48), dp(48)));
-            recentPanel.addView(row);
+        showLayers(true, false);
+    }
+
+    private void choose(Scope source, String query) {
+        if (source != scope) switchTo(source);
+        input.setText(query);
+        input.setSelection(input.length());
+        runSearch();
+    }
+
+    private void showPicks(String query) {
+        showLayers(true, false);
+        recentPanel.removeAllViews();
+        recentLayer.scrollTo(0, 0);
+        if (SpotlightLinks.looksLikeLink(query)) {
+            boolean supported = SpotlightLinks.supports(query);
+            SpotlightChrome.pick(recentPanel, supported ? "Open link in ZEROCHILL" : "Unsupported link",
+                    R.drawable.ic_action_link, true, supported ? () -> {
+                        BrowseUi.hideKeyboard(activity, input);
+                        SpotlightLinks.open(activity, query);
+                    } : null);
+        } else if (query.length() < 2) {
+            SpotlightChrome.pick(recentPanel, "Type at least 2 characters", R.drawable.ic_nav_search, false, null);
+        } else {
+            SpotlightChrome.pick(recentPanel, "Search all sources", R.drawable.ic_nav_search, true, this::runSearch);
+            if (!privateMode && !LibraryPrivacy.enabled(activity)) {
+                long account = ZeroChillSessionStore.accountEpoch();
+                int token = generation;
+                liveSearch = () -> requests.add(io.submit(() -> {
+                    List<String> options = SpotlightMatch.suggestions(activity, query, false, Scope.ALL);
+                    activity.runOnUiThread(() -> {
+                        if (destroyed || token != generation || !picking || LibraryPrivacy.enabled(activity)
+                                || account != ZeroChillSessionStore.accountEpoch()) return;
+                        for (String option : options)
+                            SpotlightChrome.pick(recentPanel, SpotlightMatch.highlight(activity, option, query),
+                                    R.drawable.ic_library_history, false, () -> choose(Scope.ALL, option));
+                        updateContentVisibility();
+                    });
+                }));
+                searchHandler.postDelayed(liveSearch, 100);
+            }
         }
-        SearchTextContrast.apply(recentPanel);
-        boolean recent = showingRecent();
-        recentLayer.setVisibility(recent ? View.VISIBLE : View.GONE);
-        resultLayer.setVisibility(recent ? View.INVISIBLE : View.VISIBLE);
-        searchFooter.setVisibility(recent ? View.GONE : View.VISIBLE);
+        updateContentVisibility();
+    }
+
+    private void highlight(String query) {
+        adapter.setQuery(query);
+        onlyFapAdapter.setQuery(query);
     }
 
     private void queryChanged(String value) {
         if (restoring || destroyed) return;
         cancelSearchWork();
         String query = value.trim();
-        if (!query.equals(activeQuery)) {
+        if (!sessionQuery.equals(query)) {
+            sessionQuery = query;
+            if (universal != null) grouped.clear();
+            universal = null;
+            tabs.clear();
+            progress.setVisibility(View.GONE);
             activeQuery = "";
-            creatorSnapshot = OnlyFapResultSnapshot.EMPTY;
+            pendingSources = 0;
+            errors.clear();
             clearResults();
+            highlight(query);
         }
         if (query.isEmpty()) {
-            progress.setVisibility(View.GONE);
             showRecentSearches();
             updateContentVisibility();
             return;
         }
-        recentLayer.setVisibility(View.GONE);
-        resultLayer.setVisibility(View.VISIBLE);
-        searchFooter.setVisibility(View.VISIBLE);
+        if (scope == Scope.ALL || SpotlightLinks.looksLikeLink(query)) {
+            activeQuery = "";
+            showPicks(query);
+            return;
+        }
+        showLayers(false, false);
         previewMode = false;
-        status.setText(query.length() < 2 ? "Type at least 2 characters" : "");
-        status.setVisibility(query.length() < 2 ? View.VISIBLE : View.GONE);
+        showStatus(query.length() < 2 ? "Type at least 2 characters" : searching(), null);
         searchState.setVisibility(query.length() < 2 ? View.GONE : View.VISIBLE);
-        searchState.setText(query.length() < 2 ? "" : "Searching " + scopeLabel(scope) + "…");
+        searchState.setText(query.length() < 2 ? "" : "Waiting for results…");
+        SpotlightChrome.footer(searchState, true, false, false);
         searchFooter.setVisibility(query.length() < 2 ? View.GONE : View.VISIBLE);
         progress.setVisibility(query.length() < 2 ? View.GONE : View.VISIBLE);
         if (query.length() >= 2) {
-            final String requested = query;
-            liveSearch = () -> startScopedSearch(requested);
+            liveSearch = () -> startScopedSearch(query);
             searchHandler.postDelayed(liveSearch, debounceFor(scope));
         }
         updateContentVisibility();
@@ -441,6 +556,7 @@ final class SearchPanel {
     }
 
     private void beginSearchTrace() {
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.SEARCH, ZeroChillDiagnostics.Event.SEARCH_STARTED, scope.ordinal());
         searchSourceTimings.clear();
         searchCacheHits.clear();
         searchStarted = android.os.SystemClock.elapsedRealtime();
@@ -466,6 +582,8 @@ final class SearchPanel {
     }
 
     private void cancelSearchWork() {
+        SpotlightActions.cancelPending(activity);
+        if (universal != null) universal.pause();
         if (liveSearch != null) searchHandler.removeCallbacks(liveSearch);
         generation++;
         for (Future<?> request : requests) request.cancel(true);
@@ -488,6 +606,7 @@ final class SearchPanel {
         rankedShows = new ArrayList<>();
         xmegaResults = new ArrayList<>();
         bunkrResults = new ArrayList<>();
+        albumHits = new AlbumSearchHits();
         eromeResults = new ArrayList<>();
         eromePage = 1;
         eromeHasNext = false;
@@ -496,8 +615,10 @@ final class SearchPanel {
         bunkrHasNext = false;
         baddieResults = new ArrayList<>();
         library = new ArrayList<>();
+        libraryCollections = new ArrayList<>();
         creatorSnapshot = OnlyFapResultSnapshot.EMPTY;
         restoredScroll = null;
+        pendingAnchor = null;
         if (recycler != null) recycler.scrollToPosition(0);
     }
 
@@ -527,7 +648,7 @@ final class SearchPanel {
 
     private void updateResultSize() {
         if (shell == null || recycler == null || recycler.getAdapter() == null) return;
-        boolean recent = showingRecent();
+        boolean recent = showingRecent() || picking;
         resultSurface.setRecentSurface(recent);
         boolean submitted = input.getText().toString().trim().length() >= 2;
         if (controlsRow != null) controlsRow.setVisibility(!recent && submitted
@@ -550,7 +671,7 @@ final class SearchPanel {
 
     private void updateContentVisibility() {
         if (content == null || input == null || resultsControls == null || closing) return;
-        boolean show = !showingRecent() || !RecentSearchStore.load(activity).isEmpty();
+        boolean show = !showingRecent() || recentPanel.getChildCount() > 1;
         updateResultSize();
         if (show) content.setVisibility(View.VISIBLE);
         if (show == resultShown) {
@@ -611,11 +732,13 @@ final class SearchPanel {
         input.setSingleLine(true);
         input.setMinWidth(0);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        input.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        input.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         input.setPadding(dp(4), 0, dp(4), 0);
         input.setBackgroundColor(Color.TRANSPARENT);
         input.setOnEditorActionListener((v, actionId, event) -> {
-            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+            if (actionId == EditorInfo.IME_ACTION_SEARCH || (event != null
+                    && event.getKeyCode() == android.view.KeyEvent.KEYCODE_ENTER
+                    && event.getAction() == android.view.KeyEvent.ACTION_DOWN)) {
                 runSearch();
                 return true;
             }
@@ -628,12 +751,34 @@ final class SearchPanel {
         });
         clear.setVisibility(View.GONE);
         row.addView(clear, new LinearLayout.LayoutParams(dp(44), dp(48)));
+        privacy = new ImageView(activity);
+        privacy.setImageResource(R.drawable.ic_action_hide);
+        privacy.setContentDescription("Private search");
+        privacy.setPadding(dp(11), dp(13), dp(11), dp(13));
+        privacy.setOnClickListener(v -> {
+            haptic(v);
+            privateMode = !privateMode;
+            // Never promote an in-progress private query to a normal search.
+            tabs.clear();
+            input.setText("");
+            styleInput();
+            ZeroChillToast.makeText(activity, privateMode
+                    ? "Search history off. Providers still receive searches." : "Search history on",
+                    ZeroChillToast.LENGTH_SHORT).show();
+            focus();
+        });
+        row.addView(privacy, new LinearLayout.LayoutParams(dp(44), dp(48)));
+        input.setOnFocusChangeListener((v, focused) -> styleInput());
         input.addTextChangedListener(BrowseUi.onText(value -> {
             clear.setVisibility(value.isEmpty() ? View.GONE : View.VISIBLE);
             if (recentPanel != null) queryChanged(value);
             updateContentVisibility();
         }));
         return row;
+    }
+
+    private void styleInput() {
+        SpotlightChrome.style(headerControls, searchIcon, privacy, input.hasFocus(), privateMode);
     }
 
     private View buildScopeBar() {
@@ -648,6 +793,7 @@ final class SearchPanel {
         row.setBackgroundColor(Color.TRANSPARENT);
         row.setPadding(dp(6), 0, dp(6), 0);
         scopeScroll.addView(row, new HorizontalScrollView.LayoutParams(-2, -1));
+        addScope(row, "All", Scope.ALL);
         addScope(row, "Shows", Scope.SHOWS);
         addScope(row, "OnlyFap", Scope.ONLYFAP);
         addScope(row, "Bunkr", Scope.BUNKR_ALBUMS);
@@ -656,6 +802,10 @@ final class SearchPanel {
         addScope(row, "BaddieHub", Scope.BADDIEHUB);
         addScope(row, "Library", Scope.LIBRARY);
         refreshScopeStyles();
+        // Restored and directly opened scopes can be outside the first viewport.
+        scopeScroll.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            if (r - l != oldR - oldL) revealSelection(scopeScroll, row);
+        });
         return scopeScroll;
     }
 
@@ -677,32 +827,123 @@ final class SearchPanel {
         scopeViews.add(chip);
     }
 
-    private void selectScope(Scope next, View chip) {
-        if (next == null || destroyed) return;
-        haptic(chip);
-        if (next != scope) {
-            scope = next;
-            cancelSearchWork();
-            clearResults();
-            errors.clear();
-            pendingSources = 0;
-            applyScopeAdapter();
-        }
+    private View chipFor(Scope next) {
+        for (TextView chip : scopeViews) if (chip.getTag() == next) return chip;
+        return null;
+    }
+
+    private void switchTo(Scope next) {
+        if (!activeQuery.isEmpty() && scope != Scope.ALL && !picking) tabs.put(scope, new Tab());
+        cancelSearchWork();
+        scope = next;
+        activeQuery = "";
+        libraryCover.scope(scope == Scope.LIBRARY);
+        clearResults();
+        errors.clear();
+        pendingSources = 0;
+        progress.setVisibility(View.GONE);
+        applyScopeAdapter();
         refreshScopeStyles();
         updateHints();
+        revealSelection(scopeScroll, (LinearLayout) scopeScroll.getChildAt(0));
+    }
+
+    private void revealSelection(HorizontalScrollView strip, LinearLayout row) {
+        if (strip.getWidth() == 0) return;
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View chip = row.getChildAt(i);
+            if (!chip.isSelected() || chip.getWidth() == 0) continue;
+            int left = strip.getScrollX();
+            int right = left + strip.getWidth();
+            if (chip.getLeft() < left || chip.getRight() > right) {
+                int offset = chip.getLeft() < left ? chip.getLeft() - dp(10)
+                        : chip.getRight() - strip.getWidth() + dp(10);
+                strip.scrollTo(offset, 0);
+            }
+            return;
+        }
+    }
+
+    private void selectScope(Scope next, View chip) {
+        if (next == null || destroyed || next == scope) return;
+        if (chip != null) haptic(chip);
+        switchTo(next);
         String query = input.getText().toString().trim();
-        if (query.length() >= 2) startScopedSearch(query);
-        else if (query.isEmpty()) showRecentSearches();
-        else {
-            status.setText("Type at least 2 characters");
-            status.setVisibility(View.VISIBLE);
-            progress.setVisibility(View.GONE);
+        if (query.length() < 2 || SpotlightLinks.looksLikeLink(query)
+                || (next == Scope.ALL && (universal == null || !universal.current()))) {
+            queryChanged(query);
+            return;
+        }
+        showLayers(false, next == Scope.ALL);
+        Tab saved = tabs.remove(next);
+        if (saved == null || !saved.restore(query)) {
+            startScopedSearch(query);
+            if (saved != null) pendingAnchor = saved;
         }
         updateContentVisibility();
-        if (chip != null) {
-            chip.requestRectangleOnScreen(new android.graphics.Rect(0, 0, chip.getWidth(), chip.getHeight()),
-                    !ZeroChillMotion.animationsEnabled(activity));
+    }
+
+    // A single query per overlay. Tabs retain immutable result batches, never Views or disk state.
+    private final class Tab {
+        final String query = activeQuery;
+        final int first = ((LinearLayoutManager) recycler.getLayoutManager()).findFirstVisibleItemPosition();
+        final int offset;
+        final Bundle order = new Bundle();
+        final boolean complete = pendingSources == 0;
+        final Map<Integer, String> failed = new LinkedHashMap<>(errors);
+        final List<NativeContentItem> crazy = crazyVideos, efukt = efuktVideos, kaotic = kaoticVideos;
+        final List<NativeContentItem> bunkr = bunkrResults, erome = eromeResults;
+        final AlbumSearchHits hits = albumHits;
+        final List<NativeContentItem> baddie = baddieResults, xmega = xmegaResults;
+        final int bunkrIndex = bunkrPage, eromeIndex = eromePage;
+        final boolean moreBunkr = bunkrHasNext, moreErome = eromeHasNext, verify = eromeNeedsVerification;
+        final String filter = EromePreference.get(activity).slug;
+        final OnlyFapResultSnapshot creators = creatorSnapshot;
+        final boolean partial = creatorSearchFailed;
+
+        Tab() {
+            adapter.saveOrder(order);
+            View anchor = recycler.getLayoutManager().findViewByPosition(first);
+            offset = anchor == null ? 0 : anchor.getTop() - recycler.getPaddingTop();
         }
+
+        boolean restore(String input) {
+            // Library is mutable and account scoped. Always resolve it against the current owner.
+            if (!complete || !query.equals(input) || scope == Scope.LIBRARY
+                    || (scope == Scope.EROME && !filter.equals(EromePreference.get(activity).slug))) return false;
+            activeQuery = input;
+            errors.putAll(failed);
+            crazyVideos = crazy;
+            efuktVideos = efukt;
+            kaoticVideos = kaotic;
+            bunkrResults = bunkr;
+            albumHits = hits;
+            eromeResults = erome;
+            baddieResults = baddie;
+            xmegaResults = xmega;
+            bunkrPage = bunkrIndex;
+            eromePage = eromeIndex;
+            bunkrHasNext = moreBunkr;
+            eromeHasNext = moreErome;
+            eromeNeedsVerification = verify;
+            adapter.restoreOrder(order);
+            if (scope == Scope.ONLYFAP) showCreators(creators, partial);
+            else renderResults();
+            restoreAnchor();
+            return true;
+        }
+
+        void restoreAnchor() {
+            if (first >= 0) ((LinearLayoutManager) recycler.getLayoutManager()).scrollToPositionWithOffset(first, offset);
+        }
+    }
+
+    private void showCreators(OnlyFapResultSnapshot creators, boolean partial) {
+        creatorSearchFailed = partial;
+        publishCreators(creators);
+        searchState.setVisibility(View.VISIBLE);
+        showCreatorSearchStatus();
+        restoreScroll();
     }
 
     private void addFilterIndicator(TextView chip) {
@@ -721,12 +962,14 @@ final class SearchPanel {
         for (TextView chip : scopeViews) {
             boolean selected = chip.getTag() == scope;
             ZeroChillUi.styleSourceRailChip(chip, selected);
+            SpotlightChrome.mark(chip, SpotlightChrome.icon((Scope) chip.getTag()));
             chip.setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
         }
     }
 
     private void applyScopeAdapter() {
         if (recycler == null) return;
+        adapter.setScope(scope);
         RecyclerView.Adapter<?> next = scope == Scope.ONLYFAP ? onlyFapAdapter : adapter;
         if (recycler.getAdapter() != next) recycler.setAdapter(next);
         applyLayout();
@@ -751,7 +994,8 @@ final class SearchPanel {
         controls = new LinearLayout(activity);
         controls.setOrientation(LinearLayout.HORIZONTAL);
         controls.setGravity(Gravity.CENTER_VERTICAL);
-        controls.setPadding(dp(8), dp(6), dp(8), 0);
+        controls.setPadding(dp(8), dp(6), dp(8), dp(6));
+        controls.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> revealSelection(controlsRow, controls));
         controlsRow.addView(controls, new HorizontalScrollView.LayoutParams(-2, -2));
         LinearLayout rows = new LinearLayout(activity);
         rows.setOrientation(LinearLayout.VERTICAL);
@@ -763,7 +1007,9 @@ final class SearchPanel {
         categoryControls = new LinearLayout(activity);
         categoryControls.setOrientation(LinearLayout.HORIZONTAL);
         categoryControls.setGravity(Gravity.CENTER_VERTICAL);
-        categoryControls.setPadding(dp(8), dp(4), dp(8), 0);
+        categoryControls.setPadding(dp(8), 0, dp(8), dp(8));
+        categoryControls.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) ->
+                revealSelection(categoryRow, categoryControls));
         categoryRow.addView(categoryControls, new HorizontalScrollView.LayoutParams(-2, -2));
         rows.addView(categoryRow, new LinearLayout.LayoutParams(-1, -2));
         return rows;
@@ -778,8 +1024,8 @@ final class SearchPanel {
             chip.setText(option.label);
             chip.setTextSize(13f);
             chip.setGravity(Gravity.CENTER);
-            chip.setMinHeight(dp(32));
-            chip.setPadding(dp(12), 0, dp(12), 0);
+            chip.setMinHeight(dp(38));
+            chip.setPadding(dp(12), dp(4), dp(12), dp(4));
             EromePreference.Choice choice = EromePreference.Choice.fromSlug(option.id);
             boolean eromeChoice = scope == Scope.EROME && choice != null;
             boolean onlyFapChoice = scope == Scope.ONLYFAP;
@@ -793,7 +1039,7 @@ final class SearchPanel {
                     : onlyFapChoice ? v -> chooseOnlyFapSource(creatorSource, v) : null);
             ZeroChillUi.styleSourceRailChip(chip, eromeChoice && choice == selected
                     || onlyFapChoice && creatorSource == onlyFapSource);
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, dp(32));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
             params.setMargins(dp(3), 0, dp(3), 0);
             controls.addView(chip, params);
         }
@@ -814,12 +1060,12 @@ final class SearchPanel {
                 chip.setText(label);
                 chip.setTextSize(13f);
                 chip.setGravity(Gravity.CENTER);
-                chip.setMinHeight(dp(32));
-                chip.setPadding(dp(12), 0, dp(12), 0);
+                chip.setMinHeight(dp(38));
+                chip.setPadding(dp(12), dp(4), dp(12), dp(4));
                 chip.setTag(choice);
                 chip.setContentDescription("OnlyHaven preference " + label);
                 chip.setOnClickListener(v -> chooseOnlyHavenCategory(choice, v));
-                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, dp(32));
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
                 params.setMargins(dp(3), 0, dp(3), 0);
                 categoryControls.addView(chip, params);
             }
@@ -840,7 +1086,7 @@ final class SearchPanel {
         SearchProviderControls.saveOnlyFap(activity, onlyFapSource, choice);
         refreshCategoryChips();
         String query = input.getText().toString().trim();
-        if (query.length() >= 2) startOnlyFapSearch(query);
+        if (query.length() >= 2 && !SpotlightLinks.looksLikeLink(query)) startOnlyFapSearch(query);
         else updateContentVisibility();
     }
 
@@ -868,6 +1114,7 @@ final class SearchPanel {
         if (onlyFapAdapter != null) onlyFapAdapter.switchSource(visibleCreators());
         if (query.length() >= 2) showCreatorSearchStatus();
         restoredScroll = null;
+        pendingAnchor = null;
         if (recycler != null) recycler.scrollToPosition(0);
         updateContentVisibility();
     }
@@ -884,12 +1131,10 @@ final class SearchPanel {
         String countText = count + (count == 1 ? " creator" : " creators");
         searchState.setText(prefix + (pendingSources > 0 ? countText + " · Checking sources…"
                 : creatorSearchFailed ? countText + " · Search incomplete · Tap to retry" : countText));
-        searchState.setContentDescription(searchState.getText());
-        if (count == 0 && pendingSources == 0) {
-            status.setText(creatorSearchFailed ? "Some creator sources couldn't be checked. Tap below to retry."
-                    : "No matching creators" + (onlyFapSource == OnlyFapSearchSource.ALL ? "" : " on " + onlyFapSource.label));
-            status.setVisibility(View.VISIBLE);
-        } else status.setVisibility(View.GONE);
+        SpotlightChrome.footer(searchState, pendingSources > 0, creatorSearchFailed, false);
+        String empty = creatorSearchFailed ? "Some creator sources couldn't be checked.\nTap below to retry."
+                : "No matching creators" + (onlyFapSource == OnlyFapSearchSource.ALL ? "" : " on " + onlyFapSource.label);
+        showStatus(count > 0 ? "" : pendingSources > 0 ? searching() : empty, null);
     }
 
     private void chooseEromePreference(EromePreference.Choice choice, View source) {
@@ -921,11 +1166,28 @@ final class SearchPanel {
         }
     }
 
+    private void shadeResults(boolean browsing) {
+        // Keep the recent-search glass. Give results and their filters the contrast of All.
+        resultsControls.setBackgroundColor(browsing || scope == Scope.SHOWS || scope == Scope.ALL
+                ? androidx.core.graphics.ColorUtils.setAlphaComponent(ZeroChillUi.background(activity), 211)
+                : Color.TRANSPARENT);
+    }
+
     private void updateHints() {
         if (input == null) return;
+        // The live overlay can sit directly above a rotating, high-contrast wordmark.
+        // Keep the glass rim, but shield native text from the artwork under each pane.
+        styleInput();
+        int surface = ZeroChillUi.background(activity);
+        scopeScroll.setBackgroundColor(androidx.core.graphics.ColorUtils.setAlphaComponent(surface, 164));
+        shadeResults(!showingRecent() && !picking);
         String hint;
         String description;
         switch (scope) {
+            case ALL:
+                hint = "Search all";
+                description = "Search all sources";
+                break;
             case ONLYFAP:
                 hint = "Search creators";
                 description = "Search OnlyFap creators";
@@ -971,6 +1233,10 @@ final class SearchPanel {
 
     private void runSearch() {
         String query = input.getText().toString().trim();
+        if (SpotlightLinks.looksLikeLink(query)) {
+            showPicks(query);
+            return;
+        }
         if (query.length() < 2) {
             input.setError("Type at least 2 characters");
             return;
@@ -978,17 +1244,28 @@ final class SearchPanel {
         BrowseUi.hideKeyboard(activity, input);
         input.clearFocus();
         previewMode = false;
-        RecentSearchStore.remember(activity, query);
-        recentLayer.setVisibility(View.GONE);
-        resultLayer.setVisibility(View.VISIBLE);
-        searchFooter.setVisibility(View.VISIBLE);
-        startScopedSearch(query);
+        rememberQuery();
+        sessionQuery = query;
+        highlight(query);
+        showLayers(false, scope == Scope.ALL);
+        if (!query.equals(activeQuery) || (pendingSources == 0 && !errors.isEmpty()))
+            startScopedSearch(query);
+        updateContentVisibility();
+    }
+
+    private void rememberQuery() {
+        String value = input.getText().toString().trim();
+        if (!privateMode && value.length() >= 2 && !SpotlightLinks.looksLikeLink(value)
+                && (scope != Scope.LIBRARY || !LibraryPrivacy.enabled(activity)))
+            SpotlightHistory.remember(activity, scope, value);
     }
 
     private void startScopedSearch(String query) {
-        AnalyticsTracker.event(activity,"search");
-        if (query == null || query.trim().length() < 2 || destroyed) return;
+        if (query == null || query.trim().length() < 2 || destroyed || SpotlightLinks.looksLikeLink(query)) return;
+        if (!privateMode) AnalyticsTracker.event(activity,"search");
+        if (scope != Scope.ALL && reuseAll(query)) return;
         switch (scope) {
+            case ALL: startAll(query); break;
             case ONLYFAP: startOnlyFapSearch(query); break;
             case BUNKR_ALBUMS: startBunkrSearch(query); break;
             case EROME: startEromeSearch(query); break;
@@ -1001,14 +1278,19 @@ final class SearchPanel {
     }
 
     private void openCreator(NativeContentItem item) {
-        RecentSearchStore.remember(activity, input.getText().toString());
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.SEARCH, ZeroChillDiagnostics.Event.CREATOR_SELECTED, SmartCacheDiagnostics.provider(item.url), item.creatorAliases.size());
+        ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.SEARCH, ZeroChillDiagnostics.Event.IDENTITY_SEEDS, SmartCacheDiagnostics.provider(item.url), item.creatorProfileUrls.size());
+        ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.SEARCH, ZeroChillDiagnostics.Event.QUERY_MATCHES_TITLE, SmartCacheDiagnostics.Provider.UNKNOWN, CreatorGalleryMatch.exactName(activeQuery, item.title) ? 1 : 0);
+        rememberQuery();
+        if (!privateMode && !LibraryPrivacy.enabled(activity)) SpotlightHistory.visited(activity, item);
         BrowseUi.hideKeyboard(activity, input);
         activity.startActivity(NativeFeedBrowserActivity.createCreatorGallery(activity, item));
     }
 
     private void publishCreators(OnlyFapResultSnapshot snapshot) {
-        creatorSnapshot = snapshot;
+        creatorSnapshot = snapshot.refresh(CreatorProfileAvailability.snapshot(activity));
         List<NativeContentItem> visible = visibleCreators();
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.SEARCH, ZeroChillDiagnostics.Event.VISIBLE_RESULTS, visible.size());
         if (!visible.isEmpty() && !firstResultsRecorded && searchStarted > 0L) {
             firstResultsRecorded = true;
             searchFirstResultMs = android.os.SystemClock.elapsedRealtime() - searchStarted;
@@ -1016,13 +1298,14 @@ final class SearchPanel {
         }
         if (scope == Scope.ONLYFAP && onlyFapAdapter != null) {
             boolean firstBatch = onlyFapAdapter.getItemCount() == 0 && !visible.isEmpty();
-            onlyFapAdapter.replace(visible);
+            onlyFapAdapter.replace(visible, creatorSnapshot.availabilityLabels());
             refreshPublishedResults(firstBatch);
         }
         updateResultSize();
     }
 
     private void startOnlyFapSearch(String query) {
+        if (SpotlightLinks.looksLikeLink(query)) return;
         cancelSearchWork();
         applyScopeAdapter();
         creatorSnapshot = OnlyFapResultSnapshot.EMPTY;
@@ -1037,9 +1320,10 @@ final class SearchPanel {
         pendingSources = 1;
         errors.clear();
         progress.setVisibility(View.VISIBLE);
-        status.setVisibility(View.GONE);
+        showStatus(searching(), null);
         searchState.setVisibility(View.VISIBLE);
         searchState.setText("Finding saved creators · Checking sources…");
+        SpotlightChrome.footer(searchState, true, false, false);
         requests.add(io.submit(() -> {
             BundledCreatorIndex index = BundledCreatorIndex.get(activity.getApplicationContext());
             List<NativeContentItem> local = OnlyFapCreatorResults.merge(
@@ -1049,7 +1333,11 @@ final class SearchPanel {
                 local = CreatorCategoryIndex.filter(activity.getApplicationContext(), requestedCategory, local);
             local.sort(java.util.Comparator.comparingInt((NativeContentItem item) -> index.rank(item, requestedQuery))
                     .thenComparing(item -> CreatorNameMatcher.normalized(item.title)));
-            final OnlyFapResultSnapshot initial = OnlyFapResultSnapshot.EMPTY.append(local);
+            final java.util.Map<String, CreatorProfileAvailability.Status> availability =
+                    CreatorProfileAvailability.snapshot(activity.getApplicationContext());
+            ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.SEARCH, ZeroChillDiagnostics.Event.LOCAL_RESULTS, local.size());
+            final OnlyFapResultSnapshot initial = OnlyFapResultSnapshot.EMPTY.append(local)
+                    .annotate(availability, java.util.Collections.emptySet());
             final OnlyFapResultSnapshot[] accumulated = {initial};
             long localElapsed = android.os.SystemClock.elapsedRealtime() - searchStarted;
             activity.runOnUiThread(() -> {
@@ -1063,7 +1351,9 @@ final class SearchPanel {
             try {
                 FapzoneCreatorSearchRepository.ResultListener listener = (partial, complete) -> {
                     if (complete || partial == null || partial.isEmpty()) return;
-                    OnlyFapResultSnapshot next = accumulated[0].append(partial);
+                    OnlyFapResultSnapshot next = accumulated[0].append(partial)
+                            .annotate(CreatorProfileAvailability.snapshot(activity.getApplicationContext()),
+                                    creatorSearch.currentProfiles());
                     accumulated[0] = next;
                     activity.runOnUiThread(() -> {
                         if (!delivers(token, requestedScope, requestedQuery)) return;
@@ -1076,10 +1366,14 @@ final class SearchPanel {
                         : creatorSearch.searchForCategory(activity, requestedQuery, 80, requestedCategory, listener);
             } catch (Exception ignored) { }
             List<NativeContentItem> creators = result;
-            OnlyFapResultSnapshot finished = accumulated[0].append(creators);
+            OnlyFapResultSnapshot finished = accumulated[0].append(creators)
+                    .annotate(CreatorProfileAvailability.snapshot(activity.getApplicationContext()),
+                            creatorSearch.currentProfiles());
             boolean sourcesComplete = creatorSearch.wasComplete();
+            ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.SEARCH, ZeroChillDiagnostics.Event.LIVE_RESULTS, creators == null ? 0 : creators.size());
+            ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.SEARCH, ZeroChillDiagnostics.Event.SOURCES_COMPLETE, sourcesComplete ? 1 : 0);
             // Catalog decoding and serialization can be costly on large saved catalogs.
-            if (creators != null && !Thread.currentThread().isInterrupted())
+            if (!privateMode && creators != null && !Thread.currentThread().isInterrupted())
                 CreatorCatalog.remember(activity.getApplicationContext(), creators);
             long sourceElapsed = android.os.SystemClock.elapsedRealtime() - searchStarted;
             activity.runOnUiThread(() -> {
@@ -1100,6 +1394,150 @@ final class SearchPanel {
     private boolean delivers(int token, Scope requested, String query) {
         return !destroyed && !activity.isFinishing() && !activity.isDestroyed()
                 && token == generation && requested == scope && query.equals(activeQuery);
+    }
+
+    private boolean canUseAll() {
+        return !destroyed && scope == Scope.ALL && universal != null && universal.current()
+                && universal.query.equals(activeQuery);
+    }
+
+    private void startAll(String query) {
+        cancelSearchWork();
+        activeQuery = query;
+        beginSearchTrace();
+        showLayers(false, true);
+        if (universal == null || !universal.query.equals(query) || !universal.current()) {
+            grouped.clear();
+            universal = new SpotlightSearch(activity, io, query, this::allPage, grouped);
+        }
+        universal.show();
+    }
+
+    // A completed preview is also the first page of its source tab. Never infer pagination
+    // from the size of a preview, or treat a failed page as a successful empty response.
+    private boolean reuseAll(String query) {
+        if (universal == null || !universal.query.equals(query) || !universal.current()) return false;
+        if (scope == Scope.SHOWS) {
+            Page crazy = universal.completed("CrazyShit");
+            Page efukt = universal.completed("EFukt");
+            Page kaotic = universal.completed("Kaotic");
+            if (crazy == null || efukt == null || kaotic == null) return false;
+            crazyVideos = crazy.items;
+            efuktVideos = efukt.items;
+            kaoticVideos = kaotic.items;
+        } else {
+            Page page = universal.completed(scope == Scope.ONLYFAP ? "Creators" : scopeLabel(scope));
+            if (page == null || scope == Scope.LIBRARY) return false;
+            if (scope == Scope.ONLYFAP) {
+                if (onlyFapCategory != ContentPreference.ALL || page.creators == null) return false;
+                activeQuery = query;
+                showCreators(page.creators, false);
+                return true;
+            }
+            accept(scope, 0, page.items);
+            if (scope == Scope.BUNKR_ALBUMS) {
+                bunkrHasNext = page.hasNext;
+                albumHits = page.albumHits;
+            }
+            if (scope == Scope.EROME) eromeHasNext = page.hasNext;
+        }
+        activeQuery = query;
+        renderResults();
+        return true;
+    }
+
+    private Page allPage(String name, String query, Consumer<Page> publish) throws Exception {
+        if (provider != null) {
+            Page page = new Page(provider.search(name, query));
+            if (name.equals("Creators")) page.creators = OnlyFapResultSnapshot.EMPTY.append(page.items);
+            return page;
+        }
+        switch (name) {
+            case "Library": {
+                if (LibraryPrivacy.enabled(activity)) return null;
+                Page page = new Page(searchLibrary(query));
+                for (MediaCollectionStore.Preview preview : MediaCollectionStore.previews(activity))
+                    if (LibrarySearch.matches(query, preview.group.name)) page.collections.add(preview);
+                return page;
+            }
+            case "Creators": {
+                List<NativeContentItem> local = BundledCreatorIndex.get(activity.getApplicationContext())
+                        .matching(query, 60);
+                FapzoneCreatorSearchRepository search = new FapzoneCreatorSearchRepository();
+                OnlyFapResultSnapshot initial = OnlyFapResultSnapshot.EMPTY.append(local);
+                if (!local.isEmpty()) publish.accept(creatorPage(initial, search));
+                OnlyFapResultSnapshot[] accumulated = {initial};
+                List<NativeContentItem> live = search.searchAllCreators(activity, query, 80, (items, complete) -> {
+                    if (complete || items == null || items.isEmpty()) return;
+                    accumulated[0] = accumulated[0].append(items);
+                    publish.accept(creatorPage(accumulated[0], search));
+                });
+                Page page = creatorPage(accumulated[0].append(live), search);
+                page.incomplete = !search.wasComplete() || live == null;
+                return page;
+            }
+            case "Bunkr": {
+                BunkrRepository.AlbumSearch result = bunkrRepository.searchAlbumPage(activity, query, 1);
+                Page page = new Page(result.albums);
+                page.albumHits = result.hits;
+                page.hasNext = result.hasNext && !page.items.isEmpty();
+                return page;
+            }
+            case "Erome": {
+                EromeRepository.SearchPage result = eromeRepository.search(activity, query, 1);
+                Page page = new Page(result.items);
+                page.hasNext = result.hasNext && !page.items.isEmpty();
+                return page;
+            }
+            default: break;
+        }
+        String key;
+        Callable<List<NativeContentItem>> fetch;
+        switch (name) {
+            case "CrazyShit":
+                key = "SHOWS:0:CrazyShit";
+                fetch = () -> ShowsSearch.find(new ShowsSearchQuery(query), repository::searchUrl,
+                        (url, page, budget) -> repository.searchPage(activity, url, page, budget),
+                        null, items -> publish.accept(new Page(items)));
+                break;
+            case "EFukt":
+                key = "SHOWS:1:EFukt";
+                fetch = () -> ShowsSearch.find(new ShowsSearchQuery(query), EfuktRepository::searchUrl,
+                        (url, page, budget) -> efuktRepository.searchPage(activity, url, page, budget),
+                        null, items -> publish.accept(new Page(items)));
+                break;
+            case "Kaotic":
+                key = "SHOWS:2:Kaotic";
+                fetch = () -> webVideoRepository.search(activity, new ShowsSearchQuery(query),
+                        items -> publish.accept(new Page(items)));
+                break;
+            case "BaddieHub":
+                key = "BADDIEHUB:0:BaddieHub";
+                fetch = () -> baddieHubRepository.search(activity, query);
+                break;
+            case "XMegaDrive":
+                key = "XMEGADRIVE:0:XMegaDrive";
+                fetch = () -> xMegaDriveRepository.search(activity, query,
+                        items -> publish.accept(new Page(items)));
+                break;
+            default: throw new IllegalArgumentException("Unknown Spotlight provider");
+        }
+        List<NativeContentItem> items = resultCache.get(key, query);
+        if (items == null) {
+            items = fetch.call();
+            if (!Thread.currentThread().isInterrupted()) resultCache.put(key, query, items);
+        }
+        if (name.equals("BaddieHub") && items.stream().anyMatch(BaddieHubRepository::isRandomFallbackMarker))
+            return new Page(java.util.Collections.emptyList());
+        return new Page(items);
+    }
+
+    private Page creatorPage(OnlyFapResultSnapshot snapshot, FapzoneCreatorSearchRepository search) {
+        OnlyFapResultSnapshot ranked = snapshot.annotate(CreatorProfileAvailability.snapshot(activity),
+                search.currentProfiles());
+        Page page = new Page(ranked.results(OnlyFapSearchSource.ALL));
+        page.creators = ranked;
+        return page;
     }
 
     private void startShowsSearch(String query) {
@@ -1198,13 +1636,14 @@ final class SearchPanel {
                             }
                         }
                     }
-                    int before = merged.size();
+                    albumHits = append ? albumHits.append(pageResult.hits) : pageResult.hits;
                     for (NativeContentItem item : pageResult.albums) {
                         if (item != null && item.url != null && !item.url.isEmpty()) merged.putIfAbsent(item.url, item);
                     }
                     bunkrResults = new ArrayList<>(merged.values());
                     bunkrPage = page;
-                    bunkrHasNext = pageResult.hasNext && merged.size() > before
+                    // Pages of file hits may add matches without adding an album.
+                    bunkrHasNext = pageResult.hasNext && !pageResult.albums.isEmpty()
                             && bunkrResults.size() < 120 && page < 4;
                     if (page == 1 && !bunkrResults.isEmpty()) {
                         resultCache.put("BUNKR_ALBUMS:0:Bunkr", requested, bunkrResults);
@@ -1217,6 +1656,7 @@ final class SearchPanel {
     }
 
     private void startEromeSearch(String query) {
+        if (SpotlightLinks.looksLikeLink(query)) return;
         cancelSearchWork();
         applyScopeAdapter();
         clearResults();
@@ -1329,6 +1769,7 @@ final class SearchPanel {
         final String requested = activeQuery;
         final int token = generation;
         final Scope requestedScope = Scope.LIBRARY;
+        libraryOwner = ZeroChillSessionStore.currentUserId(activity);
         errors.clear();
         pendingSources = 1;
         renderResults();
@@ -1360,6 +1801,7 @@ final class SearchPanel {
                 pendingSources = Math.max(0, pendingSources - 1);
                 searchSourceTimings.put(title, 0L);
                 searchCacheHits.add(title);
+                ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.SEARCH, ZeroChillDiagnostics.Event.SEARCH_CACHE_HIT, SmartCacheDiagnostics.Provider.UNKNOWN, cached.size());
                 accept(requested, id, cached);
                 renderResults();
                 if (pendingSources == 0) saveSnapshot();
@@ -1369,18 +1811,34 @@ final class SearchPanel {
         long started = android.os.SystemClock.elapsedRealtime();
         requests.add(executor.submit(() -> {
             List<NativeContentItem> items = null;
+            List<MediaCollectionStore.Preview> collections = new ArrayList<>();
             try {
                 if (Thread.currentThread().isInterrupted()) return;
-                items = fetch.call();
+                items = provider == null ? fetch.call() : provider.search(title, query);
+                if (requested == Scope.LIBRARY && !Thread.currentThread().isInterrupted()) {
+                    for (MediaCollectionStore.Preview preview : MediaCollectionStore.previews(activity))
+                        if (LibrarySearch.matches(query, preview.group.name)) collections.add(preview);
+                }
             } catch (Exception ignored) { }
             List<NativeContentItem> result = items;
             long elapsed = android.os.SystemClock.elapsedRealtime() - started;
             activity.runOnUiThread(() -> {
                 if (!delivers(token, requested, query)) return;
+                if (requested == Scope.LIBRARY) {
+                    if (!libraryOwner.equals(ZeroChillSessionStore.currentUserId(activity))) {
+                        startLibrarySearch(query);
+                        return;
+                    }
+                    libraryCollections = collections;
+                }
                 searchSourceTimings.put(title, elapsed);
                 pendingSources = Math.max(0, pendingSources - 1);
-                if (result == null) errors.put(id, title);
-                else {
+                if (result == null) {
+                    ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.SEARCH, ZeroChillDiagnostics.Event.SEARCH_FAILURE, id);
+                    errors.put(id, title);
+                } else {
+                    ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.SEARCH, ZeroChillDiagnostics.Event.LIVE_RESULTS, SmartCacheDiagnostics.Provider.UNKNOWN, result.size());
+                    ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.SEARCH, ZeroChillDiagnostics.Event.SOURCE_ELAPSED, SmartCacheDiagnostics.Provider.UNKNOWN, (int) Math.min(Integer.MAX_VALUE, elapsed));
                     accept(requested, id, result);
                     if (requested != Scope.LIBRARY) resultCache.put(cacheKey, query, result);
                 }
@@ -1403,6 +1861,7 @@ final class SearchPanel {
     }
 
     private void saveSnapshot() {
+        if (privateMode || scope == Scope.ALL || scope == Scope.LIBRARY || picking || !errors.isEmpty()) return;
         try {
             JSONObject data = new JSONObject().put("query", activeQuery);
             data.put("scope", scope.name());
@@ -1533,6 +1992,21 @@ final class SearchPanel {
         } else if (scope == Scope.BADDIEHUB) {
             appendBaddieResults(output);
         } else if (scope == Scope.LIBRARY) {
+            if (!libraryCollections.isEmpty()) {
+                output.add(GlobalSearchAdapter.Entry.section("My Collections  •  " + libraryCollections.size()));
+                for (MediaCollectionStore.Preview preview : libraryCollections) {
+                    output.add(GlobalSearchAdapter.Entry.collection(preview, v -> {
+                        if (destroyed || scope != Scope.LIBRARY || !libraryCollections.contains(preview)) return;
+                        if (!libraryOwner.equals(ZeroChillSessionStore.currentUserId(activity))
+                                || MediaCollectionStore.find(activity, preview.group.id) == null) {
+                            startLibrarySearch(activeQuery);
+                            return;
+                        }
+                        haptic(v);
+                        activity.startActivity(FavoritesActivity.collection(activity, preview.group.id));
+                    }));
+                }
+            }
             appendSection(output, "Library", SearchRelevance.prefer(activeQuery, library),
                     GlobalSearchAdapter.SOURCE_LIBRARY, 80);
         }
@@ -1557,36 +2031,33 @@ final class SearchPanel {
                     : "Searching " + scopeLabel(scope) + " · " + pendingSources + " remaining")
                 : unavailable.isEmpty() ? scopeLabel(scope) + " search complete"
                 : "Unavailable: " + unavailable + " · Tap to retry");
-        if (scope == Scope.EROME && pendingSources == 0 && unavailable.isEmpty() && eromeHasNext) {
-            searchState.setText("Erome · " + eromeResults.size()
-                    + (eromeResults.size() == 1 ? " album" : " albums"));
+        boolean more = pendingSources == 0 && unavailable.isEmpty()
+                && (scope == Scope.EROME && eromeHasNext || scope == Scope.BUNKR_ALBUMS && bunkrHasNext);
+        if (more) {
+            int count = scope == Scope.EROME ? eromeResults.size() : bunkrResults.size();
+            searchState.setText(count + (count == 1 ? " album" : " albums") + " · Load more");
         }
-        if (scope == Scope.BUNKR_ALBUMS && pendingSources == 0 && unavailable.isEmpty() && bunkrHasNext) {
-            searchState.setText("Bunkr · " + bunkrResults.size()
-                    + (bunkrResults.size() == 1 ? " album" : " albums"));
-        }
-        searchState.setContentDescription(searchState.getText());
+        SpotlightChrome.footer(searchState, pendingSources > 0, !unavailable.isEmpty(), more);
         if (output.isEmpty()) {
-            if (scope == Scope.BUNKR_ALBUMS && pendingSources == 0 && !unavailable.isEmpty()) {
-                status.setText("Bunkr search is unavailable.\nTap here to open this search in your browser. Browser verification may be required; completing it does not guarantee native access.");
-                status.setOnClickListener(v -> BunkrPlaybackDiagnostics.openPage(
-                        activity, BunkrRepository.searchUrl(activeQuery)));
-            } else if (scope == Scope.EROME && pendingSources == 0 && !unavailable.isEmpty()) {
-                status.setText(eromeNeedsVerification
+            if (pendingSources > 0) {
+                showStatus(searching(), null);
+            } else if (scope == Scope.BUNKR_ALBUMS && !unavailable.isEmpty()) {
+                showStatus("Bunkr search is unavailable.\nTap here to open this search in your browser. "
+                                + "Browser verification may be required and does not guarantee native access.",
+                        v -> BunkrPlaybackDiagnostics.openPage(activity, BunkrRepository.searchUrl(activeQuery)));
+            } else if (scope == Scope.EROME && !unavailable.isEmpty()) {
+                showStatus(eromeNeedsVerification
                         ? "Erome asked for verification.\nTap here to open this search in your browser. Native results stay empty until you finish that yourself."
-                        : "Erome search is unavailable.\nTap here to open this search in your browser.");
-                status.setOnClickListener(v -> EromeRepository.openForVerification(
-                        activity, EromeRepository.searchUrl(activeQuery, Math.max(1, eromePage))));
+                        : "Erome search is unavailable.\nTap here to open this search in your browser.",
+                        v -> EromeRepository.openForVerification(
+                                activity, EromeRepository.searchUrl(activeQuery, Math.max(1, eromePage))));
             } else {
-                status.setOnClickListener(null);
-                status.setText(pendingSources > 0 ? "" : !unavailable.isEmpty()
+                showStatus(!unavailable.isEmpty()
                         ? "Some sources could not be reached.\nTap the message below to retry."
-                        : "No matches for “" + activeQuery + "”\n\nTry a shorter or more general search.");
+                        : "No matches for “" + activeQuery + "”\nTry a shorter or more general search.", null);
             }
-            status.setVisibility(pendingSources > 0 ? View.GONE : View.VISIBLE);
         } else {
-            status.setOnClickListener(null);
-            status.setVisibility(View.GONE);
+            showStatus("", null);
             restoreScroll();
         }
     }
@@ -1608,7 +2079,7 @@ final class SearchPanel {
             appendKind(output, "Categories", baddieResults, true);
             return;
         }
-        output.add(GlobalSearchAdapter.Entry.section("Nothing found"));
+        output.add(GlobalSearchAdapter.Entry.NO_MATCH);
         appendKind(output, "Random videos", items, false);
         appendKind(output, "Categories", items, true);
     }
@@ -1634,8 +2105,9 @@ final class SearchPanel {
         return "EROME:" + EromePreference.get(activity).slug + ":0:Erome";
     }
 
-    private static String scopeLabel(Scope value) {
+    static String scopeLabel(Scope value) {
         switch (value) {
+            case ALL: return "All";
             case ONLYFAP: return "OnlyFap";
             case BUNKR_ALBUMS: return "Bunkr";
             case EROME: return "Erome";
@@ -1675,15 +2147,21 @@ final class SearchPanel {
     }
 
     private void restoreScroll() {
+        if (pendingAnchor != null && (pendingSources == 0 || recycler.getAdapter().getItemCount() > pendingAnchor.first)) {
+            pendingAnchor.restoreAnchor();
+            pendingAnchor = null;
+        }
         if (restoredScroll != null && recycler.getLayoutManager() != null) {
             recycler.getLayoutManager().onRestoreInstanceState(restoredScroll);
             restoredScroll = null;
         }
     }
 
-    private void openResult(NativeContentItem item) {
+    private void openResult(NativeContentItem item) { openResult(scope, item); }
+
+    private void openResult(Scope source, NativeContentItem item) {
         if (item == null || item.url == null || item.url.isEmpty()) return;
-        RecentSearchStore.remember(activity, input.getText().toString());
+        if (!item.isCreator()) rememberQuery();
         haptic(recycler);
         if (item.isCreator()) {
             openCreator(item);
@@ -1691,9 +2169,15 @@ final class SearchPanel {
         }
         if (item.isSeries() || item.isCategory()) {
             boolean nativeAlbum = BunkrRepository.isAlbumUrl(item.url) || EromeRepository.isAlbumUrl(item.url);
-            activity.startActivity(scope == Scope.SHOWS || nativeAlbum
+            Intent details = source == Scope.SHOWS || nativeAlbum
                     ? NativeFeedBrowserActivity.createShowDetails(activity, item, feedSource(item))
-                    : NativeFeedBrowserActivity.create(activity, item.title, item.url, false, feedSource(item)));
+                    : NativeFeedBrowserActivity.create(activity, item.title, item.url, false, feedSource(item));
+            if (nativeAlbum && (source == Scope.BUNKR_ALBUMS || source == Scope.EROME)) {
+                Page all = canUseAll() ? universal.completed(scopeLabel(source)) : null;
+                AlbumSearchHits hits = all != null ? all.albumHits : albumHits;
+                hits.attach(details, item, activeQuery);
+            }
+            activity.startActivity(details);
             return;
         }
 
@@ -1701,7 +2185,7 @@ final class SearchPanel {
             SavedGalleryMedia.open(activity, item);
             return;
         }
-        if (scope == Scope.LIBRARY) {
+        if (source == Scope.LIBRARY) {
             LibraryPlayback.Route libraryRoute = LibraryPlayback.route(item);
             if (libraryRoute == LibraryPlayback.Route.EROME_ALBUM) {
                 LibraryPlayback.openAlbum(activity, item);
@@ -1726,12 +2210,13 @@ final class SearchPanel {
         }
         progress.setVisibility(View.VISIBLE);
         final int requestGeneration = generation;
-        final Scope requestedScope = scope;
+        final Scope requestedScope = source;
+        final Scope origin = scope;
         final List<NativeContentItem> watchItems = new ArrayList<>();
         if (requestedScope == Scope.SHOWS) {
-            watchItems.addAll(rankedShows);
+            watchItems.addAll(origin == Scope.ALL ? universal.items(source) : rankedShows);
         } else if (requestedScope == Scope.LIBRARY) {
-            for (NativeContentItem candidate : library) {
+            for (NativeContentItem candidate : origin == Scope.ALL ? universal.items(source) : library) {
                 if (LibraryPlayback.route(candidate) == LibraryPlayback.Route.SHOWS) watchItems.add(candidate);
             }
         }
@@ -1746,11 +2231,11 @@ final class SearchPanel {
             Throwable failure = resolveError;
             activity.runOnUiThread(() -> {
                 if (destroyed || activity.isFinishing() || requestGeneration != generation
-                        || requestedScope != scope) return;
+                        || origin != scope) return;
                 progress.setVisibility(View.GONE);
                 if (resolved == null || resolved.mediaUrl == null || resolved.mediaUrl.isEmpty()) {
                     if (BunkrMaintenanceUi.showIfConfirmed(activity, item.url, failure,
-                            () -> openResult(item))) return;
+                            () -> openResult(source, item))) return;
                     ZeroChillToast.makeText(activity, "Couldn't resolve this video natively right now.",
                             ZeroChillToast.LENGTH_SHORT).show();
                     return;
@@ -1943,18 +2428,37 @@ final class SearchPanel {
 
     void resume() {
         if (showingRecent()) { showRecentSearches(); updateContentVisibility(); }
+        else if (scope == Scope.ALL && universal != null) {
+            if (universal.current()) grouped.refresh();
+            else {
+                cancelSearchWork();
+                grouped.clear();
+                universal = null;
+                activeQuery = "";
+                showPicks(input.getText().toString().trim());
+            }
+        }
+        else if (scope == Scope.LIBRARY && !activeQuery.isEmpty()
+                && !libraryOwner.equals(ZeroChillSessionStore.currentUserId(activity))) startLibrarySearch(activeQuery);
         else if (scope == Scope.ONLYFAP && onlyFapAdapter != null) onlyFapAdapter.notifyDataSetChanged();
         else if (adapter != null) adapter.notifyDataSetChanged();
     }
 
     void save(Bundle state) {
+        state.putBoolean("private", privateMode);
+        state.putString("scope", scope.name());
+        if (privateMode || SpotlightLinks.looksLikeLink(input.getText().toString())
+                || (scope == Scope.LIBRARY && LibraryPrivacy.enabled(activity))) return;
         state.putString("typed", input.getText().toString());
         state.putString("active", activeQuery);
-        state.putString("scope", scope.name());
         state.putString("onlyFapSource", onlyFapSource.name());
         state.putString("onlyFapCategory", onlyFapCategory.name());
         state.putString("snapshot", snapshotId);
         state.putBoolean("preview", previewMode);
+        if (scope == Scope.ALL) {
+            if (canUseAll()) state.putParcelable("groupScroll", grouped.saveScroll());
+            return;
+        }
         if (adapter != null) adapter.saveOrder(state);
         try { state.putString("creators", ContentItemCodec.encodeList(creatorSnapshot.results(OnlyFapSearchSource.ALL), 80).toString()); }
         catch (Exception ignored) { }
@@ -1963,7 +2467,10 @@ final class SearchPanel {
     }
 
     void close() {
+        SpotlightActions.cancelPending(activity);
         destroyed = true;
+        if (universal != null) universal.pause();
+        availabilityWatch.stop();
         if (morphAnimator != null) { morphAnimator.removeAllListeners(); morphAnimator.cancel(); }
         if (resultsAnimator != null) { resultsAnimator.removeAllListeners(); resultsAnimator.cancel(); }
         generation++;

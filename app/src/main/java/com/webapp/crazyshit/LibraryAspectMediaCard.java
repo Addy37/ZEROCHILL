@@ -7,6 +7,21 @@ import com.google.android.material.card.MaterialCardView;
 
 /** Still-image media tile with a size driven by its detected artwork orientation. */
 final class LibraryAspectMediaCard extends MaterialCardView {
+    private final android.graphics.Path corners = new android.graphics.Path();
+    @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+        super.onSizeChanged(w, h, oldW, oldH);
+        corners.reset();
+        corners.addRoundRect(0, 0, w, h, getRadius(), getRadius(), android.graphics.Path.Direction.CW);
+    }
+
+    @Override protected void dispatchDraw(android.graphics.Canvas canvas) {
+        if (canvas.isHardwareAccelerated()) { super.dispatchDraw(canvas); return; }
+        int checkpoint = canvas.save();
+        canvas.clipPath(corners);
+        super.dispatchDraw(canvas);
+        canvas.restoreToCount(checkpoint);
+    }
+
     private boolean portrait;
     private boolean uniform;
 

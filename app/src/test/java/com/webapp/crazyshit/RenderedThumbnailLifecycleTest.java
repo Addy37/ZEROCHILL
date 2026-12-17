@@ -17,6 +17,31 @@ import static org.robolectric.Shadows.shadowOf;
 @RunWith(RobolectricTestRunner.class)
 @Config(application = Application.class, sdk = 35)
 public class RenderedThumbnailLifecycleTest {
+    @Test public void profileCacheMissRejectsBothFailedPostersAndQueuesFreshResolution() {
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        String page = "https://fixture.invalid/library/video";
+        String expired = "https://fixture.invalid/expired.jpg";
+        String preferred = "https://fixture.invalid/preferred.jpg";
+        activity.getSharedPreferences("native_thumbnail_cache", 0).edit().putString(page, expired).apply();
+        List<String> results = new ArrayList<>();
+        RenderedThumbnailResolver resolver = new RenderedThumbnailResolver(activity,
+                (url, poster) -> results.add(poster), false);
+        ExecutorService original = ReflectionHelpers.getField(resolver, "io");
+        original.shutdownNow();
+        ManualExecutor io = new ManualExecutor();
+        ReflectionHelpers.setField(resolver, "io", io);
+        try {
+            resolver.requestAfterCacheMiss(page, preferred, expired);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertTrue(results.isEmpty());
+            assertEquals(1, io.tasks.size());
+            Map<String, Set<String>> rejected = ReflectionHelpers.getField(resolver, "rejectedUrls");
+            assertEquals(Set.of(expired, preferred), rejected.get(page));
+            finish(resolver, ReflectionHelpers.getField(resolver, "generation"), expired);
+            assertEquals(List.of(""), results);
+        } finally { resolver.close(); }
+    }
+
     @Test public void pausedResolverKeepsRequestsAndRejectsOldResultsAfterResume() {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         List<String> results = new ArrayList<>();

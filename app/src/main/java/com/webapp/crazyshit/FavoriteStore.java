@@ -7,11 +7,15 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 public final class FavoriteStore {
     private static final String PREFS = "watch_later";
     private static final String KEY_ITEMS = "items";
+    private static long watchLaterRevision;
+    private static long mediaFavoriteRevision;
 
     private FavoriteStore() {
     }
@@ -63,6 +67,7 @@ public final class FavoriteStore {
 
     public static synchronized void add(Context context, NativeContentItem content) {
         if (content == null || content.url.trim().isEmpty()) return;
+        watchLaterRevision++;
         String title = content.title, url = content.url;
         List<Item> items = loadLocal(context);
         NativeContentItem saved = null;
@@ -82,6 +87,7 @@ public final class FavoriteStore {
     }
 
     public static synchronized void remove(Context context, String url) {
+        watchLaterRevision++;
         List<Item> items = loadLocal(context);
         for (int i = items.size() - 1; i >= 0; i--) {
             Item item = items.get(i);
@@ -114,6 +120,7 @@ public final class FavoriteStore {
     }
 
     public static synchronized void clear(Context context) {
+        watchLaterRevision++;
         List<Item> remaining = new ArrayList<>();
         for (Item item : loadLocal(context)) if (item.mediaFavorite)
             remaining.add(new Item(item.title, item.url, item.savedAt, item.content, true, false, item.galleryKey));
@@ -121,6 +128,7 @@ public final class FavoriteStore {
     }
 
     static synchronized void clearMediaFavorites(Context context) {
+        mediaFavoriteRevision++;
         List<Item> remaining = new ArrayList<>();
         for (Item item : loadLocal(context)) if (item.watchLater)
             remaining.add(new Item(item.title, item.url, item.savedAt, item.content, false, true, item.galleryKey));
@@ -145,6 +153,7 @@ public final class FavoriteStore {
 
     static synchronized void setMediaFavorite(Context context, NativeContentItem content, boolean favorite, String galleryKey) {
         if (content == null || content.url.isEmpty()) return;
+        mediaFavoriteRevision++;
         List<Item> items = loadLocal(context);
         Item previous = null;
         for (Item item : items) if (item.url.equals(content.url)) previous = item;
@@ -159,7 +168,134 @@ public final class FavoriteStore {
         save(context, items);
     }
 
+    static synchronized Change changeWatchLater(Context context, NativeContentItem content, Boolean save) {
+        if (content == null || content.url.trim().isEmpty()) return null;
+        String url = content.url;
+        Item visible = find(watchLater(context), url);
+        boolean saved = save == null ? visible == null : save;
+        if (saved == (visible != null)) return null;
+
+        Context app = context.getApplicationContext();
+        List<Item> local = loadLocal(app);
+        Item before = find(local, url);
+        int index = local.indexOf(before);
+        String owner = ZeroChillSessionStore.currentUserId(app);
+        long syncGeneration = MemberBookmarkSync.generation(app, owner);
+        if (saved) add(app, content);
+        else remove(app, url);
+        long revision = watchLaterRevision;
+
+        return new Change(saved, () -> undoWatchLater(app, url, visible, before, index,
+                owner, syncGeneration, revision));
+    }
+
+    private static synchronized boolean undoWatchLater(Context app, String url, Item visible,
+            Item before, int index, String owner, long syncGeneration, long revision) {
+        if (revision != watchLaterRevision || !owner.equals(ZeroChillSessionStore.currentUserId(app))
+                || syncGeneration != MemberBookmarkSync.generation(app, owner)) return false;
+        boolean wasSaved = visible != null;
+        if (wasSaved == contains(app, url)) return false;
+
+        List<Item> local = loadLocal(app);
+        Item current = find(local, url);
+        Item original = before == null ? visible : before;
+        boolean favorite = current != null && current.mediaFavorite;
+        boolean watchLater = wasSaved || (before != null && before.watchLater);
+        Item restored = restoreItem(current, original, favorite, watchLater,
+                current != null ? current.galleryKey : original == null ? "" : original.galleryKey);
+        replace(local, url, current, restored, index);
+        save(app, local);
+        watchLaterRevision++;
+        if (wasSaved) {
+            NativeContentItem content = restored.content;
+            if (content == null) content = OnlyFapVideoMetadata.basic(restored.title, url, "");
+            MemberBookmarkSync.localAdd(app, content);
+        } else {
+            MemberBookmarkSync.localRemove(app, java.util.Collections.singletonList(url));
+        }
+        return true;
+    }
+
+    static synchronized Change changeMediaFavorite(Context context, NativeContentItem content,
+            Boolean save, String galleryKey) {
+        if (content == null || content.url.isEmpty()) return null;
+        Context app = context.getApplicationContext();
+        String url = content.url;
+        List<Item> local = loadLocal(app);
+        Item before = find(local, url);
+        boolean wasFavorite = before != null && before.mediaFavorite;
+        boolean favorite = save == null ? !wasFavorite : save;
+        if (favorite == wasFavorite) return null;
+
+        Set<String> collections = new HashSet<>();
+        if (wasFavorite) {
+            for (MediaCollectionStore.Group group : MediaCollectionStore.load(app))
+                if (group.urls.contains(url)) collections.add(group.id);
+        }
+        String owner = ZeroChillSessionStore.currentUserId(app);
+        setMediaFavorite(app, content, favorite, galleryKey);
+        long revision = mediaFavoriteRevision;
+        int index = local.indexOf(before);
+        return new Change(favorite, () -> undoMediaFavorite(app, url, before, index,
+                wasFavorite, owner, collections, revision));
+    }
+
+    private static synchronized boolean undoMediaFavorite(Context app, String url, Item before,
+            int index, boolean wasFavorite, String owner, Set<String> collections, long revision) {
+        if (revision != mediaFavoriteRevision
+                || !owner.equals(ZeroChillSessionStore.currentUserId(app))) return false;
+        List<Item> local = loadLocal(app);
+        Item current = find(local, url);
+        if (wasFavorite == (current != null && current.mediaFavorite)) return false;
+        boolean watchLater = current != null && current.watchLater;
+        Item restored = restoreItem(current, before, wasFavorite, watchLater,
+                before == null ? "" : before.galleryKey);
+        replace(local, url, current, restored, index);
+        if (!save(app, local, url, collections)) return false;
+        mediaFavoriteRevision++;
+        return true;
+    }
+
+    private static Item find(List<Item> items, String url) {
+        for (Item item : items) if (url.equals(item.url)) return item;
+        return null;
+    }
+
+    private static void replace(List<Item> items, String url, Item current, Item restored, int index) {
+        int position = index < 0 ? Math.max(0, items.indexOf(current)) : index;
+        items.removeIf(item -> url.equals(item.url));
+        if (restored != null) items.add(Math.min(position, items.size()), restored);
+    }
+
+    private static Item restoreItem(Item current, Item before, boolean favorite, boolean watchLater,
+            String galleryKey) {
+        if (!favorite && !watchLater) return null;
+        Item original = before == null ? current : before;
+        NativeContentItem content = current == null || current.content == null ? original.content
+                : OnlyFapVideoMetadata.merge(current.content, original.content);
+        return new Item(original.title, original.url, original.savedAt, content, favorite, watchLater, galleryKey);
+    }
+
+    static final class Change {
+        final boolean saved;
+        private final java.util.function.BooleanSupplier undo;
+
+        Change(boolean saved, java.util.function.BooleanSupplier undo) {
+            this.saved = saved;
+            this.undo = undo;
+        }
+
+        boolean undo() {
+            return undo.getAsBoolean();
+        }
+    }
+
     private static void save(Context context, List<Item> items) {
+        save(context, items, "", java.util.Collections.emptySet());
+    }
+
+    private static boolean save(Context context, List<Item> items, String restoredUrl,
+            Set<String> restoredCollections) {
         JSONArray array = new JSONArray();
         try {
             for (Item item : items) {
@@ -178,8 +314,17 @@ public final class FavoriteStore {
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         SharedPreferences.Editor editor = prefs.edit().putString(KEY_ITEMS, array.toString());
         java.util.Set<String> changedCollections = MediaCollectionStore.prune(context, editor, items);
+        if (!restoredCollections.isEmpty()) {
+            try {
+                changedCollections = MediaCollectionStore.restoreMemberships(context, editor,
+                        restoredUrl, restoredCollections);
+            } catch (Exception invalid) {
+                return false;
+            }
+        }
         editor.apply();
         MemberCollectionSync.localChanges(context, changedCollections);
+        return true;
     }
 
     public static final class Item {

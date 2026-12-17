@@ -55,10 +55,7 @@ final class MemberCollectionSync {
             for (String id : changed) if (ids.contains(id)) {
                 try {
                     MediaCollectionStore.Group collection = MediaCollectionStore.find(context, id);
-                    JSONObject args = new JSONObject().put("collection_id", id)
-                            .put("collection_name", collection == null ? JSONObject.NULL : collection.name)
-                            .put("video_refs", collection == null ? JSONObject.NULL
-                                    : ZeroChillSocialRepository.collectionReferences(context, id, 20));
+                    JSONObject args = refreshArguments(context, id, collection);
                     pending.put(id, new JSONObject().put("mutation", java.util.UUID.randomUUID().toString())
                             .put("args", args));
                 } catch (org.json.JSONException ignored) { }
@@ -66,6 +63,17 @@ final class MemberCollectionSync {
             prefs.edit().putString(owner + ":pending", pending.toString()).apply();
         }
         request(context);
+    }
+
+    static JSONObject refreshArguments(Context context, String id, MediaCollectionStore.Group collection)
+            throws org.json.JSONException {
+        org.json.JSONArray videos = collection == null ? null
+                : ZeroChillSocialRepository.collectionReferences(context, id, 20);
+        // If only private links remain, withdraw the public copy via the existing delete contract.
+        boolean withdraw = collection == null || (!collection.albums.isEmpty() && videos.length() == 0);
+        return new JSONObject().put("collection_id", id)
+                .put("collection_name", withdraw ? JSONObject.NULL : collection.name)
+                .put("video_refs", withdraw ? JSONObject.NULL : videos);
     }
 
     static void request(Context context) {

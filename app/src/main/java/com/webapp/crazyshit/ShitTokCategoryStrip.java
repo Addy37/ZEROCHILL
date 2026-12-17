@@ -95,6 +95,7 @@ final class ShitTokCategoryStrip extends LinearLayout {
     private final EnumMap<Tab, TextView> labels = new EnumMap<>(Tab.class);
     private final EnumMap<Tab, View> cells = new EnumMap<>(Tab.class);
     private final Paint underline = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint halo = new Paint(Paint.ANTI_ALIAS_FLAG);
     private Tab dragFrom, dragTo;
     private boolean transitionDriven;
     private ImageView outgoingAction, incomingAction;
@@ -142,8 +143,12 @@ final class ShitTokCategoryStrip extends LinearLayout {
                 canvas.save();
                 float center = labelCenter(dragFrom == null ? displayed : dragFrom);
                 if (dragTo != null) center += (labelCenter(dragTo) - center) * dragProgress;
-                int halfWidth = dp(11);
+                // Widen briefly between labels. No layout or preference reads during a drag.
+                float stretch = dragTo == null ? 0 : 4 * dragProgress * (1 - dragProgress);
+                float halfWidth = dp(12) + dp(6) * stretch;
                 int bottom = Math.min(getHeight() - dp(3), labelBaseline(displayed) + dp(7));
+                canvas.drawRoundRect(center - halfWidth - dp(3), bottom - dp(4.5f),
+                        center + halfWidth + dp(3), bottom + dp(2), dp(4), dp(4), halo);
                 canvas.drawRoundRect(center - halfWidth, bottom - dp(2.5f), center + halfWidth,
                         bottom, dp(2), dp(2), underline);
                 canvas.restore();
@@ -192,7 +197,7 @@ final class ShitTokCategoryStrip extends LinearLayout {
 
         LinearLayout row = new LinearLayout(context);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = new TextView(context);
+        TextView title = new ShitTokOverlayTextView(context);
         title.setTag("shittok_category_" + tag);
         title.setText(label);
         title.setTextSize(FONT_SP);
@@ -333,8 +338,10 @@ final class ShitTokCategoryStrip extends LinearLayout {
                 emphasis = option == slot(dragFrom) ? 1f - dragProgress
                         : option == slot(dragTo) ? dragProgress : 0f;
             }
-            labels.get(option).setTextColor(androidx.core.graphics.ColorUtils.blendARGB(
-                    INACTIVE_TEXT, Color.WHITE, Math.max(0f, Math.min(1f, emphasis))));
+            int color = androidx.core.graphics.ColorUtils.blendARGB(
+                    INACTIVE_TEXT, Color.WHITE, Math.max(0f, Math.min(1f, emphasis)));
+            TextView label = labels.get(option);
+            if (label.getCurrentTextColor() != color) label.setTextColor(color);
         }
     }
 
@@ -457,6 +464,7 @@ final class ShitTokCategoryStrip extends LinearLayout {
         displayed = current;
         displayedAccent = accent;
         underline.setColor(accent);
+        halo.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(accent, 42));
         tabs.invalidate();
         rememberExplore(getContext(), current);
         android.content.res.ColorStateList tint = android.content.res.ColorStateList.valueOf(accent);

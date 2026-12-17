@@ -62,7 +62,6 @@ final class MemberProfilePanel extends LinearLayout {
     private final boolean mine;
     private final BooleanSupplier current;
     private final Consumer<MemberProfileRepository.State> onState;
-    private final ProfileGrid.RepairBudget artworkBudget = new ProfileGrid.RepairBudget();
     private final LinearLayout counts;
     private final TabStrip strip;
     private final PageHost pageHost;
@@ -112,6 +111,7 @@ final class MemberProfilePanel extends LinearLayout {
         setOrientation(VERTICAL);
         counts = new LinearLayout(host);
         counts.setGravity(Gravity.CENTER);
+        counts.setBaselineAligned(false);
         counts.setVisibility(GONE);
         strip = new TabStrip();
         strip.setGravity(Gravity.CENTER);
@@ -141,9 +141,9 @@ final class MemberProfilePanel extends LinearLayout {
             pages[tab.ordinal()] = page;
             TextView label = ProfilePresentation.text(host, tab.label, 12, AppearanceTheme.secondaryText(host), true);
             label.setGravity(Gravity.CENTER);
-            label.setCompoundDrawablePadding(dp(2));
-            label.setPadding(dp(2), dp(8), dp(2), dp(7));
-            label.setMinHeight(dp(55));
+            label.setCompoundDrawablePadding(dp(5));
+            label.setPadding(dp(2), dp(8), dp(2), dp(10));
+            label.setMinHeight(dp(60));
             label.setOnClickListener(v -> {
                 completeSettle();
                 select(tab);
@@ -241,6 +241,7 @@ final class MemberProfilePanel extends LinearLayout {
                 body.removeAllViews();
                 LinearLayout footer = new LinearLayout(host);
                 footer.setOrientation(VERTICAL);
+                footer.setPadding(dp(16), 0, dp(16), 0);
                 pages[selected.ordinal()].footer = footer;
                 body.addView(footer);
                 status(footer, "Couldn't load profile activity.");
@@ -404,17 +405,26 @@ final class MemberProfilePanel extends LinearLayout {
         LinearLayout button = new LinearLayout(host);
         button.setOrientation(VERTICAL);
         button.setGravity(Gravity.CENTER);
-        button.setMinimumHeight(dp(48));
+        button.setMinimumHeight(dp(62));
+        button.setPadding(dp(3), dp(7), dp(3), dp(7));
+        button.setBackground(BrowseUi.rounded(host,
+                androidx.core.graphics.ColorUtils.blendARGB(0xff11141b, accent, .055f), 14));
         String value = count == null ? "—" : NumberFormat.getIntegerInstance().format(count);
-        button.addView(ProfilePresentation.text(host, value, 19, AppearanceTheme.primaryText(host), true));
-        button.addView(ProfilePresentation.text(host, title, 12, AppearanceTheme.secondaryText(host), false));
+        TextView number = ProfilePresentation.text(host, value, 19, ProfilePresentation.highlight(accent), true);
+        number.setGravity(Gravity.CENTER);
+        button.addView(number);
+        TextView label = ProfilePresentation.text(host, title, 12, AppearanceTheme.secondaryText(host), false);
+        label.setGravity(Gravity.CENTER);
+        button.addView(label);
         button.setContentDescription(count == null ? title + " · Private" : title + " · " + value);
         if (count != null) {
             button.setFocusable(true);
             button.setOnClickListener(v -> showPeople(title, section));
             ZeroChillMotion.installPressFeedback(button);
         }
-        counts.addView(button, new LayoutParams(0, -2, 1f));
+        LayoutParams cell = new LayoutParams(0, -1, 1f);
+        if (counts.getChildCount() > 0) cell.setMarginStart(dp(7));
+        counts.addView(button, cell);
     }
 
     private void follow() {
@@ -500,7 +510,8 @@ final class MemberProfilePanel extends LinearLayout {
             control.setCompoundDrawables(null, icon, null, null);
             control.setTextColor(color);
             control.setSelected(chosen);
-            control.setBackground(null);
+            control.setBackground(chosen ? BrowseUi.rounded(host,
+                    androidx.core.graphics.ColorUtils.setAlphaComponent(accent, 23), 14) : null);
         }
         strip.invalidate();
     }
@@ -882,7 +893,8 @@ final class MemberProfilePanel extends LinearLayout {
             paint.setColor(AppearanceTheme.outline(host));
             canvas.drawRect(0f, getHeight() - dp(1), getWidth(), getHeight(), paint);
             paint.setColor(accent);
-            canvas.drawRect(index * width, getHeight() - dp(2), (index + 1f) * width, getHeight(), paint);
+            canvas.drawRoundRect((index + .19f) * width, getHeight() - dp(3),
+                    (index + .81f) * width, getHeight(), dp(2), dp(2), paint);
         }
     }
 
@@ -994,7 +1006,7 @@ final class MemberProfilePanel extends LinearLayout {
         }
         if (page.visible && limit > 0) {
             if (page.grid == null) {
-                page.grid = new ProfileGrid(host, tab == Tab.COLLECTIONS, artworkBudget);
+                page.grid = new ProfileGrid(host, tab == Tab.COLLECTIONS, page.artworkBudget);
                 page.grid.setViewport(scroll);
                 page.grid.setDisplayed(body.getVisibility() == VISIBLE);
                 body.addView(page.grid, 0);
@@ -1006,6 +1018,7 @@ final class MemberProfilePanel extends LinearLayout {
         }
         page.footer = new LinearLayout(host);
         page.footer.setOrientation(VERTICAL);
+        page.footer.setPadding(dp(16), 0, dp(16), 0);
         body.addView(page.footer);
         if (page.loading) {
             status(page.footer, "Loading " + tab.label.toLowerCase(java.util.Locale.ROOT) + "…");
@@ -1013,7 +1026,11 @@ final class MemberProfilePanel extends LinearLayout {
             status(page.footer, page.error);
             button(page.footer, "Retry", () -> fetch(tab));
         } else if (page.fetched > 0 && !page.visible) {
-            status(page.footer, "This tab is private.");
+            TextView notice = status(page.footer, "This tab is private.");
+            ProfileGlyph lock = new ProfileGlyph(ProfileGlyph.Kind.LOCK, AppearanceTheme.secondaryText(host));
+            lock.setBounds(0, 0, dp(24), dp(24));
+            notice.setCompoundDrawables(null, lock, null, null);
+            notice.setCompoundDrawablePadding(dp(8));
         } else if (page.fetched > 0 && page.tiles.isEmpty()) {
             if (tab == Tab.LIKED) {
                 // A page may contain only unresolved legacy hashes. Keep a
@@ -1125,7 +1142,7 @@ final class MemberProfilePanel extends LinearLayout {
         LinearLayout content = new LinearLayout(host);
         content.setOrientation(VERTICAL);
         videos.addView(content, new ScrollView.LayoutParams(-1, -2));
-        ProfileGrid gallery = new ProfileGrid(host, false, artworkBudget);
+        ProfileGrid gallery = new ProfileGrid(host, false, pages[Tab.COLLECTIONS.ordinal()].artworkBudget);
         gallery.setViewport(videos);
         content.addView(gallery);
         final int[] displayed = {0};
@@ -1244,7 +1261,9 @@ final class MemberProfilePanel extends LinearLayout {
         LinearLayout row = new LinearLayout(host);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(8), dp(5), dp(6), dp(5));
-        row.setMinimumHeight(dp(52));
+        row.setMinimumHeight(dp(58));
+        row.setBackground(BrowseUi.rounded(host, androidx.core.graphics.ColorUtils.blendARGB(
+                AppearanceTheme.surface(host), accent, .04f), 15));
         View image = ProfilePresentation.avatar(host, ProfilePresentation.Avatar.PHOTO, accent, id, member.optString("avatar_path"));
         image.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         row.addView(image, new LayoutParams(dp(38), dp(38)));
@@ -1316,8 +1335,9 @@ final class MemberProfilePanel extends LinearLayout {
     private TextView status(LinearLayout where, String message) {
         TextView status = ProfilePresentation.text(host, message, 13, AppearanceTheme.secondaryText(host), false);
         status.setGravity(Gravity.CENTER);
-        status.setPadding(dp(4), dp(14), dp(4), dp(14));
-        ProfilePresentation.add(where, status, 3);
+        status.setPadding(dp(10), dp(18), dp(10), dp(18));
+        status.setBackground(BrowseUi.rounded(host, AppearanceTheme.surface(host), 16));
+        ProfilePresentation.add(where, status, 10);
         return status;
     }
 
@@ -1333,6 +1353,9 @@ final class MemberProfilePanel extends LinearLayout {
     private int dp(int value) { return ProfilePresentation.dp(host, value); }
 
     private static final class TabState {
+        // Scrolling through Liked must not exhaust Saved's recovery allowance.
+        // Reopening a tab or collection still shares its original limit.
+        final ProfileGrid.RepairBudget artworkBudget = new ProfileGrid.RepairBudget();
         final List<ProfileContent.Tile> tiles = new ArrayList<>();
         final java.util.Set<String> tileKeys = new java.util.HashSet<>();
         LinearLayout body, footer;

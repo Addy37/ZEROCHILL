@@ -7,6 +7,113 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 public final class BaddieHubRepositoryTest {
+    private static BaddieHubRepository.Resolved player(String html) {
+        return BaddieHubRepository.parsePlayer(
+                org.jsoup.Jsoup.parse(html, "https://baddiehub.com/sample/"),
+                SourceConfig.defaultBaddieHub());
+    }
+
+    private static String inline(String markup) {
+        return "<div class='video-player'><div class='responsive-player'><iframe srcdoc=\""
+                + org.jsoup.nodes.Entities.escape(markup) + "\"></iframe></div></div>";
+    }
+
+    @Test public void currentInlinePlayerPreservesVideoQueryAndPoster() {
+        var result = player("<h1>Sample</h1>" + inline(
+                "<video controls poster='/poster.jpg'><source type='video/mp4' "
+                + "src='https://cdn.baddiehub.com/movie.mp4?token=a%2Bb&amp;v=1'></video>"));
+        assertEquals("Sample", result.title);
+        assertEquals("https://cdn.baddiehub.com/movie.mp4?token=a%2Bb&v=1", result.mediaUrl);
+        assertEquals("https://baddiehub.com/poster.jpg", result.posterUrl);
+    }
+
+    @Test public void inlinePlayerSkipsAdsUnsupportedSourcesAndUntrustedUrls() {
+        String unrelated = "<iframe srcdoc=\"<video src='/ad.mp4'></video>\"></iframe>";
+        String rejected = inline("<source src='/sound.mp4'><video>"
+                + "<source src='https://cdn.baddiehub.com.other.example/a.mp4'>"
+                + "<source src='https://untrusted@cdn.baddiehub.com/a.mp4'>"
+                + "<source src='http://cdn.baddiehub.com/a.mp4'>"
+                + "<source src='file:///tmp/a.mp4'><source src='/a.jpg'></video>");
+        assertEquals("", player(unrelated + rejected).mediaUrl);
+        var result = player(unrelated + rejected + inline(
+                "<video src='//cdn.baddiehub.com/next.mp4' poster='https://outside.example/p.jpg'></video>"));
+        assertEquals("https://cdn.baddiehub.com/next.mp4", result.mediaUrl);
+        assertEquals("", result.posterUrl);
+    }
+
+    @Test public void unusableInlinePlayerKeepsDirectVideoFallback() {
+        var result = player(inline("<video></video>") + "<picture><source src='/hero.webp'></picture>"
+                + "<video><source src='/direct.mp4'></video>");
+        assertEquals("https://baddiehub.com/direct.mp4", result.mediaUrl);
+    }
+
+    private static java.util.List<NativeContentItem> directory(String html) {
+        java.util.Map<String, NativeContentItem> rows = new java.util.LinkedHashMap<>();
+        BaddieHubRepository.parseCategories(org.jsoup.Jsoup.parse(html, "https://baddiehub.com/categories/"),
+                SourceConfig.defaultBaddieHub(), rows);
+        return new java.util.ArrayList<>(rows.values());
+    }
+
+    @Test public void categoryUsesLazyImageAndCardSizedSrcsetWithoutChangingPage() {
+        var rows = directory("<a href='/category/latina/'><img src='data:image/gif;base64,AA' "
+                + "data-src='//cdn.example.org/latina.webp?size=card'>Latina</a>"
+                + "<a href='/category/muscle/'><img src='/blank.gif' "
+                + "srcset='/tiny.jpg 120w, /large.jpg 1200w, /muscle.jpg 500w'>Muscle</a>"
+                + "<a href='/category/outdoor/'><img data-srcset='data:image/gif;base64,AAA 1x, /outdoor.jpg 2x'></a>");
+        assertEquals(3, rows.size());
+        assertEquals("https://baddiehub.com/category/latina/", rows.get(0).url);
+        assertEquals("https://cdn.example.org/latina.webp?size=card", rows.get(0).imageUrl);
+        assertEquals("https://baddiehub.com/muscle.jpg", rows.get(1).imageUrl);
+        assertEquals("https://baddiehub.com/outdoor.jpg", rows.get(2).imageUrl);
+        assertEquals("Outdoor", rows.get(2).title);
+    }
+
+    @Test public void realCategoryImageReplacesPlaceholderWithoutBorrowingFromNeighbor() {
+        var rows = directory("<a href='/category/a/'><img src='/placeholder.jpg'>One</a>"
+                + "<a href='/category/b/'>Two</a>"
+                + "<a href='/category/a/?q=1'><img src='/one.jpg'>One</a>"
+                + "<a href='/category/c/'><img src='javascript:void(0)' data-src='file:///tmp/no'>Three</a>"
+                + "<div><img data-lazy-src='/four.jpg'><a href='/category/d/'>Four</a></div>");
+        assertEquals(4, rows.size());
+        assertEquals("https://baddiehub.com/one.jpg", rows.get(0).imageUrl);
+        assertEquals("", rows.get(1).imageUrl);
+        assertEquals("", rows.get(2).imageUrl);
+        assertEquals("https://baddiehub.com/four.jpg", rows.get(3).imageUrl);
+    }
+
+    @Test public void separateDirectoryLinksMergeExplicitTitleAndImageInEitherOrder() {
+        String text = "<a href='/category/only-fans/'>Only Fans</a>";
+        for (String alt : new String[]{"", "Latest uploads"}) {
+            String photo = "<a href='/category/only-fans/?ref=cover'><img alt='" + alt
+                    + "' data-src='/cover.jpg?token=abc'></a>";
+            for (String markup : new String[]{text + photo, photo + text}) {
+                var rows = directory(markup);
+                assertEquals(1, rows.size());
+                assertEquals("Only Fans", rows.get(0).title);
+                assertEquals("https://baddiehub.com/category/only-fans/", rows.get(0).url);
+                assertEquals("https://baddiehub.com/cover.jpg?token=abc", rows.get(0).imageUrl);
+            }
+        }
+    }
+
+    @Test public void directoryRetainsEachSignedCoverRegardlessOfShapeOrSharedRendition() {
+        String base = "https://baddiehub.com/";
+        var rows = directory("<article><img width='480' height='240' data-src='/wide-480x240.jpg?signature=abc'>"
+                + "<a href='/category/only-fans/'>Only Fans</a></article>"
+                + "<a href='/category/latina/'><img src='/wide-480x240.jpg?signature=def'>Latina</a>"
+                + "<a href='/category/tattoos/'><img src='/tall.jpg'>Tattoos</a>"
+                + "<div><a href='/category/muscle/'>Muscle</a><a href='/category/toys/'>Toys</a>"
+                + "<img src='/unrelated.jpg'></div>");
+        assertEquals(5, rows.size());
+        assertEquals("Only Fans", rows.get(0).title);
+        assertEquals(base + "category/only-fans/", rows.get(0).url);
+        assertEquals(base + "wide-480x240.jpg?signature=abc", rows.get(0).imageUrl);
+        assertEquals(base + "wide-480x240.jpg?signature=def", rows.get(1).imageUrl);
+        assertEquals(base + "tall.jpg", rows.get(2).imageUrl);
+        assertEquals("", rows.get(3).imageUrl);
+        assertEquals("", rows.get(4).imageUrl);
+    }
+
     @Test public void acceptsOnlyBaddieHubPageHosts() {
         assertTrue(BaddieHubRepository.isBaddieHubUrl("https://baddiehub.com/lala-koi-54/"));
         assertTrue(BaddieHubRepository.isBaddieHubUrl("https://www.baddiehub.com/lala-koi-54/"));
@@ -37,8 +144,9 @@ public final class BaddieHubRepositoryTest {
 
     @Test public void showsListingKeepsAllNormalVideoCardsWithoutPortraitFiltering() {
         String html = "<main>" +
-                "<a href='/portrait-clip/'><img src='/portrait.jpg' alt='Portrait clip'></a>" +
-                "<a href='/landscape-clip/'><img src='/landscape.jpg' alt='Landscape clip'></a>" +
+                "<a href='/portrait-clip/'><img width='320' height='480' src='/portrait.jpg' alt='Portrait clip'></a>" +
+                "<a href='/landscape-clip/'><img width='640' height='360' src='/landscape.jpg' alt='Landscape clip'></a>" +
+                "<a href='/square-clip/'><img width='320' height='320' src='/square.jpg' alt='Square clip'></a>" +
                 "</main>";
         java.util.List<NativeContentItem> items = BaddieHubRepository.parseShowsListing(
                 html,
@@ -46,9 +154,10 @@ public final class BaddieHubRepositoryTest {
                 "a[href]"
         );
 
-        assertEquals(2, items.size());
+        assertEquals(3, items.size());
         assertEquals("https://baddiehub.com/portrait-clip/", items.get(0).url);
         assertEquals("https://baddiehub.com/landscape-clip/", items.get(1).url);
+        assertEquals("https://baddiehub.com/square-clip/", items.get(2).url);
     }
 
     @Test public void showsListingDoesNotUseShitTokEighteenItemCandidateCap() {

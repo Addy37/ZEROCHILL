@@ -22,12 +22,50 @@ import com.bumptech.glide.signature.ObjectKey;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
+import java.util.Collections;
+import java.util.Map;
 
 /** One bounded, main-thread-owned preparation queue per open gallery, shared by its tabs. */
 final class GalleryThumbnailPipeline {
     static final int SIZE = 384;
     private static final int MAX_PREFETCH_QUEUE = 24, MAX_RESULTS = 512;
+    private static final int BACKGROUND_PRIORITY = 1_000;
     private int preparationColumns = 2;
+    private Object viewportOwner;
+    private Runnable refillViewport;
+    private Map<String, Integer> viewportPriority = Collections.emptyMap();
+    private boolean viewportScheduling;
+    private long preparationMs;
+    private final LinkedHashMap<String, Long> artworkAttempts = new LinkedHashMap<>(16, .75f, true);
+
+    long preparationMs() { return preparationMs; }
+    int outstanding() { return jobs.size(); }
+    boolean hasSpeculativeRoom() { return jobs.size() < MAX_PREFETCH_QUEUE; }
+
+    void setViewport(Object owner, Map<String, Integer> priorities, Runnable refill) {
+        viewportScheduling = true;
+        viewportOwner = owner;
+        refillViewport = refill;
+        viewportPriority = priorities;
+        jobs.values().removeIf(job -> !job.running && job.artwork != null
+                && priorities.getOrDefault(job.item.url, BACKGROUND_PRIORITY) == BACKGROUND_PRIORITY);
+    }
+
+    void clearViewport(Object owner) {
+        if (viewportOwner == owner) setViewport(null, Collections.emptyMap(), null);
+    }
+
+    void enqueueArtwork(NativeContentItem item, String key, Supplier<RequestBuilder<Drawable>> request) {
+        if (closed || paused || jobs.size() >= MAX_PREFETCH_QUEUE || jobs.containsKey(item.url)
+                || artworkAttempts.getOrDefault(key, -1L) > SystemClock.uptimeMillis()) return;
+        Job job = new Job(item, null, null);
+        job.artwork = request;
+        job.artworkKey = key;
+        jobs.put(item.url, job);
+    }
+
+    void drain() { pump(); }
     private boolean preparationConstrained;
     void setPreparationBudget(int columns, boolean constrained) {
         if (preparationColumns == columns && preparationConstrained == constrained) return;
@@ -81,6 +119,9 @@ final class GalleryThumbnailPipeline {
         final GlideUrl preview, original;
         final LinkedHashMap<Object, Consumer<Result>> callbacks = new LinkedHashMap<>();
         boolean visible, running;
+        long started;
+        Supplier<RequestBuilder<Drawable>> artwork;
+        String artworkKey;
         CustomTarget<Drawable> target;
         Job(NativeContentItem item, GlideUrl preview, GlideUrl original) {
             this.item = item; this.preview = preview; this.original = original;
@@ -138,13 +179,17 @@ final class GalleryThumbnailPipeline {
             job = new Job(item, preview, original);
             jobs.put(item.url, job);
         }
-        job.visible |= visible;
+        if (!viewportScheduling) job.visible |= visible;
         if (subscriber != null && callback != null) job.callbacks.put(subscriber, callback);
         pump();
     }
 
     void unsubscribe(Object subscriber) {
-        for (Job job : jobs.values()) job.callbacks.remove(subscriber);
+        jobs.values().removeIf(job -> {
+            boolean removed = job.callbacks.remove(subscriber) != null;
+            return viewportScheduling && removed && !job.running && job.callbacks.isEmpty()
+                    && !viewportPriority.containsKey(job.item.url);
+        });
     }
 
     void invalidateReady(String url) {
@@ -157,14 +202,23 @@ final class GalleryThumbnailPipeline {
         while (active < GalleryWorkload.preparationConcurrency(preparationColumns,
                 preparationConstrained || cooldown.skip(SystemClock.elapsedRealtime()))) {
             Job next = null;
+            int best = Integer.MAX_VALUE;
             for (Job job : jobs.values()) {
                 if (job.running) continue;
-                if (next == null || job.visible) next = job;
-                if (job.visible) break;
+                int priority = priority(job);
+                if (priority < best) { next = job; best = priority; }
+                if (!viewportScheduling && job.visible) break;
             }
             if (next == null) return;
+            if (viewportScheduling && best >= 100 && active >= GalleryWorkload.preparationConcurrency(
+                    preparationColumns, preparationConstrained) - 1) return;
             next.running = true;
+            next.started = SystemClock.uptimeMillis();
             active++;
+            if (next.artwork != null) {
+                startArtwork(next);
+                continue;
+            }
             java.io.File local=PreparedGalleryThumbnails.cached(context,next.item);
             if(local!=null){
                 Job terminal=next;
@@ -178,6 +232,48 @@ final class GalleryThumbnailPipeline {
                 main.post(() -> complete(terminal, new Result(State.UNAVAILABLE, null, "")));
             }
         }
+    }
+
+    private int priority(Job job) {
+        return viewportScheduling ? viewportPriority.getOrDefault(job.item.url, BACKGROUND_PRIORITY)
+                : job.visible ? 0 : BACKGROUND_PRIORITY;
+    }
+
+    private void startArtwork(Job job) {
+        CustomTarget<Drawable> target = new CustomTarget<Drawable>(SIZE, SIZE) {
+            @Override public void onResourceReady(@NonNull Drawable drawable,
+                    @Nullable Transition<? super Drawable> transition) {
+                main.post(() -> finishArtwork(job, this, true));
+            }
+            @Override public void onLoadFailed(@Nullable Drawable placeholder) {
+                main.post(() -> finishArtwork(job, this, false));
+            }
+            @Override public void onLoadCleared(@Nullable Drawable placeholder) { }
+        };
+        job.target = target;
+        if (PreparedGalleryThumbnails.cached(context, job.item) != null) {
+            main.post(() -> finishArtwork(job, target, true));
+        } else {
+            job.artwork.get().priority(com.bumptech.glide.Priority.LOW).into(target);
+        }
+    }
+
+    private void finishArtwork(Job job, CustomTarget<Drawable> target, boolean success) {
+        if (!current(job, target)) return;
+        artworkAttempts.put(job.artworkKey, SystemClock.uptimeMillis() + (success ? 300_000L : 30_000L));
+        while (artworkAttempts.size() > 320) artworkAttempts.remove(artworkAttempts.keySet().iterator().next());
+        jobs.remove(job.item.url);
+        active--;
+        recordPreparationTime(job);
+        clearTarget(job);
+        if (refillViewport != null) refillViewport.run();
+        pump();
+    }
+
+    private void recordPreparationTime(Job job) {
+        if (!viewportScheduling || !job.running) return;
+        long duration = Math.max(1L, SystemClock.uptimeMillis() - job.started);
+        preparationMs = preparationMs == 0L ? duration : (preparationMs * 3L + duration) / 4L;
     }
 
     private boolean current(Job job, CustomTarget<Drawable> target) {
@@ -211,7 +307,7 @@ final class GalleryThumbnailPipeline {
             @Override public void onLoadCleared(@Nullable Drawable placeholder) { }
         };
         job.target = target;
-        request(glide, model, signature).priority(job.visible ? com.bumptech.glide.Priority.HIGH
+        request(glide, model, signature).priority(priority(job) < 100 ? com.bumptech.glide.Priority.HIGH
                 : com.bumptech.glide.Priority.NORMAL).listener(new RequestListener<Drawable>() {
             @Override public boolean onLoadFailed(@Nullable GlideException error, Object ignored,
                     Target<Drawable> ignoredTarget, boolean first) {
@@ -257,6 +353,7 @@ final class GalleryThumbnailPipeline {
         if (jobs.get(job.item.url) != job) return;
         jobs.remove(job.item.url);
         if(job.running)active--;
+        recordPreparationTime(job);
         java.io.File local=PreparedGalleryThumbnails.cached(context,job.item);
         if(local!=null)result=new Result(local);
         results.put(job.item.url, result);
@@ -270,6 +367,8 @@ final class GalleryThumbnailPipeline {
     void reset() {
         ArrayList<Job> previous = new ArrayList<>(jobs.values());
         jobs.clear(); results.clear(); active = 0; cooldown.success();
+        preparationMs = 0L;
+        artworkAttempts.clear();
         retrySignature = java.util.UUID.randomUUID().toString();
         for (Job job : previous) clearTarget(job);
     }

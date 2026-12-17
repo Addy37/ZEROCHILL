@@ -97,6 +97,7 @@ final class ZeroChillNotificationPreferences {
             throw new IllegalStateException("Account changed. Reopen this screen.");
         context.getSharedPreferences(PREFS, 0).edit().putString(account, value.json().toString()).apply();
         if (!value.directMessages) ZeroChillPushNotificationPresenter.clearMessageNotifications(context);
+        if (!value.appUpdates) LiveDock.clearUpdate();
         if (!value.creatorUpdates) CreatorSystemNotificationPresenter.clear(context);
     }
     static void clearAccount(Context context, String account) {

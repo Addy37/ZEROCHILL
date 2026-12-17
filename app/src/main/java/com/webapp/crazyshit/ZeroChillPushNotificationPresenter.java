@@ -13,6 +13,8 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.service.notification.StatusBarNotification;
 
 import androidx.core.app.NotificationCompat;
@@ -74,14 +76,18 @@ final class ZeroChillPushNotificationPresenter {
 
     static void showDirectMessage(
             Context context,
+            String recipientId,
             String messageId,
             String senderId,
             String senderName
     ) {
         Context app = context.getApplicationContext();
-        if (!isUuid(messageId) || !isUuid(senderId) || !canPost(app)) return;
-        if (!ZeroChillAccountRepository.hasStoredSession(app)) return;
-        if (!ZeroChillNotificationPreferences.cached(app).directMessages) return;
+        if (!isUuid(messageId) || !isUuid(senderId)) return;
+        long accountEpoch = ZeroChillSessionStore.accountEpoch();
+        if (!allowsDirectMessage(app, recipientId, accountEpoch)) return;
+
+        offerDockMessage(app, recipientId, accountEpoch, messageId, senderId, senderName);
+        if (!canPost(app)) return;
 
         createMessagesChannel(app);
         String name = cleanSenderName(senderName);
@@ -102,19 +108,54 @@ final class ZeroChillPushNotificationPresenter {
                 false,
                 fallbackSenderAvatar(app)
         );
-        enqueuePreviewUpgrade(app, messageId, senderId, name, groupMessages);
+        enqueuePreviewUpgrade(app, recipientId, accountEpoch, messageId, senderId, name, groupMessages);
+    }
+
+    private static boolean allowsDirectMessage(Context app, String recipientId, long accountEpoch) {
+        return isUuid(recipientId) && recipientId.equals(ZeroChillSessionStore.currentUserId(app))
+                && accountEpoch == ZeroChillSessionStore.accountEpoch()
+                && ZeroChillNotificationPreferences.cachedForAccount(app, recipientId).directMessages;
+    }
+
+    private static void offerDockMessage(Context app, String recipientId, long accountEpoch,
+                                         String messageId, String senderId, String senderName) {
+        new Handler(Looper.getMainLooper()).post(() -> {
+            if (!allowsDirectMessage(app, recipientId, accountEpoch)) return;
+            LiveDock.message(app, messageId, dockMessageTitle(messagePreviewsEnabled(app), senderName), () -> {
+                if (allowsDirectMessage(app, recipientId, accountEpoch)) {
+                    app.startActivity(dockReplyIntent(app, senderId, recipientId));
+                }
+            });
+        });
+    }
+
+    private static boolean messagePreviewsEnabled(Context app) {
+        return app.getSharedPreferences(APP_PREFS, Context.MODE_PRIVATE).getBoolean(PREF_MESSAGE_PREVIEWS, false);
+    }
+
+    static String dockMessageTitle(boolean previews, String senderName) {
+        return previews ? "Message from " + cleanSenderName(senderName) : "New message";
+    }
+
+    static Intent dockReplyIntent(Context app, String senderId, String recipientId) {
+        return messageIntent(app, senderId)
+                .putExtra(ZeroChillMessageActivity.EXTRA_EXPECTED_ACCOUNT, recipientId)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     }
 
     static void upgradeDirectMessagePreview(
             Context context,
+            String recipientId,
+            long receiptAccountEpoch,
             String messageId,
             String senderId,
             String senderName
     ) {
         Context app = context.getApplicationContext();
         if (!isUuid(messageId) || !isUuid(senderId) || !canPost(app)) return;
-        if (!ZeroChillAccountRepository.hasStoredSession(app)) return;
-        if (!ZeroChillNotificationPreferences.cached(app).directMessages) return;
+        long accountEpoch = ZeroChillSessionStore.accountEpoch();
+        String account = recipientId.isEmpty() ? ZeroChillSessionStore.currentUserId(app) : recipientId;
+        if (!allowsDirectMessage(app, account, accountEpoch)) return;
 
         SharedPreferences prefs = app.getSharedPreferences(APP_PREFS, Context.MODE_PRIVATE);
         boolean showPreviews = prefs.getBoolean(PREF_MESSAGE_PREVIEWS, false);
@@ -126,9 +167,22 @@ final class ZeroChillPushNotificationPresenter {
 
         Bitmap avatar = senderAvatar(app, senderId);
         List<PreviewMessage> previews = showPreviews
-                ? unreadPreviews(app, senderId, messageId, groupMessages)
+                ? unreadPreviews(app, account, senderId, messageId, groupMessages)
                 : Collections.emptyList();
-        if (!isMessageNotificationActive(app, notificationId)) return;
+        if (!isMessageNotificationActive(app, notificationId) || !allowsDirectMessage(app, account, accountEpoch)) return;
+
+        boolean showPreview = !previews.isEmpty() && messagePreviewsEnabled(app);
+        if (showPreview && accountEpoch == receiptAccountEpoch && !recipientId.isEmpty()) {
+            for (PreviewMessage preview : previews) {
+                if (!messageId.equalsIgnoreCase(preview.id)) continue;
+                new Handler(Looper.getMainLooper()).post(() -> {
+                    if (allowsDirectMessage(app, account, receiptAccountEpoch) && messagePreviewsEnabled(app)) {
+                        LiveDock.preview(messageId, preview.body);
+                    }
+                });
+                break;
+            }
+        }
 
         postDirectMessage(
                 app,
@@ -136,7 +190,7 @@ final class ZeroChillPushNotificationPresenter {
                 senderId,
                 cleanSenderName(senderName),
                 previews,
-                showPreviews && !previews.isEmpty(),
+                showPreview,
                 groupMessages,
                 true,
                 avatar
@@ -144,6 +198,7 @@ final class ZeroChillPushNotificationPresenter {
     }
 
     static void clearMessageNotifications(Context context) {
+        LiveDock.clearMessage();
         if (context == null || Build.VERSION.SDK_INT < 23) return;
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null) return;
@@ -169,12 +224,16 @@ final class ZeroChillPushNotificationPresenter {
 
     private static void enqueuePreviewUpgrade(
             Context context,
+            String recipientId,
+            long accountEpoch,
             String messageId,
             String senderId,
             String senderName,
             boolean grouped
     ) {
         Data input = new Data.Builder()
+                .putString(DirectMessagePreviewWorker.INPUT_RECIPIENT_ID, recipientId)
+                .putLong(DirectMessagePreviewWorker.INPUT_ACCOUNT_EPOCH, accountEpoch)
                 .putString(DirectMessagePreviewWorker.INPUT_MESSAGE_ID, messageId)
                 .putString(DirectMessagePreviewWorker.INPUT_SENDER_ID, senderId)
                 .putString(DirectMessagePreviewWorker.INPUT_SENDER_NAME, senderName)
@@ -391,12 +450,11 @@ final class ZeroChillPushNotificationPresenter {
 
     private static List<PreviewMessage> unreadPreviews(
             Context context,
+            String account,
             String senderId,
             String messageId,
             boolean grouped
     ) {
-        String account = ZeroChillSessionStore.currentUserId(context);
-        if (!isUuid(account)) return Collections.emptyList();
         try {
             String raw = ZeroChillAccountRepository.restBlocking(
                     context,

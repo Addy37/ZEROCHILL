@@ -224,6 +224,56 @@ public class OnlyFapHeroStartupTest {
         assertNull(outgoing.getDrawable());
     }
 
+    private void publishQualified(NativeContentItem creator) {
+        ReflectionHelpers.callInstanceMethod(hub, "finishHeroResolution",
+                ReflectionHelpers.ClassParameter.from(int.class, 0),
+                ReflectionHelpers.ClassParameter.from(NativeContentItem.class, creator),
+                ReflectionHelpers.ClassParameter.from(List.class, Collections.singletonList(
+                        new OnlyFapHeroPolicy.Artwork(creator.imageUrl, creator.url, false))));
+    }
+
+    @Test public void allContentKeepsDeadlineAndRecoversWhenTheNextCreatorBecomesPopular() throws Exception {
+        NativeContentItem first = creator("First", "first", IMAGE);
+        NativeContentItem second = creator("Second", "second", FRESH);
+        NativeContentItem third = creator("Third", "third", "https://cdn.example.com/third.jpg");
+        publishQualified(first);
+        await(() -> title().equals("First"));
+        delayFresh = true;
+        publishQualified(second);
+        ShadowLooper.idleMainLooper(10, TimeUnit.SECONDS);
+        publishQualified(third);
+        ShadowLooper.idleMainLooper(3, TimeUnit.SECONDS);
+        await(() -> freshCallback != null);
+        assertEquals("First", title());
+        hub.applyDiscovery(new OnlyFapDiscovery.Rows(List.of(), List.of(), List.of(second), List.of()));
+        assertNull(ReflectionHelpers.getField(hub, "pendingHero"));
+        freshCallback.onDataReady(new ByteArrayInputStream(imageBytes));
+        ShadowLooper.idleMainLooper(12, TimeUnit.SECONDS);
+        assertEquals("First", title());
+        ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS);
+        await(() -> title().equals("Third"));
+        ReflectionHelpers.callInstanceMethod(hub, "openHero");
+        assertEquals(third.url, opened.url);
+    }
+
+    @Test public void lateAllContentShelfKeepsDisplayedArtworkAndActionUntilReplacementCommits() throws Exception {
+        NativeContentItem first = creator("First", "first", IMAGE);
+        publishQualified(first);
+        await(() -> title().equals("First"));
+        ImageView displayed = ReflectionHelpers.getField(hub, "heroImage");
+        android.graphics.drawable.Drawable original = displayed.getDrawable();
+        assertNotNull(original);
+        hub.applyDiscovery(new OnlyFapDiscovery.Rows(List.of(), List.of(), List.of(first), List.of()));
+        assertTrue(((List<?>) ReflectionHelpers.getField(hub, "heroItems")).isEmpty());
+        assertSame(original, displayed.getDrawable());
+        assertEquals("First", title());
+        ReflectionHelpers.callInstanceMethod(hub, "openHero");
+        assertEquals(first.url, opened.url);
+        publishQualified(creator("Second", "second", FRESH));
+        await(() -> title().equals("Second"));
+        assertNull(ReflectionHelpers.getField(hub, "startupHero"));
+    }
+
     @Test public void staleOrCorruptMetadataIsIgnoredAndForgetDoesNotEraseNewerHero() {
         NativeContentItem creator = creator("Saved", "saved", IMAGE);
         OnlyFapHeroMemory.remember(activity, creator, IMAGE, creator.url);

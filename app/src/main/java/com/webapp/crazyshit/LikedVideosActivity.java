@@ -47,6 +47,7 @@ public final class LikedVideosActivity extends Activity {
         super.onCreate(state);
         ZeroChillUi.applySystemBars(this);
         LibraryDestinationChrome.prepareWindow(this);
+        LibraryPrivacy.protectDestination(this);
         owner = ZeroChillSessionStore.currentUserId(this);
         LinearLayout root = BrowseUi.screen(this);
         LinearLayout heading = new LinearLayout(this);
@@ -62,7 +63,7 @@ public final class LikedVideosActivity extends Activity {
         inlineSearch = LibraryDestinationChrome.attachInlineSearch(this, heading, title, input);
         status = BrowseUi.text(this, "Loading your likes…", 13, UiPalette.TEXT_MUTED);
         status.setPadding(dp(16), dp(8), dp(16), dp(12));
-        LibraryDestinationChrome.attachSummary(root, status, null,
+        LibraryDestinationChrome.attachSummary(root, status, R.drawable.ic_action_heart_filled, null,
                 () -> LibraryGridGesture.apply(recycler, LibraryGridGesture.next(galleryLayout.getSpanCount())));
         recycler = new RecyclerView(this);
         galleryLayout = new GridLayoutManager(this, 2);
@@ -78,7 +79,7 @@ public final class LikedVideosActivity extends Activity {
                 () -> LibraryGridGesture.apply(recycler, galleryLayout.getSpanCount() + 1),
                 () -> LibraryGridGesture.apply(recycler, galleryLayout.getSpanCount() - 1)));
         recycler.setClipToPadding(false);
-        recycler.setPadding(dp(2), 0, dp(2), dp(24));
+        recycler.setPadding(dp(8), 0, dp(8), dp(24));
         root.addView(recycler, new LinearLayout.LayoutParams(-1, 0, 1));
         more = BrowseUi.action(this, "Load more", "Load more liked videos", v -> loadPage(nextOffset));
         more.setVisibility(View.GONE);
@@ -243,12 +244,13 @@ public final class LikedVideosActivity extends Activity {
             row.setGravity(Gravity.TOP);
             row.setClickable(true); row.setFocusable(true);
             RecyclerView.LayoutParams rowParams = new RecyclerView.LayoutParams(-1, -2);
-            rowParams.setMargins(dp(1), 0, dp(1), dp(8));
+            rowParams.setMargins(dp(4), 0, dp(4), dp(10));
+            row.setBackground(LibraryDestinationChrome.panel(LikedVideosActivity.this, 14, false));
             row.setLayoutParams(rowParams);
             LibraryAspectMediaCard card = new LibraryAspectMediaCard(LikedVideosActivity.this);
             card.setUniform(true);
             LibraryDestinationChrome.styleMediaCard(LikedVideosActivity.this, card);
-            card.setRadius(0f);
+            card.setRadius(dp(12));
             card.setUseCompatPadding(false);
             card.setPreventCornerOverlap(false);
             card.setClipToOutline(true);
@@ -261,7 +263,7 @@ public final class LikedVideosActivity extends Activity {
 
             TextView title = LibraryDestinationChrome.mediaCaption(LikedVideosActivity.this, "");
             LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2);
-            titleParams.setMargins(dp(2), dp(6), dp(2), 0);
+            titleParams.setMargins(dp(9), dp(8), dp(9), dp(10));
             row.addView(title, titleParams);
             ZeroChillMotion.installPressFeedback(row);
             return new Holder(row, card, image, title);

@@ -3,6 +3,10 @@ package com.webapp.crazyshit;
 import android.app.Activity;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Rect;
+import android.os.Handler;
+import android.view.PixelCopy;
+import android.view.Surface;
 import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
@@ -108,6 +112,61 @@ final class ShitTokTransitionSnapshotStore {
         }
     }
 
+    /** Snapshot geometry on main, then copy only this texture, never the window or other UI. */
+    static boolean copyCategoryFrame(View viewport, View media, View video, boolean ambient,
+            java.util.concurrent.Executor executor, java.util.function.Consumer<Bitmap> done) {
+        if (!(video instanceof TextureView) || viewport.getWidth() <= 0 || viewport.getHeight() <= 0
+                || video.getWidth() <= 0 || video.getHeight() <= 0) return false;
+        TextureView texture = (TextureView) video;
+        android.graphics.SurfaceTexture source = texture.getSurfaceTexture();
+        if (source == null || !texture.isAvailable() || !texture.getTransform(null).isIdentity()) return false;
+        int width = viewport.getWidth(), height = viewport.getHeight();
+        Rect bounds = relativeBounds(viewport, texture);
+        Rect backdrop = ambient ? relativeBounds(viewport, media) : null;
+        float scale = Math.min(1f, 384f / Math.max(width, height));
+        Handler main = new Handler(android.os.Looper.getMainLooper());
+        // Some Android releases perform the readback on the calling thread. The temporary
+        // Surface is a reference to the producer, never attached to a player or released by one.
+        executor.execute(() -> {
+            if (source.isReleased()) {
+                main.post(() -> done.accept(null));
+                return;
+            }
+            Surface surface;
+            try {
+                surface = new Surface(source);
+            } catch (RuntimeException detached) {
+                main.post(() -> done.accept(null));
+                return;
+            }
+            try {
+                Bitmap pixels = Bitmap.createBitmap(Math.max(1, Math.round(bounds.width() * scale)),
+                        Math.max(1, Math.round(bounds.height() * scale)), Bitmap.Config.ARGB_8888);
+                PixelCopy.request(surface, pixels, status -> {
+                    surface.release();
+                    if (status != PixelCopy.SUCCESS) {
+                        pixels.recycle();
+                        done.accept(null);
+                        return;
+                    }
+                    try {
+                        executor.execute(() -> {
+                            Bitmap result = fitCategoryFrame(pixels, width, height, bounds, backdrop);
+                            main.post(() -> done.accept(result));
+                        });
+                    } catch (java.util.concurrent.RejectedExecutionException closed) {
+                        pixels.recycle();
+                        done.accept(null);
+                    }
+                }, main);
+            } catch (RuntimeException unavailable) {
+                surface.release();
+                main.post(() -> done.accept(null));
+            }
+        });
+        return true;
+    }
+
     /** Captures the video into the pager's coordinate space, including its fitted margins. */
     static Bitmap captureCategoryFrame(View viewport, View media, View surface, boolean ambient) {
         if (!(surface instanceof TextureView) || viewport.getWidth() <= 0 || viewport.getHeight() <= 0)
@@ -119,14 +178,23 @@ final class ShitTokTransitionSnapshotStore {
             Bitmap frame = texture.getBitmap(Math.max(1, Math.round(texture.getWidth() * scale)),
                     Math.max(1, Math.round(texture.getHeight() * scale)));
             if (frame == null) return null;
-            Bitmap result = Bitmap.createBitmap(Math.max(1, Math.round(viewport.getWidth() * scale)),
-                    Math.max(1, Math.round(viewport.getHeight() * scale)), Bitmap.Config.ARGB_8888);
+            return fitCategoryFrame(frame, viewport.getWidth(), viewport.getHeight(),
+                    relativeBounds(viewport, texture), ambient ? relativeBounds(viewport, media) : null);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    static Bitmap fitCategoryFrame(Bitmap frame, int width, int height, Rect video, Rect bounds) {
+        float scale = Math.min(1f, 384f / Math.max(width, height));
+        try {
+            Bitmap result = Bitmap.createBitmap(Math.max(1, Math.round(width * scale)),
+                    Math.max(1, Math.round(height * scale)), Bitmap.Config.ARGB_8888);
             Canvas canvas = new Canvas(result);
             canvas.drawColor(android.graphics.Color.BLACK);
             canvas.scale(scale, scale);
             android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
-            if (ambient) {
-                android.graphics.Rect bounds = relativeBounds(viewport, media);
+            if (bounds != null && !bounds.isEmpty()) {
                 android.graphics.Rect crop = ambientCrop(frame.getWidth(), frame.getHeight(), bounds.width(), bounds.height());
                 Bitmap low = Bitmap.createBitmap(12, 12, Bitmap.Config.ARGB_8888);
                 new Canvas(low).drawBitmap(frame, crop, new android.graphics.Rect(0, 0, 12, 12), paint);
@@ -135,11 +203,12 @@ final class ShitTokTransitionSnapshotStore {
                 paint.setAlpha(255);
                 low.recycle();
             }
-            canvas.drawBitmap(frame, null, relativeBounds(viewport, texture), paint);
-            frame.recycle();
+            canvas.drawBitmap(frame, null, video, paint);
             return result;
         } catch (RuntimeException ignored) {
             return null;
+        } finally {
+            frame.recycle();
         }
     }
 

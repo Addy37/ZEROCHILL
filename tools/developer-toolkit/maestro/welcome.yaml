@@ -1,0 +1,81 @@
+appId: com.addy37.crazyshitunofficial.dev.toolkit
+name: Updates, What's New and the interactive startup tour
+---
+# Only the byte counts and actions that would install/download an APK are synthetic.
+- tapOn: "Sample alert"
+- assertVisible: "View"
+- waitForAnimationToEnd:
+    timeout: 700
+- takeScreenshot: update-alert
+- tapOn: "View"
+- assertVisible: "Download update"
+- takeScreenshot: update-available
+- tapOn: "Download update"
+- assertVisible: "(?s).*44%.*"
+- takeScreenshot: update-progress
+- tapOn: "View"
+- assertVisible: "Keep browsing"
+- takeScreenshot: update-expanded
+- tapOn: "Keep browsing"
+- tapOn: "Complete transfer"
+- assertVisible: "Install now"
+- takeScreenshot: update-ready
+- tapOn: "Install now"
+- assertVisible: "No APK was downloaded or installed."
+- tapOn: "Done"
+# Trigger the normal launcher handoff after Maestro has started, inside the
+# dock's real timeout window. The activity decides whether to offer the notes.
+- tapOn: "Open updated app"
+- extendedWaitUntil:
+    visible: "View"
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 800
+- takeScreenshot: welcome-invitation
+- tapOn: "View"
+- assertVisible: "Try the tour"
+- takeScreenshot: welcome-highlights
+- tapOn: "Next highlight"
+- assertVisible: "Customize appearance"
+- takeScreenshot: welcome-dock
+- tapOn: "Next highlight"
+- assertVisible: "Open Continue Watching"
+- takeScreenshot: welcome-library
+- tapOn: "Previous highlight"
+- assertVisible: "Customize appearance"
+- waitForAnimationToEnd:
+    timeout: 700
+- tapOn: "Previous highlight"
+- waitForAnimationToEnd:
+    timeout: 700
+- tapOn: "Try the tour"
+- assertVisible: "GET STARTED"
+- takeScreenshot: tour-intro
+- tapOn: "GET STARTED"
+- assertVisible: "TAKE THE TOUR"
+- takeScreenshot: tour-access
+- tapOn: "TAKE THE TOUR"
+# Select explicitly to stop automatic advance before trying each action.
+- tapOn: "Preview 1 of .*ShitTok"
+- tapOn: "ShitTok preview. Pause clip"
+- assertVisible: "ShitTok preview. Play clip"
+- takeScreenshot: tour-paused
+- swipe:
+    start: "66%, 40%"
+    end: "30%, 40%"
+    duration: 350
+- tapOn: "Shows preview. Resume show"
+- assertVisible: "Shows preview. Return to Shows"
+- takeScreenshot: tour-resume
+- tapOn: "Preview .*Live Dock"
+- tapOn: "Live Dock preview. Minimize player"
+- assertVisible: "Live Dock preview. Restore player"
+- takeScreenshot: tour-dock
+- tapOn: "CONTINUE"
+- assertVisible: "FINISH TOUR"
+- takeScreenshot: tour-setup
+- tapOn: "FINISH TOUR"
+- assertVisible: "(?s).*Library.*"
+- assertNotVisible: "Open updated app"
+- assertNotVisible: "Try the tour"
+- takeScreenshot: tour-return

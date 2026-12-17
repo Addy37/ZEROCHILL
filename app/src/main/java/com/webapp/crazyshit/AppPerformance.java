@@ -68,6 +68,8 @@ final class AppPerformance {
 
     static synchronized void record(String label, long milliseconds) {
         if (milliseconds < 0) return;
+        if (milliseconds >= 700 && !label.startsWith("Process ->") && !label.startsWith("Startup clip"))
+            ZeroChillDiagnostics.slow(ZeroChillDiagnostics.Event.SLOW_OPERATION, milliseconds);
         long[] totals = TIMINGS.computeIfAbsent(label, key -> new long[3]);
         totals[0]++; totals[1] += milliseconds; totals[2] = milliseconds;
     }
@@ -109,7 +111,9 @@ final class AppPerformance {
             if (metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1) return;
             synchronized (AppPerformance.class) {
                 frames++;
-                if (metrics.getMetric(FrameMetrics.TOTAL_DURATION) > budget) slowFrames++;
+                long duration = metrics.getMetric(FrameMetrics.TOTAL_DURATION);
+                if (duration > budget) slowFrames++;
+                if (duration >= 700_000_000L) ZeroChillDiagnostics.slow(ZeroChillDiagnostics.Event.FRAME_STALL, duration / 1_000_000L);
             }
         };
         LISTENERS.put(activity, listener);
@@ -244,7 +248,10 @@ final class AppPerformance {
         for (Map.Entry<String, long[]> entry : TIMINGS.entrySet()) {
             long[] totals = entry.getValue();
             text.append(entry.getKey()).append(": ").append(totals[2]).append(" ms last, ")
-                    .append(totals[1] / Math.max(1, totals[0])).append(" ms average\n");
+                    .append(totals[1] / Math.max(1, totals[0])).append(" ms average");
+            if (entry.getKey().startsWith("Shows shelf ") || entry.getKey().startsWith("OnlyFap portrait "))
+                text.append(" (").append(totals[0]).append(" events)");
+            text.append('\n');
         }
         text.append("\nFrames over the display's timing budget: ").append(slowFrames).append(" / ").append(frames);
         text.append("\n\nProfile and collection performance (latest 2,048 frames)\n")

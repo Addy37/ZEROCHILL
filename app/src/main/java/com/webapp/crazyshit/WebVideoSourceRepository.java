@@ -161,30 +161,41 @@ final class WebVideoSourceRepository {
     }
 
     List<NativeContentItem> parseKaoticCategories(Document document) {
-        ArrayList<NativeContentItem> result = new ArrayList<>();
-        if (document == null) return result;
+        if (document == null) return new ArrayList<>();
+        LinkedHashMap<String, NativeContentItem> categories = new LinkedHashMap<>();
+        String base = document.location();
 
-        java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<>();
         for (Element heading : document.select("h2")) {
             Element link = heading.selectFirst("a[href]");
             if (link == null) continue;
-            String url = absolute(link, "href", document.location());
-            String title = clean(link.text());
-            if (url.isEmpty() || title.isEmpty() || !sameHost(document.location(), url)) continue;
-            if (!seen.add(url)) continue;
+            String url = absolute(link, "href", base);
+            if (url.isEmpty() || !sameHost(base, url)) continue;
+            NativeContentItem previous = categories.get(url);
+            if (previous != null && !previous.imageUrl.isEmpty()) continue;
+            String title = previous == null ? clean(link.text()) : previous.title;
+            if (title.isEmpty()) continue;
 
-            result.add(new NativeContentItem(
+            // A heading with no cover can share a wrapper with the next category.
+            // Only search outside its link if the wrapper still identifies a single category.
+            Element scope = cardScope(link);
+            if (scope == document || scope == document.body() || scope.selectStream("h2 a[href]")
+                    .anyMatch(other -> other != link && !url.equals(absolute(other, "href", base)))) {
+                scope = null;
+            }
+            String cover = image(link, scope, base);
+            if (previous != null && cover.isEmpty()) continue;
+            categories.put(url, new NativeContentItem(
                     NativeContentItem.KIND_CATEGORY,
                     title,
                     url,
-                    image(link, cardScope(link), document.location()),
+                    cover,
                     "",
                     Source.KAOTIC.label,
                     ""
             ));
-            if (result.size() >= 40) break;
+            if (categories.size() >= 40) break;
         }
-        return result;
+        return new ArrayList<>(categories.values());
     }
 
     private void rememberKaoticPaginationTemplate(String baseUrl, Document document) {

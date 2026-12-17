@@ -26,7 +26,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialog;
 /** Shared media and account actions. The sheet never owns the player. */
 final class ShitTokShareSheet extends BottomSheetDialog {
     static final class Actions {
-        Runnable notInterested, autoScroll, blockCreator, report, details, download, mute;
+        Runnable notInterested, autoScroll, clearView, blockCreator, report, details, download, mute;
         String muteLabel;
         boolean autoScrollOn, canBlock;
     }
@@ -34,6 +34,7 @@ final class ShitTokShareSheet extends BottomSheetDialog {
     private final NativeContentItem item;
     private final CrazyShitRepository.StreamInfo stream;
     private final SharedContentReference reference;
+    private final boolean showCollection;
     private final LinearLayout content, shareContent;
     private final TextView progressText, cancel, recipientBack, linkFallback;
     private final ImageView recipientSearch;
@@ -99,6 +100,7 @@ final class ShitTokShareSheet extends BottomSheetDialog {
         super(activity);
         this.activity = activity;
         this.reference = reference;
+        showCollection = reference != null && reference.kind == SharedContentReference.Kind.SHOW;
         this.actions = actions;
         this.item = item;
         this.stream = stream;
@@ -207,6 +209,14 @@ final class ShitTokShareSheet extends BottomSheetDialog {
             right.setMarginStart(dp(12));
             top.addView(shareContent, right);
         }
+        if (showCollection && !android.text.TextUtils.isEmpty(reference.title)) {
+            TextView subject = text(reference.title, 16, AppearanceTheme.accent(activity));
+            subject.setMaxLines(2);
+            subject.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            subject.setPadding(dp(4), dp(6), dp(4), dp(6));
+            subject.setTypeface(null, Typeface.BOLD);
+            shareContent.addView(subject, new LinearLayout.LayoutParams(-1, -2));
+        }
         root.addView(content, new LinearLayout.LayoutParams(-1, -2));
         if (fileShare || reference != null) section(shareContent, "SHARE");
         LinearLayout external = split ? column() : row();
@@ -284,6 +294,9 @@ final class ShitTokShareSheet extends BottomSheetDialog {
             addTile(actionRow, autoScrollTile, 60);
             updateAutoScroll();
         }
+        if (actions.clearView != null) {
+            addAction(actionRow, R.drawable.ic_action_hide, "Clear view", actions.clearView);
+        }
         if (actions.notInterested != null) {
             addAction(actionRow, R.drawable.ic_shittok_not_interested, "Not Interested", actions.notInterested);
         }
@@ -342,6 +355,10 @@ final class ShitTokShareSheet extends BottomSheetDialog {
         scroll.setFillViewport(true);
         scroll.addView(row);
         content.addView(scroll);
+    }
+
+    void prependPreview(View preview) {
+        shareContent.addView(preview, 0, new LinearLayout.LayoutParams(-1, -2));
     }
 
     @Override public void show() {
@@ -544,7 +561,7 @@ final class ShitTokShareSheet extends BottomSheetDialog {
             dismiss();
             action.run();
         });
-        addTile(row, tile, 60);
+        addTile(row, tile, showCollection ? 76 : 60);
         return tile;
     }
     private void addTile(LinearLayout row, LinearLayout tile, int width) {
@@ -562,8 +579,9 @@ final class ShitTokShareSheet extends BottomSheetDialog {
         image.setPadding(dp(8), dp(8), dp(8), dp(8));
         image.setBackground(round(0xFF17171B, 24));
         image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        tile.addView(image, new LinearLayout.LayoutParams(dp(36), dp(36)));
-        TextView text = text(label.replace(" · ", "\n"), 10, Color.WHITE);
+        int size = dp(showCollection ? 42 : 36);
+        tile.addView(image, new LinearLayout.LayoutParams(size, size));
+        TextView text = text(label.replace(" · ", "\n"), showCollection ? 12 : 10, Color.WHITE);
         text.setGravity(Gravity.CENTER);
 
         text.setPadding(0, dp(3), 0, 0);

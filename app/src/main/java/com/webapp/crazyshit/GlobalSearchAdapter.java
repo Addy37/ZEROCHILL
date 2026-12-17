@@ -5,6 +5,7 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -49,6 +50,8 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
     private static final int TYPE_SECTION = 0;
     private static final int TYPE_RESULT = 1;
     private static final int TYPE_CARD = 2;
+    private static final int TYPE_COLLECTION = 3;
+    private static final String QUERY_PAYLOAD = "query";
     private static final String SITE = "https://crazyshit.com/";
     private static final String USER_AGENT =
             "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 " +
@@ -60,8 +63,13 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         final NativeContentItem item;
         final int source;
         final String provider;
+        final MediaCollectionStore.Preview collection;
+        final View.OnClickListener openCollection;
 
-        private Entry(boolean section, String sectionTitle, NativeContentItem item, int source, String provider) {
+        private Entry(boolean section, String sectionTitle, NativeContentItem item, int source, String provider,
+                      MediaCollectionStore.Preview collection, View.OnClickListener openCollection) {
+            this.collection = collection;
+            this.openCollection = openCollection;
             this.section = section;
             this.sectionTitle = sectionTitle == null ? "" : sectionTitle;
             this.item = item;
@@ -69,8 +77,14 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
             this.provider = provider == null ? "" : provider;
         }
 
+        static final Entry NO_MATCH = section("Nothing found");
+
         static Entry section(String title) {
-            return new Entry(true, title, null, SOURCE_REMOTE, "");
+            return new Entry(true, title, null, SOURCE_REMOTE, "", null, null);
+        }
+
+        static Entry collection(MediaCollectionStore.Preview collection, View.OnClickListener open) {
+            return new Entry(false, "", null, SOURCE_LIBRARY, "", collection, open);
         }
 
         static Entry item(NativeContentItem item, int source) {
@@ -78,7 +92,7 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         }
 
         static Entry item(NativeContentItem item, int source, String provider) {
-            return new Entry(false, "", item, source, provider);
+            return new Entry(false, "", item, source, provider, null, null);
         }
     }
 
@@ -86,10 +100,32 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
     private final Listener listener;
     private final SearchResultFades fades = new SearchResultFades();
     private SearchCardStyle style = SearchCardStyle.LIST;
+    private String query = "";
+    private int featuredPosition = RecyclerView.NO_POSITION;
+    private SearchPanel.Scope scope = SearchPanel.Scope.SHOWS;
+
+    void setScope(SearchPanel.Scope scope) { this.scope = scope; }
+
+    // Keep the provider's result order and full scroll range. Never promote a random fallback
+    // or call an unrelated first result a match.
+    private int lead(List<Entry> ordered) {
+        for (int i = 0; i < ordered.size(); i++) {
+            Entry entry = ordered.get(i);
+            if (entry == Entry.NO_MATCH) break;
+            if (entry.item != null)
+                return SpotlightChrome.best(query, entry.item) ? i : RecyclerView.NO_POSITION;
+        }
+        return RecyclerView.NO_POSITION;
+    }
+
     private final List<String> sectionOrder = new ArrayList<>();
     private final Map<String, List<String>> itemOrder = new java.util.LinkedHashMap<>();
     void resetOrder() { sectionOrder.clear(); itemOrder.clear(); }
-    void resetEntrance() { fades.reset(); resetOrder(); }
+    void resetEntrance() {
+        fades.reset();
+        resetOrder();
+        if (showsResults) failedDirectThumbnails.clear();
+    }
 
     void setStyle(SearchCardStyle next) {
         SearchCardStyle value = next == null ? SearchCardStyle.LIST : next;
@@ -98,8 +134,17 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         notifyDataSetChanged();
     }
 
+    void setQuery(String next) {
+        String value = next == null ? "" : next.trim();
+        if (query.equals(value)) return;
+        query = value;
+        featuredPosition = lead(entries);
+        // Incremental results can retain identical rows for two different searches.
+        if (!entries.isEmpty()) notifyItemRangeChanged(0, entries.size(), QUERY_PAYLOAD);
+    }
+
     boolean isFullSpan(int position) {
-        return position >= 0 && position < entries.size() && entries.get(position).section;
+        return position >= 0 && position < entries.size() && (entries.get(position).section || entries.get(position).collection != null);
     }
 
     void saveOrder(android.os.Bundle state) {
@@ -149,6 +194,7 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
     }
 
     private static String itemKey(Entry entry) {
+        if (entry.collection != null) return "collection:" + entry.collection.group.id;
         return entry.item.kind + ":" + entry.source + ":" + (entry.item.isCreator()
                 ? OnlyFapCreatorResults.key(entry.item) : entry.item.url);
     }
@@ -170,10 +216,16 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         replace(next, false);
     }
 
-    void replace(List<Entry> next, boolean keepRank) {
+    private boolean showsResults;
+
+    void replace(List<Entry> next, boolean shows) {
+        boolean presentationChanged = showsResults != shows;
+        showsResults = shows;
         List<Entry> old = new ArrayList<>(entries);
         List<Entry> incoming = next == null ? new ArrayList<>() : next;
-        List<Entry> ordered = keepRank ? incoming : stableOrder(incoming);
+        List<Entry> ordered = shows ? incoming : stableOrder(incoming);
+        int previousLead = featuredPosition;
+        featuredPosition = lead(ordered);
         androidx.recyclerview.widget.DiffUtil.DiffResult diff = androidx.recyclerview.widget.DiffUtil.calculateDiff(
                 new androidx.recyclerview.widget.DiffUtil.Callback() {
                     public int getOldListSize() { return old.size(); }
@@ -185,8 +237,10 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
                         return itemKey(x).equals(itemKey(y));
                     }
                     public boolean areContentsTheSame(int a, int b) {
+                        if (presentationChanged || (a == previousLead) != (b == featuredPosition)) return false;
                         Entry x = old.get(a), y = ordered.get(b);
                         if (x.section) return x.sectionTitle.equals(y.sectionTitle);
+                        if (x.collection != null) return x.collection == y.collection;
                         return x.provider.equals(y.provider) && x.item.url.equals(y.item.url) && x.item.searchQuery.equals(y.item.searchQuery)
                                 && x.item.title.equals(y.item.title) && x.item.imageUrl.equals(y.item.imageUrl)
                                 && x.item.views.equals(y.item.views) && x.item.uploader.equals(y.item.uploader)
@@ -220,101 +274,77 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
     public long getItemId(int position) {
         Entry entry = entries.get(position);
         if (entry.section) return ("section:" + sectionKey(entry)).hashCode();
-        if (entry.item == null) return position;
         return itemKey(entry).hashCode();
     }
 
     @Override
     public int getItemViewType(int position) {
         if (entries.get(position).section) return TYPE_SECTION;
+        if (entries.get(position).collection != null) return TYPE_COLLECTION;
         return style == SearchCardStyle.LIST ? TYPE_RESULT : TYPE_CARD;
     }
 
     @NonNull
     @Override
     public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-        boolean landscape = parent.getResources().getConfiguration().orientation ==
-                Configuration.ORIENTATION_LANDSCAPE;
+        Context context = parent.getContext();
+        if (viewType == TYPE_COLLECTION) return new CollectionHolder(new FrameLayout(context));
         if (viewType == TYPE_SECTION) {
-            TextView title = new TextView(parent.getContext());
-            title.setTextColor(UiPalette.TEXT_SECONDARY);
-            title.setTextSize(13f);
-            title.setTypeface(null, android.graphics.Typeface.BOLD);
+            TextView title = new TextView(context);
             title.setGravity(Gravity.CENTER_VERTICAL);
-            title.setPadding(dp(parent, 12), dp(parent, 5), dp(parent, 12), dp(parent, 3));
-            title.setLayoutParams(new RecyclerView.LayoutParams(-1, dp(parent, 28)));
-            SearchTextContrast.apply(title);
+            title.setPadding(dp(parent, 14), dp(parent, 6), dp(parent, 14), dp(parent, 6));
+            title.setMinimumHeight(dp(parent, 46));
+            title.setLayoutParams(new RecyclerView.LayoutParams(-1, -2));
+            androidx.core.view.ViewCompat.setAccessibilityHeading(title, true);
             return new SectionHolder(title);
         }
         if (viewType == TYPE_CARD) return createCard(parent);
 
-        MaterialCardView card = new MaterialCardView(parent.getContext());
-        card.setCardBackgroundColor(Color.TRANSPARENT);
-        card.setTag(R.id.zerochill_surface_styled, true);
-        card.setCardElevation(0f);
-        card.setForeground(new SearchResultDivider(parent.getContext()));
-        card.setRadius(0);
-        card.setStrokeWidth(0);
-        card.setStrokeColor(Color.rgb(51, 51, 58));
-        RecyclerView.LayoutParams cardParams = new RecyclerView.LayoutParams(-1, -2);
-        cardParams.setMargins(0, 0, 0, 0);
-        card.setLayoutParams(cardParams);
-        card.setMinimumHeight(dp(parent, 104));
-
-        LinearLayout row = new LinearLayout(parent.getContext());
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setMinimumHeight(BrowseUi.dp(row.getContext(), 104));
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(parent, 12), dp(parent, 8), dp(parent, 8), dp(parent, 8));
+        MaterialCardView card = new MaterialCardView(context);
+        LinearLayout row = new LinearLayout(context);
+        SpotlightChrome.cardRow(card, row);
         card.addView(row, new MaterialCardView.LayoutParams(-1, -2));
 
-        ImageView image = new ImageView(parent.getContext());
-        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        image.setBackgroundColor(Color.rgb(31, 31, 36));
-        LinearLayout.LayoutParams imageParams = new LinearLayout.LayoutParams(dp(parent, 116), dp(parent, 76));
-        row.addView(image, imageParams);
-
-        LinearLayout text = new LinearLayout(parent.getContext());
+        FrameLayout art = new FrameLayout(context);
+        row.addView(art, new LinearLayout.LayoutParams(-2, -2));
+        ImageView image = new SpotlightAlbumArt.Cover(context);
+        image.setBackground(BrowseUi.rounded(context, AppearanceTheme.raised(context), 10));
+        art.addView(image, new FrameLayout.LayoutParams(dp(parent, 108), dp(parent, 62)));
+        TextView duration = BrowseUi.text(context, "", 11, Color.WHITE);
+        duration.setBackground(BrowseUi.rounded(context, 0xCC000000, 6));
+        duration.setPadding(dp(parent, 5), dp(parent, 2), dp(parent, 5), dp(parent, 2));
+        duration.setSingleLine();
+        FrameLayout.LayoutParams clock = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
+        clock.setMarginEnd(dp(parent, 4));
+        clock.bottomMargin = dp(parent, 4);
+        art.addView(duration, clock);
+        ImageView favorite = SearchResultFavorites.create(context);
+        LinearLayout text = new LinearLayout(context);
         text.setOrientation(LinearLayout.VERTICAL);
         text.setGravity(Gravity.CENTER_VERTICAL);
-        text.setPadding(dp(parent, 12), 0, dp(parent, 8), 0);
+        text.setPaddingRelative(dp(parent, 12), dp(parent, 2), dp(parent, 4), dp(parent, 2));
         row.addView(text, new LinearLayout.LayoutParams(0, -2, 1f));
-
-        TextView title = new TextView(parent.getContext());
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(17f);
-        title.setTypeface(null, android.graphics.Typeface.BOLD);
-        title.setMaxLines(2);
-        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        TextView match = SpotlightChrome.matchLabel(context);
+        text.addView(match);
+        TextView title = new TextView(context);
+        ZeroChillTypography.apply(title, ZeroChillTypography.Role.CONTENT);
+        title.setEllipsize(TextUtils.TruncateAt.END);
         text.addView(title, new LinearLayout.LayoutParams(-1, -2));
-
-        TextView meta = new TextView(parent.getContext());
-        meta.setTextColor(Color.rgb(174, 174, 184));
-        meta.setTextSize(13.5f);
-        meta.setMaxLines(1);
-        meta.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(-1, -2);
-        metaParams.topMargin = dp(parent, 5);
-        text.addView(meta, metaParams);
-
-        TextView provider = new TextView(parent.getContext());
-        provider.setTextSize(10.5f);
-        provider.setTypeface(null, android.graphics.Typeface.BOLD);
-        provider.setMaxLines(1);
-        provider.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        provider.setTextColor(AppearanceTheme.accent(parent.getContext()));
-        provider.setPadding(dp(parent, 6), dp(parent, 2), dp(parent, 6), dp(parent, 2));
-        provider.setBackground(BrowseUi.rounded(parent.getContext(), UiPalette.RAISED, 6));
-        LinearLayout.LayoutParams providerParams = new LinearLayout.LayoutParams(-2, -2);
-        providerParams.topMargin = dp(parent, 4);
-        text.addView(provider, providerParams);
-        provider.setVisibility(View.GONE);
-
-        TextView favorite = SearchResultFavorites.create(parent.getContext());
+        TextView provider = new TextView(context);
+        ZeroChillTypography.apply(provider, ZeroChillTypography.Role.META);
+        provider.setTextColor(AppearanceTheme.secondaryText(context));
+        provider.setCompoundDrawablePadding(dp(parent, 5));
+        provider.setPadding(0, dp(parent, 4), 0, 0);
+        provider.setMaxLines(2);
+        provider.setEllipsize(TextUtils.TruncateAt.END);
+        text.addView(provider, new LinearLayout.LayoutParams(-1, -2));
+        TextView meta = new TextView(context);
+        ZeroChillTypography.apply(meta, ZeroChillTypography.Role.META);
+        meta.setPadding(0, dp(parent, 4), 0, 0);
+        meta.setEllipsize(TextUtils.TruncateAt.END);
+        text.addView(meta, new LinearLayout.LayoutParams(-1, -2));
         row.addView(favorite, new LinearLayout.LayoutParams(dp(parent, 48), dp(parent, 48)));
-        favorite.setVisibility(View.GONE);
-        SearchTextContrast.apply(card);
-        return new ResultHolder(card, image, title, meta, favorite, provider);
+        return new ResultHolder(card, row, image, match, title, meta, favorite, provider, duration);
     }
 
     @Override
@@ -329,25 +359,24 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
             @NonNull List<Object> payloads
     ) {
         Entry entry = entries.get(position);
-        if (entry.section || !(holder instanceof ResultHolder) || entry.item == null) {
+        if (payloads.isEmpty() || !payloads.contains(QUERY_PAYLOAD) && !payloads.contains("thumbnail")) {
             bind(holder, position);
             return;
         }
-        if (!payloads.isEmpty() && payloads.contains("thumbnail")) {
-            if (holder instanceof ResultHolder) {
-                ResultHolder result = (ResultHolder) holder;
-                result.boundUrl = entry.item.url == null ? "" : entry.item.url;
-                loadImage(result.image, entry.item);
+        if (entry.item == null) return;
+        boolean row = holder instanceof ResultHolder;
+        if (payloads.contains(QUERY_PAYLOAD)) {
+            if (row && (((ResultHolder) holder).match.getVisibility() == View.VISIBLE)
+                    != (position == featuredPosition)) {
+                bind(holder, position);
                 return;
             }
-            if (holder instanceof CardHolder) {
-                CardHolder card = (CardHolder) holder;
-                card.boundUrl = entry.item.url == null ? "" : entry.item.url;
-                loadImage(card.image, entry.item);
-                return;
-            }
+            TextView title = row ? ((ResultHolder) holder).title : ((CardHolder) holder).title;
+            title.setText(SpotlightMatch.highlight(title.getContext(), entry.item.title, query));
         }
-        bind(holder, position);
+        if (payloads.contains("thumbnail")) {
+            loadImage(row ? ((ResultHolder) holder).image : ((CardHolder) holder).image, entry.item);
+        }
     }
 
     private RecyclerView.ViewHolder createCard(ViewGroup parent) {
@@ -360,6 +389,7 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         card.setStrokeWidth(0);
         card.setClickable(true);
         card.setFocusable(true);
+        ZeroChillMotion.installPressFeedback(card);
         RecyclerView.LayoutParams cardParams = new RecyclerView.LayoutParams(-1, -2);
         card.setLayoutParams(cardParams);
 
@@ -373,6 +403,10 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         image.setScaleType(style.thumbnailScale());
         image.setBackgroundColor(Color.rgb(20, 20, 23));
         art.addView(image, new FrameLayout.LayoutParams(-1, -2));
+        TextView provider = providerLabel(parent);
+        FrameLayout.LayoutParams mark = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
+        mark.setMargins(dp(parent, 7), dp(parent, 7), dp(parent, 7), 0);
+        art.addView(provider, mark);
         TextView duration = new TextView(context);
         duration.setTextColor(Color.WHITE);
         duration.setTextSize(11f);
@@ -388,7 +422,7 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         LinearLayout copy = new LinearLayout(context);
         copy.setOrientation(LinearLayout.HORIZONTAL);
         copy.setGravity(Gravity.CENTER_VERTICAL);
-        copy.setPadding(dp(parent, 8), dp(parent, 8), dp(parent, 4), dp(parent, 10));
+        copy.setPadding(dp(parent, 6), dp(parent, 7), dp(parent, 4), dp(parent, 10));
         TextView title = new TextView(context);
         title.setTextColor(Color.WHITE);
         title.setTextSize(14f);
@@ -399,7 +433,7 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         words.setOrientation(LinearLayout.VERTICAL);
         words.addView(title, new LinearLayout.LayoutParams(-1, -2));
         TextView meta = new TextView(context);
-        meta.setTextColor(Color.rgb(174, 174, 184));
+        meta.setTextColor(AppearanceTheme.secondaryText(context));
         meta.setTextSize(12f);
         meta.setMaxLines(2);
         meta.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -407,12 +441,12 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         metaParams.topMargin = dp(parent, 2);
         words.addView(meta, metaParams);
         copy.addView(words, new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView favorite = SearchResultFavorites.create(context);
+        ImageView favorite = SearchResultFavorites.create(context);
         favorite.setVisibility(View.GONE);
-        copy.addView(favorite, new LinearLayout.LayoutParams(dp(parent, 36), dp(parent, 36)));
+        copy.addView(favorite, new LinearLayout.LayoutParams(dp(parent, 48), dp(parent, 48)));
         column.addView(copy, new LinearLayout.LayoutParams(-1, -2));
         SearchTextContrast.apply(card);
-        return new CardHolder(card, image, title, meta, favorite, duration);
+        return new CardHolder(card, image, title, meta, favorite, duration, provider);
     }
 
     private void bindCard(CardHolder holder, Entry entry) {
@@ -434,26 +468,77 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
             holder.image.setClipToOutline(false);
             holder.image.setBackgroundColor(Color.rgb(20, 20, 23));
         }
-        holder.title.setText(item.title);
+        holder.title.setText(SpotlightMatch.highlight(holder.title.getContext(), item.title, query));
+        bindProvider(holder.provider, entry);
         String duration = GalleryDuration.label(item);
         holder.duration.setText(duration);
         holder.duration.setVisibility(duration.isEmpty() ? View.GONE : View.VISIBLE);
-        String meta = metaText(item, entry.source);
-        if (!duration.isEmpty() && meta.startsWith(duration)) meta = meta.substring(duration.length()).trim();
+        String meta = metaText(entry, holder.provider, duration);
         holder.meta.setText(meta);
-        holder.card.setContentDescription(item.title);
+        holder.card.setContentDescription(description(item, holder.provider, duration, meta));
         holder.card.setOnClickListener(v -> listener.onOpen(item));
-        SearchResultFavorites.bind(holder.favorite, holder.card, item);
+        SearchResultFavorites.bind(holder.favorite, holder.card, item,
+                () -> listener.onOpen(item), entry.source == SOURCE_LIBRARY);
         fades.bind(holder.card, itemKey(entry));
         loadImage(holder.image, item);
         requestRenderedThumbnail(item);
     }
 
+    private static TextView providerLabel(View parent) {
+        Context context = parent.getContext();
+        TextView label = new TextView(context);
+        label.setMaxLines(1);
+        label.setEllipsize(TextUtils.TruncateAt.END);
+        label.setTextSize(11f);
+        label.setTypeface(null, android.graphics.Typeface.BOLD);
+        label.setTextColor(AppearanceTheme.primaryText(context));
+        label.setGravity(Gravity.CENTER_VERTICAL);
+        label.setIncludeFontPadding(false);
+        label.setPadding(dp(parent, 6), dp(parent, 3), dp(parent, 6), dp(parent, 3));
+        label.setCompoundDrawablePadding(dp(parent, 4));
+        label.setBackground(BrowseUi.rounded(context,
+                androidx.core.graphics.ColorUtils.setAlphaComponent(AppearanceTheme.surface(context), 220), 8));
+        return label;
+    }
+
+    private static void bindProvider(TextView label, Entry entry) {
+        ShitTokSourceMark.Provider mark = ShitTokSourceMark.of(entry.item);
+        String name = mark == null || mark.name.equalsIgnoreCase(entry.provider) ? entry.provider : mark.name;
+        // Library is already identified in the metadata.
+        if (mark == null && entry.source == SOURCE_LIBRARY) name = "";
+        Drawable icon = null;
+        if (mark != null && mark.iconRes != 0) {
+            icon = androidx.appcompat.content.res.AppCompatResources.getDrawable(label.getContext(), mark.iconRes);
+            if (icon != null) icon.setBounds(0, 0, dp(label, 14), dp(label, 14));
+        }
+        label.setCompoundDrawablesRelative(icon, null, null, null);
+        label.setText(name);
+        label.setVisibility(name.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    private static String description(NativeContentItem item, TextView provider, String duration, String meta) {
+        String result = item.title;
+        if (provider.length() > 0) result += ", " + provider.getText();
+        if (!duration.isEmpty()) result += ", " + duration;
+        if (!meta.isEmpty()) result += ", " + meta;
+        return result;
+    }
+
     private void bind(RecyclerView.ViewHolder holder, int position) {
         Entry entry = entries.get(position);
         if (holder instanceof SectionHolder) {
-            ((SectionHolder) holder).title.setText(entry.sectionTitle);
+            TextView title = ((SectionHolder) holder).title;
+            int icon = entry.sectionTitle.startsWith("Categories") ? R.drawable.ic_more_view_style
+                    : entry.sectionTitle.startsWith("My Collections") ? R.drawable.ic_gallery_strip
+                    : SpotlightChrome.icon(scope);
+            SpotlightChrome.heading(title, icon);
+            title.setText(entry.sectionTitle);
             markFullSpan(holder.itemView, true);
+            return;
+        }
+        if (holder instanceof CollectionHolder) {
+            markFullSpan(holder.itemView, true);
+            ((CollectionHolder) holder).bind(entry);
             return;
         }
         markFullSpan(holder.itemView, false);
@@ -469,29 +554,58 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         result.boundUrl = item.url == null ? "" : item.url;
         result.entranceKey = itemKey(entry);
         fades.bind(result.card, result.entranceKey);
-        boolean album = entry.source == SOURCE_ALBUM && item.isSeries();
-        LinearLayout.LayoutParams imageSize = (LinearLayout.LayoutParams) result.image.getLayoutParams();
-        imageSize.width = dp(result.image, album ? 104 : item.isCreator() ? 72 : 116);
-        imageSize.height = dp(result.image, album ? 120 : item.isCreator() ? 72 : 76);
-        result.image.setLayoutParams(imageSize);
+        boolean album = entry.source == SOURCE_ALBUM && item.isSeries() || SpotlightAlbumArt.isAlbum(scope, item);
+        boolean featured = position == featuredPosition;
+        SpotlightChrome.bindRow(result.row, result.match, result.title, featured);
+        Configuration config = result.image.getResources().getConfiguration();
+        boolean compact = config.screenWidthDp < 360 || config.fontScale > 1.25f;
+        int width, height;
+        if (album) {
+            android.util.Size dimensions = SpotlightAlbumArt.rowSize(result.image.getContext(), scope, item, featured);
+            width = dimensions.getWidth();
+            height = dimensions.getHeight();
+        } else if (item.isCreator() || item.isImage() || item.isSeries()) {
+            width = featured ? (compact ? 80 : 96) : item.isCreator() ? 72 : 80;
+            height = featured ? (compact ? 110 : 132) : item.isCreator() ? 96 : 102;
+        } else if (item.isCategory()) {
+            width = height = featured ? 92 : 70;
+        } else {
+            width = featured ? (compact ? 92 : 124) : compact ? 88 : 108;
+            height = featured ? (compact ? 74 : 94) : compact ? 54 : 62;
+        }
+        ViewGroup.LayoutParams size = result.image.getLayoutParams();
+        size.width = dp(result.image, width);
+        size.height = dp(result.image, height);
+        result.image.setLayoutParams(size);
         result.image.setScaleType(album ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
-        int rowHeight = dp(result.card, album ? ALBUM_ROW_HEIGHT_DP : 104);
+        int rowHeight = dp(result.card, height + (featured ? 20 : 12));
         result.card.setMinimumHeight(rowHeight);
-        ((View) result.image.getParent()).setMinimumHeight(rowHeight);
-        result.meta.setMaxLines(album ? 3 : 2);
-        result.image.setBackground(BrowseUi.rounded(result.image.getContext(), Color.rgb(31, 31, 36), item.isCreator() ? 36 : 10));
-        result.image.setClipToOutline(true);
-        result.title.setText(item.title);
-        String meta = metaText(item, entry.source);
+        result.row.setMinimumHeight(rowHeight);
+        result.title.setText(SpotlightMatch.highlight(result.title.getContext(), item.title, query));
+        bindProvider(result.provider, entry);
         String duration = GalleryDuration.label(item);
-        if (!album && !duration.isEmpty() && !meta.contains(duration)) meta = duration + "  •  " + meta;
+        result.duration.setText(duration);
+        result.duration.setVisibility(duration.isEmpty() ? View.GONE : View.VISIBLE);
+        String meta = metaText(entry, result.provider, duration);
+        // Use the same compact source line as All. Keep album counts and longer descriptions
+        // on their own line so a long uploader cannot push them out of view.
+        String name = result.provider.getText().toString();
+        if (!name.isEmpty() && (!album || entry.source == SOURCE_LIBRARY)) {
+            int split = meta.indexOf('\n');
+            result.provider.setText(name + "  ·  " + (split < 0 ? meta : meta.substring(0, split)));
+            meta = split < 0 ? "" : meta.substring(split + 1);
+        } else if (album && entry.source != SOURCE_LIBRARY) {
+            result.provider.setVisibility(View.GONE);
+            result.provider.setText("");
+        }
         result.meta.setText(meta);
-        result.provider.setText(entry.provider);
-        result.provider.setTextColor(AppearanceTheme.accent(result.card.getContext()));
-        result.provider.setVisibility(entry.provider.isEmpty() ? View.GONE : View.VISIBLE);
-        result.card.setContentDescription(item.title);
+        result.meta.setMaxLines(album ? 3 : 2);
+        result.meta.setVisibility(meta.isEmpty() ? View.GONE : View.VISIBLE);
+        result.card.setContentDescription(description(item, result.provider, duration, meta)
+                + (featured ? ", Best match" : ""));
         result.card.setOnClickListener(v -> listener.onOpen(item));
-        SearchResultFavorites.bind(result.favorite, result.card, item);
+        SearchResultFavorites.bind(result.favorite, result.card, item,
+                () -> listener.onOpen(item), entry.source == SOURCE_LIBRARY);
         if (item.isCreator()) {
             CreatorGalleryPreloader.warm(
                     result.card.getContext(),
@@ -520,30 +634,41 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         }
     }
 
-    private String metaText(NativeContentItem item, int source) {
+    private String metaText(Entry entry, TextView label, String duration) {
+        NativeContentItem item = entry.item;
+        String provider = label.getText().toString();
         StringBuilder meta;
-        if (source == SOURCE_LIBRARY) {
+        if (entry.source == SOURCE_LIBRARY && style != SearchCardStyle.LIST) {
             meta = new StringBuilder("Library");
         } else if (item.isCreator()) {
             meta = new StringBuilder("Creator");
         } else if (item.isSeries()) {
-            meta = new StringBuilder(BunkrRepository.isAlbumUrl(item.url) ? "OnlyFap album"
-                    : EromeRepository.isAlbumUrl(item.url) ? "Erome album" : "Series");
+            meta = new StringBuilder(BunkrRepository.isAlbumUrl(item.url) || scope == SearchPanel.Scope.BUNKR_ALBUMS
+                    ? "Bunkr album" : EromeRepository.isAlbumUrl(item.url) || entry.source == SOURCE_ALBUM
+                    ? "Erome album" : "Series");
         } else if (item.isCategory()) {
             meta = new StringBuilder("Category");
         } else {
-            meta = new StringBuilder("Video");
+            meta = new StringBuilder(item.isImage() ? "Photo" : "Video");
         }
         if (item.isVideo()) {
             String count = ZeroChillSocialRepository.videoViewsLabel(item.url);
             if (!count.isEmpty()) meta.append("  •  ").append(count);
         }
-        if (item.uploader != null && !item.uploader.trim().isEmpty()) {
-            meta.append("  •  ").append(item.uploader.trim());
+        String uploader = item.uploader.trim();
+        if (!uploader.isEmpty() && !uploader.contains("://") && !uploader.equalsIgnoreCase(provider)
+                && !uploader.equalsIgnoreCase(meta.toString())
+                && !(entry.source == SOURCE_LIBRARY && "Library".equalsIgnoreCase(uploader))) {
+            meta.append("  •  ").append(uploader);
         }
-        String description = BunkrRepository.albumDisplayDescription(item);
-        if (!description.isEmpty()) {
-            if (source == SOURCE_ALBUM && item.isSeries()) {
+        // Gallery videos carry the runtime in description. It has its own placement in both layouts.
+        String description = duration.isEmpty() ? SpotlightAlbumArt.description(item) : "";
+        String prefix = provider + " · ";
+        if (item.isCreator() && !provider.isEmpty() && description.regionMatches(true, 0, prefix, 0, prefix.length()))
+            description = description.substring(prefix.length()).trim();
+        if (!description.isEmpty() && !description.equalsIgnoreCase(provider)
+                && !description.equalsIgnoreCase(meta.toString()) && !description.equalsIgnoreCase(uploader)) {
+            if ((entry.source == SOURCE_ALBUM || scope == SearchPanel.Scope.BUNKR_ALBUMS) && item.isSeries()) {
                 // Counts come first so a long uploader name cannot hide them.
                 meta.insert(0, description + "\n");
             } else {
@@ -582,7 +707,7 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
                 !failedDirectThumbnails.contains(item.url)) return;
         String rejected = rejectedUrl == null ? "" : rejectedUrl;
         if (rejected.isEmpty() && failedDirectThumbnails.contains(item.url)) rejected = item.imageUrl;
-        if (resolvedThumbnails.containsKey(item.url) && rejected.isEmpty()) return;
+        if (thumbnailJobs.containsKey(item.url) || resolvedThumbnails.containsKey(item.url)) return;
         ensureResolvers();
         if (thumbnailResolvers == null || thumbnailResolvers.length == 0) {
             requestedThumbnails.remove(item.url);
@@ -620,14 +745,31 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
     }
 
     private void loadImage(ImageView image, NativeContentItem item) {
+        image.setTag(R.id.shows_watch_source_page, item.url);
+        EmbeddedBrowseArtwork.cancel(image);
+        Drawable placeholder = new ColorDrawable(AppearanceTheme.raised(image.getContext()));
+        if (style == SearchCardStyle.LIST) {
+            int mark = item.isCreator() ? R.drawable.ic_nav_onlyfap : item.isCategory()
+                    ? R.drawable.ic_more_view_style : SpotlightChrome.icon(scope);
+            Drawable icon = image.getContext().getDrawable(mark).mutate();
+            icon.setTint(AppearanceTheme.mutedText(image.getContext()));
+            android.graphics.drawable.LayerDrawable fallback =
+                    new android.graphics.drawable.LayerDrawable(new Drawable[]{icon});
+            fallback.setLayerSize(0, dp(image, 24), dp(image, 24));
+            fallback.setLayerGravity(0, Gravity.CENTER);
+            // Size the drawable to the reserved artwork area so centerCrop cannot enlarge the mark.
+            int width = image.getLayoutParams().width, height = image.getLayoutParams().height;
+            fallback.setLayerInset(0, (width - dp(image, 24)) / 2, (height - dp(image, 24)) / 2,
+                    (width - dp(image, 24)) / 2, (height - dp(image, 24)) / 2);
+            placeholder = fallback;
+        }
+        boolean bundled = item.isSeries() || item.isCategory();
+        if (bundled && EmbeddedBrowseArtwork.deferUntilLoaded(image, placeholder, () -> loadImage(image, item))) return;
         Glide.with(image).clear(image);
-        image.setImageDrawable(new ColorDrawable(Color.rgb(31, 31, 36)));
+        image.setImageDrawable(placeholder);
         if (WikiFeetRepository.isRetiredItem(item) && !item.imageUrl.startsWith("file://")) return;
 
-        byte[] embedded = null;
-        if (item.isSeries() || item.isCategory()) {
-            embedded = EmbeddedBrowseArtwork.get(image.getContext(), item.url);
-        }
+        byte[] embedded = bundled ? EmbeddedBrowseArtwork.get(item.url) : null;
         if (embedded != null && embedded.length > 512) {
             com.bumptech.glide.RequestBuilder<Drawable> embeddedRequest = Glide.with(image)
                     .load(embedded)
@@ -635,8 +777,8 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
                     .skipMemoryCache(false)
                     .dontAnimate()
                     .transition(SharedArtworkReveal.artwork("spotlight", item.url, false))
-                    .placeholder(new ColorDrawable(Color.rgb(31, 31, 36)))
-                    .error(new ColorDrawable(Color.rgb(31, 31, 36)));
+                    .placeholder(placeholder)
+                    .error(placeholder);
             applyCoverFit(embeddedRequest, image).into(image);
             return;
         }
@@ -656,8 +798,8 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
                 .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
                 .dontAnimate()
                 .transition(SharedArtworkReveal.artwork("spotlight", item.url, false))
-                .placeholder(new ColorDrawable(Color.rgb(31, 31, 36)))
-                .error(new ColorDrawable(Color.rgb(31, 31, 36)));
+                .placeholder(placeholder)
+                .error(placeholder);
         final String attemptedUrl = imageUrl;
         request.listener(new RequestListener<Drawable>() {
             @Override
@@ -671,6 +813,7 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
                 String alternate = resolvedThumbnails.get(item.url);
                 if (sameUrl(alternate, attemptedUrl)) resolvedThumbnails.remove(item.url);
                 image.post(() -> {
+                    if (appContext == null || !item.url.equals(image.getTag(R.id.shows_watch_source_page))) return;
                     requestRenderedThumbnail(item, attemptedUrl);
                     notifyThumbnailChanged(item.url);
                 });
@@ -731,7 +874,9 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
     }
 
     private void preloadDirectThumbnails() {
-        if (appContext == null) return;
+        // List rows already load at their measured size. The old landscape preload
+        // would request all 18 again on each page, including portrait album covers.
+        if (style == SearchCardStyle.LIST || showsResults || appContext == null) return;
         int loaded = 0;
         for (Entry entry : entries) {
             if (entry.section || entry.item == null) continue;
@@ -750,7 +895,7 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         }
     }
 
-    private GlideUrl withSiteHeaders(String imageUrl, String pageUrl) {
+    static GlideUrl withSiteHeaders(String imageUrl, String pageUrl) {
         LazyHeaders.Builder headers = new LazyHeaders.Builder()
                 .addHeader("User-Agent", USER_AGENT)
                 .addHeader("Referer", pageUrl == null || pageUrl.isEmpty() ? SITE : pageUrl)
@@ -771,7 +916,7 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         return new GlideUrl(imageUrl, headers.build());
     }
 
-    private String imageReferer(NativeContentItem item) {
+    static String imageReferer(NativeContentItem item) {
         String eromeReferer = EromeRepository.imageReferer(item);
         if (!eromeReferer.isEmpty()) return eromeReferer;
         String wikiFeetReferer = WikiFeetRepository.imageReferer(item);
@@ -800,23 +945,30 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
 
     @Override
     public void onViewRecycled(@NonNull RecyclerView.ViewHolder holder) {
+        if (holder instanceof CollectionHolder) ((CollectionHolder) holder).clear();
         if (holder instanceof ResultHolder) {
             ResultHolder result = (ResultHolder) holder;
             result.boundUrl = "";
             result.entranceKey = "";
             SearchResultFades.recycle(result.card);
+            result.image.setTag(R.id.shows_watch_source_page, null);
+            EmbeddedBrowseArtwork.cancel(result.image);
             Glide.with(result.image).clear(result.image);
             result.card.setOnClickListener(null);
             result.card.setOnLongClickListener(null);
+            result.favorite.setTag(null);
             result.favorite.setOnClickListener(null);
         } else if (holder instanceof CardHolder) {
             CardHolder card = (CardHolder) holder;
             card.boundUrl = "";
             card.entranceKey = "";
             SearchResultFades.recycle(card.card);
+            card.image.setTag(R.id.shows_watch_source_page, null);
+            EmbeddedBrowseArtwork.cancel(card.image);
             Glide.with(card.image).clear(card.image);
             card.card.setOnClickListener(null);
             card.card.setOnLongClickListener(null);
+            card.favorite.setTag(null);
             card.favorite.setOnClickListener(null);
         }
         super.onViewRecycled(holder);
@@ -829,6 +981,36 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
 
     private static int dp(View view, int value) {
         return Math.round(value * view.getResources().getDisplayMetrics().density);
+    }
+
+    // Collections are local destinations. They must never enter the media resolver or a playback queue.
+    private static final class CollectionHolder extends RecyclerView.ViewHolder {
+        private final FrameLayout frame;
+        private LibraryCollectionStack tile;
+
+        CollectionHolder(FrameLayout frame) {
+            super(frame);
+            this.frame = frame;
+            frame.setPadding(dp(frame, 14), 0, dp(frame, 14), dp(frame, 8));
+            frame.setLayoutParams(new RecyclerView.LayoutParams(-1, -2));
+        }
+
+        void bind(Entry entry) {
+            clear();
+            LibraryCollectionStack stack = new LibraryCollectionStack(frame.getContext(), entry.collection, true);
+            tile = stack;
+            stack.applyTheme();
+            stack.setOnClickListener(entry.openCollection);
+            ZeroChillMotion.installPressFeedback(stack);
+            stack.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> stack.loadArtwork());
+            frame.addView(stack, new FrameLayout.LayoutParams(-1, -2));
+        }
+
+        void clear() {
+            if (tile != null) tile.release();
+            frame.removeAllViews();
+            tile = null;
+        }
     }
 
     static final class SectionHolder extends RecyclerView.ViewHolder {
@@ -845,14 +1027,21 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         final ImageView image;
         final TextView title;
         final TextView meta;
-        final TextView favorite;
+        final ImageView favorite;
         String boundUrl = "";
         String entranceKey = "";
 
         final TextView provider;
 
-        ResultHolder(MaterialCardView card, ImageView image, TextView title, TextView meta, TextView favorite, TextView provider) {
+        final LinearLayout row;
+        final TextView match, duration;
+
+        ResultHolder(MaterialCardView card, LinearLayout row, ImageView image, TextView match, TextView title,
+                     TextView meta, ImageView favorite, TextView provider, TextView duration) {
             super(card);
+            this.row = row;
+            this.match = match;
+            this.duration = duration;
             this.card = card;
             this.image = image;
             this.title = title;
@@ -867,13 +1056,14 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         final RatioImage image;
         final TextView title;
         final TextView meta;
-        final TextView favorite;
+        final ImageView favorite;
         final TextView duration;
+        final TextView provider;
         String boundUrl = "";
         String entranceKey = "";
 
         CardHolder(MaterialCardView card, RatioImage image, TextView title, TextView meta,
-                   TextView favorite, TextView duration) {
+                   ImageView favorite, TextView duration, TextView provider) {
             super(card);
             this.card = card;
             this.image = image;
@@ -881,6 +1071,7 @@ final class GlobalSearchAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
             this.meta = meta;
             this.favorite = favorite;
             this.duration = duration;
+            this.provider = provider;
         }
     }
 

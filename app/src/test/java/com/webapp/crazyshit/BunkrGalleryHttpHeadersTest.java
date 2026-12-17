@@ -81,8 +81,7 @@ public class BunkrGalleryHttpHeadersTest {
     }
 
     private static Map<String, String> request(Fixture media, String referer) throws Exception {
-        BunkrGalleryActivity activity = new BunkrGalleryActivity();
-        DefaultHttpDataSource.Factory factory = ReflectionHelpers.callInstanceMethod(activity,
+        DefaultHttpDataSource.Factory factory = ReflectionHelpers.callStaticMethod(BunkrGalleryActivity.class,
                 "videoHttpFactory",
                 ReflectionHelpers.ClassParameter.from(String.class, media.url()),
                 ReflectionHelpers.ClassParameter.from(String.class, referer));

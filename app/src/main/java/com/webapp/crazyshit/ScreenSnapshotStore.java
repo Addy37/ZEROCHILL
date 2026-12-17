@@ -24,6 +24,14 @@ final class ScreenSnapshotStore {
         IO.execute(() -> write(app, id, bytes));
     }
 
+    /** Called on the gallery persistence worker before publishing a recent-session pointer. */
+    static boolean saveRecentChecked(Context context, String id, JSONObject value) throws Exception {
+        Context app = context.getApplicationContext();
+        byte[] bytes = value.toString().getBytes(StandardCharsets.UTF_8);
+        if (bytes.length > 4 * 1024 * 1024) return false;
+        return IO.submit(() -> write(app, id, bytes)).get();
+    }
+
     /** Wait for preceding writes and verify this snapshot fits the existing cache bound. */
     static boolean saveChecked(Context context, String id, JSONObject value) throws Exception {
         Context app = context.getApplicationContext();

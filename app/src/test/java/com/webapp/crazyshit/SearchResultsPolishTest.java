@@ -152,19 +152,20 @@ public class SearchResultsPolishTest {
             FrameLayout avatarFrame = (FrameLayout) holder.avatar.getParent();
             assertEquals(BrowseUi.dp(host.get(), 72), avatarFrame.getLayoutParams().width);
             assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, holder.avatar.getLayoutParams().width);
-            assertEquals(17f, holder.name.getTextSize() / host.get().getResources().getDisplayMetrics().scaledDensity, .1f);
-            assertEquals(BrowseUi.dp(host.get(), 36),
+            assertEquals(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,
+                        ZeroChillTypography.Role.CONTENT.size, host.get().getResources().getDisplayMetrics()), holder.name.getTextSize(), .1f);
+            assertEquals(BrowseUi.dp(host.get(), 10),
                     ((android.graphics.drawable.GradientDrawable) holder.avatar.getBackground()).getCornerRadius(), 1f);
             holder.favorite.performClick();
-            assertEquals("★", holder.favorite.getText().toString());
+            assertTrue(holder.favorite.isSelected());
             assertTrue(holder.card.performLongClick());
             android.app.Dialog sheet = org.robolectric.shadows.ShadowDialog.getLatestDialog();
             assertTrue(sheet instanceof ShitTokShareSheet);
             View sheetRoot = sheet.getWindow().getDecorView();
             assertNotNull(GlassMenuTestSupport.description(sheetRoot, "Share Link"));
-            assertEquals("★", holder.favorite.getText().toString());
+            assertTrue(holder.favorite.isSelected());
             assertTrue(GlassMenuTestSupport.description(sheetRoot, "Unfavorite").performClick());
-            assertEquals("☆", holder.favorite.getText().toString());
+            assertFalse(holder.favorite.isSelected());
             adapter.onViewRecycled(holder);
             assertEquals(1f, holder.card.getAlpha(), 0f);
         } finally { host.pause().stop().destroy(); }
@@ -182,17 +183,18 @@ public class SearchResultsPolishTest {
             for (int position : new int[]{0, 1, 0}) {
                 adapter.onBindViewHolder(holder, position);
                 boolean creator = position == 1;
-                assertEquals(BrowseUi.dp(host.get(), creator ? 72 : 116), holder.image.getLayoutParams().width);
-                assertEquals(BrowseUi.dp(host.get(), creator ? 72 : 76), holder.image.getLayoutParams().height);
+                assertEquals(BrowseUi.dp(host.get(), creator ? 72 : 70), holder.image.getLayoutParams().width);
+                assertEquals(BrowseUi.dp(host.get(), creator ? 96 : 70), holder.image.getLayoutParams().height);
                 assertTrue(holder.image.getClipToOutline());
-                assertEquals(BrowseUi.dp(host.get(), creator ? 36 : 10),
+                assertEquals(BrowseUi.dp(host.get(), 10),
                         ((android.graphics.drawable.GradientDrawable) holder.image.getBackground()).getCornerRadius(), 1f);
-                assertEquals(17f, holder.title.getTextSize() / host.get().getResources().getDisplayMetrics().scaledDensity, .1f);
+                assertEquals(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,
+                        ZeroChillTypography.Role.CONTENT.size, host.get().getResources().getDisplayMetrics()), holder.title.getTextSize(), .1f);
                 assertEquals(2, holder.title.getMaxLines());
                 assertEquals(android.text.TextUtils.TruncateAt.END, holder.title.getEllipsize());
-                assertTrue((holder.title.getTypeface().getStyle() & android.graphics.Typeface.BOLD) != 0 || holder.title.getPaint().isFakeBoldText());
+                assertEquals(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL), holder.title.getTypeface());
                 assertEquals(BrowseUi.dp(host.get(), 48), holder.favorite.getLayoutParams().width);
-                assertEquals(BrowseUi.dp(host.get(), 104), holder.card.getMinimumHeight());
+                assertEquals(BrowseUi.dp(host.get(), creator ? 108 : 82), holder.card.getMinimumHeight());
                 assertArtworkFits(host.get(), holder.card, holder.image);
             }
             OnlyFapCreatorSearchAdapter creators = new OnlyFapCreatorSearchAdapter(item -> {});
@@ -200,9 +202,9 @@ public class SearchResultsPolishTest {
             var creatorHolder = creators.onCreateViewHolder(new FrameLayout(host.get()), 0);
             creators.onBindViewHolder(creatorHolder, 0);
             FrameLayout avatarFrame = (FrameLayout) creatorHolder.avatar.getParent();
-            assertEquals(BrowseUi.dp(host.get(), 72), avatarFrame.getLayoutParams().height);
+            assertEquals(BrowseUi.dp(host.get(), 96), avatarFrame.getLayoutParams().height);
             assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, creatorHolder.avatar.getLayoutParams().height);
-            assertEquals(BrowseUi.dp(host.get(), 104), creatorHolder.card.getMinimumHeight());
+            assertEquals(BrowseUi.dp(host.get(), 108), creatorHolder.card.getMinimumHeight());
             assertEquals(BrowseUi.dp(host.get(), 48), creatorHolder.favorite.getLayoutParams().width);
             assertEquals(2, creatorHolder.name.getMaxLines());
             assertEquals(android.text.TextUtils.TruncateAt.END, creatorHolder.name.getEllipsize());

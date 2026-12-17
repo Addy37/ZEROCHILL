@@ -217,32 +217,21 @@ final class FeedMotionController {
     }
 
     private static ImageView largestImage(View view) {
+        if (view instanceof ImageView) return (ImageView) view;
+        if (!(view instanceof ViewGroup)) return null;
+        ViewGroup group = (ViewGroup) view;
         ImageView best = null;
         long bestArea = -1L;
-        List<ImageView> images = new ArrayList<>();
-        collectImages(view, images);
-        for (ImageView image : images) {
-            long width = Math.max(1, image.getWidth());
-            long height = Math.max(1, image.getHeight());
-            long area = width * height;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            ImageView image = largestImage(group.getChildAt(i));
+            if (image == null) continue;
+            long area = (long) Math.max(1, image.getWidth()) * Math.max(1, image.getHeight());
             if (area > bestArea) {
                 bestArea = area;
                 best = image;
             }
         }
         return best;
-    }
-
-    private static void collectImages(View view, List<ImageView> out) {
-        if (view instanceof ImageView) {
-            out.add((ImageView) view);
-            return;
-        }
-        if (!(view instanceof ViewGroup)) return;
-        ViewGroup group = (ViewGroup) view;
-        for (int i = 0; i < group.getChildCount(); i++) {
-            collectImages(group.getChildAt(i), out);
-        }
     }
 
     private static <T> T findFirst(View view, Class<T> type) {

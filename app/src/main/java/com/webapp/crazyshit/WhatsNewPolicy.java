@@ -10,6 +10,7 @@ final class WhatsNewPolicy {
     static final String EXTRA_LAUNCHER_ENTRY = "whats_new_launcher_entry";
     static final String STORE = "whats_new_state";
     static final String ACK = "acknowledged_version_code";
+    private static final String ANNOUNCED = "announced_version_code";
     private static final String INSTALL = "first_install_time";
 
     private WhatsNewPolicy() {}
@@ -30,6 +31,18 @@ final class WhatsNewPolicy {
     static boolean acknowledged(Context context) {
         return context.getSharedPreferences(STORE, Context.MODE_PRIVATE).getLong(ACK, 0L)
                 >= BuildConfig.VERSION_CODE;
+    }
+
+    // Expiring a visible invitation is distinct from reading the sheet. Backgrounding or
+    // losing the dock to playback before timeout must not consume the invitation.
+    static void markAnnounced(Context context) {
+        context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit()
+                .putLong(ANNOUNCED, BuildConfig.VERSION_CODE).apply();
+    }
+
+    static boolean announced(Context context) {
+        return context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
+                .getLong(ANNOUNCED, 0L) >= BuildConfig.VERSION_CODE;
     }
 
     static boolean pending(Context context) {

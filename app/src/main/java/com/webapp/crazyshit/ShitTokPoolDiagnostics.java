@@ -48,6 +48,7 @@ final class ShitTokPoolDiagnostics {
 
     static synchronized long beginMode(ShitTokSourceMode sources, ContentPreference gender) {
         selection = sources.key(gender); modeGeneration++; switchedAt = SystemClock.elapsedRealtime();
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.SHITTOK, ZeroChillDiagnostics.Event.MODE_CHANGED, 1);
         modeCounters.clear(); modeOutcomes.clear(); modeFinal.clear();
         return modeGeneration;
     }
@@ -64,6 +65,7 @@ final class ShitTokPoolDiagnostics {
     }
     static java.util.List<NativeContentItem> fetched(int provider, java.util.List<NativeContentItem> items) {
         fetched.addAndGet(items.size());
+        ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.SHITTOK, ZeroChillDiagnostics.Event.FEED_RESULTS, SmartCacheDiagnostics.Provider.UNKNOWN, items.size());
         record("listing", "source=" + provider + " raw=" + items.size());
         return items;
     }

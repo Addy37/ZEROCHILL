@@ -32,6 +32,20 @@ public class PlaybackHistoryStoreTest {
     }
 
 
+    @Test public void dismissSurvivesReloadButPreservesHistoryAndFreshPlayback() {
+        String url = "https://crazyshit.com/video/surf/";
+        PlaybackHistoryStore.record(context, "Surf", url, "", 45000, 120000, false, true);
+        PlaybackHistoryStore.Item first = PlaybackHistoryStore.continueWatchingShows(context).get(0);
+        PlaybackHistoryStore.dismissFromShowsShelf(context, first);
+        PlaybackHistoryStore.awaitPendingWritesForTests();
+        PlaybackHistoryStore.resetForTests();
+        assertTrue(PlaybackHistoryStore.continueWatchingShows(context).isEmpty());
+        assertEquals(45000L, PlaybackHistoryStore.continueWatching(context).get(0).positionMs);
+        assertTrue(PlaybackHistoryStore.isShowsContinueCandidate(PlaybackHistoryStore.load(context).get(0)));
+        PlaybackHistoryStore.record(context, "Surf", url, "", 65000, 120000, false, true);
+        assertEquals(65000L, PlaybackHistoryStore.continueWatchingShows(context).get(0).positionMs);
+    }
+
     @Test
     public void recordIsVisibleImmediatelyAndPersistsAcrossCacheReset() {
         PlaybackHistoryStore.initializeAsync(context);

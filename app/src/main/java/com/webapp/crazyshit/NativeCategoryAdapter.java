@@ -388,22 +388,19 @@ public final class NativeCategoryAdapter extends RecyclerView.Adapter<NativeCate
                 if (currentPosition == RecyclerView.NO_POSITION) return false;
                 NativeContentItem current = items.get(currentPosition);
                 v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-                boolean favorite = CreatorFavoriteStore.toggle(v.getContext(), current);
-                holder.favoriteStar.setVisibility(favorite ? View.VISIBLE : View.GONE);
-                holder.card.setContentDescription(
-                        "Rank " + creatorRank(current, currentPosition) + ", " +
-                                current.title + ". Open pictures and videos. " +
-                                (favorite
-                                        ? "Long press to remove from favorites."
-                                        : "Long press to add to favorites.")
-                );
-                ZeroChillToast.makeText(
-                        v.getContext(),
-                        favorite
-                                ? current.title + " added to favorites."
-                                : current.title + " removed from favorites.",
-                        ZeroChillToast.LENGTH_SHORT
-                ).show();
+                LibrarySaveActions.toggleCreator(v.getContext(), current, () -> {
+                    int bound = holder.getBindingAdapterPosition();
+                    if (bound < 0 || bound >= items.size() || items.get(bound) != current) return;
+                    boolean favorite = CreatorFavoriteStore.contains(v.getContext(), current);
+                    holder.favoriteStar.setVisibility(favorite ? View.VISIBLE : View.GONE);
+                    holder.card.setContentDescription(
+                            "Rank " + creatorRank(current, bound) + ", " +
+                                    current.title + ". Open pictures and videos. " +
+                                    (favorite
+                                            ? "Long press to remove from favorites."
+                                            : "Long press to add to favorites.")
+                    );
+                });
                 return true;
             });
         } else {
@@ -425,7 +422,9 @@ public final class NativeCategoryAdapter extends RecyclerView.Adapter<NativeCate
     }
 
     private void loadImage(Holder holder, NativeContentItem item) {
-        byte[] embedded = EmbeddedBrowseArtwork.get(holder.image.getContext(), item.url);
+        if (EmbeddedBrowseArtwork.deferUntilLoaded(holder.image, new ColorDrawable(Color.rgb(31, 31, 35)),
+                () -> loadImage(holder, item))) return;
+        byte[] embedded = EmbeddedBrowseArtwork.get(item.url);
         if (embedded != null && embedded.length >= 512) {
             Glide.with(holder.image)
                     .load(embedded)
@@ -864,6 +863,7 @@ public final class NativeCategoryAdapter extends RecyclerView.Adapter<NativeCate
 
     @Override
     public void onViewRecycled(@NonNull Holder holder) {
+        EmbeddedBrowseArtwork.cancel(holder.image);
         Glide.with(holder.image).clear(holder.image);
         Glide.with(holder.backdrop).clear(holder.backdrop);
         holder.boundArtworkKey = "";

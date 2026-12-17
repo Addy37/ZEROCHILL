@@ -58,6 +58,22 @@ final class FapzoneCreatorSearchRepository {
     private final Map<String, CachedSearch> cache;
     private final ConfirmedSourceSearch pawchiveSource;
     private boolean lastSearchComplete;
+    private java.util.Set<String> currentProfiles = java.util.Collections.emptySet();
+
+    java.util.Set<String> currentProfiles() { return currentProfiles; }
+
+    private void recordCurrentProfiles(List<NativeContentItem> items) {
+        java.util.Set<String> keys = new java.util.HashSet<>();
+        for (NativeContentItem item : items) {
+            String key = CreatorProfileAvailability.key(item.url);
+            if (!key.isEmpty()) keys.add(key);
+            for (String url : item.creatorProfileUrls) {
+                key = CreatorProfileAvailability.key(url);
+                if (!key.isEmpty()) keys.add(key);
+            }
+        }
+        currentProfiles = java.util.Collections.unmodifiableSet(keys);
+    }
     boolean wasComplete() { return lastSearchComplete; }
 
     FapzoneCreatorSearchRepository() {
@@ -124,6 +140,7 @@ final class FapzoneCreatorSearchRepository {
     private List<NativeContentItem> search(Context context, String query, int limit,
             ResultListener listener, ContentPreference preference, boolean includePawchive) throws IOException {
         lastSearchComplete = false;
+        currentProfiles = java.util.Collections.emptySet();
         String cleanQuery = query == null ? "" : query.trim();
         if (cleanQuery.length() < 2 || CreatorNameMatcher.normalized(cleanQuery).isEmpty()) {
             return new ArrayList<>();
@@ -146,6 +163,7 @@ final class FapzoneCreatorSearchRepository {
             ArrayList<NativeContentItem> output = new ArrayList<>(includePawchive
                     ? OnlyFapCreatorResults.prioritizeConfirmed(merged, safeLimit) : merged);
             lastSearchComplete = true;
+            recordCurrentProfiles(cached.networkItems);
             if (listener != null) publish(listener, output, true);
             return output;
         }
@@ -194,6 +212,7 @@ final class FapzoneCreatorSearchRepository {
                 if (items == null) throw new IOException("Creator source returned no response");
                 successes++;
                 network.addAll(items);
+                recordCurrentProfiles(network);
                 if (listener != null && replies < requests.size() && !network.isEmpty()) {
                     List<NativeContentItem> merged = OnlyFapCreatorResults.merge(learned, network,
                             includePawchive ? 160 : safeLimit);

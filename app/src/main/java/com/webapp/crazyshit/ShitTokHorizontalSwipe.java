@@ -10,6 +10,11 @@ final class ShitTokHorizontalSwipe {
         return Zone.CATEGORY;
     }
 
+    // Only consulted after excluding system gesture insets and explicit action targets.
+    static boolean creatorStart(float x, float width) {
+        return width > 0 && x >= .75f * width && x < width;
+    }
+
     static Intent intent(float dx, float dy, float slop) {
         float x = Math.abs(dx), y = Math.abs(dy);
         if (y >= x && y > slop) return Intent.VERTICAL;
@@ -42,6 +47,12 @@ final class ShitTokHorizontalSwipe {
         if (remainingPx <= 0f) return 0;
         float speed = Math.max(1_350f * density, velocityTowardTarget);
         return Math.max(48L, Math.min(200L, Math.round(1_000f * remainingPx / speed)));
+    }
+
+    // Hermite with zero final speed. A slope in [0, 3] is monotone even after a fast fling.
+    static float settleFraction(float t, float initialSlope) {
+        float slope = Math.max(0f, Math.min(3f, initialSlope));
+        return t * t * (3f - 2f * t) + slope * t * (1f - t) * (1f - t);
     }
 
     private ShitTokHorizontalSwipe() {}

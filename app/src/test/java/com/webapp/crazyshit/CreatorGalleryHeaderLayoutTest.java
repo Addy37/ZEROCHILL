@@ -3,6 +3,8 @@ package com.webapp.crazyshit;
 import android.app.Application;
 import android.content.Intent;
 import android.graphics.Insets;
+import android.graphics.drawable.GradientDrawable;
+import android.widget.ImageView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -23,7 +25,8 @@ import static org.junit.Assert.*;
 public class CreatorGalleryHeaderLayoutTest {
     private static final class NoProviderWork extends java.util.concurrent.AbstractExecutorService {
         private boolean closed;
-        @Override public void execute(Runnable task) { }
+        int submitted;
+        @Override public void execute(Runnable task) { submitted++; }
         @Override public void shutdown() { closed = true; }
         @Override public java.util.List<Runnable> shutdownNow() { closed = true; return java.util.Collections.emptyList(); }
         @Override public boolean isShutdown() { return closed; }
@@ -107,6 +110,209 @@ public class CreatorGalleryHeaderLayoutTest {
         controller.pause().stop().destroy();
         ResponsiveFitmentController.release(browser);
         OledImmersiveUiController.detach(browser);
+    }
+
+    @Test @Config(sdk = 35)
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    public void sharedProfileKeepsTheFullTitleRowAndStableCacheActionAtPhoneWidths() throws Exception {
+        assertProfileAtPhoneWidths("Alexandra Rivera Monroe", "");
+        org.robolectric.RuntimeEnvironment.setFontScale(1.3f);
+        try {
+            assertProfileAtPhoneWidths("ALEX RIVERA MONROE", "-large");
+        } finally {
+            org.robolectric.RuntimeEnvironment.setFontScale(1f);
+        }
+    }
+
+    private void assertProfileAtPhoneWidths(String title, String suffix) throws Exception {
+        Intent intent = new Intent().putExtra(NativeFeedBrowserActivity.EXTRA_TITLE, title)
+                .putExtra(NativeFeedBrowserActivity.EXTRA_BUNKR_CREATOR_QUERY, "x")
+                .putExtra(NativeFeedBrowserActivity.EXTRA_FAPELLO_PROFILE_URL,
+                        "https://fapello.com/fixture-1/");
+        ActivityController<OnlyFapGalleryActivity> controller =
+                Robolectric.buildActivity(OnlyFapGalleryActivity.class, intent);
+        OnlyFapGalleryActivity browser = controller.get();
+        ReflectionHelpers.setField(browser, "io", new NoProviderWork());
+        controller.setup();
+        try {
+            View root = ((ViewGroup) browser.findViewById(android.R.id.content)).getChildAt(0);
+            CreatorProfileHeader header = ReflectionHelpers.getField(browser, "creatorProfile");
+            ImageView banner = ReflectionHelpers.getField(header, "banner");
+            // Bright synthetic artwork exercises the real scrim without a provider request.
+            banner.setImageDrawable(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[] {0xff402653, 0xffbd7a9c, 0xffffba77, 0xff3b2267}));
+            TextView name = header.findViewWithTag("creator_profile_title");
+            View favorite = header.findViewWithTag("creator_favorite");
+            View avatar = header.findViewWithTag("creator_profile_avatar");
+            View share = findDescription(header, "Share creator gallery");
+            assertNotNull(share);
+            for (int width : new int[]{320, 411}) {
+                header.renderCacheChip("", false, false);
+                root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(760, View.MeasureSpec.EXACTLY));
+                root.layout(0, 0, width, 760);
+                int[] initial = new int[2];
+                name.getLocationInWindow(initial);
+                header.renderCacheChip("Prepare gallery", true, true);
+                ZeroChillPublicProfileUiTest.capture(root, "onlyfap-profile-" + width + suffix + ".png", width, 760);
+                int[] ready = new int[2];
+                name.getLocationInWindow(ready);
+                assertArrayEquals(initial, ready);
+                assertEquals(title, name.getText().toString());
+                assertTrue(name.getWidth() >= width - 32);
+                assertEquals(0, name.getLayout().getEllipsisCount(name.getLineCount() - 1));
+                assertTrue(avatar.getClipToOutline());
+                assertTrue(favorite.getHeight() >= 48 && favorite.getWidth() >= 48);
+                assertTrue(share.getHeight() >= 48 && share.getWidth() >= 48);
+                assertTrue(share.getRight() < favorite.getLeft());
+                assertTrue(favorite.getRight() <= ((View) favorite.getParent()).getWidth());
+                TextView cache = (TextView) findDescription(header, "Prepare gallery in the background");
+                assertEquals("Prepare gallery", cache.getText().toString());
+                assertEquals(0, cache.getLayout().getEllipsisCount(0));
+                assertTrue(cache.getHeight() >= 48);
+                assertEquals(android.graphics.Color.WHITE, cache.getCurrentTextColor());
+            }
+        } finally {
+            controller.pause().stop().destroy();
+            ResponsiveFitmentController.release(browser);
+            OledImmersiveUiController.detach(browser);
+        }
+    }
+
+    @Test @Config(sdk = 35)
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    public void galleryControlsPreserveLoadedArtworkAndOfferBothWideAndMasonryLayouts() throws Exception {
+        String profileUrl = "https://fapello.com/fixture-1/";
+        Intent intent = new Intent().putExtra(NativeFeedBrowserActivity.EXTRA_TITLE, "Alex Rivera")
+                .putExtra(NativeFeedBrowserActivity.EXTRA_BUNKR_CREATOR_QUERY, "x")
+                .putExtra(NativeFeedBrowserActivity.EXTRA_FAPELLO_PROFILE_URL, profileUrl);
+        ActivityController<OnlyFapGalleryActivity> controller =
+                Robolectric.buildActivity(OnlyFapGalleryActivity.class, intent);
+        OnlyFapGalleryActivity browser = controller.get();
+        ReflectionHelpers.setField(browser, "io", new NoProviderWork());
+        controller.setup();
+        try {
+            View root = ((ViewGroup) browser.findViewById(android.R.id.content)).getChildAt(0);
+            CreatorProfileHeader profile = ReflectionHelpers.getField(browser, "creatorProfile");
+            ImageView banner = ReflectionHelpers.getField(profile, "banner");
+            banner.setImageBitmap(ShowsPosterGalleryTest.artwork(4, false));
+            // Match the cover loader's circular transformation. Software captures ignore clipToOutline.
+            ((ImageView) profile.findViewWithTag("creator_profile_avatar")).setImageBitmap(
+                    com.bumptech.glide.load.resource.bitmap.TransformationUtils.circleCrop(
+                            com.bumptech.glide.Glide.get(browser).getBitmapPool(),
+                            ShowsPosterGalleryTest.artwork(3, true), 72, 72));
+            profile.renderCacheChip("Prepare gallery", true, true);
+            ((View) ReflectionHelpers.getField(browser, "progress")).setVisibility(View.GONE);
+            ((View) ReflectionHelpers.getField(browser, "gallerySkeleton")).setVisibility(View.GONE);
+            java.util.List<NativeContentItem> all = new java.util.ArrayList<>();
+            java.util.Map<String, android.graphics.Bitmap> art = new java.util.HashMap<>();
+            for (int i = 0; i < 9; ++i) {
+                boolean wide = i % 3 == 2;
+                String url = "https://fixture.invalid/art/" + i;
+                art.put(url, ShowsPosterGalleryTest.artwork(i % 6, !wide));
+                all.add(new NativeContentItem(i % 2 == 0 ? NativeContentItem.KIND_MEDIA :
+                        NativeContentItem.KIND_IMAGE, "Item " + i, url, "", "", profileUrl, "",
+                        i == 0 ? "01:24" : "", "", 0, wide ? 640f / 360 : 260f / 360));
+            }
+            BunkrGalleryAdapter[] adapters = ReflectionHelpers.getField(browser, "creatorTabAdapters");
+            for (int i = 0; i < 3; i++) {
+                adapters[i].setHandoffArtwork(art);
+                adapters[i].setFavoriteUrls(java.util.Collections.singleton(all.get(0).url));
+                adapters[i].replace(ReflectionHelpers.callInstanceMethod(browser, "filterCreatorItems",
+                        ReflectionHelpers.ClassParameter.from(java.util.List.class, all),
+                        ReflectionHelpers.ClassParameter.from(int.class, i)), false);
+            }
+            ReflectionHelpers.callInstanceMethod(browser, "updateCreatorTabLabels");
+            layout(root);
+            CreatorGalleryControls controls = ReflectionHelpers.getField(browser, "galleryControls");
+            assertEquals("All, 9 loaded", controls.tabs.getTabAt(0).getContentDescription());
+            assertEquals("Pictures, 4 loaded", controls.tabs.getTabAt(1).getContentDescription());
+            assertEquals("Videos, 5 loaded", controls.tabs.getTabAt(2).getContentDescription());
+            androidx.recyclerview.widget.RecyclerView[] grids = ReflectionHelpers.getField(browser, "creatorTabRecyclers");
+            BunkrGalleryAdapter.Holder first = (BunkrGalleryAdapter.Holder) grids[0].findViewHolderForAdapterPosition(0);
+            assertNotNull(first);
+            assertEquals("1:24", first.playDuration.getText().toString());
+            assertEquals(View.VISIBLE, first.source.getVisibility());
+            assertEquals(View.VISIBLE, first.favorite.getVisibility());
+            assertTrue(first.itemView.isClickable());
+            assertTrue(first.itemView.isLongClickable());
+            ZeroChillPublicProfileUiTest.capture(root, "onlyfap-gallery-immersive.png", 400, 800);
+            assertTrue(grids[0].findViewHolderForAdapterPosition(2).itemView.getWidth() > 390);
+            chooseLayout(browser, 2, true);
+            layout(root);
+            assertTrue(grids[0].findViewHolderForAdapterPosition(2).itemView.getWidth() < 200);
+            assertTrue(browser.getSharedPreferences("app_prefs", 0).getBoolean("creator_gallery_masonry", false));
+            chooseLayout(browser, 3, false);
+            layout(root);
+            ZeroChillPublicProfileUiTest.capture(root, "onlyfap-gallery-grid.png", 400, 800);
+            assertTrue(grids[0].findViewHolderForAdapterPosition(0).itemView.getWidth() < 134);
+            assertEquals(3, (int) ReflectionHelpers.callInstanceMethod(browser, "savedCreatorGalleryColumnCount"));
+            assertEquals(9, adapters[0].size());
+            assertEquals(0, controls.tabs.getSelectedTabPosition());
+        } finally {
+            controller.pause().stop().destroy();
+            ResponsiveFitmentController.release(browser);
+            OledImmersiveUiController.detach(browser);
+        }
+    }
+
+    private void chooseLayout(OnlyFapGalleryActivity browser, int columns, boolean masonry) {
+        ReflectionHelpers.callInstanceMethod(browser, "chooseGalleryLayout",
+                ReflectionHelpers.ClassParameter.from(int.class, columns),
+                ReflectionHelpers.ClassParameter.from(boolean.class, masonry));
+    }
+
+    @Test public void restoredEmptyGalleryUsesExact404AndRetryLeavesOldSessionIntact() throws Exception {
+        String profile = "https://fapello.com/fixture-1/";
+        Intent intent = new Intent().putExtra(NativeFeedBrowserActivity.EXTRA_TITLE, "Fixture")
+                .putExtra(NativeFeedBrowserActivity.EXTRA_BUNKR_CREATOR_QUERY, "x")
+                .putExtra(NativeFeedBrowserActivity.EXTRA_FAPELLO_PROFILE_URL, profile);
+        ActivityController<OnlyFapGalleryActivity> controller =
+                Robolectric.buildActivity(OnlyFapGalleryActivity.class, intent);
+        OnlyFapGalleryActivity browser = controller.get();
+        NoProviderWork work = new NoProviderWork();
+        ReflectionHelpers.setField(browser, "io", work);
+        controller.setup();
+        try {
+            String old = ReflectionHelpers.getField(browser, "bunkrGallerySessionId");
+            String key = ReflectionHelpers.getField(browser, "creatorGallerySessionKey");
+            assertNotNull(old);
+            BunkrGallerySessionStore.recordCreatorBatch(browser, old, java.util.Collections.emptyList(),
+                    true, new org.json.JSONObject().put("query", "x"));
+            ReflectionHelpers.setField(browser, "loading", false);
+            ReflectionHelpers.setField(browser, "endReached", true);
+            ReflectionHelpers.setField(browser, "currentPage", 1);
+            // A different numbered profile must never supply the error.
+            CreatorProfileAvailability.record(browser, "https://fapello.com/fixture-2/",
+                    CreatorProfileAvailability.Status.MISSING);
+            ReflectionHelpers.callInstanceMethod(browser, "updateCreatorEmptyState");
+            TextView empty = ReflectionHelpers.getField(browser, "empty");
+            assertFalse(empty.getText().toString().contains("HTTP 404"));
+            CreatorProfileAvailability.record(browser, profile, CreatorProfileAvailability.Status.MISSING);
+            ReflectionHelpers.callInstanceMethod(browser, "load",
+                    ReflectionHelpers.ClassParameter.from(boolean.class, false));
+            assertTrue(empty.getText().toString().contains("HTTP 404"));
+            assertEquals(View.VISIBLE, empty.getVisibility());
+            // Reproduce a queue owner holding a finished, empty session.
+            org.json.JSONObject task = new org.json.JSONObject().put("session", old)
+                    .put("status", "Fetching").put("key", key);
+            GalleryIndexWorker.preferences(browser).edit().putString(key, task.toString()).commit();
+            assertTrue(GalleryIndexWorker.owns(browser, key, old));
+            int submitted = work.submitted;
+            assertTrue(empty.performClick());
+            String fresh = ReflectionHelpers.getField(browser, "bunkrGallerySessionId");
+            assertNotEquals(old, fresh);
+            assertEquals(0, (int) ReflectionHelpers.getField(browser, "currentPage"));
+            assertFalse((boolean) ReflectionHelpers.getField(browser, "endReached"));
+            assertTrue(work.submitted > submitted);
+            assertTrue(GalleryIndexWorker.owns(browser, key, old));
+            assertTrue(BunkrGallerySessionStore.committedSnapshot(old).endReached);
+            assertTrue(BunkrGallerySessionStore.committedSnapshot(old).items.isEmpty());
+        } finally {
+            controller.pause().stop().destroy();
+            ResponsiveFitmentController.release(browser);
+            OledImmersiveUiController.detach(browser);
+        }
     }
 
     @Test public void ordinaryBrowserRetainsItsExistingToolbarAndOptions() {

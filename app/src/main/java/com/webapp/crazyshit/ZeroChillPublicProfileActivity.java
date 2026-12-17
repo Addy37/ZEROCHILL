@@ -151,7 +151,7 @@ public final class ZeroChillPublicProfileActivity extends Activity {
         shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(16), dp(14), dp(16), dp(28));
+        content.setPadding(dp(16), 0, dp(16), dp(32));
         scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
 
         progress = new ZeroChillProgressBar(this);
@@ -234,7 +234,7 @@ public final class ZeroChillPublicProfileActivity extends Activity {
 
         ProfilePresentation.Hero hero = new ProfilePresentation.Hero(this, profile.userId, profile.avatarPath,
                 profile.displayName, profile.username, profile.bio, profile);
-        content.addView(hero, new LinearLayout.LayoutParams(-1, -2));
+        ProfilePresentation.addFullWidth(content, hero, 0);
 
         String viewer = ZeroChillSessionStore.currentUserId(this);
         if (!viewer.isEmpty()) {
@@ -254,6 +254,13 @@ public final class ZeroChillPublicProfileActivity extends Activity {
         TextView action = ProfilePresentation.action(this, profile.currentUser ? "Edit profile" : "Send message",
                 profileAccent, memberPanel == null || profile.currentUser);
         messageAction = profile.currentUser ? null : action;
+        if (messageAction != null && (memberPanel == null || getResources().getConfiguration().screenWidthDp >= 380)) {
+            android.graphics.drawable.Drawable icon = getDrawable(R.drawable.ic_action_message).mutate();
+            icon.setTint(ProfilePresentation.highlight(profileAccent));
+            icon.setBounds(0, 0, dp(18), dp(18));
+            action.setCompoundDrawablesRelative(icon, null, null, null);
+            action.setCompoundDrawablePadding(dp(6));
+        }
         if (profile.currentUser) {
             ProfilePresentation.add(content, action, 10);
             action.setOnClickListener(v -> {
@@ -269,18 +276,20 @@ public final class ZeroChillPublicProfileActivity extends Activity {
             });
         } else {
             LinearLayout actions = new LinearLayout(this);
+            actions.setBaselineAligned(false);
             if (memberPanel != null) {
                 TextView follow = ProfilePresentation.action(this, "Follow", profileAccent, true);
-                LinearLayout.LayoutParams followParams = new LinearLayout.LayoutParams(0, -2, 1f);
+                LinearLayout.LayoutParams followParams = new LinearLayout.LayoutParams(0, -1, 1f);
                 followParams.setMarginEnd(dp(8));
                 actions.addView(follow, followParams);
                 memberPanel.attachFollow(follow);
             }
-            actions.addView(action, new LinearLayout.LayoutParams(0, -2, 1f));
+            actions.addView(action, new LinearLayout.LayoutParams(0, -1, 1f));
             ProfilePresentation.add(content, actions, 10);
             action.setOnClickListener(v -> openMessage(profile));
         }
 
+        hero.addBioTo(content);
         if (memberPanel != null) ProfilePresentation.addFullWidth(content, memberPanel, 12);
         sharedSection = new LinearLayout(this);
         sharedSection.setOrientation(LinearLayout.VERTICAL);
@@ -375,12 +384,18 @@ public final class ZeroChillPublicProfileActivity extends Activity {
 
     private void addCollectionSection(ArrayList<ZeroChillSocialRepository.SharedCollection> collections) {
         LinearLayout panel = sectionPanel();
-        ProfilePresentation.add(panel, text("Shared collections", 16, AppearanceTheme.primaryText(this), true), 9);
+        TextView heading = text("Shared collections", 18, AppearanceTheme.primaryText(this), true);
+        androidx.core.view.ViewCompat.setAccessibilityHeading(heading, true);
+        ProfilePresentation.add(panel, heading, 9);
         for (ZeroChillSocialRepository.SharedCollection collection : collections) {
             if (collection.videos.isEmpty()) continue;
             TextView row = ProfilePresentation.action(this, collection.name + "  ·  " + collection.videos.size()
                     + (collection.videos.size() == 1 ? " video" : " videos"), profileAccent, false);
             row.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            ProfileGlyph glyph = new ProfileGlyph(ProfileGlyph.Kind.COLLECTIONS, ProfilePresentation.highlight(profileAccent));
+            glyph.setBounds(0, 0, dp(20), dp(20));
+            row.setCompoundDrawablesRelative(glyph, null, null, null);
+            row.setCompoundDrawablePadding(dp(10));
             row.setOnClickListener(v -> showCollection(collection));
             ProfilePresentation.add(panel, row, 8);
         }

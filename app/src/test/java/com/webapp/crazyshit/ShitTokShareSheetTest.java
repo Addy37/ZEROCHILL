@@ -116,6 +116,12 @@ public class ShitTokShareSheetTest {
         ReflectionHelpers.setField(activity, "title", item().title);
         for (String field : new String[]{"mediaUrl", "mediaReferer", "posterUrl", "views", "uploader", "comments"})
             ReflectionHelpers.setField(activity, field, "");
+        // This fixture skips onCreate, which normally wires the ambient player controls.
+        android.widget.FrameLayout host = new android.widget.FrameLayout(activity);
+        androidx.media3.ui.PlayerView player = (androidx.media3.ui.PlayerView) activity.getLayoutInflater()
+                .inflate(R.layout.view_polished_video_player_texture, host, false);
+        host.addView(player);
+        ReflectionHelpers.setField(activity, "effects", new PlayerEffects(host, player, null));
         for (String entry : new String[]{"sharePage", "showPlayerMenu"}) {
             ReflectionHelpers.callInstanceMethod(activity, entry);
             android.app.Dialog dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog();

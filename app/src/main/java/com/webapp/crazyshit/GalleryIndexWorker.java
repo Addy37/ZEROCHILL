@@ -1,5 +1,7 @@
 package com.webapp.crazyshit;
 
+import com.webapp.crazyshit.SmartCacheDiagnostics.Provider;
+import com.webapp.crazyshit.SmartCacheDiagnostics.Stage;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
@@ -56,6 +58,7 @@ public final class GalleryIndexWorker extends Worker {
     }
 
     private static boolean playback(Context context) {
+        if (ShitTokForegroundPlayback.isActive()) return true;
         android.media.AudioManager audio = context.getSystemService(android.media.AudioManager.class);
         return audio != null && audio.isMusicActive();
     }
@@ -88,6 +91,7 @@ public final class GalleryIndexWorker extends Worker {
     private static String blocked(Context context,String token){
         String reason = deviceBlocker(context);
         if(!reason.isEmpty())return reason;
+        if (ShitTokForegroundPlayback.shouldYield(SystemClock.elapsedRealtime())) return "Foreground video is preparing";
         return hasCapacity(context,token)?"":"Waiting for preparation slot";
     }
 
@@ -143,7 +147,7 @@ public final class GalleryIndexWorker extends Worker {
         if (cooldown > 0 && active(task)) next = Math.max(next, System.currentTimeMillis() + cooldown);
         if (task.optBoolean("retriesExhausted")) result.append(" · Try again to restart");
         else if (next > System.currentTimeMillis()) result.append("\nNext retry ").append(formatTime(next));
-        return result.toString();
+        return result.append(SmartCacheDiagnostics.summary(task)).toString();
     }
 
     private static String formatTime(long time) {
@@ -296,6 +300,8 @@ public final class GalleryIndexWorker extends Worker {
                         .put("automation", automation).put("automationOwner", account)
                         .put("status", WAITING).put("items", current != null ? current.items.size()
                                 : sameSession ? previous.optInt("items") : 0);
+                if (sameSession && sameSources && previous.has(SmartCacheDiagnostics.FIELD))
+                    value.put(SmartCacheDiagnostics.FIELD, previous.optJSONObject(SmartCacheDiagnostics.FIELD));
                 if (previous != null) SmartCacheBatch.recordTerminal(app, previous);
                 if (!prefs(app).edit().putString(key, value.toString()).commit()) return false;
                 if (automation.isEmpty()) SmartCacheAutomation.allowAgain(app, key);
@@ -372,6 +378,7 @@ public final class GalleryIndexWorker extends Worker {
                 }
                 if (!status.equals(task.optString("status")) || !detail.equals(task.optString("detail"))) {
                     task.put("status", status).put("detail", detail);
+                    SmartCacheDiagnostics.checkpoint(task, null);
                     edits.putString(task.optString("key"), task.toString());
                     changed = true;
                 }
@@ -541,11 +548,39 @@ public final class GalleryIndexWorker extends Worker {
                     value.remove("providerRetryDelay");
                     if (value.optBoolean("retriesExhausted")) value.remove("retryAt");
                 }
+                SmartCacheDiagnostics.Failure diagnostic = SmartCacheFeedback.diagnostic(token);
+                if ((PARTIAL.equals(status) || FAILED.equals(status)) && value.optInt("items") == 0
+                        && !value.optBoolean("refreshPending") && value.optBoolean("paginationFinished")
+                        && FapelloRepository.isModelUrl(value.optString("profile"))
+                        && list(value, "urls").isEmpty()) {
+                    BunkrGallerySessionStore.Snapshot snapshot =
+                            BunkrGallerySessionStore.committedSnapshot(value.optString("session"));
+                    String cursor = value.optString("refreshCursor");
+                    if (cursor.isEmpty() && snapshot != null && snapshot.endReached) cursor = snapshot.cursor;
+                    long missingAt = BunkrCreatorGalleryRepository.missingProfileTime(cursor);
+                    if (missingAt > 0) {
+                        diagnostic = new SmartCacheDiagnostics.Failure(Provider.FAPELLO, Stage.PAGE,
+                                SmartCacheDiagnostics.Reason.NOT_FOUND, 404, missingAt);
+                        if (BunkrCreatorGalleryRepository.onlyPermanentFailure(cursor)) {
+                            value.put("retriesExhausted", true).remove("retryAt");
+                            value.put("detail", "Creator profile returned HTTP 404. Try again manually.");
+                        }
+                    }
+                }
+                SmartCacheDiagnostics.checkpoint(value, diagnostic);
                 if (PARTIAL.equals(status) || FAILED.equals(status))
                     GalleryDiagnostics.preparation(status,items,value.optInt("ready"),value.optInt("total"),
                             value.optBoolean("paginationIncomplete") || detail.contains("pagination"),
                             detail.contains("storage") || detail.contains("limit") || detail.contains("checkpoint"));
                 if (!prefs(context).edit().putString(key, value.toString()).commit()) return false;
+                if (!old.equals(status)) {
+                    ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.CACHE, ZeroChillDiagnostics.Event.JOB_STATE, switch (status) { case WAITING -> 0; case RUNNING -> 1; case PREPARING -> 2; case COMPLETE -> 3; case PARTIAL -> 4; case FAILED -> 5; case STOPPING -> 6; case CANCELLED -> 7; default -> 8; });
+                    ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.CACHE, ZeroChillDiagnostics.Event.JOB_ITEMS, items);
+                }
+                ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.CACHE, ZeroChillDiagnostics.Event.JOB_PREVIEWS, SmartCacheDiagnostics.Provider.UNKNOWN, value.optInt("ready"));
+                ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.CACHE, ZeroChillDiagnostics.Event.JOB_TOTAL, SmartCacheDiagnostics.Provider.UNKNOWN, value.optInt("total"));
+                if (SmartCacheDiagnostics.failed(value) && (!old.equals(status) || value.optBoolean("retriesExhausted")))
+                    ZeroChillDiagnostics.cache(SmartCacheDiagnostics.persisted(value), value.optInt("retryCount"));
                 SmartCacheBatch.recordTerminal(context, value);
                 notifyProgress(context, value);
                 if(!GalleryIndexQueue.active(status))SmartCacheAutomation.kick(context);
@@ -651,6 +686,7 @@ public final class GalleryIndexWorker extends Worker {
                 value.put("status", status).put("items", count).put("ready", ready).put("total", total)
                         .put("detail", ready + " / " + total + " thumbnails").put("thumbnailOffset", offset)
                         .put("previewCheckpoint", true);
+                SmartCacheDiagnostics.checkpoint(value, SmartCacheFeedback.diagnostic(token));
                 if (!prefs(context).edit().putString(key, value.toString()).commit()) return false;
                 notifyProgress(context, value);
                 return !CANCELLED.equals(status);
@@ -822,12 +858,14 @@ public final class GalleryIndexWorker extends Worker {
                         task.optString("title"), phase, count, task.optInt("ready"), task.optInt("total"))).get(10, TimeUnit.SECONDS);
             } catch (InterruptedException interrupted) { throw interrupted; }
             catch (Exception denied) {
+                SmartCacheFeedback.diagnose(token, Provider.LOCAL, Stage.FOREGROUND, denied);
                 return deferRetry(app, key, token, count, "Waiting for Android to allow background preparation", 0, true);
             }
             if (shouldStop(app, key, token)) return waitForPolicy(app, key, token, count, "Preparation interrupted");
             if (!update(app, key, token, phase, count, activity)) return Result.success();
             long progressBefore = task.optLong("progressVersion");
             BunkrCreatorGalleryRepository repository = new BunkrCreatorGalleryRepository();
+            repository.observeFailures(token);
             long deadline = SystemClock.elapsedRealtime() + SLICE_MS;
             if (task.optBoolean("refreshPending")) {
                 Result pending = reconcileSource(app, key, token, session, task, repository, pageAccess, deadline, progressBefore);
@@ -891,6 +929,9 @@ public final class GalleryIndexWorker extends Worker {
                     }
                 } catch (java.io.IOException sourceError) {
                     SmartCacheFeedback.failure(token, sourceError);
+                    if (SmartCacheFeedback.diagnostic(token) == null)
+                        SmartCacheFeedback.diagnose(token, SmartCacheDiagnostics.provider(task.optString("profile")),
+                                Stage.PAGE, sourceError);
                     SmartCacheAdaptive.sample(false,0);
                     // Preserve the known gallery and prepare its missing previews even if
                     // the next source page cannot be reached. Manual retry can resume it.
@@ -932,6 +973,7 @@ public final class GalleryIndexWorker extends Worker {
             Thread.currentThread().interrupt();
             return waitForPolicy(app, key, token, count, "Waiting to resume preparation");
         } catch (Exception error) {
+            SmartCacheFeedback.diagnose(token, Provider.UNKNOWN, Stage.PREPARATION, error);
             return deferRetry(app, key, token, count, "Preparation interrupted by an error", 0, true);
         } finally {
             if (turbo != null) turbo.close();
@@ -991,6 +1033,9 @@ public final class GalleryIndexWorker extends Worker {
                     } catch (java.io.IOException sourceError) {
                         if (!allowed.getAsBoolean()) return waitForPolicy(app, key, token, count, "Source check will resume");
                         SmartCacheFeedback.failure(token, sourceError);
+                        if (SmartCacheFeedback.diagnostic(token) == null)
+                            SmartCacheFeedback.diagnose(token, SmartCacheDiagnostics.provider(task.optString("profile")),
+                                    Stage.PAGE, sourceError);
                         SmartCacheAdaptive.sample(false, 0);
                         return sourceFailed(app, key, token, count, 0);
                     }
@@ -1065,6 +1110,7 @@ public final class GalleryIndexWorker extends Worker {
             boolean stalled = SmartCacheStall.recordPage(current, oldCount, count, oldCursor, cursor, sweep);
             if (count > oldCount || (!stalled && !java.util.Objects.equals(oldCursor, cursor)))
                 markProgress(current);
+            SmartCacheDiagnostics.checkpoint(current, SmartCacheFeedback.diagnostic(token));
             return !prefs(app).edit().putString(key, current.toString()).commit() || stalled;
         }
     }
@@ -1180,6 +1226,7 @@ public final class GalleryIndexWorker extends Worker {
                 try { prepared = future.get(); }
                 catch(ExecutionException error){
                     if(error.getCause() instanceof PreparedGalleryThumbnails.CacheFull){
+                        SmartCacheFeedback.diagnose(token, Provider.LOCAL, Stage.STORAGE, error.getCause());
                         cacheFull = true;
                         storageReason = error.getCause().getMessage();
                         firstUnprocessed = Math.min(firstUnprocessed, entry.getKey());
@@ -1218,7 +1265,12 @@ public final class GalleryIndexWorker extends Worker {
                     if (pauseRequested(app, token) || !blocked(app, token).isEmpty())
                         throw new InterruptedException();
                     long started=SystemClock.elapsedRealtime();
-                    boolean result=PreparedGalleryThumbnails.prepare(app,item,error -> SmartCacheFeedback.failure(token,error));
+                    boolean result = PreparedGalleryThumbnails.prepare(app, item, error -> {
+                        SmartCacheFeedback.failure(token, error);
+                        Provider provider = SmartCacheDiagnostics.provider(PreparedGalleryThumbnails.artwork(item));
+                        if (provider == Provider.UNKNOWN) provider = SmartCacheDiagnostics.provider(item.url);
+                        SmartCacheFeedback.diagnose(token, provider, Stage.THUMBNAIL, error);
+                    });
                     // A missing or unsupported preview is not a device-wide capacity failure.
                     if(result){
                         SmartCacheAdaptive.sample(true,SystemClock.elapsedRealtime()-started);
@@ -1590,8 +1642,7 @@ public final class GalleryIndexWorker extends Worker {
         JSONObject prior = read(c, key);
         if (prior != null) {
             if (!SmartCacheAutomation.recoverable(prior, System.currentTimeMillis())) return false;
-            boolean restartSweep = !prior.optBoolean("refreshPending") && prior.optInt("items") > 0 && prior.optBoolean("paginationIncomplete")
-                    && !prior.optBoolean("refreshPending");
+            boolean restartSweep = !prior.optBoolean("refreshPending") && prior.optBoolean("paginationIncomplete");
             return enqueueInternal(c,key,prior.optString("session"),spec.item.title,spec.query,spec.profileHint,
                     spec.cacheKey,spec.seedNames,spec.seedUrls,spec.seedImages,spec.aliases,
                     restartSweep ? SmartCacheBatch.Mode.CHECK : null, "", SmartCacheAutomation.FAVORITES,owner);
@@ -1604,7 +1655,7 @@ public final class GalleryIndexWorker extends Worker {
         JSONObject existing = read(c, v.optString("key"));
         if (existing != null) {
             if (!SmartCacheAutomation.recoverable(existing, System.currentTimeMillis())) return false;
-            SmartCacheBatch.Mode mode = !existing.optBoolean("refreshPending") && existing.optInt("items") > 0 && existing.optBoolean("paginationIncomplete")
+            SmartCacheBatch.Mode mode = !existing.optBoolean("refreshPending") && existing.optBoolean("paginationIncomplete")
                     ? SmartCacheBatch.Mode.CHECK : null;
             return enqueueInternal(c, existing.optString("key"), existing.optString("session"), v.optString("title"),
                     v.optString("query"), v.optString("profile"), v.optString("favorite"), list(v,"names"),
@@ -1666,7 +1717,9 @@ public final class GalleryIndexWorker extends Worker {
             queued = enqueueInternal(context, current.optString("key"), session,
                     current.optString("title"), current.optString("query"), current.optString("profile"),
                     current.optString("favorite"), list(current, "names"), list(current, "urls"),
-                    list(current, "images"), list(current, "aliases"), false, "", "");
+                    list(current, "images"), list(current, "aliases"),
+                    current.optInt("items") == 0 && current.optBoolean("paginationIncomplete")
+                            ? SmartCacheBatch.Mode.CHECK : null, "", "", "");
         }
         if (queued) BunkrGallerySessionStore.enqueueIndexCheckpoint(context, session);
         return queued;

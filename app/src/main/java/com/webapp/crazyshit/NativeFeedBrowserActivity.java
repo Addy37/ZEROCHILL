@@ -82,6 +82,10 @@ public class NativeFeedBrowserActivity extends Activity {
     public static final String EXTRA_SHOW_IMAGE_URL = "browser_show_image_url";
     public static final String EXTRA_SHOW_DESCRIPTION = "browser_show_description";
     public static final String EXTRA_SHOW_KIND = "browser_show_kind";
+    private static final String EXTRA_SERIES_POSTER = "browser_series_poster";
+    private static final String EXTRA_SERIES_LOGO = "browser_series_logo";
+    private static final String EXTRA_SERIES_EPISODES = "browser_series_episodes";
+    private static final String EXTRA_SERIES_VIEWS = "browser_series_views";
     public static final String SOURCE_CRAZYSHIT = "crazyshit";
     public static final String SOURCE_EFUKT = "efukt";
     public static final String SOURCE_KAOTIC = "kaotic";
@@ -150,6 +154,8 @@ public class NativeFeedBrowserActivity extends Activity {
 
     private RecyclerView recycler;
     private ViewPager2 creatorTabsPager;
+    private CreatorGalleryControls galleryControls;
+    private boolean masonryGallery;
     private TabLayout creatorTabs;
     private CreatorProfileHeader creatorProfile;
     private CreatorGalleryReveal creatorGalleryReveal;
@@ -192,6 +198,11 @@ public class NativeFeedBrowserActivity extends Activity {
     private LinearLayout albumMediaFilters;
     private final TextView[] albumMediaButtons = new TextView[3];
     private BunkrGalleryAdapter albumGridAdapter;
+    private AlbumDiscovery albumDiscovery;
+    private AppBarLayout albumAppBar;
+    private int albumPagesRemaining;
+    private android.os.Parcelable beforeAlbumSearch;
+    private int albumResultCount;
     private int albumMediaFilter = AlbumMediaPresentation.ALL;
     private TextView episodeRangeAction;
     private TextView episodePageSummary;
@@ -200,6 +211,7 @@ public class NativeFeedBrowserActivity extends Activity {
     private TextView episodeLoadMore;
     private LinearLayout showsEpisodeBar;
     private LinearLayout showsEpisodePager;
+    private LinearLayout episodeControls;
     private TextView episodeEnd;
     private View showsToolbar;
     private final ColorDrawable showsToolbarBlack = new ColorDrawable(Color.BLACK);
@@ -272,6 +284,12 @@ public class NativeFeedBrowserActivity extends Activity {
         intent.putExtra(EXTRA_SHOW_DESCRIPTION, item.description);
         intent.putExtra("album_uploader", item.uploader);
         intent.putExtra(EXTRA_SHOW_KIND, item.kind);
+        if (item.seriesArtwork != null) {
+            intent.putExtra(EXTRA_SERIES_POSTER, item.seriesArtwork.poster);
+            intent.putExtra(EXTRA_SERIES_LOGO, item.seriesArtwork.logo);
+            intent.putExtra(EXTRA_SERIES_EPISODES, item.seriesArtwork.episodes);
+            intent.putExtra(EXTRA_SERIES_VIEWS, item.seriesArtwork.views);
+        }
         return intent;
     }
 
@@ -449,8 +467,14 @@ public class NativeFeedBrowserActivity extends Activity {
         if (aliases != null) creatorAliases = new ArrayList<>(aliases);
         creatorGallerySessionKey = CreatorGallerySpec.sessionKey(creatorQuery, fapelloProfileUrl,
                 creatorGalleryCacheKey, creatorSeedNames, creatorSeedUrls, creatorAliases);
-        if (!creatorQuery.isEmpty()) creatorGallerySessionKey = GalleryIndexWorker.resolvedKey(this,
-                creatorGallerySessionKey, fapelloProfileUrl, creatorGalleryCacheKey, creatorSeedUrls);
+        if (!creatorQuery.isEmpty()) {
+            String requestedKey = creatorGallerySessionKey;
+            creatorGallerySessionKey = GalleryIndexWorker.resolvedKey(this,
+                    creatorGallerySessionKey, fapelloProfileUrl, creatorGalleryCacheKey, creatorSeedUrls);
+            ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.SESSION_REMAP, requestedKey.equals(creatorGallerySessionKey) ? 0 : 1);
+            ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.IDENTITY_ALIASES, creatorAliases == null ? 0 : creatorAliases.size());
+            ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.IDENTITY_SEEDS, creatorSeedUrls == null ? 0 : creatorSeedUrls.size());
+        }
         shitTokReturnTransition = value(
                 getIntent().getStringExtra(EXTRA_SHITTOK_RETURN_TRANSITION),
                 ""
@@ -541,6 +565,8 @@ public class NativeFeedBrowserActivity extends Activity {
                         if (isMatchingCreatorSession(restored) && !restored.items.isEmpty()) {
                             showHotCreatorSnapshot(restored);
                         } else if (isMatchingCreatorSession(restored)) {
+                            currentPage = restored.currentPage;
+                            endReached = restored.endReached;
                             load(false);
                         } else {
                             reload();
@@ -560,6 +586,8 @@ public class NativeFeedBrowserActivity extends Activity {
     }
 
     private void showHotCreatorSnapshot(BunkrGallerySessionStore.Snapshot warm) {
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.SESSION_REUSED, warm.items.size());
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.GALLERY_END, warm.endReached ? 1 : 0);
         replaceBunkrItems(warm.items);
         currentPage = warm.currentPage;
         endReached = warm.endReached;
@@ -656,6 +684,11 @@ public class NativeFeedBrowserActivity extends Activity {
             }
         }
 
+        if (isMixedMediaAlbum()) {
+            if (restoredBrowserState != null) beforeAlbumSearch = restoredBrowserState.getParcelable("album_before_search");
+            albumDiscovery = new AlbumDiscovery(this, baseUrl, top, heading, restoredBrowserState,
+                    this::saveAlbumBookmark, this::filterAlbum);
+        }
         TextView options = text("⋮", 28, Color.rgb(220, 220, 226));
         options.setGravity(Gravity.CENTER);
         options.setContentDescription("Feed options");
@@ -722,16 +755,9 @@ public class NativeFeedBrowserActivity extends Activity {
                 creatorAppBar.addView(notificationContext, notificationParams);
             }
 
-            creatorTabs = new TabLayout(this);
-            creatorTabs.setBackgroundColor(Color.BLACK);
-            creatorTabs.setSelectedTabIndicatorColor(AppearanceTheme.accent(this));
-            creatorTabs.setTabTextColors(Color.rgb(174, 174, 182), AppearanceTheme.accent(this));
-            creatorTabs.setTabMode(TabLayout.MODE_FIXED);
-            creatorTabs.setTabGravity(TabLayout.GRAVITY_FILL);
-            creatorAppBar.addView(
-                    creatorTabs,
-                    new AppBarLayout.LayoutParams(-1, dp(48))
-            );
+            galleryControls = new CreatorGalleryControls(this, this::showGalleryLayouts);
+            creatorTabs = galleryControls.tabs;
+            creatorAppBar.addView(galleryControls, new AppBarLayout.LayoutParams(-1, -2));
 
             creatorAppBar.addOnOffsetChangedListener((appBar, verticalOffset) -> {
                 if (creatorProfile == null) return;
@@ -740,6 +766,11 @@ public class NativeFeedBrowserActivity extends Activity {
                         Math.abs(verticalOffset) / (float) Math.max(1, dp(
                                 CreatorProfileHeader.HERO_HEIGHT_DP - CreatorProfileHeader.OVERLAY_HEIGHT_DP))
                 );
+                // ScrollingViewBehavior sizes the body for the collapsed header. Center status
+                // views in the part of that body actually visible under the expanded header.
+                float statusOffset = -Math.max(0, appBar.getTotalScrollRange() + verticalOffset) / 2f;
+                if (this.progress != null) this.progress.setTranslationY(statusOffset);
+                if (empty != null) empty.setTranslationY(statusOffset);
                 creatorProfile.setAlpha(1f - progress);
                 creatorProfile.setExpanded(progress < .99f);
                 if(progress>.2f)dismissCacheTip();
@@ -749,7 +780,7 @@ public class NativeFeedBrowserActivity extends Activity {
                     compactCreatorIdentity.setVisibility(showFavorite?View.VISIBLE:View.INVISIBLE);
                     compactCreatorAvatar.setVisibility(showFavorite?View.VISIBLE:View.GONE);
                     if(compactGalleryOptions!=null)compactGalleryOptions.setVisibility(showFavorite?View.VISIBLE:View.GONE);
-                    creatorToolbar.setBackgroundColor(showFavorite?Color.argb(245,12,14,18):Color.TRANSPARENT);
+                    creatorToolbar.setBackgroundColor(showFavorite ? 0xfa100c18 : Color.TRANSPARENT);
                     updateCompactCacheAction();
                 }
                 if (showFavorite && compactCreatorFavorite.getVisibility() != View.VISIBLE) {
@@ -768,8 +799,19 @@ public class NativeFeedBrowserActivity extends Activity {
             bodyParams.setBehavior(new AppBarLayout.ScrollingViewBehavior());
             coordinator.addView(body, bodyParams);
         } else if (isMixedMediaAlbum()) {
-            shell.addView(buildCompactAlbumHeader(), new LinearLayout.LayoutParams(-1, -2));
-            shell.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
+            CoordinatorLayout coordinator = new CoordinatorLayout(this);
+            shell.addView(coordinator, new LinearLayout.LayoutParams(-1, 0, 1f));
+            albumAppBar = new AppBarLayout(this);
+            albumAppBar.setBackgroundColor(Color.BLACK);
+            albumAppBar.setStateListAnimator(null);
+            AppBarLayout.LayoutParams params = new AppBarLayout.LayoutParams(-1, -2);
+            params.setScrollFlags(AppBarLayout.LayoutParams.SCROLL_FLAG_SCROLL
+                    | AppBarLayout.LayoutParams.SCROLL_FLAG_ENTER_ALWAYS);
+            albumAppBar.addView(buildCompactAlbumHeader(), params);
+            coordinator.addView(albumAppBar, new CoordinatorLayout.LayoutParams(-1, -2));
+            CoordinatorLayout.LayoutParams content = new CoordinatorLayout.LayoutParams(-1, -1);
+            content.setBehavior(new AppBarLayout.ScrollingViewBehavior());
+            coordinator.addView(body, content);
         } else if (showDetailsMode) {
             CoordinatorLayout coordinator = new CoordinatorLayout(this);
             coordinator.setBackgroundColor(Color.BLACK);
@@ -793,13 +835,30 @@ public class NativeFeedBrowserActivity extends Activity {
                     showImageUrl,
                     this::playSeries
             );
-            ShitTokShareSheet.attach(showDetailsHeader, () ->
-                    new NativeContentItem(NativeContentItem.KIND_SERIES, title, baseUrl,
-                            showImageUrl, "", albumUploader, "", showDescription));
+            boolean officialSeries = SeriesArtwork.applies(baseUrl);
+            if (officialSeries) {
+                showDetailsHeader.setSeriesMetadata(new SeriesArtwork(
+                        getIntent().getStringExtra(EXTRA_SERIES_LOGO),
+                        getIntent().getStringExtra(EXTRA_SERIES_EPISODES),
+                        getIntent().getStringExtra(EXTRA_SERIES_VIEWS), showDescription,
+                        getIntent().getStringExtra(EXTRA_SERIES_POSTER)));
+                showDetailsHeader.setSeriesMetadata(SeriesArtwork.details(baseUrl));
+            }
+            NativeContentItem collection = new NativeContentItem(showKind, title, baseUrl,
+                    showImageUrl, "", albumUploader, "", showDescription);
+            ShitTokShareSheet.attach(showDetailsHeader, () -> collection);
+            ImageView share = new ImageView(this);
+            share.setImageResource(R.drawable.ic_action_share);
+            share.setPadding(dp(13), dp(13), dp(13), dp(13));
+            share.setContentDescription("Share " + title);
+            share.setOnClickListener(v -> ShitTokShareSheet.share(this, collection));
+            ZeroChillMotion.installPressFeedback(share);
+            ZeroChillMotion.installPressFeedback(back);
+            top.addView(share, new LinearLayout.LayoutParams(dp(48), dp(48)));
             // Retain a toolbar-height collapsed strip, with artwork beginning at y=0.
             showDetailsHeader.setMinimumHeight(dp(64));
             AppBarLayout.LayoutParams headerParams =
-                    new AppBarLayout.LayoutParams(-1, dp(286));
+                    new AppBarLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
             headerParams.setScrollFlags(
                     AppBarLayout.LayoutParams.SCROLL_FLAG_SCROLL |
                             AppBarLayout.LayoutParams.SCROLL_FLAG_EXIT_UNTIL_COLLAPSED
@@ -811,6 +870,12 @@ public class NativeFeedBrowserActivity extends Activity {
                         1f,
                         Math.abs(verticalOffset) / (float) Math.max(1, appBar.getTotalScrollRange())
                 );
+                boolean collapsed = progress >= .78f;
+                String label = collapsed ? title : "Shows";
+                if (!label.contentEquals(heading.getText())) heading.setText(label);
+                showDetailsHeader.setImportantForAccessibility(collapsed
+                        ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                        : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
                 showDetailsHeader.setAlpha(1f - progress);
                 showsToolbarBlack.setAlpha(Math.round(255f * progress * progress));
             });
@@ -836,7 +901,8 @@ public class NativeFeedBrowserActivity extends Activity {
 
             TextView section = text("EPISODES", 12, AppearanceTheme.accent(this));
             section.setTypeface(null, android.graphics.Typeface.BOLD);
-            section.setLetterSpacing(0.12f);
+            section.setLetterSpacing(0.10f);
+            ViewCompat.setAccessibilityHeading(section, true);
             section.setGravity(Gravity.CENTER_VERTICAL);
             episodeBar.addView(section, new LinearLayout.LayoutParams(0, -1, 1f));
 
@@ -849,15 +915,16 @@ public class NativeFeedBrowserActivity extends Activity {
                 episodeBar.addView(albumImagesAction, new LinearLayout.LayoutParams(-2, dp(48)));
             }
 
-            episodeRangeAction = text("1–10 ▾", 12, Color.WHITE);
+            episodeRangeAction = text("1–10", 13, Color.WHITE);
             episodeRangeAction.setTypeface(null, android.graphics.Typeface.BOLD);
             episodeRangeAction.setGravity(Gravity.CENTER);
-            episodeRangeAction.setPadding(dp(13), 0, dp(13), 0);
             styleEpisodeControl(episodeRangeAction, false);
             episodeRangeAction.setContentDescription("Choose episode range");
             episodeRangeAction.setVisibility(View.GONE);
             episodeRangeAction.setOnClickListener(v -> showEpisodeRangePicker());
-            ZeroChillMotion.installPressFeedback(episodeRangeAction);
+            episodeRangeAction.setCompoundDrawablePadding(dp(6));
+            episodeRangeAction.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                    0, 0, R.drawable.ic_shittok_mix_chevron, 0);
             episodeBar.addView(episodeRangeAction, new LinearLayout.LayoutParams(-2, dp(48)));
             showsEpisodeBar = episodeBar;
             body.addView(refresh, new FrameLayout.LayoutParams(-1, -1));
@@ -865,27 +932,28 @@ public class NativeFeedBrowserActivity extends Activity {
             episodePager.setOrientation(LinearLayout.VERTICAL);
             episodePager.setGravity(Gravity.CENTER);
             episodePager.setBackgroundColor(Color.BLACK);
-            episodePager.setPadding(dp(16), dp(16), dp(16), dp(24));
+            episodePager.setPadding(dp(16), dp(12), dp(16), dp(16));
             View divider = new View(this);
             divider.setBackgroundColor(Color.argb(110, Color.red(AppearanceTheme.accent(this)),
                     Color.green(AppearanceTheme.accent(this)), Color.blue(AppearanceTheme.accent(this))));
             LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(-1, dp(1));
-            dividerParams.bottomMargin = dp(16);
+            dividerParams.bottomMargin = dp(10);
             episodePager.addView(divider, dividerParams);
             episodePrevious = episodePageButton("‹ Previous 10", -1);
-            episodePageSummary = text("", 12,
+            episodePageSummary = text("", 13,
                     ZeroChillUi.color(this, R.color.zc_text_secondary));
             episodePageSummary.setGravity(Gravity.CENTER);
             episodeNext = episodePageButton("Next 10 ›", 1);
-            episodePager.addView(episodePageSummary, new LinearLayout.LayoutParams(-1, dp(22)));
-            LinearLayout controls = new LinearLayout(this);
-            controls.setGravity(Gravity.CENTER_VERTICAL);
-            controls.setBackgroundColor(Color.TRANSPARENT);
-            controls.addView(episodePrevious, new LinearLayout.LayoutParams(0, dp(48), 1f));
+            episodePageSummary.setPadding(0, 0, 0, dp(10));
+            episodePager.addView(episodePageSummary, new LinearLayout.LayoutParams(-1, -2));
+            episodeControls = new LinearLayout(this);
+            episodeControls.setGravity(Gravity.CENTER_VERTICAL);
+            episodeControls.setBackgroundColor(Color.TRANSPARENT);
+            episodeControls.addView(episodePrevious, new LinearLayout.LayoutParams(0, -2, 1f));
             View gap = new View(this);
-            controls.addView(gap, new LinearLayout.LayoutParams(dp(8), 1));
-            controls.addView(episodeNext, new LinearLayout.LayoutParams(0, dp(48), 1f));
-            episodePager.addView(controls, new LinearLayout.LayoutParams(-1, dp(48)));
+            episodeControls.addView(gap, new LinearLayout.LayoutParams(dp(8), 1));
+            episodeControls.addView(episodeNext, new LinearLayout.LayoutParams(0, -2, 1f));
+            episodePager.addView(episodeControls, new LinearLayout.LayoutParams(-1, -2));
             episodeLoadMore = text("Load more videos", 12, AppearanceTheme.accent(this));
             episodeLoadMore.setGravity(Gravity.CENTER);
             styleEpisodeControl(episodeLoadMore, true);
@@ -894,7 +962,10 @@ public class NativeFeedBrowserActivity extends Activity {
                 load(true);
             });
             episodeLoadMore.setVisibility(View.GONE);
-            episodePager.addView(episodeLoadMore, new LinearLayout.LayoutParams(-1, dp(48)));
+            episodeLoadMore.setMinHeight(dp(48));
+            LinearLayout.LayoutParams moreParams = new LinearLayout.LayoutParams(-1, -2);
+            moreParams.topMargin = dp(8);
+            episodePager.addView(episodeLoadMore, moreParams);
             episodeEnd = text("End of episodes", 12,
                     ZeroChillUi.color(this, R.color.zc_text_secondary));
             episodeEnd.setGravity(Gravity.CENTER);
@@ -932,6 +1003,8 @@ public class NativeFeedBrowserActivity extends Activity {
                 recycler = createRecycler();
                 albumGridAdapter = createBunkrGalleryAdapter(true);
                 recycler.setAdapter(albumGridAdapter);
+                refresh.setOnChildScrollUpCallback((parent, child) ->
+                        albumAppBar.getTop() < 0 || recycler.canScrollVertically(-1));
                 applyCreatorGalleryLayout(recycler);
                 attachCreatorGalleryPinch(recycler);
                 attachGalleryScrollListener(recycler, albumGridAdapter);
@@ -980,6 +1053,7 @@ public class NativeFeedBrowserActivity extends Activity {
                 }
             });
             adapter.setEpisodePresentation(showDetailsMode);
+            if (showDetailsMode && SeriesArtwork.applies(baseUrl)) adapter.setSeriesTitle(title);
             if (showDetailsMode) {
                 recycler.setPadding(0, 0, 0, dp(18));
                 ConcatAdapter.Config config = new ConcatAdapter.Config.Builder()
@@ -995,6 +1069,7 @@ public class NativeFeedBrowserActivity extends Activity {
 
         if (isCreatorGallery()) {
             gallerySkeleton = new CreatorGallerySkeleton(this);
+            gallerySkeleton.setColumns(creatorGalleryColumnCount());
             body.addView(gallerySkeleton, new FrameLayout.LayoutParams(-1, -1));
         }
         progress = isCreatorGallery()
@@ -1016,13 +1091,25 @@ public class NativeFeedBrowserActivity extends Activity {
                 return;
             }
             if (isCreatorGallery()) {
-                if (!endReached && currentPage > 0) load(true);
+                if (loading || restoringBrowser) return;
+                if (shouldRestartEmptyCreator()) reload();
+                else if (!endReached && currentPage > 0) load(true);
                 else if (itemCount() == 0) reload();
             }
             else if (showDetailsMode) reload();
             else openWebsite(baseUrl);
         });
-        body.addView(empty, new FrameLayout.LayoutParams(-1, -1));
+        if (ownsShowsDetailChrome() || isCreatorGallery()) {
+            empty.setTextColor(AppearanceTheme.primaryText(this));
+            empty.setLineSpacing(dp(6), 1f);
+            empty.setBackground(BrowseUi.rounded(this, AppearanceTheme.surface(this), 16));
+            empty.setPadding(dp(22), dp(16), dp(22), dp(16));
+            empty.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            ZeroChillMotion.installPressFeedback(empty);
+            FrameLayout.LayoutParams retry = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
+            retry.setMargins(dp(16), 0, dp(16), 0);
+            body.addView(empty, retry);
+        } else body.addView(empty, new FrameLayout.LayoutParams(-1, -1));
 
         View root = isCreatorGallery() ? wrapCreatorGalleryChrome(shell, top)
                 : showDetailsMode && !isMixedMediaAlbum() ? wrapShowDetailsOled(shell, top) : shell;
@@ -1048,7 +1135,9 @@ public class NativeFeedBrowserActivity extends Activity {
         toolbar.setTag("creator_gallery_overlay");
         toolbar.setBackgroundColor(Color.TRANSPARENT);
         View back = toolbar.getChildAt(0);
-        back.setBackground(BrowseUi.rounded(this, Color.argb(190, 12, 14, 18), 24));
+        android.graphics.drawable.GradientDrawable backSurface = BrowseUi.rounded(this, 0xdc140e21, 24);
+        backSurface.setStroke(dp(1), 0x48ffffff);
+        back.setBackground(backSurface);
         ZeroChillMotion.installPressFeedback(back);
         root.addView(toolbar, new FrameLayout.LayoutParams(-1, dp(CreatorProfileHeader.OVERLAY_HEIGHT_DP), Gravity.TOP));
         return root;
@@ -1400,6 +1489,7 @@ public class NativeFeedBrowserActivity extends Activity {
     }
 
     private void finishToShitTok() {
+        if (albumDiscovery != null && albumDiscovery.closeSearch()) return;
         if (isFinishing()) return;
         if (!shitTokReturnFinishing && shitTokTransitionContent != null && shitTokReturnSnapshot != null
                 && shitTokReturnSnapshot.getDrawable() != null
@@ -1488,13 +1578,16 @@ public class NativeFeedBrowserActivity extends Activity {
                 },
                 adaptiveAspectRatios
         );
+        galleryAdapter.setCreatorBadges(isCreatorGallery());
         galleryAdapter.setWideLandscapeRows(adaptiveAspectRatios && !creatorAvatarPickerMode
-                && (isCreatorGallery() || isMixedMediaAlbum()));
+                && ((isCreatorGallery() && !masonryGallery) || isMixedMediaAlbum()));
         if (galleryThumbnailPipeline == null) galleryThumbnailPipeline = new GalleryThumbnailPipeline(this);
         galleryAdapter.setThumbnailPipeline(galleryThumbnailPipeline);
         galleryAdapter.setPawchiveVideoPreviews(isCreatorGallery() && !creatorAvatarPickerMode
                 && PawchiveRepository.isProfile(fapelloProfileUrl));
         galleryAdapter.setBatchEnabled(isCreatorGallery() && !creatorAvatarPickerMode);
+        galleryAdapter.setViewportAcceleration(isCreatorGallery() && !creatorAvatarPickerMode
+                && !getIntent().hasExtra(EXTRA_SHITTOK_RETURN_TRANSITION));
         galleryAdapter.setBatchActive(!isCreatorGallery());
         if (isCreatorGallery()) galleryAdapter.setFavoriteUrls(mediaFavoriteUrls);
         if (isCreatorGallery() && !notificationFreshUrls.isEmpty()) {
@@ -1505,6 +1598,9 @@ public class NativeFeedBrowserActivity extends Activity {
 
     private void buildCreatorTabs() {
         creatorGalleryColumns = savedCreatorGalleryColumnCount();
+        masonryGallery = creatorAvatarPickerMode || getSharedPreferences("app_prefs", MODE_PRIVATE)
+                .getBoolean("creator_gallery_masonry", false);
+        galleryControls.describeLayout(creatorGalleryColumns, masonryGallery);
         for (int index = 0; index < CREATOR_TAB_COUNT; index++) {
             creatorTabAdapters[index] = createBunkrGalleryAdapter(true);
             if (index == CREATOR_TAB_ALL) {
@@ -1528,9 +1624,7 @@ public class NativeFeedBrowserActivity extends Activity {
         creatorTabsMediator = new TabLayoutMediator(
                 creatorTabs,
                 creatorTabsPager,
-                (tab, position) -> tab.setText(position == CREATOR_TAB_PICTURES
-                        ? "Pictures"
-                        : position == CREATOR_TAB_VIDEOS ? "Videos" : "All")
+                (tab, position) -> galleryControls.bind(tab, position, -1)
         );
         creatorTabsMediator.attach();
         if (creatorAvatarPickerMode) {
@@ -1590,8 +1684,24 @@ public class NativeFeedBrowserActivity extends Activity {
             BunkrGalleryAdapter galleryAdapter
     ) {
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            private boolean viewportPosted;
+            private boolean movingForward;
             @Override
             public void onScrolled(@NonNull RecyclerView view, int dx, int dy) {
+                if (galleryAdapter.usesViewportAcceleration()) {
+                    if (dy != 0) movingForward = dy > 0;
+                    if (!viewportPosted) {
+                        viewportPosted = true;
+                        view.postOnAnimation(() -> {
+                            viewportPosted = false;
+                            if (galleryAdapter != activeCreatorAdapter()) return;
+                            int[] range = visibleRange(view.getLayoutManager());
+                            galleryAdapter.preloadVisible(range[0], range[1]);
+                            if (movingForward) maybePrefetchCreatorGalleryPage();
+                        });
+                    }
+                    return;
+                }
                 int[] range = visibleRange(view.getLayoutManager());
                 galleryAdapter.preloadVisible(range[0], range[1]);
                 if (dy > 0 && !loading && !endReached && !galleryAdapter.hasPendingThumbnails()
@@ -1640,19 +1750,47 @@ public class NativeFeedBrowserActivity extends Activity {
 
     private boolean preparedOffline() {
         if (!isCreatorGallery() || !GalleryIndexWorker.hasRecord(this, creatorGallerySessionKey, bunkrGallerySessionId)) return false;
+        return noInternetConnection();
+    }
+
+    private boolean noInternetConnection() {
         android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
         android.net.Network network = cm == null ? null : cm.getActiveNetwork();
         android.net.NetworkCapabilities caps = network == null ? null : cm.getNetworkCapabilities(network);
         return caps == null || !caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
     }
 
+    private boolean confirmedMissingCreator() {
+        return isCreatorGallery() && itemCount() == 0
+                && CreatorProfileAvailability.confirmedMissing(this, fapelloProfileUrl);
+    }
+
+    private boolean shouldRestartEmptyCreator() {
+        if (!isCreatorGallery() || itemCount() != 0 || !FapelloRepository.isModelUrl(fapelloProfileUrl))
+            return false;
+        BunkrGallerySessionStore.Snapshot saved =
+                BunkrGallerySessionStore.committedSnapshot(bunkrGallerySessionId);
+        // Never detach an inventory containing media just because the UI has not rendered it.
+        return saved != null && isMatchingCreatorSession(saved) && saved.items.isEmpty()
+                && (endReached || saved.endReached || confirmedMissingCreator());
+    }
+
+    private boolean renderConfirmedMissingCreator() {
+        if (!confirmedMissingCreator()) return false;
+        empty.setText("Fapello profile returned HTTP 404.\nTap to try again.");
+        empty.setVisibility(View.VISIBLE);
+        return true;
+    }
+
     private void reload() {
+        albumPagesRemaining = 0;
         if (preparedOffline() && itemCount() > 0) {
             refresh.setRefreshing(false);
             ZeroChillToast.makeText(this, "Offline: showing prepared gallery", ZeroChillToast.LENGTH_SHORT).show();
             return;
         }
-        if (isCreatorGallery() && GalleryIndexWorker.owns(this, creatorGallerySessionKey, bunkrGallerySessionId)
+        boolean restartEmpty = shouldRestartEmptyCreator();
+        if (!restartEmpty && isCreatorGallery() && GalleryIndexWorker.owns(this, creatorGallerySessionKey, bunkrGallerySessionId)
                 && BunkrGallerySessionStore.snapshot(bunkrGallerySessionId) != null) {
             refresh.setRefreshing(false);
             lastAutomaticGalleryPage = -1;
@@ -1669,6 +1807,11 @@ public class NativeFeedBrowserActivity extends Activity {
         if (albumGridAdapter != null) albumGridAdapter.resetBlackImageOmissions();
         generation++;
         fapelloFailureShown = false;
+        if (restartEmpty) {
+            indexWasActive = false;
+            indexSeenPage = -1;
+            indexSeenCount = -1;
+        }
         currentPage = 0;
         lastAutomaticGalleryPage = -1;
         loading = false;
@@ -1794,7 +1937,7 @@ public class NativeFeedBrowserActivity extends Activity {
         boolean hasIndex = GalleryIndexWorker.hasRecord(this, creatorGallerySessionKey, bunkrGallerySessionId);
         org.json.JSONObject task = hasIndex ? GalleryIndexWorker.record(this, creatorGallerySessionKey) : null;
         boolean visible=hasIndex||(!loading&&!restoringBrowser&&itemCount()>0);
-        String indexLabel=task==null?"⚡ Prepare gallery ›":GalleryIndexWorker.displayStatus(this,task);
+        String indexLabel=task==null?"Prepare gallery":GalleryIndexWorker.displayStatus(this,task);
         if(active&&task!=null){
             float fraction=SmartCachePresentation.fraction(task.optString("status"),task.optInt("ready"),task.optInt("total"));
             if(fraction>=0&&!SmartCachePolicy.enabled(this,SmartCachePolicy.PAUSED))
@@ -1851,7 +1994,15 @@ public class NativeFeedBrowserActivity extends Activity {
         if (preparedOffline() && itemCount() > 0) return;
         if (restoringBrowser || loading || isFinishing() || isDestroyed()) return;
         if (isCreatorGallery()) syncGalleryIndex();
-        if (endReached) return;
+        if (endReached) {
+            if (isCreatorGallery() && itemCount() == 0) {
+                progress.setVisibility(View.GONE);
+                if (gallerySkeleton != null) gallerySkeleton.setVisibility(View.GONE);
+                refresh.setRefreshing(false);
+                updateCreatorEmptyState();
+            }
+            return;
+        }
         loading = true;
         updateAlbumMore();
         updateEpisodeRangeUi();
@@ -1860,6 +2011,7 @@ public class NativeFeedBrowserActivity extends Activity {
         int requestGeneration = generation;
         String requestSession = bunkrGallerySessionId;
         if (!append && itemCount() == 0) {
+            if (showDetailsHeader != null) showDetailsHeader.setItemCount(0, false, true);
             progress.setVisibility(View.VISIBLE);
             if (gallerySkeleton != null) gallerySkeleton.setVisibility(View.VISIBLE);
         }
@@ -1950,6 +2102,8 @@ public class NativeFeedBrowserActivity extends Activity {
                         if (append) appendBunkrItems(result);
                         else replaceBunkrItems(result);
                     } else if (showDetailsMode) {
+                        ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.SHOWS, ZeroChillDiagnostics.Event.FEED_RESULTS,
+                                SmartCacheDiagnostics.provider(baseUrl), result == null ? 0 : result.size());
                         if (append) appendShowEpisodes(result);
                         else replaceShowEpisodes(result);
                         applyEpisodeRange(false, -1);
@@ -1963,6 +2117,8 @@ public class NativeFeedBrowserActivity extends Activity {
                     if (isCreatorGallery()) {
                         endReached = currentCreator != null ? currentCreator.endReached
                                 : completedCreatorBatch == null || completedCreatorBatch.endReached;
+                        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.GALLERY_VISIBLE, itemCount());
+                        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.GALLERY_END, endReached ? 1 : 0);
                     } else if (isEromeAlbum()) {
                         endReached = true;
                     } else if (result.isEmpty() || (append && added == 0) || isEfukt()) {
@@ -2003,18 +2159,28 @@ public class NativeFeedBrowserActivity extends Activity {
                                 ? "No supported pictures or videos were found.\nTap to try again."
                                 : isBunkr()
                                 ? "No supported pictures or videos were found.\nTap to try again."
-                                : showDetailsMode ? "Couldn't load episodes.\nTap to try again."
+                                : showDetailsMode ? "No episodes found.\nTap to try again."
                                 : "Couldn't render this feed natively.\nTap to open the website.");
                         empty.setVisibility(View.VISIBLE);
                     }
                     maybePrefetchShowEpisodes();
                     maybePrefetchCreatorGalleryPage();
+                    if (albumPagesRemaining > 0 && append && !endReached && showsBrowserResumed) {
+                        albumPagesRemaining--;
+                        load(true);
+                    } else albumPagesRemaining = 0;
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     if (requestGeneration != generation || isFinishing() || isDestroyed()) return;
                     loading = false;
+                    albumPagesRemaining = 0;
                     if (showDetailsMode && append) episodePrefetchFailedPage = requestPage;
+                    if (showDetailsHeader != null) {
+                        ZeroChillDiagnostics.failure(ZeroChillDiagnostics.Area.SHOWS,
+                                SmartCacheDiagnostics.provider(baseUrl), SmartCacheDiagnostics.Stage.PAGE, e);
+                        if (itemCount() == 0) showDetailsHeader.setItemCount(0);
+                    }
                     updateAlbumMore();
                     updateEpisodeRangeUi();
                     progress.setVisibility(View.GONE);
@@ -2025,7 +2191,9 @@ public class NativeFeedBrowserActivity extends Activity {
                         FapelloSourceException failure = fapelloFailure(e);
                         if (itemCount() == 0) {
                             String message = "Couldn't load this creator gallery.";
-                            if (failure != null && FapelloSourceException.belongsToGallerySelection(
+                            if (confirmedMissingCreator()) message = "Fapello profile returned HTTP 404.";
+                            else if (failure != null && failure.reason != FapelloSourceException.Reason.NOT_FOUND
+                                    && FapelloSourceException.belongsToGallerySelection(
                                     fapelloProfileUrl, null, true)) message = failure.userMessage();
                             else if (PawchiveRepository.isProfile(fapelloProfileUrl))
                                 message = "Couldn't load this Pawchive gallery.";
@@ -2048,6 +2216,7 @@ public class NativeFeedBrowserActivity extends Activity {
                             empty.setText(isCreatorGallery()
                                 ? "Couldn't build this creator gallery.\nTap to try again."
                                 : isMixedMediaAlbum() ? "Couldn't load this album.\nTap to try again."
+                                : showDetailsMode && noInternetConnection() ? "You're offline.\nReconnect and tap to try again."
                                 : showDetailsMode ? "Couldn't load episodes.\nTap to try again."
                                 : "Couldn't load this feed.\nTap to open the website.");
                         }
@@ -2061,6 +2230,8 @@ public class NativeFeedBrowserActivity extends Activity {
     }
 
     private void showFapelloFailure(FapelloSourceException failure) {
+        if (renderConfirmedMissingCreator()) return;
+        if (failure != null && failure.reason == FapelloSourceException.Reason.NOT_FOUND) return;
         if (failure == null || fapelloFailureShown || !FapelloSourceException.belongsToGallerySelection(
                 fapelloProfileUrl, null, itemCount() == 0)) return;
         fapelloFailureShown = true;
@@ -2228,13 +2399,13 @@ public class NativeFeedBrowserActivity extends Activity {
     private void updateCreatorTabLabels() {
         if (creatorTabs == null) return;
         updateCompactCacheAction();
-        String[] labels = {"All", "Pictures", "Videos"};
+        boolean loaded = itemCount() > 0 || endReached;
         for (int tab = 0; tab < CREATOR_TAB_COUNT; tab++) {
             TabLayout.Tab target = creatorTabs.getTabAt(tab);
             if (target == null) continue;
             BunkrGalleryAdapter galleryAdapter = creatorTabAdapters[tab];
             int count = galleryAdapter == null ? 0 : galleryAdapter.size();
-            target.setText(count > 0 ? labels[tab] + "  " + count : labels[tab]);
+            galleryControls.bind(target, tab, loaded ? count : -1);
         }
     }
 
@@ -2260,6 +2431,7 @@ public class NativeFeedBrowserActivity extends Activity {
             return;
         }
         if (itemCount() == 0) {
+            if (renderConfirmedMissingCreator()) return;
             empty.setText(endReached
                     ? "No matching pictures or videos were found.\nTap to try again."
                     : "No matching pictures or videos loaded.\nTap to load more.");
@@ -2290,6 +2462,7 @@ public class NativeFeedBrowserActivity extends Activity {
             long startPosition,
             View sourceView
     ) {
+        if (showDetailsMode && ShowsWatchLaunch.isLaunching(this)) return;
         final List<NativeContentItem> watchItems = showDetailsMode
                 ? new ArrayList<>(showEpisodes)
                 : java.util.Collections.emptyList();
@@ -2312,10 +2485,8 @@ public class NativeFeedBrowserActivity extends Activity {
             if (item.imageUrl != null && !item.imageUrl.trim().isEmpty()) {
                 intent.putExtra(VideoDetailActivity.EXTRA_POSTER_URL, item.imageUrl);
             }
-            ShowsWatchLaunch.markDeferred(intent, sourceView);
             progress.setVisibility(View.GONE);
-            startActivity(intent);
-            overridePendingTransition(0, 0);
+            ShowsWatchLaunch.start(this, intent, sourceView);
             return;
         }
         progress.setVisibility(View.VISIBLE);
@@ -2480,6 +2651,13 @@ public class NativeFeedBrowserActivity extends Activity {
             NativeContentItem item,
             View transitionAnchor
     ) {
+        List<NativeContentItem> filtered = albumDiscovery != null && !albumDiscovery.query().isEmpty()
+                ? albumGridAdapter.snapshot() : null;
+        openBunkrGallery(position, item, transitionAnchor, filtered);
+    }
+
+    private void openBunkrGallery(int position, NativeContentItem item, View transitionAnchor,
+                                  List<NativeContentItem> selection) {
         if (item != null) PlaybackFailureHistory.record(isCreatorGallery()
                 ? PlaybackFailureHistory.Event.CREATOR_GRID_TAP : PlaybackFailureHistory.Event.ALBUM_GRID_TAP,
                 item.url, null, null, null);
@@ -2487,7 +2665,13 @@ public class NativeFeedBrowserActivity extends Activity {
             if (item != null) PlaybackFailureHistory.record(PlaybackFailureHistory.Event.GRID_OPEN_BLOCKED, item.url, null, null, null);
             return;
         }
-        if (!isCreatorGallery()) BunkrGallerySessionStore.replace(
+        String viewerSession = bunkrGallerySessionId;
+        if (selection != null) {
+            // A match can be hundreds of pages away. Swipe only through the selected
+            // results and keep the full album's cursor and ordering intact for Back.
+            viewerSession = BunkrGallerySessionStore.create(title, baseUrl);
+            BunkrGallerySessionStore.replace(viewerSession, selection, 1, true);
+        } else if (!isCreatorGallery()) BunkrGallerySessionStore.replace(
                 bunkrGallerySessionId,
                 isMixedMediaAlbum() ? bunkrAlbumItems : bunkrGalleryAdapter.snapshot(),
                 currentPage,
@@ -2499,7 +2683,7 @@ public class NativeFeedBrowserActivity extends Activity {
             BunkrGallerySessionStore.appendPreview(bunkrGallerySessionId, activeCreatorAdapter().snapshot());
         }
         Intent intent = new Intent(this, BunkrGalleryActivity.class);
-        intent.putExtra(BunkrGalleryActivity.EXTRA_SESSION_ID, bunkrGallerySessionId);
+        intent.putExtra(BunkrGalleryActivity.EXTRA_SESSION_ID, viewerSession);
         intent.putExtra(BunkrGalleryActivity.EXTRA_TITLE, title);
         intent.putExtra(BunkrGalleryActivity.EXTRA_ALBUM_URL, baseUrl);
         intent.putExtra(BunkrGalleryActivity.EXTRA_CREATOR_QUERY, creatorQuery);
@@ -2511,7 +2695,8 @@ public class NativeFeedBrowserActivity extends Activity {
         intent.putStringArrayListExtra(EXTRA_CREATOR_ALIASES, creatorAliases);
         intent.putExtra(
                 BunkrGalleryActivity.EXTRA_MEDIA_FILTER,
-                isMixedMediaAlbum() ? AlbumMediaPresentation.viewerFilter(albumMediaFilter)
+                selection != null ? BunkrGalleryActivity.FILTER_ALL
+                        : isMixedMediaAlbum() ? AlbumMediaPresentation.viewerFilter(albumMediaFilter)
                         : !isCreatorGallery() || activeCreatorTab() == CREATOR_TAB_ALL
                         ? BunkrGalleryActivity.FILTER_ALL
                         : activeCreatorTab() == CREATOR_TAB_PICTURES
@@ -2553,8 +2738,8 @@ public class NativeFeedBrowserActivity extends Activity {
                         }),
                         VideoActionSheet.action(favorite ? R.drawable.ic_action_heart_filled
                                 : R.drawable.ic_action_heart_outline, favorite ? "Unfavorite" : "Favorite", "", () -> io.execute(() -> {
-                            FavoriteStore.setMediaFavorite(this, item, !favorite, creatorGalleryCacheKey);
-                            runOnUiThread(this::refreshMediaFavorites);
+                            LibrarySaveActions.changeMediaFavorite(this, item, !favorite, creatorGalleryCacheKey,
+                                    this::refreshMediaFavorites);
                         })),
                         VideoActionSheet.action(R.drawable.ic_action_download, "Download", "",
                                 () -> GalleryMediaDownloader.download(this, io, item, "", "", null)),
@@ -2683,13 +2868,7 @@ public class NativeFeedBrowserActivity extends Activity {
     }
 
     private void toggleWatchLater(NativeContentItem item) {
-        if (FavoriteStore.contains(this, item.url)) {
-            FavoriteStore.remove(this, item.url);
-            ZeroChillToast.makeText(this, "Removed from Watch Later.", ZeroChillToast.LENGTH_SHORT).show();
-        } else {
-            FavoriteStore.add(this, item);
-            ZeroChillToast.makeText(this, "Saved to Watch Later.", ZeroChillToast.LENGTH_SHORT).show();
-        }
+        LibrarySaveActions.toggleWatchLater(this, item, null);
     }
 
     private void showOptions(View anchor) {
@@ -2889,6 +3068,57 @@ public class NativeFeedBrowserActivity extends Activity {
         return "creator_gallery_columns_" + size + "_" + orientation;
     }
 
+    private void showGalleryLayouts(View anchor) {
+        ZeroChillMenu menu = new ZeroChillMenu(this, anchor);
+        int current = creatorGalleryColumnCount();
+        // One extra 2-column layout keeps wide media in its lane, avoiding holes above
+        // full-span rows. All modes retain the natural ratio and original item order.
+        for (int columns = creatorGalleryMinimumColumns(); columns <= creatorGalleryMaximumColumns(); columns++) {
+            boolean selected = current == columns && (columns != 2 || !masonryGallery);
+            if (columns != 2 || !creatorAvatarPickerMode)
+                menu.getMenu().add(Menu.NONE, columns, Menu.NONE,
+                        (selected ? "✓  " : "") + CreatorGalleryControls.layoutName(columns, false));
+            if (columns == 2)
+                menu.getMenu().add(Menu.NONE, 1, Menu.NONE,
+                        (current == 2 && masonryGallery ? "✓  " : "") + CreatorGalleryControls.layoutName(2, true));
+        }
+        int count = activeCreatorAdapter().size();
+        if (count >= 40) {
+            menu.getMenu().add(Menu.NONE, 10, Menu.NONE, "Jump to middle");
+            menu.getMenu().add(Menu.NONE, 11, Menu.NONE, "Jump to last loaded");
+        }
+        menu.setOnMenuItemClickListener(item -> {
+            int id = item.getItemId();
+            if (id == 10 || id == 11) {
+                RecyclerView list = activeCreatorRecycler();
+                int loaded = activeCreatorAdapter().size();
+                if (list != null && loaded > 0) {
+                    list.stopScroll();
+                    creatorAppBar.setExpanded(false, false);
+                    list.scrollToPosition(id == 10 ? loaded / 2 : loaded - 1);
+                }
+            } else {
+                chooseGalleryLayout(Math.max(2, id), id == 1);
+            }
+            return true;
+        });
+        menu.show();
+    }
+
+    private void chooseGalleryLayout(int columns, boolean masonry) {
+        if (columns == 2 && masonry != masonryGallery && !creatorAvatarPickerMode) {
+            masonryGallery = masonry;
+            getSharedPreferences("app_prefs", MODE_PRIVATE).edit()
+                    .putBoolean("creator_gallery_masonry", masonry).apply();
+            for (BunkrGalleryAdapter adapter : creatorTabAdapters)
+                if (adapter != null) adapter.setWideLandscapeRows(!masonry);
+        }
+        changeCreatorGalleryColumns(columns - creatorGalleryColumnCount());
+        galleryControls.describeLayout(creatorGalleryColumnCount(), masonryGallery);
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP,
+                ZeroChillDiagnostics.Event.MODE_CHANGED, masonry && columns == 2 ? 1 : columns);
+    }
+
     private void changeCreatorGalleryColumns(int delta) {
         int next = clamp(
                 creatorGalleryColumnCount() + delta,
@@ -2907,6 +3137,8 @@ public class NativeFeedBrowserActivity extends Activity {
             }
             return;
         }
+        galleryControls.describeLayout(next, masonryGallery);
+        if (gallerySkeleton != null) gallerySkeleton.setColumns(next);
         getSharedPreferences("app_prefs", MODE_PRIVATE)
                 .edit()
                 .putInt(creatorGalleryPreferenceKey(), next)
@@ -2918,7 +3150,13 @@ public class NativeFeedBrowserActivity extends Activity {
             updateCreatorGalleryOverlayDensity(creatorRecycler, next);
             if (manager instanceof StaggeredGridLayoutManager) {
                 StaggeredGridLayoutManager grid = (StaggeredGridLayoutManager) manager;
-                if (grid.getSpanCount() != next) grid.setSpanCount(next);
+                if (grid.getSpanCount() != next) {
+                    int position = visibleRange(grid)[0];
+                    View anchor = grid.findViewByPosition(position);
+                    int offset = anchor == null ? 0 : anchor.getTop() - creatorRecycler.getPaddingTop();
+                    grid.setSpanCount(next);
+                    if (anchor != null) grid.scrollToPositionWithOffset(position, offset);
+                }
             } else {
                 applyCreatorGalleryLayout(creatorRecycler);
             }
@@ -3289,6 +3527,8 @@ public class NativeFeedBrowserActivity extends Activity {
         button.setGravity(Gravity.CENTER);
         styleEpisodeControl(button, direction > 0);
         button.setMinHeight(dp(48));
+        button.setSingleLine(false);
+        button.setMaxLines(2);
         button.setOnClickListener(v -> {
             int next = episodeRangeStart + direction * ShowsEpisodeRanges.RANGE_SIZE;
             if (next < 0 || next >= showEpisodes.size()) return;
@@ -3343,11 +3583,45 @@ public class NativeFeedBrowserActivity extends Activity {
                 seen.add(existing.url);
             }
         }
+        boolean series = SeriesArtwork.applies(baseUrl);
         for (NativeContentItem item : items) {
             if (item == null || item.isSection() || item.url == null || item.url.isEmpty()
+                    || (series && SeriesArtwork.playLatest(item.title))
                     || (isMixedMediaAlbum() && !ShowsEpisodePlayback.playable(item))) continue;
             if (seen.add(item.url)) showEpisodes.add(item);
         }
+    }
+
+    private void saveAlbumBookmark() {
+        String cover = albumCover.getTag() instanceof String ? (String) albumCover.getTag() : showImageUrl;
+        AlbumBookmarks.show(this, new NativeContentItem(NativeContentItem.KIND_SERIES, title,
+                baseUrl, cover, "", albumUploader, "", showDescription), this::refreshAlbumBookmark);
+    }
+
+    private void refreshAlbumBookmark() {
+        String url = AlbumBookmarks.canonical(baseUrl);
+        io.execute(() -> {
+            boolean saved = MediaCollectionStore.load(getApplicationContext()).stream()
+                    .anyMatch(group -> group.albums.containsKey(url));
+            runOnUiThread(() -> {
+                if (!isFinishing() && !isDestroyed()) albumDiscovery.setBookmarked(saved);
+            });
+        });
+    }
+
+    private void filterAlbum() {
+        albumPagesRemaining = 0;
+        RecyclerView.LayoutManager layout = recycler.getLayoutManager();
+        if (albumDiscovery.isOpen() && beforeAlbumSearch == null && layout != null)
+            beforeAlbumSearch = layout.onSaveInstanceState();
+        albumAppBar.setExpanded(true, false);
+        updateAlbumMediaPresentation();
+        if (!albumDiscovery.isOpen() && beforeAlbumSearch != null && layout != null) {
+            layout.onRestoreInstanceState(beforeAlbumSearch);
+            beforeAlbumSearch = null;
+        } else recycler.scrollToPosition(0);
+        if (!albumDiscovery.query().isEmpty())
+            albumDiscovery.trace(ZeroChillDiagnostics.Event.ALBUM_FILTER_RESULTS, albumResultCount);
     }
 
     private View buildCompactAlbumHeader() {
@@ -3397,6 +3671,10 @@ public class NativeFeedBrowserActivity extends Activity {
         row.addView(share, new LinearLayout.LayoutParams(dp(48), dp(48)));
         header.addView(row, new LinearLayout.LayoutParams(-1, -2));
         loadCompactAlbumCover(showImageUrl);
+        albumDiscovery.populate(header, row, (position, anchor) -> {
+            albumDiscovery.trace(ZeroChillDiagnostics.Event.ALBUM_MATCH_OPEN, position + 1);
+            openBunkrGallery(position, albumDiscovery.matches.get(position), anchor, albumDiscovery.matches);
+        });
         albumMediaFilters = new LinearLayout(this);
         albumMediaFilters.setOrientation(LinearLayout.HORIZONTAL);
         albumMediaFilters.setPadding(0, dp(8), 0, 0);
@@ -3421,7 +3699,11 @@ public class NativeFeedBrowserActivity extends Activity {
             albumMore = text("Load more", 12, AppearanceTheme.accent(this));
             albumMore.setGravity(Gravity.CENTER);
             styleEpisodeControl(albumMore, false);
-            albumMore.setOnClickListener(v -> load(true));
+            albumMore.setOnClickListener(v -> {
+                if (loading) return;
+                albumPagesRemaining = albumDiscovery.query().isEmpty() ? 0 : 4;
+                load(true);
+            });
             albumMore.setVisibility(View.GONE);
             header.addView(albumMore, new LinearLayout.LayoutParams(-1, dp(44)));
         }
@@ -3450,22 +3732,26 @@ public class NativeFeedBrowserActivity extends Activity {
     }
 
     private void updateAlbumMore() {
+        if (albumDiscovery != null) albumDiscovery.updateStatus(albumResultCount, bunkrAlbumItems.size(), endReached);
         if (albumMore == null) return;
         albumMore.setVisibility(!endReached && !bunkrAlbumItems.isEmpty() ? View.VISIBLE : View.GONE);
         albumMore.setEnabled(!loading);
-        albumMore.setText(loading ? "Loading more…" : episodePrefetchFailedPage >= 0 ? "Retry loading more" : "Load more");
+        albumMore.setText(loading ? "Loading more…" : episodePrefetchFailedPage >= 0 ? "Retry loading more"
+                : albumDiscovery.query().isEmpty() ? "Load more" : "Search next 5 pages");
     }
 
     private void updateAlbumMediaPresentation() {
         if (albumGridAdapter == null) return;
-        updateAlbumMore();
         List<NativeContentItem> pictures = AlbumMediaPresentation.pictures(bunkrAlbumItems);
         int videos = showEpisodes.size();
         if (!bunkrAlbumItems.isEmpty()) {
             albumMediaFilter = AlbumMediaPresentation.availableFilter(
                     albumMediaFilter, pictures.size(), videos);
         }
-        List<NativeContentItem> visible = AlbumMediaPresentation.visible(bunkrAlbumItems, albumMediaFilter);
+        List<NativeContentItem> visible = AlbumMediaPresentation.matching(
+                AlbumMediaPresentation.visible(bunkrAlbumItems, albumMediaFilter), albumDiscovery.query());
+        albumResultCount = visible.size();
+        updateAlbumMore();
         if (!albumGridAdapter.snapshot().equals(visible)) albumGridAdapter.replace(visible);
         if (albumCounts != null) albumCounts.setText(
                 AlbumMediaPresentation.countLabel(pictures.size(), videos));
@@ -3541,19 +3827,23 @@ public class NativeFeedBrowserActivity extends Activity {
                 total > ShowsEpisodeRanges.RANGE_SIZE ? View.VISIBLE : View.GONE
         );
         if (total > 0) {
-            episodeRangeAction.setText(ShowsEpisodeRanges.label(episodeRangeStart, total) + " ▾");
+            episodeRangeAction.setText(ShowsEpisodeRanges.label(episodeRangeStart, total));
             episodeRangeAction.setContentDescription(
                     "Choose episode range, current " + ShowsEpisodeRanges.label(episodeRangeStart, total)
             );
         }
         if (episodePageSummary != null) {
             episodePageSummary.setText(total == 0 ? (isMixedMediaAlbum() ? "No videos loaded yet" : "") :
-                    ShowsEpisodeRanges.label(episodeRangeStart, total) + " of " + total);
+                    ShowsEpisodeRanges.label(episodeRangeStart, total) + " of " + total
+                            + (endReached ? "" : " loaded"));
             boolean previous = ShowsEpisodeRanges.hasPrevious(episodeRangeStart, total);
             episodePrevious.setEnabled(previous);
             episodePrevious.setVisibility(previous ? View.VISIBLE : View.INVISIBLE);
-            episodeNext.setVisibility(ShowsEpisodeRanges.hasNext(episodeRangeStart, total)
-                    ? View.VISIBLE : View.INVISIBLE);
+            int remaining = total - episodeRangeStart - ShowsEpisodeRanges.RANGE_SIZE;
+            episodeNext.setVisibility(remaining > 0 ? View.VISIBLE : View.INVISIBLE);
+            if (remaining > 0) episodeNext.setText("Next " + Math.min(remaining, ShowsEpisodeRanges.RANGE_SIZE) + " ›");
+            // Avoid an empty row above the end/loader when a collection fits one range.
+            episodeControls.setVisibility(previous || remaining > 0 ? View.VISIBLE : View.GONE);
             episodeLoadMore.setVisibility((total > 0 || (isMixedMediaAlbum() && !bunkrAlbumItems.isEmpty())) && !endReached &&
                     !ShowsEpisodeRanges.hasNext(episodeRangeStart, total)
                     ? View.VISIBLE : View.GONE);
@@ -3591,8 +3881,10 @@ public class NativeFeedBrowserActivity extends Activity {
 
     private void updateShowDetailsHeader() {
         if (showDetailsHeader == null || adapter == null) return;
-        List<NativeContentItem> items = showEpisodeSnapshot();
-        showDetailsHeader.setItemCount((int) items.stream().filter(ShowsEpisodePlayback::playable).count());
+        List<NativeContentItem> items = showEpisodes;
+        if (SeriesArtwork.applies(baseUrl)) showDetailsHeader.setSeriesMetadata(SeriesArtwork.details(baseUrl));
+        showDetailsHeader.setItemCount((int) items.stream().filter(ShowsEpisodePlayback::playable).count(),
+                endReached, loading || restoringBrowser);
         if (isMixedMediaAlbum()) {
             int images = (int) bunkrAlbumItems.stream().filter(NativeContentItem::isImage).count();
             showDetailsHeader.setAlbumItemCount(bunkrAlbumItems.size(), items.size(), images);
@@ -3605,18 +3897,20 @@ public class NativeFeedBrowserActivity extends Activity {
             }
         }
         showDetailsHeader.setCategoryItems(items);
+        updateShowPlaybackAction();
+    }
+
+    private void updateShowPlaybackAction() {
+        if (showDetailsHeader == null) return;
         ShowsEpisodePlayback.Selection selection = ShowsEpisodePlayback.select(
-                items,
-                PlaybackHistoryStore.load(this)
-        );
+                showEpisodes, PlaybackHistoryStore.load(this));
         showDetailsHeader.setPlaybackAction(selection.positionMs > 0L, selection.item != null);
     }
 
     private void playSeries() {
         if (adapter == null) return;
         ShowsEpisodePlayback.Selection selection = ShowsEpisodePlayback.select(
-                showEpisodeSnapshot(),
-                PlaybackHistoryStore.load(this)
+                showEpisodes, PlaybackHistoryStore.load(this)
         );
         if (selection.item != null) openVideo(selection.item, selection.positionMs);
     }
@@ -3679,6 +3973,12 @@ public class NativeFeedBrowserActivity extends Activity {
                             ContentItemCodec.decodeList(feed.optJSONArray("items"), 2000);
                     if (showDetailsMode) {
                         replaceShowEpisodes(restoredItems);
+                        // A pause during initial loading or an error can save an empty feed.
+                        // Never restore that as a completed screen without a retry path.
+                        if (showEpisodes.isEmpty()) {
+                            reload();
+                            return;
+                        }
                         applyEpisodeRange(false, -1);
                     } else {
                         adapter.replace(restoredItems);
@@ -3742,6 +4042,8 @@ public class NativeFeedBrowserActivity extends Activity {
         state.putString("gallery_session", bunkrGallerySessionId);
         state.putInt("episode_range_start", episodeRangeStart);
         if (isMixedMediaAlbum()) {
+            albumDiscovery.saveState(state);
+            state.putParcelable("album_before_search", beforeAlbumSearch);
             state.putInt("album_media_filter", albumMediaFilter);
             state.putInt("album_columns", creatorGalleryColumnCount());
         }
@@ -3765,6 +4067,7 @@ public class NativeFeedBrowserActivity extends Activity {
     }
 
     @Override protected void onPause() {
+        albumPagesRemaining = 0;
         dismissCacheTip();
         galleryThumbnailUi.removeCallbacks(indexTick);
         if (creatorProfile != null) creatorProfile.setActive(false);
@@ -3773,6 +4076,7 @@ public class NativeFeedBrowserActivity extends Activity {
         if (galleryContextMenu != null) galleryContextMenu.dismissFromHost();
         setGalleryPreviewsActive(false);
         showsBrowserResumed = false;
+        if (showDetailsMode && adapter != null) adapter.setEpisodeActive(false);
         if (showDetailsHeader != null) showDetailsHeader.setActive(false);
         persistBrowser();
         super.onPause();
@@ -3790,10 +4094,11 @@ public class NativeFeedBrowserActivity extends Activity {
         setGalleryPreviewsActive(true);
         refreshMediaFavorites();
         showsBrowserResumed = true;
+        if (showDetailsMode && adapter != null) adapter.setEpisodeActive(true);
         if (showDetailsHeader != null) showDetailsHeader.setActive(true);
-        updateShowDetailsHeader();
         if (creatorProfile != null) { creatorProfile.refresh(); creatorProfile.setActive(true); }
         if (isMixedMediaAlbum()) {
+            refreshAlbumBookmark();
             BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.snapshot(bunkrGallerySessionId);
             if (snapshot != null) {
                 appendBunkrItems(snapshot.items);
@@ -3827,7 +4132,8 @@ public class NativeFeedBrowserActivity extends Activity {
             updateCreatorEmptyState();
         } else if (adapter != null) {
             adapter.refreshPlaybackState();
-            updateShowDetailsHeader();
+            // Resume updates history only. The item list and hero candidates haven't changed.
+            updateShowPlaybackAction();
         }
         applyLayout();
         maybePrefetchShowEpisodes();
@@ -3848,6 +4154,18 @@ public class NativeFeedBrowserActivity extends Activity {
     }
 
     @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level == android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) return;
+        if (level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+                || level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+                || level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            for (BunkrGalleryAdapter gallery : creatorTabAdapters)
+                if (gallery != null) gallery.onGalleryMemoryPressure();
+        }
+    }
+
+    @Override
     protected void onDestroy() {
         recycleShitTokReturnVelocity();
         galleryThumbnailUi.removeCallbacks(indexTick);
@@ -3861,6 +4179,7 @@ public class NativeFeedBrowserActivity extends Activity {
             ShitTokTransitionSnapshotStore.remove(shitTokReturnTransition);
         }
         if (adapter != null) adapter.close();
+        if (albumDiscovery != null) albumDiscovery.dispose();
         if (albumCover != null) com.bumptech.glide.Glide.with(albumCover).clear(albumCover);
         if (creatorTabsMediator != null) creatorTabsMediator.detach();
         io.shutdownNow();
@@ -3901,6 +4220,8 @@ public class NativeFeedBrowserActivity extends Activity {
                 int viewType
         ) {
             RecyclerView page = createRecycler();
+            // Creator media already has a 1dp gutter. Keep it flush with the tab indicator.
+            page.setPadding(0, 0, 0, page.getPaddingBottom());
             page.setLayoutParams(new RecyclerView.LayoutParams(-1, -1));
             page.setAdapter(creatorTabAdapters[viewType]);
             creatorTabRecyclers[viewType] = page;

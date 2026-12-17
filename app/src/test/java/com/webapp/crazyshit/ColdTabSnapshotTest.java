@@ -104,16 +104,7 @@ public class ColdTabSnapshotTest {
         saved.eraseColor(Color.BLUE);
         ColdTabSnapshot.write(f.file, saved);
         saved.recycle();
-        // Attach the view before its asynchronous cover load posts back to it.
-        ExecutorService io = ReflectionHelpers.getStaticField(ColdTabSnapshot.class, "IO");
-        CountDownLatch attached = new CountDownLatch(1);
-        var attachGate = io.submit(() -> attached.await(5, TimeUnit.SECONDS));
-        try {
-            f.install();
-        } finally {
-            attached.countDown();
-        }
-        assertTrue(attachGate.get(5, TimeUnit.SECONDS));
+        f.install();
         drainIo();
         assertEquals(2, f.root.getChildCount());
         f.ready = true;
@@ -326,14 +317,26 @@ public class ColdTabSnapshotTest {
                     });
             new DrawableImageViewTarget(hero).setRequest(request);
         }
-        void install() {
-            controller = progressive
-                    ? ColdTabSnapshot.install(root, live, hero, tab, () -> ready, () -> usable)
-                    : ColdTabSnapshot.install(root, live, hero, tab, () -> ready);
-            activity.setContentView(root);
-            root.measure(android.view.View.MeasureSpec.makeMeasureSpec(400, 1073741824),
-                    android.view.View.MeasureSpec.makeMeasureSpec(800, 1073741824));
-            root.layout(0, 0, 400, 800);
+        void install() throws Exception {
+            // Use the same attachment barrier as the original cold-cover test.
+            // A read that posts before attachment can land in the View run queue
+            // rather than the paused main looper, making drainIo nondeterministic.
+            ExecutorService io = ReflectionHelpers.getStaticField(ColdTabSnapshot.class, "IO");
+            CountDownLatch attached = new CountDownLatch(1);
+            var attachGate = io.submit(() -> attached.await(5, TimeUnit.SECONDS));
+            try {
+                controller = progressive
+                        ? ColdTabSnapshot.install(root, live, hero, tab, () -> ready, () -> usable)
+                        : ColdTabSnapshot.install(root, live, hero, tab, () -> ready);
+                activity.setContentView(root);
+                root.measure(android.view.View.MeasureSpec.makeMeasureSpec(400, 1073741824),
+                        android.view.View.MeasureSpec.makeMeasureSpec(800, 1073741824));
+                root.layout(0, 0, 400, 800);
+                assertTrue("Fixture root must be attached before the snapshot read", root.isAttachedToWindow());
+            } finally {
+                attached.countDown();
+            }
+            assertTrue("Snapshot read must follow fixture attachment", attachGate.get(5, TimeUnit.SECONDS));
         }
     }
 }

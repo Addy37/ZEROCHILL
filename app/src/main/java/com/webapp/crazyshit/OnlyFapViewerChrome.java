@@ -18,61 +18,86 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.media3.common.Player;
 import java.util.Locale;
+import java.util.concurrent.Executor;
+import java.util.function.IntConsumer;
+import java.util.function.IntFunction;
 
 /** Shared photo and video controls for native gallery viewers. */
 final class OnlyFapViewerChrome extends FrameLayout {
     interface Actions {
         void close(); void favorite(); void playback(); void fullscreen();
         default void collections() { }
+        default boolean canMinimize() { return false; }
+        default void minimize() { }
         void more(View anchor); void hide();
     }
     private final Actions actions;
-    private final LinearLayout photoRow, videoDock;
+    private final LinearLayout stack, photoRow, photoPill, videoDock, transport, videoInfo;
+    private final LinearLayout videoTools, timeline;
+    private final TextView videoCount;
+    private OnlyFapFilmstrip filmstrip;
+    private IntFunction<NativeContentItem> itemAt;
+    private IntConsumer jump;
+    private Executor previewIo;
+    private final int accent;
+    private boolean stripOpen;
+    private long elapsedSecond = -1, totalSecond = -1;
+    private boolean playIcon;
     private final TextView photoName, photoPosition, videoTitle, videoPosition, elapsed, total;
     private String videoContextAction = "";
-    private final ImageButton photoFavorite, videoFavorite, play, fullscreen;
+    private final ImageButton photoFavorite, videoFavorite, play, fullscreen, minimize;
     private final SeekBar seek;
     private Player player;
-    private boolean video, shown = true, scrubbing, favorite, canFullscreen, isFullscreen;
+    private boolean video, shown = true, scrubbing, favorite, isFullscreen;
     private boolean artworkReady;
     private boolean menuHeld, held, disposed;
     private String key = "";
-    private String title = "";
     private int position, count;
     private boolean contextReserved;
     private final Runnable hide = this::hideIfIdle;
     private void hideIfIdle() { if (shown && canAutoHide()) actions.hide(); }
     private final Runnable tick = new Runnable() {
         @Override public void run() {
+            if (!shown || !video || player == null || !isAttachedToWindow()) return;
             updatePlayback();
-            if (shown && isAttachedToWindow()) postDelayed(this, 250L);
+            if (player.getPlayWhenReady() && player.getPlaybackState() == Player.STATE_READY)
+                postDelayed(this, 250L);
         }
     };
     private final Player.Listener playerListener = new Player.Listener() {
         @Override public void onEvents(Player player, Player.Events events) {
-            updatePlayback(); restartHide();
+            if (player != OnlyFapViewerChrome.this.player) return;
+            refreshPlayback(); restartHide();
         }
     };
 
     OnlyFapViewerChrome(Context context, Actions actions) {
         super(context);
         this.actions = actions;
+        accent = AppearanceTheme.accent(context);
+        stack = new LinearLayout(context);
+        stack.setOrientation(LinearLayout.VERTICAL);
+        addView(stack, new LayoutParams(-1, -2, Gravity.CENTER_HORIZONTAL));
+        // One lightweight, fixed shade behind both docks. Never samples live frames.
+        setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x00000000, 0x66000000, 0x88000000, 0x99000000}));
         setTag("galleryViewerGlassControls");
-        setPadding(dp(14), dp(4), dp(14), dp(14));
+        setPadding(dp(14), dp(6), dp(14), dp(14));
         photoRow = new LinearLayout(context);
         photoRow.setGravity(Gravity.CENTER_VERTICAL);
         // Photo controls float independently; only videos use a surrounding capsule.
         photoRow.setPadding(dp(3), dp(2), dp(3), dp(2));
-        addView(photoRow, new LayoutParams(-1, -2));
+        stack.addView(photoRow, new LinearLayout.LayoutParams(-1, -2));
         photoRow.addView(button(R.drawable.ic_more_close, "Close viewer", actions::close, true), cell());
         photoPosition = label(14, Color.WHITE);
         photoPosition.setGravity(Gravity.CENTER);
-        LinearLayout photoPill = new LinearLayout(context); photoPill.setOrientation(LinearLayout.VERTICAL);
+        photoPosition.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        photoPill = new LinearLayout(context); photoPill.setOrientation(LinearLayout.VERTICAL);
         photoPill.setGravity(Gravity.CENTER); photoPill.setBackground(dockGlass(context, 24));
         photoPill.setPadding(dp(8), 0, dp(8), 0);
         photoName = label(12, Color.WHITE); photoName.setGravity(Gravity.CENTER); photoName.setVisibility(GONE);
         photoPill.addView(photoName, new LinearLayout.LayoutParams(-1, -2));
-        photoPill.addView(photoPosition, new LinearLayout.LayoutParams(-1, -2));
+        photoPill.addView(photoPosition, new LinearLayout.LayoutParams(-2, -2));
         LinearLayout.LayoutParams pill = new LinearLayout.LayoutParams(0, dp(48), 1f);
         pill.setMargins(dp(9), 0, dp(9), 0);
         photoRow.addView(photoPill, pill);
@@ -87,15 +112,45 @@ final class OnlyFapViewerChrome extends FrameLayout {
         videoDock = new LinearLayout(context);
         videoDock.setOrientation(LinearLayout.VERTICAL);
         videoDock.setPadding(0, dp(2), 0, dp(2));
-        addView(videoDock, new LayoutParams(-1, -2));
-        LinearLayout timeline = new LinearLayout(context);
+        stack.addView(videoDock, new LinearLayout.LayoutParams(-1, -2));
+        videoInfo = new LinearLayout(context);
+        videoInfo.setGravity(Gravity.CENTER_VERTICAL);
+        videoInfo.setPadding(dp(8), 0, dp(4), 0);
+        LinearLayout text = new LinearLayout(context);
+        text.setOrientation(LinearLayout.VERTICAL);
+        text.setGravity(Gravity.CENTER_VERTICAL);
+        videoTitle = label(17, Color.WHITE);
+        videoTitle.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD_ITALIC));
+        videoTitle.setLetterSpacing(-.025f);
+        videoTitle.setShadowLayer(dp(4), 0, dp(1), Color.BLACK);
+        videoTitle.setPadding(0, 0, dp(4), 0);
+        videoPosition = label(12, 0xDDFFFFFF);
+        videoPosition.setShadowLayer(dp(3), 0, dp(1), Color.BLACK);
+        text.addView(videoTitle, new LinearLayout.LayoutParams(-1, -2));
+        text.addView(videoPosition, new LinearLayout.LayoutParams(-1, -2));
+        videoInfo.addView(text, new LinearLayout.LayoutParams(0, -2, 1f));
+        videoCount = label(13, Color.WHITE);
+        videoCount.setGravity(Gravity.CENTER);
+        videoCount.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        videoCount.setBackground(new android.graphics.drawable.InsetDrawable(dockGlass(context, 19), 0, dp(5), 0, dp(5)));
+        videoCount.setPadding(dp(10), 0, dp(10), 0);
+        videoTools = new LinearLayout(context);
+        videoTools.addView(videoCount, new LinearLayout.LayoutParams(-2, dp(48)));
+        // Keep the primary transport centered and the filmstrip reachable even at 320dp.
+        minimize = button(R.drawable.ic_action_minimize, "Minimize to Live Dock", actions::minimize, false);
+        minimize.setBackground(new android.graphics.drawable.InsetDrawable(dockGlass(context, 19), dp(5)));
+        minimize.setColorFilter(accent);
+        videoTools.addView(minimize, cell());
+        videoInfo.addView(videoTools, new LinearLayout.LayoutParams(-2, dp(48)));
+        videoDock.addView(videoInfo, new LinearLayout.LayoutParams(-1, -2));
+        timeline = new LinearLayout(context);
         timeline.setPadding(dp(8), 0, dp(8), 0);
         timeline.setGravity(Gravity.CENTER_VERTICAL);
-        // Float the timeline above the unchanged glass capsule without a second surface.
-        elapsed = label(11, 0xCCFFFFFF);
-        total = label(11, 0xB0FFFFFF);
+        elapsed = label(12, Color.WHITE);
+        total = label(12, 0xDDFFFFFF);
         elapsed.setTypeface(android.graphics.Typeface.MONOSPACE);
         total.setTypeface(android.graphics.Typeface.MONOSPACE);
+        elapsed.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
         // Keep time labels readable over bright video without a timeline-sized scrim.
         elapsed.setShadowLayer(dp(2), 0, dp(1), 0xD9000000);
         total.setShadowLayer(dp(2), 0, dp(1), 0xD9000000);
@@ -103,11 +158,10 @@ final class OnlyFapViewerChrome extends FrameLayout {
         seek = new SeekBar(context);
         seek.setMax(1000); seek.setMinimumHeight(0);
         seek.setContentDescription("Video position");
-        int accent = AppearanceTheme.accent(context);
         GradientDrawable thumb = new GradientDrawable(); thumb.setShape(GradientDrawable.OVAL);
         thumb.setColor(accent); thumb.setSize(dp(11), dp(11)); seek.setThumb(thumb);
         int trackHeight = dp(2);
-        GradientDrawable track = new GradientDrawable(); track.setColor(0x38FFFFFF); track.setSize(dp(1), trackHeight);
+        GradientDrawable track = new GradientDrawable(); track.setColor(0x66FFFFFF); track.setSize(dp(1), trackHeight); track.setCornerRadius(trackHeight);
         GradientDrawable active = new GradientDrawable(); active.setColor(accent); active.setSize(dp(1), trackHeight);
         android.graphics.drawable.ClipDrawable progress = new android.graphics.drawable.ClipDrawable(active,
                 Gravity.LEFT, android.graphics.drawable.ClipDrawable.HORIZONTAL);
@@ -128,43 +182,38 @@ final class OnlyFapViewerChrome extends FrameLayout {
             }
             @Override public void onProgressChanged(SeekBar bar, int value, boolean user) {
                 if (user && player != null && player.getDuration() > 0) {
-                    elapsed.setText(clock(player.getDuration() * value / 1000L));
+                    setElapsed(player.getDuration() * value / 1000L);
                     if (!scrubbing && canSeek()) player.seekTo(player.getDuration() * value / 1000L);
                     interact();
                 }
             }
         });
-        LinearLayout row = new LinearLayout(context); row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setBackground(dockGlass(context, 26));
-        row.setPadding(dp(3), 0, dp(3), 0);
-        row.addView(button(R.drawable.ic_more_close, "Close viewer", actions::close, false), cell());
-        LinearLayout text = new LinearLayout(context); text.setOrientation(LinearLayout.VERTICAL);
-        text.setGravity(Gravity.CENTER_VERTICAL); text.setMinimumWidth(0);
-        videoTitle = label(14, Color.WHITE); videoTitle.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        videoTitle.setTypeface(null, android.graphics.Typeface.BOLD);
-        videoPosition = label(10, 0xA3FFFFFF); videoPosition.setGravity(Gravity.START);
-        text.addView(videoTitle, new LinearLayout.LayoutParams(-1, -2));
-        text.addView(videoPosition, new LinearLayout.LayoutParams(-1, -2));
-        row.addView(text, new LinearLayout.LayoutParams(0, -2, 1f));
+        transport = new LinearLayout(context);
+        transport.setGravity(Gravity.CENTER_VERTICAL);
+        transport.setBackground(dockGlass(context, 28));
+        transport.setPadding(dp(4), 0, dp(4), 0);
+        ImageButton close = button(R.drawable.ic_more_close, "Close viewer", actions::close, false);
         play = button(R.drawable.ic_player_play, "Play video", actions::playback, false);
         GradientDrawable hero = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{(accent & 0xffffff) | 0x54000000, (accent & 0xffffff) | 0x1e000000});
+                new int[]{androidx.core.graphics.ColorUtils.blendARGB(accent, Color.WHITE, .36f), accent});
         hero.setShape(GradientDrawable.OVAL);
-        hero.setStroke(dp(1), accent);
+        hero.setStroke(dp(1), 0x60FFFFFF);
         play.setBackground(new android.graphics.drawable.InsetDrawable(hero, dp(3)));
-        play.setPadding(dp(14), dp(14), dp(14), dp(14));
-        row.addView(play, new LinearLayout.LayoutParams(dp(52), dp(52)));
+        play.setColorFilter(AppearanceTheme.onAccent(context));
+        play.setPadding(dp(11), dp(11), dp(11), dp(11));
         videoFavorite = button(R.drawable.ic_action_heart_outline, "Favorite media", actions::favorite, false);
         videoFavorite.setOnLongClickListener(v -> { actions.collections(); return true; });
-        row.addView(videoFavorite, cell());
         fullscreen = button(R.drawable.ic_action_fullscreen, "Fullscreen", actions::fullscreen, false);
-        row.addView(fullscreen, cell());
         ImageButton more = button(R.drawable.ic_more_overflow, "More options", null, false);
-        more.setOnClickListener(v -> { setMenuOpen(true); actions.more(v); }); row.addView(more, cell());
-        videoDock.addView(row, new LinearLayout.LayoutParams(-1, dp(56)));
+        more.setOnClickListener(v -> { setMenuOpen(true); actions.more(v); });
+        for (ImageButton button : new ImageButton[]{close, videoFavorite, play, fullscreen, more}) {
+            transport.addView(button, button == play ? new LinearLayout.LayoutParams(dp(52), dp(52))
+                    : new LinearLayout.LayoutParams(0, dp(48), 1f));
+        }
+        videoDock.addView(transport, new LinearLayout.LayoutParams(-1, dp(56)));
         ViewCompat.setOnApplyWindowInsetsListener(this, (view, insets) -> {
             Insets safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
-            setPadding(dp(14) + safe.left, dp(4), dp(14) + safe.right, dp(14) + safe.bottom);
+            setPadding(dp(14) + safe.left, dp(6), dp(14) + safe.right, dp(14) + safe.bottom);
             return insets;
         });
         updateMedia("", "", 0, 0, false);
@@ -172,15 +221,73 @@ final class OnlyFapViewerChrome extends FrameLayout {
 
     void updateMedia(String key, String title, int position, int count, boolean video) {
         if (!this.key.equals(key)) { favorite = false; artworkReady = video; }
-        this.key = key; this.title = title; this.position = position; this.count = count; this.video = video;
+        this.key = key; this.position = position; this.count = count; this.video = video;
         photoRow.setVisibility(video ? GONE : VISIBLE); videoDock.setVisibility(video ? VISIBLE : GONE);
         String countLabel = position > 0 ? position + " of " + count : "Media";
         photoPosition.setText(countLabel); photoPosition.setContentDescription(title + ", " + countLabel);
         videoTitle.setText(title.isEmpty() ? "Video" : title);
+        videoCount.setText(countLabel);
+        if (stripOpen && !canBrowse()) collapseFilmstrip();
+        if (stripOpen) filmstrip.show(position - 1, count);
+        updateStripToggle();
         videoContextAction = "";
         updateVideoViews();
-        updateFavorite(favorite); updatePlayback(); restartHide();
+        updateFavorite(favorite); refreshPlayback(); restartHide();
     }
+    void setFilmstrip(IntFunction<NativeContentItem> itemAt, IntConsumer jump, Executor io) {
+        this.itemAt = itemAt;
+        this.jump = jump;
+        previewIo = io;
+        updateStripToggle();
+    }
+
+    private boolean canBrowse() { return itemAt != null && position > 0 && count > 1; }
+
+    private void updateStripToggle() {
+        boolean enabled = canBrowse();
+        View target = video ? videoCount : photoPill;
+        TextView counter = video ? videoCount : photoPosition;
+        target.setOnClickListener(enabled ? v -> toggleFilmstrip() : null);
+        target.setClickable(enabled);
+        target.setFocusable(enabled);
+        target.setContentDescription(enabled ? (stripOpen ? "Hide filmstrip, " : "Show filmstrip, ")
+                + counter.getText() : null);
+        if (enabled != (counter.getCompoundDrawablesRelative()[0] != null)) {
+            counter.setCompoundDrawablesRelativeWithIntrinsicBounds(enabled ? R.drawable.ic_gallery_strip : 0, 0, 0, 0);
+            counter.setCompoundDrawablePadding(dp(6));
+            counter.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(accent));
+        }
+    }
+
+    private void toggleFilmstrip() {
+        if (disposed || !shown || !canBrowse()) return;
+        if (collapseFilmstrip()) return;
+        if (filmstrip == null) {
+            filmstrip = new OnlyFapFilmstrip(getContext(), itemAt, index -> {
+                collapseFilmstrip();
+                if (index != position - 1) jump.accept(index);
+            }, previewIo);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(74));
+            params.bottomMargin = dp(6);
+            stack.addView(filmstrip, 0, params);
+        }
+        stripOpen = true;
+        removeCallbacks(hide);
+        filmstrip.setVisibility(VISIBLE);
+        filmstrip.show(position - 1, count);
+        updateStripToggle();
+    }
+
+    boolean collapseFilmstrip() {
+        if (!stripOpen) return false;
+        stripOpen = false;
+        filmstrip.clear();
+        filmstrip.setVisibility(GONE);
+        updateStripToggle();
+        restartHide();
+        return true;
+    }
+
     TextView creatorLabel() { return photoName; }
     void reserveContextLine() {
         contextReserved = true;
@@ -213,7 +320,7 @@ final class OnlyFapViewerChrome extends FrameLayout {
             videoPosition.setClickable(true);
             videoPosition.setFocusable(true);
         } else {
-            videoPosition.setTextColor(0xA3FFFFFF);
+            videoPosition.setTextColor(0xDDFFFFFF);
             videoPosition.setContentDescription(null);
             videoPosition.setOnClickListener(null);
             videoPosition.setClickable(false);
@@ -224,11 +331,11 @@ final class OnlyFapViewerChrome extends FrameLayout {
 
     void updateVideoViews() {
         if (!video) return;
-        String countLabel = position > 0 ? position + " of " + count : "Media";
         String views = ZeroChillSocialRepository.videoViewsLabel(key);
-        if (!views.isEmpty()) countLabel += "  ·  " + views;
-        if (!videoContextAction.isEmpty()) countLabel += "  ·  " + videoContextAction;
-        videoPosition.setText(countLabel);
+        String subtitle = videoContextAction.isEmpty() ? views
+                : views.isEmpty() ? videoContextAction : videoContextAction + "  ·  " + views;
+        videoPosition.setText(subtitle);
+        videoPosition.setVisibility(subtitle.isEmpty() ? GONE : VISIBLE);
     }
 
     void updateFavorite(boolean value) {
@@ -244,10 +351,13 @@ final class OnlyFapViewerChrome extends FrameLayout {
         if (player != null) player.removeListener(playerListener);
         player = incoming;
         if (player != null) player.addListener(playerListener);
-        updatePlayback(); restartHide();
+        refreshPlayback(); restartHide();
     }
     void updateOrientation(boolean canFullscreen, boolean fullscreen) {
-        this.canFullscreen = canFullscreen; isFullscreen = fullscreen;
+        if (isFullscreen != fullscreen) {
+            isFullscreen = fullscreen;
+            requestLayout();
+        }
         this.fullscreen.setVisibility(canFullscreen ? VISIBLE : GONE);
         this.fullscreen.setImageResource(fullscreen ? R.drawable.ic_action_fullscreen_exit : R.drawable.ic_action_fullscreen);
         this.fullscreen.setContentDescription(fullscreen ? "Exit fullscreen" : "Fullscreen");
@@ -258,11 +368,12 @@ final class OnlyFapViewerChrome extends FrameLayout {
         else {
             // A canceled touch stream need not deliver SeekBar.onStopTrackingTouch.
             // Never carry a stale drag or window hold into the next resume.
+            collapseFilmstrip();
             scrubbing = held = menuHeld = false;
             updatePlayback();
         }
         shown = visible; animate().cancel(); removeCallbacks(tick); removeCallbacks(hide);
-        if (visible) { setVisibility(VISIBLE); setAlpha(1f); post(tick); restartHide(); }
+        if (visible) { setVisibility(VISIBLE); setAlpha(1f); refreshPlayback(); restartHide(); }
         else if (ZeroChillMotion.animationsEnabled(getContext())) {
             animate().alpha(0f).setDuration(140L).withEndAction(() -> { if (!shown) setVisibility(INVISIBLE); }).start();
         } else { setAlpha(0f); setVisibility(INVISIBLE); }
@@ -276,26 +387,50 @@ final class OnlyFapViewerChrome extends FrameLayout {
     void hold() { held = true; removeCallbacks(hide); }
     void interact() { held = false; restartHide(); }
     void dispose() {
-        disposed = true; shown = false; menuHeld = held = scrubbing = false;
+        disposed = true; collapseFilmstrip(); shown = false; menuHeld = held = scrubbing = false;
         removeCallbacks(tick); removeCallbacks(hide); animate().cancel(); updatePlayer(null);
     }
     private boolean canSeek() { return player != null && player.getDuration() > 0
             && player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM); }
     private boolean canAutoHide() {
         AccessibilityManager manager = getContext().getSystemService(AccessibilityManager.class);
-        return !disposed && !menuHeld && !held && !scrubbing && (manager == null || !manager.isTouchExplorationEnabled())
+        return !disposed && !stripOpen && !menuHeld && !held && !scrubbing && (manager == null || !manager.isTouchExplorationEnabled())
                 && (video ? player != null && player.getPlayWhenReady() && player.getPlaybackState() == Player.STATE_READY : artworkReady);
     }
     private void restartHide() { removeCallbacks(hide); if (shown && canAutoHide() && isAttachedToWindow()) postDelayed(hide, 3200L); }
+    private void refreshPlayback() {
+        removeCallbacks(tick);
+        updatePlayback();
+        if (shown && video && isAttachedToWindow() && player != null && player.getPlayWhenReady()
+                && player.getPlaybackState() == Player.STATE_READY) postDelayed(tick, 250L);
+    }
+    private void setElapsed(long time) {
+        if (time / 1000L == elapsedSecond) return;
+        elapsedSecond = time / 1000L;
+        elapsed.setText(clock(time));
+    }
     private void updatePlayback() {
+        minimize.setVisibility(video && player != null && actions.canMinimize() ? VISIBLE : INVISIBLE);
         boolean playing = player != null && player.getPlayWhenReady() && player.getPlaybackState() != Player.STATE_ENDED;
-        play.setImageResource(playing ? R.drawable.ic_player_pause : R.drawable.ic_player_play);
-        play.setContentDescription(playing ? "Pause video" : "Play video");
+        if (playIcon != playing) {
+            playIcon = playing;
+            play.setImageResource(playing ? R.drawable.ic_player_pause : R.drawable.ic_player_play);
+            play.setContentDescription(playing ? "Pause video" : "Play video");
+        }
         long duration = player == null ? 0 : Math.max(0, player.getDuration());
         long current = player == null ? 0 : Math.max(0, player.getCurrentPosition());
         seek.setEnabled(canSeek());
-        if (!scrubbing) { seek.setProgress(duration > 0 ? (int) (current * 1000L / duration) : 0); elapsed.setText(clock(current)); }
-        total.setText(duration > 0 ? clock(duration) : "--:--");
+        if (!scrubbing) { seek.setProgress(duration > 0 ? (int) (current * 1000L / duration) : 0); setElapsed(current); }
+        long seconds = duration > 0 ? duration / 1000L : -2;
+        if (seconds != totalSecond) {
+            totalSecond = seconds;
+            String label = duration > 0 ? clock(duration) : "--:--";
+            total.setText(label);
+            // Reserve a stable timeline width across 9:59 → 10:00 and hour boundaries.
+            int width = (int) Math.ceil(total.getPaint().measureText(label.length() < 5 ? "00:00" : label));
+            elapsed.setMinWidth(width);
+            total.setMinWidth(width);
+        }
     }
     static String clock(long milliseconds) {
         long seconds = Math.max(0, milliseconds) / 1000L;
@@ -305,11 +440,10 @@ final class OnlyFapViewerChrome extends FrameLayout {
     private ImageButton button(int icon, String description, Runnable action, boolean glass) {
         ImageButton button = new ImageButton(getContext()); button.setImageResource(icon);
         button.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
-        int padding = dp(glass ? 13 : 15);
+        int padding = dp(12);
         button.setPadding(padding, padding, padding, padding); button.setColorFilter(Color.WHITE);
         button.setContentDescription(description);
-        button.setBackground(glass ? dockGlass(getContext(), 24)
-                : new android.graphics.drawable.InsetDrawable(circle(), dp(5)));
+        button.setBackground(glass ? dockGlass(getContext(), 24) : null);
         if (action != null) button.setOnClickListener(v -> { interact(); action.run(); });
         ZeroChillMotion.installPressFeedback(button); return button;
     }
@@ -336,14 +470,14 @@ final class OnlyFapViewerChrome extends FrameLayout {
                 + AppearanceTheme.menuTint(context) * 10)));
         int color = Color.argb(alpha, 7, 11, 17);
         GradientDrawable edge = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{(accent & 0xffffff) | 0xA0000000, 0x426C7884,
-                        (accent & 0xffffff) | 0xD0000000});
+                new int[]{(accent & 0xffffff) | 0xB0000000, 0x44FFFFFF,
+                        (accent & 0xffffff) | 0x54000000});
         edge.setCornerRadius(radius * density);
         GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{Color.argb(alpha, 22, 29, 36), color, color});
+                new int[]{Color.argb(alpha, 28, 27, 39), color, color});
         base.setCornerRadius((radius - 1) * density);
         GradientDrawable sheen = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x12FFFFFF, Color.TRANSPARENT, (accent & 0xffffff) | 0x18000000});
+                new int[]{0x16FFFFFF, Color.TRANSPARENT, (accent & 0xffffff) | 0x14000000});
         sheen.setCornerRadius((radius - 1) * density);
         int inset = Math.max(1, Math.round(density));
         LayerDrawable layers = new LayerDrawable(new android.graphics.drawable.Drawable[]{edge, base, sheen});
@@ -352,19 +486,43 @@ final class OnlyFapViewerChrome extends FrameLayout {
         return layers;
     }
 
-    private android.graphics.drawable.Drawable circle() {
-        GradientDrawable shape = new GradientDrawable(); shape.setShape(GradientDrawable.OVAL); shape.setColor(0x0EFFFFFF); return shape;
-    }
     private TextView label(int size, int color) {
         TextView label = new TextView(getContext()); label.setTextColor(color); label.setTextSize(size);
-        label.setSingleLine(true); label.setEllipsize(TextUtils.TruncateAt.END); label.setGravity(Gravity.CENTER_VERTICAL); return label;
+        label.setSingleLine(true);
+        // Measure centered counters against the chip, without waiting for a pre-draw scroll correction.
+        label.setHorizontallyScrolling(false);
+        label.setEllipsize(TextUtils.TruncateAt.END); label.setGravity(Gravity.CENTER_VERTICAL); return label;
     }
     private LinearLayout.LayoutParams cell() { return new LinearLayout.LayoutParams(dp(48), dp(48)); }
     private int dp(int value) { return Math.round(getResources().getDisplayMetrics().density * value); }
-    @Override protected void onMeasure(int width, int height) {
-        int maximum = dp(video ? 620 : 550);
-        super.onMeasure(MeasureSpec.makeMeasureSpec(Math.min(MeasureSpec.getSize(width), maximum), MeasureSpec.EXACTLY), height);
+    private void foldInformation(boolean folded) {
+        if ((videoInfo.getParent() == transport) == folded) return;
+        // Fold the information into the transport row in landscape to leave more of the frame visible.
+        ((LinearLayout) videoInfo.getParent()).removeView(videoInfo);
+        videoTitle.setTextSize(folded ? 14 : 17);
+        for (int i = 0; i < transport.getChildCount(); i++) {
+            View button = transport.getChildAt(i);
+            if (button != play) button.setLayoutParams(folded ? cell() : new LinearLayout.LayoutParams(0, dp(48), 1f));
+        }
+        if (folded) transport.addView(videoInfo, 1, new LinearLayout.LayoutParams(0, -1, 1f));
+        else videoDock.addView(videoInfo, 0, new LinearLayout.LayoutParams(-1, -2));
     }
-    @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); if (shown) post(tick); restartHide(); ViewCompat.requestApplyInsets(this); }
-    @Override protected void onDetachedFromWindow() { removeCallbacks(tick); removeCallbacks(hide); animate().cancel(); super.onDetachedFromWindow(); }
+
+    @Override protected void onMeasure(int width, int height) {
+        // Limit the controls, not the bottom shade, on wide screens.
+        int room = MeasureSpec.getSize(width) - getPaddingLeft() - getPaddingRight();
+        stack.getLayoutParams().width = Math.max(0, Math.min(room, dp(video ? 592 : 522)));
+        foldInformation(isFullscreen);
+        // On short, narrow landscape windows move the two chips beside the timeline, leaving
+        // room for the creator link without adding an extra row over the video.
+        boolean compact = isFullscreen && (room < dp(532) || getResources().getConfiguration().fontScale > 1.25f);
+        LinearLayout toolsParent = compact ? timeline : videoInfo;
+        if (toolsParent != videoTools.getParent()) {
+            ((LinearLayout) videoTools.getParent()).removeView(videoTools);
+            toolsParent.addView(videoTools, new LinearLayout.LayoutParams(-2, dp(48)));
+        }
+        super.onMeasure(width, height);
+    }
+    @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); if (shown) refreshPlayback(); restartHide(); ViewCompat.requestApplyInsets(this); }
+    @Override protected void onDetachedFromWindow() { collapseFilmstrip(); removeCallbacks(tick); removeCallbacks(hide); animate().cancel(); super.onDetachedFromWindow(); }
 }

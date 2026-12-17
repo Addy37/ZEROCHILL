@@ -84,10 +84,19 @@ public class GuidedExperienceTest {
         assertTrue(GuidedPopups.wasDeferred(dialog));
     }
 
-    @Test public void introCanBeDismissedAndPermanentHelpRemainsAvailableAfterReopening() {
+    private static void awaitDashboard(SmartCacheActivity dashboard) throws Exception {
+        // The first frame posts refresh(), which reads the queue on the serial IO executor.
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        java.util.concurrent.ExecutorService io =
+                org.robolectric.util.ReflectionHelpers.getField(dashboard, "io");
+        io.submit(() -> {}).get(5, java.util.concurrent.TimeUnit.SECONDS);
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+    }
+
+    @Test public void introCanBeDismissedAndPermanentHelpRemainsAvailableAfterReopening() throws Exception {
         var controller = Robolectric.buildActivity(SmartCacheActivity.class).setup();
         SmartCacheActivity dashboard = controller.get();
-        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        awaitDashboard(dashboard);
         View root = dashboard.getWindow().getDecorView();
         assertTrue(find(root, "Got it", false).isShown());
         assertFalse(SmartCacheAutomation.enabled(dashboard, SmartCacheAutomation.FAVORITES));
@@ -96,7 +105,7 @@ public class GuidedExperienceTest {
         assertFalse(find(root, "Got it", false).isShown());
 
         dashboard = controller.recreate().get();
-        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        awaitDashboard(dashboard);
         root = dashboard.getWindow().getDecorView();
         assertFalse(find(root, "Got it", false).isShown());
         find(root, "Smart Cache help", true).performClick();

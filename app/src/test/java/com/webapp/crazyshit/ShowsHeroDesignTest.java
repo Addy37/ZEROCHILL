@@ -55,8 +55,11 @@ public class ShowsHeroDesignTest {
         ScrollView scroll = (ScrollView) hub.getChildAt(0);
         assertEquals(0, scroll.getPaddingTop());
         assertEquals(0, ((FrameLayout.LayoutParams) scroll.getLayoutParams()).topMargin);
-        assertTrue(hasText(hub, "Pick up where you stopped"));
-        assertTrue(hasText(hub, "Videos from the source homepages"));
+        assertTrue(hasText(hub, "Continue Watching"));
+        assertTrue(hasText(hub, "This Week"));
+        assertTrue(hasText(hub, "View all"));
+        assertFalse(hasText(hub, "Pick up where you stopped"));
+        assertFalse(hasText(hub, "Videos from the source homepages"));
     }
 
     @Test
@@ -98,7 +101,7 @@ public class ShowsHeroDesignTest {
                 Math.round(activity.getResources().getDisplayMetrics().widthPixels * 9f / 16f),
                 artworkParams.height
         );
-        assertEquals(ImageView.ScaleType.FIT_CENTER, artwork.getScaleType());
+        assertEquals(ImageView.ScaleType.CENTER_CROP, artwork.getScaleType());
 
         Field previousField = ShowsHubView.class.getDeclaredField("heroPrevious");
         previousField.setAccessible(true);
@@ -116,69 +119,38 @@ public class ShowsHeroDesignTest {
     }
 
     @Test
-    public void keepsContinueWatchingAndBaddiePortraitCardsWhileBrowseShelvesUseTwoRows()
-            throws Exception {
+    public void allCollectionShelvesUseTheSameTwoRowPortraitLayout() throws Exception {
+        assertCollectionShelves(148);
+    }
+
+    @Test
+    @Config(qualifiers = "w720dp-h960dp-mdpi")
+    public void expandedCollectionShelvesKeepTheLargerPortraitLayout() throws Exception {
+        assertCollectionShelves(164);
+    }
+
+    private static void assertCollectionShelves(int widthDp) throws Exception {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         ShowsHubView hub = new ShowsHubView(activity, item -> { }, item -> { }, item -> { });
-        activity.setContentView(hub);
-
-        String[] browseShelfFields = new String[] {
-                "thisWeekShelf",
-                "crazyShelf",
-                "efuktShelf",
-                "categoryShelf",
-                "kaoticCategoryShelf"
-        };
-        for (String fieldName : browseShelfFields) {
-            RecyclerView rail = shelfRail(hub, fieldName);
-            RecyclerView.ViewHolder holder =
-                    rail.getAdapter().createViewHolder(rail, rail.getAdapter().getItemViewType(0));
-            assertEquals(dp(activity, 160), holder.itemView.getLayoutParams().width);
+        int width = dp(activity, widthDp);
+        int height = Math.round(width * 178f / 128f);
+        for (String name : new String[]{"crazyShelf", "efuktShelf", "categoryShelf",
+                "kaoticCategoryShelf", "baddieHubCategoryShelf", "xMegaDriveCategoryShelf"}) {
+            RecyclerView rail = shelfRail(hub, name);
+            MaterialCardView card = (MaterialCardView) rail.getAdapter().createViewHolder(rail, 0).itemView;
+            assertEquals(name, width, card.getLayoutParams().width);
+            assertEquals(name, height, card.getLayoutParams().height);
+            assertEquals(name, dp(activity, 6), card.getRadius(), .5f);
+            assertEquals(name, 1, card.getChildCount());
+            assertTrue(name, card.getChildAt(0) instanceof ShowsPosterImage);
+            assertEquals(name, 2 * (height + 2 * dp(activity, 3)), rail.getLayoutParams().height);
             androidx.recyclerview.widget.GridLayoutManager manager =
                     (androidx.recyclerview.widget.GridLayoutManager) rail.getLayoutManager();
-            assertEquals(2, manager.getSpanCount());
-            assertEquals(RecyclerView.HORIZONTAL, manager.getOrientation());
-            assertTrue(!manager.canScrollVertically());
+            assertEquals(name, 2, manager.getSpanCount());
+            assertEquals(name, RecyclerView.HORIZONTAL, manager.getOrientation());
+            assertFalse(name, manager.canScrollVertically());
         }
-
-        RecyclerView baddie = shelfRail(hub, "baddieHubCategoryShelf");
-        RecyclerView.ViewHolder baddieHolder = baddie.getAdapter().createViewHolder(baddie, 0);
-        assertEquals(dp(activity, 128), baddieHolder.itemView.getLayoutParams().width);
-        assertEquals(dp(activity, 178), baddieHolder.itemView.getLayoutParams().height);
-        assertEquals(2 * (dp(activity, 178) + dp(activity, 6)), baddie.getLayoutParams().height);
-        androidx.recyclerview.widget.GridLayoutManager baddieManager =
-                (androidx.recyclerview.widget.GridLayoutManager) baddie.getLayoutManager();
-        assertEquals(2, baddieManager.getSpanCount());
-        assertEquals(RecyclerView.HORIZONTAL, baddieManager.getOrientation());
-        assertTrue(!baddieManager.canScrollVertically());
-
-        RecyclerView xMega = shelfRail(hub, "xMegaDriveCategoryShelf");
-        RecyclerView.ViewHolder xMegaHolder = xMega.getAdapter().createViewHolder(xMega, 0);
-        assertEquals(baddieHolder.itemView.getLayoutParams().width,
-                xMegaHolder.itemView.getLayoutParams().width);
-        assertEquals(baddieHolder.itemView.getLayoutParams().height,
-                xMegaHolder.itemView.getLayoutParams().height);
-        assertEquals(baddie.getLayoutParams().height, xMega.getLayoutParams().height);
-        assertEquals(
-                ((com.google.android.material.card.MaterialCardView) baddieHolder.itemView).getRadius(),
-                ((com.google.android.material.card.MaterialCardView) xMegaHolder.itemView).getRadius(),
-                0.5f
-        );
-        androidx.recyclerview.widget.GridLayoutManager xMegaManager =
-                (androidx.recyclerview.widget.GridLayoutManager) xMega.getLayoutManager();
-        assertEquals(2, xMegaManager.getSpanCount());
-        assertEquals(RecyclerView.HORIZONTAL, xMegaManager.getOrientation());
-        assertTrue(!xMegaManager.canScrollVertically());
-
-        RecyclerView continueRail = shelfRail(hub, "continueShelf");
-        RecyclerView.ViewHolder continueHolder = continueRail.getAdapter().createViewHolder(
-                continueRail,
-                continueRail.getAdapter().getItemViewType(0)
-        );
-        assertEquals(dp(activity, 160), continueHolder.itemView.getLayoutParams().width);
-        assertEquals(dp(activity, 129), continueHolder.itemView.getLayoutParams().height);
-        assertTrue(continueHolder.itemView.getLayoutParams().width
-                > continueHolder.itemView.getLayoutParams().height);
+        activity.finish();
     }
 
     @Test
@@ -235,7 +207,7 @@ public class ShowsHeroDesignTest {
         Field actionField = ShowsHubView.class.getDeclaredField("heroAction");
         actionField.setAccessible(true);
         TextView action = (TextView) actionField.get(hub);
-        assertEquals(dp(activity, 44), action.getLayoutParams().height);
+        assertEquals(dp(activity, 48), action.getLayoutParams().height);
         assertEquals(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, action.getLayoutParams().width);
         action.setVisibility(View.VISIBLE);
         // Measure the actual row: checking only the requested width missed the wrap.
@@ -257,24 +229,38 @@ public class ShowsHeroDesignTest {
     }
 
     @Test
-    public void landscapeCaptionsHaveNoCardSurfaceAndStayBelowTheImage() throws Exception {
+    public void resumeOverlaysTheImageAndWeeklyCaptionsStayBelowIt() throws Exception {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         ShowsHubView hub = new ShowsHubView(activity, item -> { }, item -> { }, item -> { });
-        for (String fieldName : new String[]{"continueShelf", "thisWeekShelf", "crazyShelf"}) {
-            RecyclerView rail = shelfRail(hub, fieldName);
-            RecyclerView.ViewHolder holder = rail.getAdapter().createViewHolder(rail, 0);
-            MaterialCardView card = (MaterialCardView) holder.itemView;
-            assertEquals(android.graphics.Color.TRANSPARENT, card.getCardBackgroundColor().getDefaultColor());
-            Field titleField = holder.getClass().getDeclaredField("title");
-            titleField.setAccessible(true);
-            TextView title = (TextView) titleField.get(holder);
-            assertEquals(null, title.getBackground());
-            assertEquals(dp(activity, 6), title.getPaddingTop());
-            assertEquals(android.view.Gravity.TOP | android.view.Gravity.START, title.getGravity());
-            assertEquals(android.view.Gravity.BOTTOM,
-                    ((FrameLayout.LayoutParams) title.getLayoutParams()).gravity);
-            assertEquals(dp(activity, 129), card.getLayoutParams().height);
-        }
+        RecyclerView resume = shelfRail(hub, "continueShelf");
+        RecyclerView.ViewHolder resumeHolder = resume.getAdapter().createViewHolder(resume, 0);
+        MaterialCardView resumeCard = (MaterialCardView) resumeHolder.itemView;
+        TextView resumeTitle = org.robolectric.util.ReflectionHelpers.getField(resumeHolder, "title");
+        LinearLayout overlay = (LinearLayout) resumeTitle.getParent();
+        assertSame(resumeCard, overlay.getParent());
+        assertTrue(overlay.getBackground() instanceof android.graphics.drawable.GradientDrawable);
+        assertEquals(android.view.Gravity.BOTTOM, overlay.getGravity() & android.view.Gravity.VERTICAL_GRAVITY_MASK);
+        assertEquals(2, resumeTitle.getMaxLines());
+        assertTrue(hasText(overlay, "Resume"));
+
+        RecyclerView rail = shelfRail(hub, "thisWeekShelf");
+        RecyclerView.ViewHolder holder = rail.getAdapter().createViewHolder(rail, 0);
+        MaterialCardView card = (MaterialCardView) holder.itemView;
+        TextView title = org.robolectric.util.ReflectionHelpers.getField(holder, "title");
+        ImageView image = org.robolectric.util.ReflectionHelpers.getField(holder, "image");
+        assertEquals(android.graphics.Color.TRANSPARENT, card.getCardBackgroundColor().getDefaultColor());
+        assertEquals(null, title.getBackground());
+        assertEquals(dp(activity, 6), title.getPaddingTop());
+        assertEquals(android.view.Gravity.TOP | android.view.Gravity.START, title.getGravity());
+        assertEquals(android.view.Gravity.BOTTOM, ((FrameLayout.LayoutParams) title.getLayoutParams()).gravity);
+        int width = card.getLayoutParams().width;
+        assertTrue(width >= dp(activity, 168) && width <= dp(activity, 220));
+        assertEquals(Math.round(width * 9f / 16f), image.getLayoutParams().height);
+        assertEquals(image.getLayoutParams().height + title.getLayoutParams().height, card.getLayoutParams().height);
+        androidx.recyclerview.widget.GridLayoutManager manager =
+                (androidx.recyclerview.widget.GridLayoutManager) rail.getLayoutManager();
+        assertEquals(2, manager.getSpanCount());
+        assertEquals(RecyclerView.HORIZONTAL, manager.getOrientation());
     }
 
     private static RecyclerView shelfRail(ShowsHubView hub, String fieldName) throws Exception {
