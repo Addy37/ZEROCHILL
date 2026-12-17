@@ -5,7 +5,9 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
@@ -23,6 +25,9 @@ import androidx.recyclerview.widget.RecyclerView;
 /** OnlyFap artwork treatments. No extra image loads or changes to the gallery's Glide targets. */
 final class OnlyFapEditorial {
     private OnlyFapEditorial() {}
+
+    static final int HERO_HEIGHT_DP = 560;
+    static final int FAVORITE_PINK = 0xffff83c1;
 
     enum Format {
         DISCOVER(156, 1), NEW(124, 2), HOT(192, 1), POPULAR(150, 1), RECENT(124, 1);
@@ -63,16 +68,34 @@ final class OnlyFapEditorial {
         int tone = tone(context, artwork);
         int ink = ColorUtils.blendARGB(Color.BLACK, tone, .34f);
         return new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {
-                0x8804000e, 0x1204000e, 0x00000000, 0x00000000, 0x24000000,
-                ColorUtils.setAlphaComponent(ink, 137), 0xe607040e, Color.BLACK
+                0x9704000e, 0x2804000e, 0x0004000e, 0x0004000e, 0x1c04000e,
+                ColorUtils.setAlphaComponent(ink, 106), ColorUtils.setAlphaComponent(ink, 188),
+                0xf006040b, Color.BLACK
         });
     }
 
     static GradientDrawable ring(Context context) {
         GradientDrawable ring = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[] {0xffff4ba9, 0xffffb2e8, 0xff994bff, AppearanceTheme.accent(context)});
+                new int[] {0xffff74c2, 0xffffc3df, 0xffd368ff, AppearanceTheme.accent(context), 0xffff74c2});
+        ring.setGradientType(GradientDrawable.SWEEP_GRADIENT);
         ring.setShape(GradientDrawable.OVAL);
         return ring;
+    }
+
+    static ImageView favoriteMark(Context context) {
+        ImageView mark = new ImageView(context);
+        mark.setImageResource(R.drawable.ic_action_heart_filled);
+        mark.setColorFilter(FAVORITE_PINK);
+        mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        int inset = BrowseUi.dp(context, 5);
+        mark.setPadding(inset, inset, inset, inset);
+        GradientDrawable glass = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{0xdc40172e, 0xd80b0712});
+        glass.setShape(GradientDrawable.OVAL);
+        glass.setStroke(BrowseUi.dp(context, 1), 0x75ffb4d9);
+        mark.setBackground(glass);
+        mark.setVisibility(View.GONE);
+        return mark;
     }
 
     static void glass(TextView selector) {
@@ -91,11 +114,14 @@ final class OnlyFapEditorial {
         private final TextView heading;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final float unit;
+        private final Shader gold;
         Positions(TextView heading) {
             this.heading = heading;
             unit = heading.getResources().getDisplayMetrics().density;
             paint.setTypeface(Typeface.create("sans-serif-black", Typeface.ITALIC));
-            paint.setTextSize(43f * unit);
+            paint.setTextSize(41f * unit);
+            gold = new LinearGradient(0, 10 * unit, 0, 43 * unit,
+                    new int[]{0xfffff8db, 0xffffde82, 0xffef9f41}, null, Shader.TileMode.CLAMP);
             paint.setStrokeJoin(Paint.Join.ROUND);
         }
 
@@ -106,14 +132,50 @@ final class OnlyFapEditorial {
                 int position = rail.getChildAdapterPosition(card);
                 if (position < 0) continue;
                 String number = Integer.toString(position + 1);
-                float x = card.getX() + 8 * unit, y = card.getY() + 42 * unit;
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(4 * unit);
-                paint.setColor(0xdb160c1f);
+                int checkpoint = canvas.save();
+                canvas.translate(card.getX(), card.getY());
+                float x = 8 * unit, y = 41 * unit;
+                paint.setShader(null);
+                paint.setStyle(Paint.Style.FILL_AND_STROKE);
+                paint.setStrokeWidth(3.5f * unit);
+                paint.setColor(0xd31b0a19);
+                canvas.drawText(number, x, y + 2 * unit, paint);
+                paint.setColor(0xff49232a);
                 canvas.drawText(number, x, y, paint);
                 paint.setStyle(Paint.Style.FILL);
-                paint.setColor(0xffffdf93);
+                paint.setShader(gold);
                 canvas.drawText(number, x, y, paint);
+                canvas.restoreToCount(checkpoint);
+            }
+        }
+    }
+
+    /** The same rail can become Fanbox or a filtered collection after a preference change. */
+    static final class EmberEdge extends RecyclerView.ItemDecoration {
+        private final TextView heading;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final float radius;
+
+        EmberEdge(TextView heading, int cardWidth) {
+            this.heading = heading;
+            float unit = heading.getResources().getDisplayMetrics().density;
+            radius = 8f * unit;
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(1.25f * unit);
+            paint.setShader(new LinearGradient(0, height(cardWidth) * .65f, 0, height(cardWidth),
+                    new int[]{0x00ff7044, 0x55ff573c, 0xcaffad55}, null, Shader.TileMode.CLAMP));
+        }
+
+        @Override public void onDrawOver(Canvas canvas, RecyclerView rail, RecyclerView.State state) {
+            if (!"Hot".contentEquals(heading.getText())) return;
+            for (int i = 0; i < rail.getChildCount(); i++) {
+                View card = rail.getChildAt(i);
+                int checkpoint = canvas.save();
+                canvas.translate(card.getX(), card.getY());
+                float inset = paint.getStrokeWidth() / 2f;
+                canvas.drawRoundRect(inset, inset, card.getWidth() - inset, card.getHeight() - inset,
+                        radius, radius, paint);
+                canvas.restoreToCount(checkpoint);
             }
         }
     }

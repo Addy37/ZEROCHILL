@@ -90,8 +90,10 @@ public class OnlyFapEditorialTest {
                 ImageView hero = getField(hub, "heroImage");
                 hero.setImageBitmap(ShowsPosterGalleryTest.artwork(3, true));
                 ReflectionHelpers.callInstanceMethod(hub, "styleHeroArtwork");
-                ((TextView) getField(hub, "heroTitle")).setText("Luna Rivera");
-                ((TextView) getField(hub, "heroHint")).setText("Creator • Combined gallery");
+                ReflectionHelpers.callInstanceMethod(hub, "bindHeroCopy", from(NativeContentItem.class,
+                        new NativeContentItem(NativeContentItem.KIND_CREATOR, "Luna Rivera",
+                                "https://fapello.com/artist1/", "", "", "", "",
+                                "Bunkr + Fapello + OnlyHaven + WikiFeet X", "luna")));
                 ((View) getField(hub, "heroAction")).setVisibility(View.VISIBLE);
                 ((OnlyFapHeroIndicators) getField(hub, "heroDots")).show(1, 6, AppearanceTheme.accent(activity), false);
                 layout(hub, 320);
