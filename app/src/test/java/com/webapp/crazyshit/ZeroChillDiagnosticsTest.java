@@ -47,6 +47,17 @@ public class ZeroChillDiagnosticsTest {
         assertFalse(ZeroChillDiagnostics.render(restored, 0, 2000, true).contains("ALBUMS_ACCEPTED"));
     }
 
+    @Test public void albumEventsContainProviderAndCountsOnly() {
+        History history = new History();
+        for (Event event : new Event[]{ Event.ALBUM_BOOKMARK, Event.ALBUM_MATCHES,
+                Event.ALBUM_MATCH_OPEN, Event.ALBUM_FILTER_RESULTS }) {
+            history.add(new Entry(1700000000000L, Area.LIBRARY, event,
+                    Provider.BUNKR, null, null, 0, 2, 1));
+            assertTrue(history.events.getFirst().line().endsWith(event.name() + " BUNKR value=2"));
+        }
+        assertEquals(4, history.events.size());
+    }
+
     @Test public void everySubsystemHasItsOwnBoundedHistory() throws Exception {
         History history = new History();
         for (Area area : Area.values()) {

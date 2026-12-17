@@ -662,7 +662,7 @@ final class ProfileSharingEditor extends LinearLayout {
         if (!beginWork()) return;
         Context app = host.getApplicationContext();
         LOCAL_READS.execute(() -> {
-            List<MediaCollectionStore.Preview> local = MediaCollectionStore.previews(app);
+            List<MediaCollectionStore.Preview> local = MediaCollectionStore.previews(app, false);
             host.runOnUiThread(() -> {
                 if (!current.getAsBoolean()) return;
                 working = false;

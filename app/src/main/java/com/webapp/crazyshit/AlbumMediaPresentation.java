@@ -36,6 +36,48 @@ final class AlbumMediaPresentation {
         return result;
     }
 
+    // Match both original file names and display names with punctuation cleaned up.
+    static String searchable(String text) {
+        StringBuilder out = new StringBuilder(text.length());
+        boolean gap = false;
+        for (int i = 0; i < text.length(); ) {
+            int c = text.codePointAt(i);
+            i += Character.charCount(c);
+            if (Character.isLetterOrDigit(c)) {
+                if (gap) out.append(' ');
+                out.appendCodePoint(Character.toLowerCase(c));
+                gap = false;
+            } else gap = out.length() > 0;
+        }
+        return out.toString();
+    }
+
+    static List<NativeContentItem> matching(List<NativeContentItem> items, String query) {
+        String raw = query.trim().toLowerCase(java.util.Locale.ROOT);
+        if (raw.isEmpty()) return items;
+        String phrase = searchable(raw);
+        List<NativeContentItem> result = new ArrayList<>();
+        for (NativeContentItem item : items) {
+            if (matches(item.title, raw, phrase) || (!item.sourceMediaUrl.isEmpty()
+                    && matches(fileName(item.sourceMediaUrl), raw, phrase))) result.add(item);
+        }
+        return result;
+    }
+
+    private static boolean matches(String name, String raw, String phrase) {
+        return name.toLowerCase(java.util.Locale.ROOT).contains(raw)
+                || (!phrase.isEmpty() && searchable(name).contains(phrase));
+    }
+
+    // Erome often supplies only an album title. Exclude signatures and parent paths.
+    private static String fileName(String source) {
+        try {
+            String path = java.net.URI.create(source).getPath();
+            if (path != null) return path.substring(path.lastIndexOf('/') + 1);
+        } catch (IllegalArgumentException ignored) { }
+        return "";
+    }
+
     static String viewerFilter(int filter) {
         switch (normalize(filter)) {
             case PICTURES: return BunkrGalleryActivity.FILTER_PICTURES;

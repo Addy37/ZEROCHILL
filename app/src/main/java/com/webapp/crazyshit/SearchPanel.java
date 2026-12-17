@@ -139,6 +139,7 @@ final class SearchPanel {
     private List<NativeContentItem> rankedShows = new ArrayList<>();
     private List<NativeContentItem> xmegaResults = new ArrayList<>();
     private List<NativeContentItem> bunkrResults = new ArrayList<>();
+    private AlbumSearchHits albumHits = new AlbumSearchHits();
     private List<NativeContentItem> eromeResults = new ArrayList<>();
     private int eromePage = 1;
     private boolean eromeHasNext;
@@ -605,6 +606,7 @@ final class SearchPanel {
         rankedShows = new ArrayList<>();
         xmegaResults = new ArrayList<>();
         bunkrResults = new ArrayList<>();
+        albumHits = new AlbumSearchHits();
         eromeResults = new ArrayList<>();
         eromePage = 1;
         eromeHasNext = false;
@@ -891,6 +893,7 @@ final class SearchPanel {
         final Map<Integer, String> failed = new LinkedHashMap<>(errors);
         final List<NativeContentItem> crazy = crazyVideos, efukt = efuktVideos, kaotic = kaoticVideos;
         final List<NativeContentItem> bunkr = bunkrResults, erome = eromeResults;
+        final AlbumSearchHits hits = albumHits;
         final List<NativeContentItem> baddie = baddieResults, xmega = xmegaResults;
         final int bunkrIndex = bunkrPage, eromeIndex = eromePage;
         final boolean moreBunkr = bunkrHasNext, moreErome = eromeHasNext, verify = eromeNeedsVerification;
@@ -914,6 +917,7 @@ final class SearchPanel {
             efuktVideos = efukt;
             kaoticVideos = kaotic;
             bunkrResults = bunkr;
+            albumHits = hits;
             eromeResults = erome;
             baddieResults = baddie;
             xmegaResults = xmega;
@@ -1431,7 +1435,10 @@ final class SearchPanel {
                 return true;
             }
             accept(scope, 0, page.items);
-            if (scope == Scope.BUNKR_ALBUMS) bunkrHasNext = page.hasNext;
+            if (scope == Scope.BUNKR_ALBUMS) {
+                bunkrHasNext = page.hasNext;
+                albumHits = page.albumHits;
+            }
             if (scope == Scope.EROME) eromeHasNext = page.hasNext;
         }
         activeQuery = query;
@@ -1472,6 +1479,7 @@ final class SearchPanel {
             case "Bunkr": {
                 BunkrRepository.AlbumSearch result = bunkrRepository.searchAlbumPage(activity, query, 1);
                 Page page = new Page(result.albums);
+                page.albumHits = result.hits;
                 page.hasNext = result.hasNext && !page.items.isEmpty();
                 return page;
             }
@@ -1628,13 +1636,14 @@ final class SearchPanel {
                             }
                         }
                     }
-                    int before = merged.size();
+                    albumHits = append ? albumHits.append(pageResult.hits) : pageResult.hits;
                     for (NativeContentItem item : pageResult.albums) {
                         if (item != null && item.url != null && !item.url.isEmpty()) merged.putIfAbsent(item.url, item);
                     }
                     bunkrResults = new ArrayList<>(merged.values());
                     bunkrPage = page;
-                    bunkrHasNext = pageResult.hasNext && merged.size() > before
+                    // Pages of file hits may add matches without adding an album.
+                    bunkrHasNext = pageResult.hasNext && !pageResult.albums.isEmpty()
                             && bunkrResults.size() < 120 && page < 4;
                     if (page == 1 && !bunkrResults.isEmpty()) {
                         resultCache.put("BUNKR_ALBUMS:0:Bunkr", requested, bunkrResults);
@@ -2160,9 +2169,15 @@ final class SearchPanel {
         }
         if (item.isSeries() || item.isCategory()) {
             boolean nativeAlbum = BunkrRepository.isAlbumUrl(item.url) || EromeRepository.isAlbumUrl(item.url);
-            activity.startActivity(source == Scope.SHOWS || nativeAlbum
+            Intent details = source == Scope.SHOWS || nativeAlbum
                     ? NativeFeedBrowserActivity.createShowDetails(activity, item, feedSource(item))
-                    : NativeFeedBrowserActivity.create(activity, item.title, item.url, false, feedSource(item)));
+                    : NativeFeedBrowserActivity.create(activity, item.title, item.url, false, feedSource(item));
+            if (nativeAlbum && (source == Scope.BUNKR_ALBUMS || source == Scope.EROME)) {
+                Page all = canUseAll() ? universal.completed(scopeLabel(source)) : null;
+                AlbumSearchHits hits = all != null ? all.albumHits : albumHits;
+                hits.attach(details, item, activeQuery);
+            }
+            activity.startActivity(details);
             return;
         }
 

@@ -86,7 +86,9 @@ final class LibraryCollectionStack extends ViewGroup {
         name.setLetterSpacing(-.025f);
         addView(name);
         count = new TextView(activity);
-        count.setText(preview.count + (preview.count == 1 ? " item" : " items"));
+        count.setText(preview.count == 1 && preview.group.albums.size() == 1
+                ? AlbumBookmarks.label(preview.group.albums.values().iterator().next())
+                : preview.count + (preview.count == 1 ? " item" : " items"));
         count.setTextSize(12);
         count.setCompoundDrawablePadding(dp(4));
         count.setGravity(Gravity.CENTER_VERTICAL);

@@ -611,7 +611,7 @@ public class FavoritesActivity extends Activity {
 
     private void renderWatchLater(LinearLayout target) {
         if (target == null) return;
-        List<FavoriteStore.Item> allItems = !collectionId.isEmpty() ? MediaCollectionStore.items(this, collectionId)
+        List<FavoriteStore.Item> allItems = !collectionId.isEmpty() ? MediaCollectionStore.items(this, collectionId, true)
                 : mediaFavorites ? FavoriteStore.mediaFavorites(this) : FavoriteStore.watchLater(this);
         canChooseCover = !collectionId.isEmpty() && allItems.stream().anyMatch(MediaCollectionStore::canCover);
         if (choosingCover) allItems.removeIf(item -> !MediaCollectionStore.canCover(item));
@@ -624,14 +624,17 @@ public class FavoritesActivity extends Activity {
             items.add(item);
             sources.add(LibraryBrowseGroups.sourceLabel(item.url));
         }
-        boolean photos = allItems.stream().anyMatch(FavoritesActivity::isPhoto);
-        boolean videos = allItems.stream().anyMatch(item -> !isPhoto(item));
-        if (!photos || !videos) mediaType = "All";
-        bindSourceChips(sources, photos && videos);
+        List<String> types = new ArrayList<>();
+        types.add("All");
+        if (allItems.stream().anyMatch(FavoritesActivity::isPhoto)) types.add("Photos");
+        if (allItems.stream().anyMatch(item -> !isPhoto(item) && !isAlbum(item))) types.add("Videos");
+        if (allItems.stream().anyMatch(FavoritesActivity::isAlbum)) types.add("Albums");
+        if (types.size() <= 2 || !types.contains(mediaType)) mediaType = "All";
+        bindSourceChips(sources, types);
         if (!"All".equals(sourceFilter))
             items.removeIf(item -> !sourceFilter.equals(LibraryBrowseGroups.sourceLabel(item.url)));
         if (!"All".equals(mediaType))
-            items.removeIf(item -> isPhoto(item) != "Photos".equals(mediaType));
+            items.removeIf(item -> !mediaType.equals(isAlbum(item) ? "Albums" : isPhoto(item) ? "Photos" : "Videos"));
         items.sort((a, b) -> oldestFirst ? Long.compare(a.savedAt, b.savedAt) : Long.compare(b.savedAt, a.savedAt));
         updateCount(items.size(), allItems.size(), choosingCover ? "Tap a cover"
                 : oldestFirst ? "Oldest first" : "Recent first");
@@ -683,16 +686,22 @@ public class FavoritesActivity extends Activity {
     }
 
     private View makeWatchLaterCard(FavoriteStore.Item item) {
+        boolean album = isAlbum(item);
         LinearLayout wrapper = new LinearLayout(this);
         wrapper.setOrientation(LinearLayout.VERTICAL);
         wrapper.setClickable(true);
         wrapper.setFocusable(true);
         if (!collectionId.isEmpty()) wrapper.setPadding(dp(2), 0, dp(2), 0);
         else wrapper.setBackground(LibraryDestinationChrome.panel(this, 14, false));
-        wrapper.setContentDescription((choosingCover ? "Use cover " : mediaFavorites ? "Favorite " : "Watch Later ") + item.title);
+        wrapper.setContentDescription((choosingCover ? "Use cover " : album ? AlbumBookmarks.label(item) + " "
+                : mediaFavorites ? "Favorite " : "Watch Later ") + item.title);
         wrapper.setOnClickListener(v -> {
             if (choosingCover) {
                 applyCover(item);
+                return;
+            }
+            if (album) {
+                LibraryPlayback.open(this, item.content, -1L);
                 return;
             }
             if (item.content != null && (mediaFavorites || PawchiveRepository.isDirectMedia(item.url)
@@ -714,12 +723,14 @@ public class FavoritesActivity extends Activity {
         if (!retired && item.content != null && !item.content.imageUrl.isEmpty()) {
             resolvedThumbnails.put(item.url, item.content.imageUrl);
         }
-        FrameLayout thumbnail = makeThumbnail(retired ? "" : item.url,
+        FrameLayout thumbnail = makeThumbnail(retired || (album && item.content.imageUrl.isEmpty()) ? "" : item.url,
                 WikiFeetRepository.imageReferer(item.content));
-        if (item.content != null && item.content.isImage() && thumbnail.getChildCount() > 1)
+        if ((album || item.content != null && item.content.isImage()) && thumbnail.getChildCount() > 1)
             thumbnail.getChildAt(1).setVisibility(View.GONE);
         media.addView(thumbnail, new FrameLayout.LayoutParams(-1, -1));
-        if (collectionId.isEmpty() && collectionColumns <= 3) {
+        if (album) {
+            addBadge(media, AlbumBookmarks.label(item));
+        } else if (collectionId.isEmpty() && collectionColumns <= 3) {
             thumbnail.getChildAt(1).setVisibility(View.GONE);
             String source = LibraryMedia.source(item.content != null ? item.content
                     : OnlyFapVideoMetadata.basic(item.title, item.url, ""), false);
@@ -727,7 +738,7 @@ public class FavoritesActivity extends Activity {
         }
         wrapper.addView(card, new LinearLayout.LayoutParams(-1, -2));
 
-        String label = LibraryBrowseGroups.readableTitle(item.content == null
+        String label = album ? item.title : LibraryBrowseGroups.readableTitle(item.content == null
                 ? OnlyFapVideoMetadata.basic(item.title, item.url, "") : item.content, item.title);
         TextView title = captionTitle(label);
         LinearLayout caption = new LinearLayout(this);
@@ -773,7 +784,10 @@ public class FavoritesActivity extends Activity {
         if (!collectionId.isEmpty() && MediaCollectionStore.canCover(item))
             actions.add(VideoActionSheet.action(R.drawable.ic_more_library, "Use as collection cover", "",
                     () -> applyCover(item)));
-        if (mediaFavorites || item.content != null)
+        if (isAlbum(item))
+            actions.add(VideoActionSheet.action(android.R.drawable.ic_menu_add, "Save album to collections", "",
+                    () -> AlbumBookmarks.show(this, content, this::renderAllPages)));
+        else if (mediaFavorites || item.content != null)
             actions.add(VideoActionSheet.action(android.R.drawable.ic_menu_add, "Save to collections", "",
                     () -> MediaCollectionPicker.show(this, content, item.galleryKey, this::renderAllPages)));
         actions.add(VideoActionSheet.action(android.R.drawable.ic_menu_delete,
@@ -790,8 +804,24 @@ public class FavoritesActivity extends Activity {
                     }
                     renderAllPages();
                 }));
+        if (isAlbum(item)) {
+            ZeroChillMenu menu = new ZeroChillMenu(this, anchor);
+            for (VideoActionSheet.Action action : actions) {
+                menu.getMenu().add(action.title).setOnMenuItemClickListener(entry -> {
+                    action.run.run();
+                    return true;
+                });
+            }
+            menu.show();
+            return;
+        }
         ShitTokShareSheet.share(this, content, null,
                 VideoActionSheet.section("LIBRARY", actions.toArray(new VideoActionSheet.Action[0])));
+    }
+
+    private static boolean isAlbum(FavoriteStore.Item item) {
+        return item.content != null && item.content.isSeries() &&
+                (LibraryPlayback.isBunkrAlbum(item.content) || LibraryPlayback.isEromeAlbum(item.content));
     }
 
     private static boolean isPhoto(FavoriteStore.Item item) {
@@ -824,9 +854,10 @@ public class FavoritesActivity extends Activity {
         if (chipScroll != null) chipScroll.setVisibility(View.GONE);
     }
 
-    private void bindSourceChips(LinkedHashSet<String> sources) { bindSourceChips(sources, false); }
+    private void bindSourceChips(LinkedHashSet<String> sources) { bindSourceChips(sources, java.util.Collections.emptyList()); }
 
-    private void bindSourceChips(LinkedHashSet<String> sources, boolean mixed) {
+    private void bindSourceChips(LinkedHashSet<String> sources, List<String> types) {
+        boolean mixed = types.size() > 2;
         if (chipScroll == null || sourceChips == null) return;
         if (sourceFilter == null || sourceFilter.isEmpty() || (!"All".equals(sourceFilter) && !sources.contains(sourceFilter))) {
             sourceFilter = "All";
@@ -840,7 +871,7 @@ public class FavoritesActivity extends Activity {
         chipScroll.setVisibility(View.VISIBLE);
         sourceChips.removeAllViews();
         if (mixed) {
-            for (String type : new String[]{"All", "Photos", "Videos"}) {
+            for (String type : types) {
                 TextView choice = new TextView(this);
                 choice.setText(type);
                 choice.setTag("library-media-type");

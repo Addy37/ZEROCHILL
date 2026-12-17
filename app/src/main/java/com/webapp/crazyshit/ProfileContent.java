@@ -118,6 +118,7 @@ final class ProfileContent {
                 Tile tile = new Tile(group.id, group.name);
                 tile.contents = new ArrayList<>();
                 for (FavoriteStore.Item item : saved) if (group.urls.contains(item.url)) tile.contents.add(saved(item));
+                if (tile.contents.isEmpty() && !group.albums.isEmpty()) continue;
                 result.add(tile);
             }
         }

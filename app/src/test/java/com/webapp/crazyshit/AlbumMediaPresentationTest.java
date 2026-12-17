@@ -28,6 +28,19 @@ public class AlbumMediaPresentationTest {
         assertEquals("1 picture · 1 video", AlbumMediaPresentation.countLabel(1, 1));
     }
 
+    @Test public void searchMatchesRawAndCleanedNamesWithoutSearchingSignaturesOrPaths() {
+        NativeContentItem a = new NativeContentItem("media", "Day_2.MyTrIp.MP4",
+                "https://bunkr.cr/f/first", "", "", "", "");
+        NativeContentItem b = new NativeContentItem("image", "Album",
+                "https://www.erome.com/a/album#img-token", "", "", "", "")
+                .withSourceMedia("https://example.test/private/Day%202.jpg?signature=hidden", "");
+        assertEquals(Arrays.asList(a, b), AlbumMediaPresentation.matching(Arrays.asList(a, b), " Day  2 "));
+        assertEquals(Arrays.asList(a), AlbumMediaPresentation.matching(Arrays.asList(b, a), "2_mytrip"));
+        assertEquals(Arrays.asList(a), AlbumMediaPresentation.matching(Arrays.asList(b, a), ".mp4"));
+        for (String query : Arrays.asList("hidden", "private", "token", "!!!", "day 3"))
+            assertEquals(0, AlbumMediaPresentation.matching(Arrays.asList(a, b), query).size());
+    }
+
     @Test public void viewerPreservesTheSelectedGalleryFilter() {
         assertEquals(BunkrGalleryActivity.FILTER_ALL,
                 AlbumMediaPresentation.viewerFilter(AlbumMediaPresentation.ALL));

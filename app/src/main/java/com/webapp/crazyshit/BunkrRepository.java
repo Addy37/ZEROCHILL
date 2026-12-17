@@ -110,7 +110,14 @@ public final class BunkrRepository {
         public final List<NativeContentItem> albums;
         public final boolean hasNext;
 
+        final AlbumSearchHits hits;
+
         public AlbumSearch(List<NativeContentItem> albums, boolean hasNext) {
+            this(albums, hasNext, new AlbumSearchHits());
+        }
+
+        AlbumSearch(List<NativeContentItem> albums, boolean hasNext, AlbumSearchHits hits) {
+            this.hits = hits;
             this.albums = albums == null ? new ArrayList<>() : albums;
             this.hasNext = hasNext;
         }
@@ -124,7 +131,7 @@ public final class BunkrRepository {
         try {
             BunkrIndexSearch.Page parsed = BunkrIndexSearch.searchPage(query, page);
             ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.PROVIDER, ZeroChillDiagnostics.Event.ALBUMS_RETURNED, SmartCacheDiagnostics.Provider.BUNKR, parsed.albums.size());
-            return new AlbumSearch(parsed.albums, parsed.hasNext());
+            return new AlbumSearch(parsed.albums, parsed.hasNext(), parsed.hits);
         } catch (IOException failure) {
             ZeroChillDiagnostics.failure(ZeroChillDiagnostics.Area.PROVIDER, SmartCacheDiagnostics.Provider.BUNKR,
                     SmartCacheDiagnostics.Stage.DISCOVERY, failure);
@@ -970,7 +977,7 @@ public final class BunkrRepository {
         return clean(text.replace('_', ' '));
     }
 
-    private boolean isPlayableName(String value) {
+    static boolean isPlayableName(String value) {
         if (value == null) return false;
         String lower = value.toLowerCase(Locale.US).split("\\?", 2)[0];
         return lower.endsWith(".mp4") || lower.endsWith(".m4v") || lower.endsWith(".webm") ||
@@ -979,7 +986,7 @@ public final class BunkrRepository {
                 lower.matches("^\\.?(?:mp4|m4v|webm|mov|mkv|ts|m3u8|mpd)$");
     }
 
-    private boolean isImageName(String value) {
+    static boolean isImageName(String value) {
         if (value == null) return false;
         String lower = value.toLowerCase(Locale.US).split("\\?", 2)[0];
         return lower.endsWith(".jpg") || lower.endsWith(".jpeg") ||

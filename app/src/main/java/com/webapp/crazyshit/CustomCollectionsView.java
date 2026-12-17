@@ -65,7 +65,7 @@ final class CustomCollectionsView extends LinearLayout {
         for (MediaCollectionStore.Preview p : groups)
             state.append(p.group.id).append('|').append(p.group.name).append('|')
                     .append(p.count).append('|').append(p.pinned).append('|')
-                    .append(p.customCover).append('|').append(p.images).append('\n');
+                    .append(p.group.albums.keySet()).append('|').append(p.customCover).append('|').append(p.images).append('\n');
         if (state.toString().equals(signature)) return;
         signature = state.toString();
         clearImages();

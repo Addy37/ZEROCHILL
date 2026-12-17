@@ -155,7 +155,10 @@ public class SearchScopeTest {
         static volatile CountDownLatch release = new CountDownLatch(0);
         @Implementation protected BunkrRepository.AlbumSearch searchAlbumPage(Context context, String query, int page)
                 throws java.io.IOException {
-            return new BunkrRepository.AlbumSearch(searchAlbums(context, query, page), false);
+            AlbumSearchHits hits = new AlbumSearchHits();
+            BunkrIndexSearch.parseResults("{\"page\":1,\"results\":[{\"album_slug\":\"sample\","
+                    + "\"slug\":\"clip01\",\"original\":\"Sample.mp4\"}]}", hits);
+            return new BunkrRepository.AlbumSearch(searchAlbums(context, query, page), false, hits);
         }
 
         @Implementation protected List<NativeContentItem> searchAlbums(Context context, String query, int page)
@@ -305,6 +308,8 @@ public class SearchScopeTest {
             Intent opened = shadowOf(host).getNextStartedActivity();
             assertEquals(NativeFeedBrowserActivity.class.getName(), opened.getComponent().getClassName());
             assertEquals("https://bunkr.cr/a/sample", opened.getStringExtra(NativeFeedBrowserActivity.EXTRA_BASE_URL));
+            assertEquals("sample", AlbumSearchHits.query(opened));
+            assertEquals("https://bunkr.cr/f/clip01", AlbumSearchHits.matches(opened, results.get(0).url).get(0).url);
             assertEquals(0, QuietXMega.calls.get());
             assertEquals(0, QuietCrazy.calls.get());
             assertEquals(0, QuietErome.calls.get());
@@ -333,6 +338,8 @@ public class SearchScopeTest {
             Intent opened = shadowOf(host).getNextStartedActivity();
             assertEquals(NativeFeedBrowserActivity.class.getName(), opened.getComponent().getClassName());
             assertEquals("https://www.erome.com/a/Abcd1234", opened.getStringExtra(NativeFeedBrowserActivity.EXTRA_BASE_URL));
+            assertEquals("nature", AlbumSearchHits.query(opened));
+            assertTrue(AlbumSearchHits.matches(opened, results.get(0).url).isEmpty());
             assertEquals(NativeFeedBrowserActivity.SOURCE_EROME, opened.getStringExtra(NativeFeedBrowserActivity.EXTRA_SOURCE));
             chip(panel, "Shows").performClick();
             shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50));

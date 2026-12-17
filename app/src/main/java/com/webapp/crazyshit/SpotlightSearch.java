@@ -23,6 +23,7 @@ final class SpotlightSearch {
     static final class Page {
         final List<NativeContentItem> items;
         final List<MediaCollectionStore.Preview> collections = new ArrayList<>();
+        AlbumSearchHits albumHits = new AlbumSearchHits();
         boolean hasNext;
         boolean incomplete;
         OnlyFapResultSnapshot creators;
