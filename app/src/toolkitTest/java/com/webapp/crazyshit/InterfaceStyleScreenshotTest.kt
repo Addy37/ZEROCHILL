@@ -124,6 +124,47 @@ class InterfaceStyleScreenshotTest {
         }
     }
 
+    @Test fun classicSeriesUsePortraitCoversAlongsideWideWeeklyThumbnails() {
+        Robolectric.buildActivity(ShowsToolkitActivity::class.java).setup().use { controller ->
+            val host = controller.get()
+            val hub = ShowsHubView(host, {}, {}, {})
+            host.setContentView(hub)
+            hub.setInterfaceStyle(InterfaceStyle.CLASSIC)
+            hub.setThisWeek(listOf("Coastal railway", "Mountain lookout", "A walk through the old town",
+                "The last ferry", "Storm over the bay", "Across the valley").mapIndexed { i, title ->
+                NativeContentItem(NativeContentItem.KIND_MEDIA, title,
+                    "https://crazyshit.com/cnt/medias/${100 + i}/fixture", "", "", "", "")
+            })
+            hub.setCrazyShit(listOf("Northern trails", "Stories from the coast", "Roads less traveled",
+                "Valley archives", "Beyond the ridge", "Night crossings").mapIndexed { i, title ->
+                NativeContentItem(NativeContentItem.KIND_SERIES, title,
+                    "https://crazyshit.com/series/fixture_$i/", "", "", "", "")
+            })
+            hub.finishLoading()
+            layout(hub)
+
+            val weekly = ReflectionHelpers.getField<Any>(hub, "thisWeekShelf")
+            val weeklyRail = ReflectionHelpers.getField<RecyclerView>(weekly, "rail")
+            val series = ReflectionHelpers.getField<Any>(hub, "crazyShelf")
+            val seriesRail = ReflectionHelpers.getField<RecyclerView>(series, "rail")
+            val weeklyHolder = weeklyRail.getChildViewHolder(weeklyRail.getChildAt(0))
+            val seriesHolder = seriesRail.getChildViewHolder(seriesRail.getChildAt(0))
+            val clip = ReflectionHelpers.getField<ImageView>(weeklyHolder, "image")
+            val cover = ReflectionHelpers.getField<ImageView>(seriesHolder, "image")
+            val caption = ReflectionHelpers.getField<TextView>(seriesHolder, "title")
+            assertTrue(clip.width > clip.height)
+            assertEquals(cover.width * 3, cover.height * 2)
+            assertEquals(ImageView.ScaleType.FIT_CENTER, cover.scaleType)
+            assertTrue(caption.top >= cover.bottom)
+            fillRail(hub, "thisWeekShelf", false)
+            for (i in 0 until seriesRail.childCount) {
+                val holder = seriesRail.getChildViewHolder(seriesRail.getChildAt(i))
+                ReflectionHelpers.getField<ImageView>(holder, "image").setImageBitmap(artwork(300, 450, i))
+            }
+            capture(hub, "interface-shows-classic-series")
+        }
+    }
+
     @Test fun onlyFapStylesKeepTheHeroAndAttachedArtwork() {
         Robolectric.buildActivity(ShowsToolkitActivity::class.java).setup().use { controller ->
             val host = controller.get()

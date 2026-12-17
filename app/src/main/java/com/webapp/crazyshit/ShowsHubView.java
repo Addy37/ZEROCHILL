@@ -2361,13 +2361,19 @@ final class ShowsHubView extends FrameLayout {
             return name == ShowsShelfHeading.BADDIEHUB || name == ShowsShelfHeading.XMEGA;
         }
 
+        private boolean classicSeriesPoster() {
+            return name == ShowsShelfHeading.CRAZY_SHOWS;
+        }
+
         private int cardWidth() {
-            return !grid && interfaceStyle == InterfaceStyle.CLASSIC ? dp(classicPortrait() ? 128 : 160) : width;
+            return !grid && interfaceStyle == InterfaceStyle.CLASSIC
+                    ? dp(classicPortrait() || classicSeriesPoster() ? 128 : 160) : width;
         }
 
         private int cardHeight() {
             if (grid) return height;
             if (interfaceStyle == InterfaceStyle.CLASSIC) {
+                if (classicSeriesPoster()) return dp(192) + classicCaptionHeight();
                 return classicPortrait() ? dp(178) : dp(91) + classicCaptionHeight();
             }
             if (interfaceStyle == InterfaceStyle.MATERIAL_3 && collection) {
@@ -2395,9 +2401,10 @@ final class ShowsHubView extends FrameLayout {
             holder.card.setCardBackgroundColor(material ? MATERIAL_SURFACE : Color.TRANSPARENT);
             holder.card.setStrokeWidth(dp(material ? 1 : 0));
             if (material) holder.card.setStrokeColor(MATERIAL_OUTLINE);
-            holder.image.getLayoutParams().height = collection && (!classic || portrait)
-                    ? (material ? params.height - caption : -1)
-                    : Math.round(frameWidth * 9f / 16f);
+            int imageHeight = Math.round(frameWidth * 9f / 16f);
+            if (classic && classicSeriesPoster()) imageHeight = params.height - caption;
+            else if (collection && (!classic || portrait)) imageHeight = material ? params.height - caption : -1;
+            holder.image.getLayoutParams().height = imageHeight;
             GradientDrawable corners = new GradientDrawable();
             corners.setColor(Color.rgb(17, 26, 34));
             corners.setCornerRadius(dp(classic ? 17 : material ? 16 : 6));
