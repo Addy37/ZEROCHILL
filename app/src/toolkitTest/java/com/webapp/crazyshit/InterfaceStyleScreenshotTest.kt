@@ -161,6 +161,9 @@ class InterfaceStyleScreenshotTest {
             hero.setImageBitmap(artwork(720, 1280, 2))
             val heroDrawable = hero.drawable
             assertTrue(heroDrawable != null)
+            val selector = ReflectionHelpers.getField<android.widget.TextView>(hub, "preferenceSelector")
+            val selectorText = selector.text
+            val selectorColor = selector.currentTextColor
             for (style in InterfaceStyle.values()) {
                 hub.setInterfaceStyle(style)
                 layout(hub)
@@ -171,6 +174,10 @@ class InterfaceStyleScreenshotTest {
                     ReflectionHelpers.getField<android.widget.TextView>(hub, "heroTitle").text.toString())
                 capture(hub, "interface-onlyfap-${slug(style)}")
             }
+            hub.setInterfaceStyle(InterfaceStyle.ZEROCHILL)
+            assertSame(selectorText, selector.text)
+            assertEquals(selectorColor, selector.currentTextColor)
+            assertSame(heroDrawable, hero.drawable)
         }
     }
 

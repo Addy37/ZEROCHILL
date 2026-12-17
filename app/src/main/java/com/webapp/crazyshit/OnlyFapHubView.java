@@ -799,7 +799,9 @@ final class OnlyFapHubView extends FrameLayout {
             View view = favoritesRail.getChildAt(i);
             styleFavoriteCard(view);
         }
-        bindSelector();
+        preferenceSelector.setBackground(material ? roundedSurface(0xff30343f, 24)
+                : ContentPreferenceUi.heroButtonBackground(getContext()));
+        if (style != InterfaceStyle.ZEROCHILL) preferenceSelector.setForeground(null);
         applyHeroActionAccent();
         if (oldScrollY > oldHeroHeight && oldHeroHeight > 0) {
             int change = heroParams.height - oldHeroHeight + heroParams.topMargin + heroParams.bottomMargin

@@ -222,25 +222,17 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swangle -noaudio -no-boot-anim -no-snapshot
-          script: |
-            set -euo pipefail
-            python3 tools/verify_release_upgrade.py \
-              --previous "$RUNNER_TEMP/previous/ZeroChill.apk" \
-              --candidate "$CANDIDATE_APK" \
-              --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" \
-              --earlier-code "$PREVIOUS_CODE" --disable-emulator-launcher \
-              --smart-cache-fixture --shittok-beta-fixture --interface-styles \
-              --output candidate/upgrade/stable
-            if [[ -x ${MAESTRO:-} ]]; then
-              package=com.addy37.crazyshitunofficial
-              adb shell am force-stop "$package"
-              adb shell am start -W -n "$package/com.webapp.crazyshit.NativeMainActivity"
-              flow=$(printf 'appId: %s\n---\n- tapOn: "^Shows$"\n- assertVisible: "Search Shows"\n- tapOn: "^OnlyFap$"\n- assertVisible: "Search OnlyFap creators"\n' "$package")
-              args=$(jq -cn --arg device "$(adb get-serialno)" --arg yaml "$flow" '{device_id:$device,yaml:$yaml}')
-              timeout 90s python3 tools/developer-toolkit/maestro_mcp.py run "$args" \
-                > candidate/upgrade/stable/maestro-navigation.json ||
-                  echo "::warning::Maestro cross-check was unavailable; the required offline navigation check ran with UIAutomator."
-            fi
+          script: >-
+            bash tools/developer-toolkit/run_interface_upgrade.sh
+            "$RUNNER_TEMP/previous/ZeroChill.apk" "$CANDIDATE_APK" candidate/upgrade/stable
+      - name: Preserve upgrade diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zerochill-9-1-upgrade-diagnostics
+          path: candidate/upgrade/stable/
+          if-no-files-found: ignore
+          retention-days: 3
       - name: Summarize offline interface frame timing
         continue-on-error: true
         run: |
@@ -250,7 +242,7 @@ jobs:
           for trace in candidate/upgrade/stable/*.pftrace; do
             [[ -s "$trace" ]] || continue
             "$TRACE_PROCESSOR" query --format csv --no-progress \
-              --query-file "$RUNNER_TEMP/interface-frames.sql" "$trace" > "${trace%.pftrace}-frames.csv"
+              --query-file "$RUNNER_TEMP/interface-frames.sql" "$trace" | tee "${trace%.pftrace}-frames.csv"
           done
       - name: Record validation level
         run: |
@@ -301,7 +293,7 @@ jobs:
           coordinate="org/robolectric/android-all-instrumented/$version"
           dir="$HOME/.m2/repository/$coordinate"
           jar="android-all-instrumented-$version.jar"
-          checksum=5fc64ffccf4788154162686b3966ddd63abea8326542c465e2a7f0129fc92770d0e1e8ddcfabd7f1500e491ec02e3b4104b9e51b61fccd9cf08006c9dc02987e
+          checksum=5fc64ffccf4788154162686b3966ddd63abea8326542c465e2a7f0129fc92770d0e1e8ddcfabd7f1500e491ec02e3b4104b9e51b61fccd9cf08006c9dc02987c
           mkdir -p "$dir"
           if ! printf '%s  %s\n' "$checksum" "$dir/$jar" | sha512sum --status -c -; then
             curl -fsSL --retry 5 --retry-all-errors --max-time 180 "$SHOWS_CENTRAL/$coordinate/$jar" -o "$dir/$jar.part"
