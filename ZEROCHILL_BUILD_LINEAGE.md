@@ -1,5 +1,15 @@
 # ZEROCHILL build lineage
 
+## ZEROCHILL 8.4.0 Beta 39 gallery watermark phone candidate
+
+Draft PR #566 (`feature/gallery-badges`) continues the approved Beta 38
+from #565, source `2aca2d398131c18a62b455ddd2c6ac657f5279a9`, code `8039039`,
+run `49952335197`, artifact `17070881569`. This candidate uses
+`8.4.0-beta.39` and code `8039040`. Fast Beta covers gallery watermarks,
+source identity, layout, artwork and favorites. No changes to package,
+signing, provider requests or saved data. Phone review and full release
+qualification remain pending.
+
 ## ZEROCHILL 8.4.0 Beta 38 welcome and Live Dock phone candidate
 
 Draft PR #565 (`feature/welcome-dock`) builds on the owner-approved Beta 37

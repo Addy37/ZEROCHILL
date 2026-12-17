@@ -1,4 +1,4 @@
-name: ZEROCHILL 8.4.0 Beta 38 Welcome and Live Dock
+name: ZEROCHILL 8.4.0 Beta 39 Gallery watermarks
 
 on:
   pull_request:
@@ -28,19 +28,19 @@ jobs:
     if: >-
       github.repository == 'Addy37/ZEROCHILL' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.head_ref == 'feature/welcome-dock' &&
+      github.head_ref == 'feature/gallery-badges' &&
       (github.event.action != 'labeled' || github.event.label.name == 'full-validation')
     runs-on: ubuntu-latest
     timeout-minutes: 65
     env:
-      APP_VERSION_NAME: '8.4.0-beta.38'
-      APP_VERSION_CODE: '8039039'
+      APP_VERSION_NAME: '8.4.0-beta.39'
+      APP_VERSION_CODE: '8039040'
       PREVIOUS_VERSION: '8.0.0'
       PREVIOUS_CODE: '8000000'
-      BETA_37_CODE: '8039038'
-      BETA_37_SHA: '18a16a77673d61185b80520ebc6264e924447909'
-      BETA_37_ARTIFACT: '17067942642'
-      BETA_37_ARCHIVE_SHA256: '07727b64f3b6ea698739b723632ebce1be8b8c0033abc8cb0f59339bc332a784'
+      BETA_38_CODE: '8039039'
+      BETA_38_SHA: '2aca2d398131c18a62b455ddd2c6ac657f5279a9'
+      BETA_38_ARTIFACT: '17070881569'
+      BETA_38_ARCHIVE_SHA256: 'fa1d733ea538b1d9d398c06b065e58bf9cd8400cab3ebc26084204befa66504a'
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
       ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref }}
       ZEROCHILL_V7_TRAFFIC: 'true'
@@ -59,11 +59,11 @@ jobs:
           persist-credentials: false
       - name: Verify source includes current main
         run: bash tools/verify-android-build-lineage.sh "$RUNNER_TEMP/BUILD_LINEAGE.txt"
-      - name: Verify the Beta 37 baseline is included
+      - name: Verify the Beta 38 baseline is included
         run: |
           git merge-base --is-ancestor fed460177c1f49aee6d8a3dd1c59d7a886437e3c "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor e6928c9783dfaafcd81164001f25523f5a9ff5a0 "$ZEROCHILL_SOURCE_SHA"
-          git merge-base --is-ancestor "$BETA_37_SHA" "$ZEROCHILL_SOURCE_SHA"
+          git merge-base --is-ancestor "$BETA_38_SHA" "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 3da3263c07362a742b411a3334092733f2f9eeed "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 5537a33fcd55f16011cca2fc296a467de7525402 "$ZEROCHILL_SOURCE_SHA"
           git merge-base --is-ancestor 4ebd78d2b9cf0845cc9d97e8e13aa16ff7688733 "$ZEROCHILL_SOURCE_SHA"
@@ -89,13 +89,13 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.m2/repository/org/robolectric/android-all-instrumented
-          key: robolectric-4.16-i7-${{ matrix.full && 'full' || 'api30-35-36' }}-v1
+          key: robolectric-4.16-i7-${{ matrix.full && 'full' || 'api29-30-35-36' }}-v1
       - name: Preload Robolectric's existing Android runtimes
         run: |
           set -euo pipefail
           # Robolectric 4.16 downloads these on demand. Fetch them atomically with
           # retries so a transient Maven failure does not interrupt a test worker.
-          revisions=(11-robolectric-6757853-i7 15-robolectric-13954326-i7 16-robolectric-13921718-i7)
+          revisions=(10-robolectric-5803371-i7 11-robolectric-6757853-i7 15-robolectric-13954326-i7 16-robolectric-13921718-i7)
           if [ "${{ matrix.full }}" = true ]; then
             revisions=(8.0.0_r4-robolectric-r1-i7 8.1.0-robolectric-4611349-i7
               9-robolectric-4913185-2-i7 10-robolectric-5803371-i7 11-robolectric-6757853-i7
@@ -110,6 +110,7 @@ jobs:
             mkdir -p "$dir"
             # Fast Beta runtime hashes verified against the canonical Maven Central SHA-512 files.
             case "$revision" in
+              10-robolectric-5803371-i7) digest=d8907eec0646ae1b71ec306cc61449c76c61a7a08eaca44eb4aa30937cfcf5dcaf7d0938cbea76b3bd85a83646b012ff499faa11cea45e32df7aff62e791951f ;;
               11-robolectric-6757853-i7) digest=686c3d5faf7772795fc28f356baf9a92dcd89dedc2f7a16720ce4eb8d7b5ee5932500c623c3028355cc13a14c855210bcba796180681a01b0a7f2a276eb5303d ;;
               15-robolectric-13954326-i7) digest=5fc64ffccf4788154162686b3966ddd63abea8326542c465e2a7f0129fc92770d0e1e8ddcfabd7f1500e491ec02e3b4104b9e51b61fccd9cf08006c9dc02987c ;;
               16-robolectric-13921718-i7) digest=0576318b89abb0a1c9a760a61bb68ccd2d509b33164b8265d6b1fb587a4b7629e1e805b6c7f8fbefab94fc03c8db8100b1d4856a32728803c242d2677aa7ec76 ;;
@@ -148,34 +149,22 @@ jobs:
               }.items():
                   output.write(key + '=' + value + '\n')
           PY
-      - name: Run focused Welcome regression tests and assemble
+      - name: Run focused Gallery regression tests and assemble
         if: matrix.full == false
         run: >-
           gradle --no-daemon --console=plain --max-workers=3
           -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64
           :app:test${{ matrix.variant }}UnitTest
-          --tests 'com.webapp.crazyshit.CinematicTourTest'
-          --tests 'com.webapp.crazyshit.StartupWizardUiTest'
-          --tests 'com.webapp.crazyshit.StartupWizardPolicyTest'
-          --tests 'com.webapp.crazyshit.GuidedExperienceTest'
-          --tests 'com.webapp.crazyshit.WhatsNewTest'
-          --tests 'com.webapp.crazyshit.LiveDockTest'
-          --tests 'com.webapp.crazyshit.AppUpdaterDockTest'
-          --tests 'com.webapp.crazyshit.AppUpdaterInstallerTest'
-          --tests 'com.webapp.crazyshit.UpdateCardControllerTest'
-          --tests 'com.webapp.crazyshit.UpdateCardOverflowTest'
-          --tests 'com.webapp.crazyshit.ReleaseNotesSummaryTest'
-          --tests 'com.webapp.crazyshit.WelcomeDockTest'
-          --tests 'com.webapp.crazyshit.DockAppearanceHandoffTest'
-          --tests 'com.webapp.crazyshit.CacheDockTest'
-          --tests 'com.webapp.crazyshit.BottomNavigationInsetsTest'
-          --tests 'com.webapp.crazyshit.DockStudioTest'
-          --tests 'com.webapp.crazyshit.DockThemeTest'
-          --tests 'com.webapp.crazyshit.DockPlaybackTest'
+          --tests 'com.webapp.crazyshit.GallerySourceBadgeTest'
+          --tests 'com.webapp.crazyshit.OnlyFapGalleryLayoutTest'
+          --tests 'com.webapp.crazyshit.CreatorGalleryHeaderLayoutTest'
+          --tests 'com.webapp.crazyshit.OnlyFapGalleryFavoritesTest'
+          --tests 'com.webapp.crazyshit.OnlyFapSourceIdentityTest'
+          --tests 'com.webapp.crazyshit.OnlyFapGalleryGlideTest'
           --tests 'com.webapp.crazyshit.ReleaseVersionOrderTest'
           --tests 'com.webapp.crazyshit.ZeroChillReleaseEndpointsTest'
           :app:assemble${{ matrix.variant }}
-      - name: Report focused Welcome test totals
+      - name: Report focused Gallery test totals
         if: matrix.full == false
         run: |
           python3 - <<'PYTHON'
@@ -183,9 +172,9 @@ jobs:
           import xml.etree.ElementTree as ET
           suites = [ET.parse(path).getroot() for path in Path('app/build/test-results/testReleaseUnitTest').glob('TEST-*.xml')]
           totals = {key: sum(int(s.get(key, 0)) for s in suites) for key in ('tests', 'failures', 'errors', 'skipped')}
-          print("Welcome test totals", len(suites), totals)
+          print("Gallery test totals", len(suites), totals)
           if not totals['tests']:
-              raise SystemExit("Missing Welcome test results")
+              raise SystemExit("Missing Gallery test results")
           PYTHON
       - name: Run complete unit test suites for full validation
         if: matrix.full
@@ -211,30 +200,30 @@ jobs:
             --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
             --source-sha "$ZEROCHILL_SOURCE_SHA" --source-branch "$ZEROCHILL_SOURCE_BRANCH" \
             --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" \
-            --previous-version "$PREVIOUS_VERSION" --previous-code "$PREVIOUS_CODE" --approved-code "$BETA_37_CODE" --output candidate/VALIDATION.json
+            --previous-version "$PREVIOUS_VERSION" --previous-code "$PREVIOUS_CODE" --approved-code "$BETA_38_CODE" --output candidate/VALIDATION.json
           cp "$RUNNER_TEMP/BUILD_LINEAGE.txt" candidate/
           (cd candidate && sha256sum *.apk | tee SHA256SUMS.txt)
           printf 'CANDIDATE_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$apk" >> "$GITHUB_ENV"
       - name: Remove runner-only signing key
         if: always() && matrix.variant == 'Release'
         run: rm -f "$RUNNER_TEMP/zerochill-8-4-beta.jks"
-      - name: Verify the exact distributed Beta 37 APK
+      - name: Verify the exact distributed Beta 38 APK
         if: matrix.variant == 'Release' && matrix.full
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          archive="$RUNNER_TEMP/beta37.zip"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BETA_37_ARTIFACT/zip" > "$archive"
-          printf '%s  %s\n' "$BETA_37_ARCHIVE_SHA256" "$archive" | sha256sum -c -
-          baseline="$RUNNER_TEMP/beta37"
+          archive="$RUNNER_TEMP/beta38.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BETA_38_ARTIFACT/zip" > "$archive"
+          printf '%s  %s\n' "$BETA_38_ARCHIVE_SHA256" "$archive" | sha256sum -c -
+          baseline="$RUNNER_TEMP/beta38"
           unzip -q "$archive" -d "$baseline"
-          grep -Fx "BUILD_SHA=$BETA_37_SHA" "$baseline/BUILD_LINEAGE.txt"
+          grep -Fx "BUILD_SHA=$BETA_38_SHA" "$baseline/BUILD_LINEAGE.txt"
           (cd "$baseline" && sha256sum -c SHA256SUMS.txt)
           mapfile -t apks < <(find "$baseline" -maxdepth 1 -type f -name '*.apk')
           test "${#apks[@]}" -eq 1
 
-          printf 'BETA_37_APK=%s\n' "${apks[0]}" >> "$GITHUB_ENV"
+          printf 'BETA_38_APK=%s\n' "${apks[0]}" >> "$GITHUB_ENV"
       - name: Enable Android emulator acceleration
         if: matrix.variant == 'Release' && matrix.full
         run: |
@@ -255,7 +244,7 @@ jobs:
             if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 5))"; fi
           done
           exit 1
-      - name: Verify upgrades from stable and Beta 37
+      - name: Verify upgrades from stable and Beta 38
         if: matrix.variant == 'Release' && matrix.full
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
@@ -268,14 +257,14 @@ jobs:
           script: |
             python3 tools/verify_release_upgrade.py --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$PREVIOUS_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/stable
             adb uninstall com.addy37.crazyshitunofficial
-            python3 tools/verify_release_upgrade.py --previous "$BETA_37_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$BETA_37_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/beta37
+            python3 tools/verify_release_upgrade.py --previous "$BETA_38_APK" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$BETA_38_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --output candidate/upgrade/beta38
       - name: Record validation level
         if: matrix.variant == 'Release'
         run: |
           if [ "${{ matrix.full }}" = true ]; then
-            echo "FULL: complete Debug/Release validation and stable/Beta 37 emulator upgrade tests required by workflow" > candidate/VALIDATION_LEVEL.txt
+            echo "FULL: complete Debug/Release validation and stable/Beta 38 emulator upgrade tests required by workflow" > candidate/VALIDATION_LEVEL.txt
           else
-            echo "FAST BETA: focused Welcome tests, package/signer/version verification. Full suites and emulator upgrade tests deferred; NOT approved for stable publication." > candidate/VALIDATION_LEVEL.txt
+            echo "FAST BETA: focused Gallery tests, package/signer/version verification. Full suites and emulator upgrade tests deferred; NOT approved for stable publication." > candidate/VALIDATION_LEVEL.txt
           fi
       - name: Upload verified signed APK
         if: matrix.variant == 'Release'
@@ -285,15 +274,13 @@ jobs:
           path: candidate/
           if-no-files-found: error
           retention-days: 14
-      - name: Upload Welcome visual review (synthetic data)
+      - name: Upload Gallery visual review (synthetic data)
         if: matrix.variant == 'Release'
         uses: actions/upload-artifact@v4
         with:
-          name: Welcome-${{ env.APP_VERSION_NAME }}-fixture-review-${{ env.ZEROCHILL_SOURCE_SHA }}
+          name: Gallery-${{ env.APP_VERSION_NAME }}-fixture-review-${{ env.ZEROCHILL_SOURCE_SHA }}
           path: |
-            app/build/reports/visual-tests/wizard38-*.png
-            app/build/reports/visual-tests/tour-preview-*.png
-            app/build/reports/visual-tests/whats-new-*.png
-            app/build/reports/visual-tests/update-sheet-*.png
+            app/build/reports/visual-tests/gallery-source-badges.png
+            app/build/reports/visual-tests/onlyfap-gallery-*.png
           if-no-files-found: warn
           retention-days: 14
