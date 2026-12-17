@@ -1,5 +1,15 @@
 # ZEROCHILL build lineage
 
+## ZEROCHILL 8.4.0 Beta 40 Overdrive splash phone candidate
+
+`feature/overdrive-splash` continues Beta 39 from PR #566, source
+`99662e8203aaf2404aae32b45770c403ba4f019e`, code `8039040`, run
+`49956332573`, signed artifact `17072131701`. This candidate uses
+`8.4.0-beta.40` and code `8039041`. Fast Beta covers the 750 ms launch,
+saved accents, reduced motion, startup routing and version checks. Package,
+signing, providers and user data are unchanged. Phone acceptance and full
+release qualification remain pending.
+
 ## ZEROCHILL 8.4.0 Beta 39 gallery watermark phone candidate
 
 Draft PR #566 (`feature/gallery-badges`) continues the approved Beta 38
