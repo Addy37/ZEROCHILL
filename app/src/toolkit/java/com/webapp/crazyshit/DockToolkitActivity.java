@@ -28,6 +28,7 @@ public final class DockToolkitActivity extends Activity implements NativeMiniPla
     private LiveDock dock;
     private NativeMiniPlayer mini;
     private PlayerJourney journey;
+    private WelcomeJourney welcome;
     private Player playback;
     private long pausedAt = -1;
     private boolean ready, undone;
@@ -55,7 +56,9 @@ public final class DockToolkitActivity extends Activity implements NativeMiniPla
         LinearLayout triggers = new LinearLayout(this);
         int pad = BrowseUi.dp(this, 24);
         triggers.setPadding(pad, pad, pad, 0);
-        if (getIntent().getBooleanExtra("player", false)) {
+        if (getIntent().getBooleanExtra("welcome", false)) {
+            welcome = new WelcomeJourney(this, triggers);
+        } else if (getIntent().getBooleanExtra("player", false)) {
             journey = new PlayerJourney(this);
         } else {
             triggers.addView(BrowseUi.action(this, "Save clip", "Save clip", v ->
@@ -89,7 +92,7 @@ public final class DockToolkitActivity extends Activity implements NativeMiniPla
                     if (isFinishing() || isDestroyed()) return;
                     Glide.with(this).load(cover).into(backdrop);
                     if (journey != null) journey.bind(triggers);
-                    else play(Uri.fromFile(cover).toString());
+                    else if (welcome == null) play(Uri.fromFile(cover).toString());
                 });
             } catch (IOException e) { throw new AssertionError(e); }
         }, "DockArtwork").start();
@@ -145,7 +148,7 @@ public final class DockToolkitActivity extends Activity implements NativeMiniPla
         super.onResume();
         dock.resume();
         mini.onResume();
-        if (journey != null) return;
+        if (journey != null || welcome != null) return;
         cache(true);
         if (undone) Log.i(TAG, "PASS undo");
         if (pausedAt >= 0 && !playback.getPlayWhenReady()
@@ -172,6 +175,7 @@ public final class DockToolkitActivity extends Activity implements NativeMiniPla
     }
 
     @Override protected void onDestroy() {
+        if (welcome != null) welcome.close();
         mini.stop();
         dock.close();
         super.onDestroy();

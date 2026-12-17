@@ -83,6 +83,12 @@ bash tools/developer-toolkit/trace_report.sh path/to/shows.pftrace /tmp/shows-re
 - `scheduling.csv` shows CPU time by thread. `sections.csv` reports the toolkit markers for correlation with frame timing.
 - Keep full traces and screenshots in scoped development artifacts. The pilot collects synthetic fixture activity and uses no backend credentials.
 
+## Startup tour and update alerts
+
+The `welcome` emulator scenario runs separately from Fast Beta. Use a fresh, disposable AVD and set `SCENARIO=welcome` when calling `run_dock.sh`. The driver installs the same offline toolkit APK twice, so Android supplies distinct install and update times. It seeds a previous acknowledgement and completed setup only in the isolated toolkit app. This exercises the production invitation and tour replay, not an installation over a signed public build.
+
+Maestro opens the update alert, expands the transfer, returns to browsing and confirms the sample ready action. Sample byte counts replace the download. No installer is called. The ordinary launcher handoff then opens the main screen, where Maestro opens What’s New from the dock, changes highlights and tries the interactive tour. MCP checks the Later action and reopens the alert. The device evidence includes screenshots, a view hierarchy, a trace and command results. These are offline emulator checks.
+
 ## ShitTok gesture check
 
 The `shittok` device scenario uses the isolated, offline toolkit package. With a disposable emulator, the same environment as the Shows device job and the toolkit Debug APK, run
