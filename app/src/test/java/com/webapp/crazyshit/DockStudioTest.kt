@@ -87,6 +87,8 @@ class DockStudioTest {
             val root = host.get().window.decorView
             settle()
             tap(root, "Dock")
+            // Draw the newly mounted preview before interacting with its controls in Robolectric.
+            capture(root, "compact-dock")
             tap(root, "Preview cache")
             capture(root, "compact")
             assertTrue(action(root, "Pause").boundsInWindow.width >= 46f)
