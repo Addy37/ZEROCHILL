@@ -1,5 +1,17 @@
 # ZEROCHILL build lineage
 
+## ZEROCHILL 8.4.0 Beta 43 album discovery
+
+`feature/album-discovery` continues signed Beta 42 from PR #569,
+source `e4e9f03c3a180760873cee952f981ce9a47610b3`, code `8039043`,
+run `49978623395`, artifact `17082003690`. This candidate uses
+`8.4.0-beta.43` and code `8039044`. Fast Beta checks Spotlight file
+matches, in-album search and paging, private live album links in My
+Collections, backup compatibility, sharing boundaries, diagnostics
+and versions. Existing collection data remains readable. Package,
+signer, backend and provider configuration are unchanged. Phone
+verification and full release qualification remain pending.
+
 ## ZEROCHILL 8.4.0 Beta 42 public creator covers
 
 `fix/profile-creator-covers` continues signed Beta 41 from PR #568,
