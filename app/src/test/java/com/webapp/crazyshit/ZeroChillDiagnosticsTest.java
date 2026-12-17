@@ -67,18 +67,27 @@ public class ZeroChillDiagnosticsTest {
         ZeroChillDiagnostics.initialize(app);
         ZeroChillDiagnostics.setDetailed(app, false);
         ZeroChillDiagnostics.trace(Area.PLAYBACK, Event.GALLERY_PLAYER_BOUND, Provider.BUNKR, 1);
+        ZeroChillDiagnostics.trace(Area.LIBRARY, Event.PROFILE_CREATOR_COVER, Provider.FAPELLO, 1);
         assertFalse(ZeroChillDiagnostics.report().contains("GALLERY_PLAYER_BOUND"));
+        assertFalse(ZeroChillDiagnostics.report().contains("PROFILE_CREATOR_COVER"));
         ZeroChillDiagnostics.setDetailed(app, true);
         try {
             ZeroChillDiagnostics.trace(Area.PLAYBACK, Event.GALLERY_PLAYER_BOUND, Provider.BUNKR, 1);
             ZeroChillDiagnostics.trace(Area.LIBRARY, Event.PROFILE_PREVIEW_REPAIR, Provider.BUNKR, 0);
+            ZeroChillDiagnostics.trace(Area.LIBRARY, Event.PROFILE_CREATOR_COVER, Provider.FAPELLO, 1);
+            ZeroChillDiagnostics.trace(Area.LIBRARY, Event.PROFILE_CREATOR_COVER, Provider.UNKNOWN, 0);
             String report = ZeroChillDiagnostics.report();
+            assertTrue(report.contains("PROFILE_CREATOR_COVER FAPELLO value=1"));
+            assertTrue(report.contains("PROFILE_CREATOR_COVER value=0"));
             assertTrue(report.contains("GALLERY_PLAYER_BOUND BUNKR value=1"));
             assertTrue(report.contains("PROFILE_PREVIEW_REPAIR BUNKR value=0"));
             History history = new History();
             history.add(new Entry(1700000000000L, Area.LIBRARY, Event.PROFILE_PREVIEW_REPAIR,
                     Provider.BUNKR, null, null, 0, 0, 1));
             assertFalse(ZeroChillDiagnostics.render(history, 0, 2000, true).contains("PROFILE_PREVIEW_REPAIR"));
+            history.add(new Entry(1700000000001L, Area.LIBRARY, Event.PROFILE_CREATOR_COVER,
+                    Provider.FAPELLO, null, null, 0, 0, 1));
+            assertFalse(ZeroChillDiagnostics.render(history, 0, 2000, true).contains("PROFILE_CREATOR_COVER"));
         } finally { ZeroChillDiagnostics.setDetailed(app, false); }
     }
 

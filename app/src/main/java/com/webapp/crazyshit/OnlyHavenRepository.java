@@ -95,30 +95,50 @@ final class OnlyHavenRepository {
         return searchCreators(context, query, limit, true);
     }
 
+    /** One API page for a missing portrait. Never start rendered search or accept a tied match. */
+    Creator searchCoverCreator(Context context, String query) throws IOException {
+        SourceConfig.OnlyHaven config = config();
+        if (!config.enabled || query.trim().length() < 3 || query.matches("[0-9]+")) return null;
+        String host = java.net.URI.create(config.baseUrl).getHost();
+        if (PreparedGalleryThumbnails.hostCoolingDown(host)) return null;
+        try {
+            List<Creator> matches = verifiedGalleryCreators(
+                    searchCreatorApi(context, config, query, 20), query);
+            return matches.isEmpty() ? null : matches.get(0);
+        } catch (IOException failure) {
+            if (rateLimited(failure)) PreparedGalleryThumbnails.deferHost(host);
+            throw failure;
+        }
+    }
+
+    private List<Creator> searchCreatorApi(Context context, SourceConfig.OnlyHaven config,
+            String value, int limit) throws IOException {
+        String encoded = URLEncoder.encode(value, "UTF-8").replace("+", "%20");
+        String route = config.creatorSearchApiRoute.replace("{query}", encoded)
+                .replace("{limit}", String.valueOf(limit)).replace("{offset}", "0");
+        String body = fetchConfiguredText(context, config, config.baseUrl + route);
+        return parseCreatorSearchJson(body, config, value, limit);
+    }
+
     private List<Creator> searchCreators(Context context, String query, int limit, boolean gallery)
             throws IOException {
         SourceConfig.OnlyHaven config = config();
         if (!config.enabled) throw new IOException("OnlyHaven is temporarily unavailable");
         String value = query == null ? "" : query.trim();
         if (value.length() < 2) return new ArrayList<>();
-        String encoded = URLEncoder.encode(value, "UTF-8").replace("+", "%20");
         // A few broad provider hits should not consume the gallery candidate window.
         int searchLimit = Math.max(gallery ? 20 : 1, Math.min(50, limit));
 
         IOException apiError = null;
         try {
-            String apiRoute = config.creatorSearchApiRoute
-                    .replace("{query}", encoded)
-                    .replace("{limit}", String.valueOf(searchLimit))
-                    .replace("{offset}", "0");
-            String body = fetchConfiguredText(context, config, config.baseUrl + apiRoute);
-            List<Creator> apiCreators = parseCreatorSearchJson(body, config, value, searchLimit);
+            List<Creator> apiCreators = searchCreatorApi(context, config, value, searchLimit);
             if (!apiCreators.isEmpty()) return gallery ? verifiedGalleryCreators(apiCreators, value) : apiCreators;
         } catch (IOException error) {
             apiError = error;
         }
 
         ArrayList<String> routes = new ArrayList<>();
+        String encoded = URLEncoder.encode(value, "UTF-8").replace("+", "%20");
         routes.add(config.creatorSearchRoute.replace("{query}", encoded));
 
         IOException lastError = apiError;

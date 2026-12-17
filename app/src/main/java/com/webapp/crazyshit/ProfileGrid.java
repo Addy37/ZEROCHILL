@@ -167,6 +167,20 @@ final class ProfileGrid extends ViewGroup {
     void onViewportChanged() {
         updateWindow(false);
         for (Repair repair : repairs.values()) repair.pauseIfHidden();
+        pauseHiddenCreators();
+    }
+
+    // One row above and two below the viewport can still be attached while scrolling.
+    private void pauseHiddenCreators() {
+        for (int i = 0; i < getChildCount(); i++) {
+            Row row = (Row) getChildAt(i);
+            for (Cell cell : row.cells) for (Artwork target : cell.bindings) {
+                if (target != null && target.tile.creator != null && target.started && !onscreen(target)) {
+                    CreatorCoverArtwork.cancel(target.image);
+                    finish(target, false);
+                }
+            }
+        }
     }
 
     private void updateWindow(boolean layout) {
@@ -417,18 +431,7 @@ final class ProfileGrid extends ViewGroup {
         if (resolver != null) resolver.setActive(value);
         if (!value) {
             for (Repair repair : repairs.values()) repair.pauseIfHidden();
-            // A tab that is no longer visible must not continue cover recovery.
-            for (int i = 0; i < getChildCount(); i++) {
-                Row row = (Row) getChildAt(i);
-                for (Cell cell : row.cells) for (Artwork target : cell.bindings) {
-                    if (target != null && target.tile.creator != null && target.started && !target.done) {
-                        CreatorCoverArtwork.cancel(target.image);
-                        target.started = false;
-                        loading--;
-                        pending.add(target);
-                    }
-                }
-            }
+            pauseHiddenCreators();
         }
         if (value) {
             stopWarming();
@@ -467,7 +470,7 @@ final class ProfileGrid extends ViewGroup {
     private void cancel(Artwork target) {
         target.cancelled = true;
         pending.remove(target);
-        if (target.started && !target.done) loading--;
+        if (target.started && !target.recovering) loading--;
         if (target.repair != null) {
             target.repair.waiting.remove(target);
             target.repair.pauseIfHidden();
@@ -521,7 +524,8 @@ final class ProfileGrid extends ViewGroup {
         iterator = pending.iterator();
         while (iterator.hasNext()) {
             Artwork target = iterator.next();
-            if (target.repair != null || target.lookedAhead || !aheadOfViewport(target) || preferredImage(target).isEmpty()) continue;
+            if (target.tile.creator != null || target.repair != null || target.lookedAhead
+                    || !aheadOfViewport(target) || preferredImage(target).isEmpty()) continue;
             target.lookedAhead = true;
             iterator.remove();
             startArtwork(target);
@@ -544,10 +548,26 @@ final class ProfileGrid extends ViewGroup {
         if (target.repair != null) {
             target.repair.bind(target);
         } else if (target.tile.creator != null) {
-            CreatorCoverArtwork.bind(target.image, CreatorCoverArtwork.sharedGroup(target.tile.creator),
+            CreatorCatalog.FavoriteGroup group = CreatorCoverArtwork.sharedGroup(target.tile.creator);
+            CreatorCoverArtwork.bind(target.image, group,
                     null, false, true, "profile-creator",
                     () -> !closed && !target.cancelled && active && displayed,
-                    drawable -> finish(target, true));
+                    () -> {
+                        // Slow discovery has its own bounded worker pool. Free the foreground
+                        // slot for other visible portraits while keeping this binding cancellable.
+                        if (target.recovering) return;
+                        target.recovering = true;
+                        loading--;
+                        scheduleArtwork();
+                    },
+                    drawable -> {
+                        if (drawable == null) placeholder(target.image, true, false);
+                        ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.LIBRARY,
+                                ZeroChillDiagnostics.Event.PROFILE_CREATOR_COVER,
+                                SmartCacheDiagnostics.provider(group == null ? "" : group.item.url),
+                                drawable == null ? 0 : 1);
+                        finish(target, true);
+                    });
         } else readArtwork(target);
     }
 
@@ -751,7 +771,8 @@ final class ProfileGrid extends ViewGroup {
         if (closed || target.cancelled || !target.started || target.done) return;
         target.done = done;
         target.started = false;
-        loading--;
+        if (!target.recovering) loading--;
+        target.recovering = false;
         if (target.warm) {
             Glide.with(host).clear(target.image);
             warming = null;
@@ -808,7 +829,7 @@ final class ProfileGrid extends ViewGroup {
         final ImageView image;
         final ProfileContent.Tile tile;
         final boolean warm;
-        boolean started, done, lookedAhead, visibleNow, cancelled, hasRequest;
+        boolean started, recovering, done, lookedAhead, visibleNow, cancelled, hasRequest;
         String failedCache = "";
         Repair repair;
         Artwork(ImageView image, ProfileContent.Tile tile, boolean warm) {

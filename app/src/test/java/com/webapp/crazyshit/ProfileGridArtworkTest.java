@@ -14,6 +14,7 @@ import android.widget.ScrollView;
 
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.GlideBuilder;
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -28,9 +29,14 @@ import org.robolectric.annotation.Implements;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.nio.file.Files;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -40,7 +46,8 @@ import static org.robolectric.Shadows.shadowOf;
 /** Exercise real profile binding, scrolling and Glide, with only the provider calls offline. */
 @RunWith(RobolectricTestRunner.class)
 @Config(application = Application.class, sdk = 35, qualifiers = "w360dp-h640dp-mdpi",
-        shadows = {ProfileGridArtworkTest.Posters.class, ProfileGridArtworkTest.Frames.class})
+        shadows = {ProfileGridArtworkTest.Posters.class, ProfileGridArtworkTest.Frames.class,
+                ProfileGridArtworkTest.Covers.class})
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class ProfileGridArtworkTest {
     @Implements(value = BunkrArtworkResolver.class, isInAndroidSdk = false)
@@ -64,6 +71,25 @@ public class ProfileGridArtworkTest {
         }
     }
 
+    @Implements(value = CreatorAvatarFallback.class, isInAndroidSdk = false)
+    public static class Covers {
+        static final List<String> requested = new CopyOnWriteArrayList<>();
+        static final List<String> cancelled = new CopyOnWriteArrayList<>();
+        static CountDownLatch release;
+
+        @Implementation protected static File resolveFavoriteArtwork(Context context, Set<String> keys,
+                boolean online, CreatorCatalog.FavoriteGroup group) {
+            requested.add(group.item.title);
+            try {
+                release.await(15, TimeUnit.SECONDS);
+            } catch (InterruptedException interrupted) {
+                cancelled.add(group.item.title);
+                Thread.currentThread().interrupt();
+            }
+            return null;
+        }
+    }
+
     private ActivityController<Activity> controller;
     private Activity activity;
     private ProfileGrid grid;
@@ -73,6 +99,9 @@ public class ProfileGridArtworkTest {
     @Before public void setUp() {
         Posters.results.clear();
         Frames.results.clear();
+        Covers.requested.clear();
+        Covers.cancelled.clear();
+        Covers.release = new CountDownLatch(1);
         controller = Robolectric.buildActivity(Activity.class).setup();
         activity = controller.get();
         Glide.init(activity, new GlideBuilder());
@@ -88,9 +117,54 @@ public class ProfileGridArtworkTest {
 
     @After public void tearDown() {
         grid.close();
+        Covers.release.countDown();
         controller.pause().stop().destroy();
         shadowOf(Looper.getMainLooper()).idle();
         Glide.tearDown();
+    }
+
+    @Test public void slowCreatorRecoveryDoesNotBlockLaterCachedPortrait() throws Exception {
+        List<ProfileContent.Tile> creators = new ArrayList<>();
+        for (int i = 0; i < 5; i++) creators.add(creator(i));
+        cacheCover(creators.get(4));
+        show(creators);
+        await(() -> Covers.requested.size() == 2 && hasPoster(1, 1));
+        assertFalse(Covers.requested.contains(creators.get(4).title));
+        List<String> active = new ArrayList<>(Covers.requested);
+        grid.setActive(false);
+        await(() -> Covers.cancelled.containsAll(active));
+    }
+
+    @Test public void retainedCreatorCancelsOffscreenAndChecksCacheOnReturn() throws Exception {
+        List<ProfileContent.Tile> tiles = new ArrayList<>();
+        tiles.add(creator(0));
+        for (int i = 1; i < 36; i++) tiles.add(new ProfileContent.Tile("other" + i, "Other"));
+        show(tiles);
+        await(() -> Covers.requested.size() == 1);
+        ViewGroup row = (ViewGroup) grid.getChildAt(0);
+        scroll.scrollTo(0, row.getBottom() + 1);
+        grid.onViewportChanged();
+        assertSame(row, grid.getChildAt(0));
+        await(() -> Covers.cancelled.size() == 1);
+        cacheCover(tiles.get(0));
+        scroll.scrollTo(0, 0);
+        grid.onViewportChanged();
+        await(this::hasPoster);
+        assertEquals(1, Covers.requested.size());
+    }
+
+    private ProfileContent.Tile creator(int index) throws Exception {
+        ProfileContent.Tile item = new ProfileContent.Tile("creator" + index, "Creator " + index);
+        item.creator = new ZeroChillSocialRepository.SharedCreator(new JSONObject()
+                .put("creator_key", item.key).put("creator_name", item.title));
+        return item;
+    }
+
+    private void cacheCover(ProfileContent.Tile item) throws Exception {
+        CreatorGallerySpec spec = CreatorGallerySpec.from(CreatorCoverArtwork.sharedGroup(item.creator));
+        File cover = CreatorAvatarFallback.favoriteCoverFile(activity, CreatorAvatarFallback.favoriteSessionKeys(spec));
+        Files.createDirectories(cover.getParentFile().toPath());
+        Files.copy(poster().toPath(), cover.toPath());
     }
 
     @Test public void cachedGalleryFrameAppearsWithoutProviderTraffic() throws Exception {
@@ -171,8 +245,9 @@ public class ProfileGridArtworkTest {
     }
 
     private boolean hasPoster() { return hasPoster(0); }
-    private boolean hasPoster(int column) {
-        ViewGroup row = (ViewGroup) grid.getChildAt(0);
+    private boolean hasPoster(int column) { return hasPoster(0, column); }
+    private boolean hasPoster(int rowIndex, int column) {
+        ViewGroup row = (ViewGroup) grid.getChildAt(rowIndex);
         ViewGroup cell = (ViewGroup) row.getChildAt(column);
         ImageView image = (ImageView) ((ViewGroup) cell.getChildAt(0)).getChildAt(0);
         return image.getScaleType() == ImageView.ScaleType.CENTER_CROP && image.getDrawable() instanceof BitmapDrawable;

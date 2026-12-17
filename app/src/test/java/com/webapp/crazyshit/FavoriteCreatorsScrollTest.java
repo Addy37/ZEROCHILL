@@ -49,9 +49,9 @@ public class FavoriteCreatorsScrollTest {
 
     @Implements(value = CreatorAvatarFallback.class, isInAndroidSdk = false)
     public static class NoCoverNetwork {
-        @Implementation protected static List<NativeContentItem> fetchFavoriteCoverPreview(Context context,
-                CreatorCatalog.FavoriteGroup group, long deadline) {
-            return Collections.emptyList();
+        @Implementation protected static java.io.File fetchFavoriteCoverPreview(Context context,
+                CreatorCatalog.FavoriteGroup group, java.io.File cover, long deadline) {
+            return null;
         }
     }
 
