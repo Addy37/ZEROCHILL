@@ -1,8 +1,7 @@
 name: Publish validated ZEROCHILL 9.0.0
 
 on:
-  push:
-    tags: ['v9.0.0']
+  workflow_dispatch:
 
 permissions:
   actions: read
@@ -15,12 +14,13 @@ concurrency:
 
 jobs:
   publish:
-    if: github.repository == 'Addy37/ZEROCHILL' && github.event.created
+    if: github.repository == 'Addy37/ZEROCHILL' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: v9.0.0
+      TAG_SHA: 468ec57953cd1f250486bab0094ca7df91810c06
       RELEASE_TITLE: 'ZEROCHILL 9.0 — The Overdrive Update'
       VALIDATED_BUILD_SHA: b2d95b413a72937b5c19e4d99c0595b5a4229333
       VALIDATED_APK_SHA256: 7d5bec549a99897bc3e46d88f3afbec207ba5d5d29414479953e24abd7469052
@@ -36,7 +36,11 @@ jobs:
       - name: Check the merged candidate and both complete suites
         run: |
           set -euo pipefail
-          test "$(git rev-parse "$TAG^{commit}")" = "$GITHUB_SHA"
+          test "$(git rev-parse "$TAG^{commit}")" = "$TAG_SHA"
+          git merge-base --is-ancestor "$VALIDATED_BUILD_SHA" "$TAG_SHA"
+          git merge-base --is-ancestor "$TAG_SHA" "$GITHUB_SHA"
+          git diff --exit-code "$VALIDATED_BUILD_SHA" "$TAG_SHA" -- . \
+            ':(exclude).github/workflows/publish-zerochill-9-0-0.yml'
           test "$(git rev-parse origin/main)" = "$GITHUB_SHA"
           git merge-base --is-ancestor "$VALIDATED_BUILD_SHA" "$GITHUB_SHA"
           git diff --exit-code "$VALIDATED_BUILD_SHA" "$GITHUB_SHA" -- . \
@@ -54,6 +58,14 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VALIDATED_RUN/jobs" | jq -e '
             [.jobs[] | select(.conclusion == "success") | .name] |
               index("Android Debug") != null and index("Android Release") != null'
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'build-tools;35.0.0'
 
       - name: Verify signed artifact, upgrade evidence and release identity
         run: |
@@ -86,10 +98,16 @@ jobs:
               and .previous.version_name == "8.0.0" and .previous.version_code == 8000000
               and .upgrade_eligible and .size_bytes == $size and .sha256 == $digest
           ' candidate/VALIDATION.json
-          signer="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
-          test -x "$signer"
-          "$signer" verify --print-certs "candidate/$file" | grep -Fx \
-            "Signer #1 certificate SHA-256 digest: 04abf84b3d468cbb1a562dea83b0007e686b2e56018cce911223963faea51356"
+          python3 - "candidate/$file" <<'PYTHON'
+          from pathlib import Path
+          import os, sys
+          from tools.verify_release_candidate import CERT, PACKAGE, identity
+          tools = Path(os.environ['ANDROID_HOME']) / 'build-tools' / '35.0.0'
+          actual = identity(Path(sys.argv[1]), tools)
+          print(actual)
+          assert actual == dict(application_id=PACKAGE, version_name='9.0.0',
+                                version_code=9000000, certificate_sha256=CERT)
+          PYTHON
           cp "candidate/$file" ZeroChill.apk
           sha256sum ZeroChill.apk > SHA256SUMS.txt
 
