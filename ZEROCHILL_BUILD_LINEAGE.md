@@ -1,5 +1,16 @@
 # ZEROCHILL build lineage
 
+## ZEROCHILL 8.4.0 Beta 42 public creator covers
+
+`fix/profile-creator-covers` continues signed Beta 41 from PR #568,
+source `d974fda3dc6d655a7055101b8f30071c52b16518`, code `8039042`,
+run `49973849105`, artifact `17079338043`. This candidate uses
+`8.4.0-beta.42` and code `8039043`. Fast Beta checks public creator
+portraits, scrolling, cancellation, provider matching, media previews,
+account isolation, diagnostics and versions. Package, signer, provider
+configuration and saved data are unchanged. Phone verification and
+full release qualification remain pending.
+
 ## ZEROCHILL 8.4.0 Beta 41 profile media phone candidate
 
 `fix/profile-media-recovery` continues the signed Beta 40 from PR #567,
