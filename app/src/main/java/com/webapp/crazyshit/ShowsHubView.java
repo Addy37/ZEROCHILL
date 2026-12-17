@@ -46,6 +46,8 @@ import com.bumptech.glide.signature.ObjectKey;
 import com.bumptech.glide.request.RequestListener;
 import com.bumptech.glide.request.target.Target;
 import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.bottomsheet.BottomSheetBehavior;
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -172,7 +174,7 @@ final class ShowsHubView extends FrameLayout {
         super(context);
         TextView titleMeasure = text("", 12f, Color.WHITE);
         styleThumbnailCaption(titleMeasure);
-        shelfTitleHeight = Math.max(dp(38), titleMeasure.getLineHeight() * 2 + dp(6));
+        shelfTitleHeight = Math.max(dp(43), titleMeasure.getLineHeight() * 2 + dp(9));
         this.listener = listener;
         this.weeklyListener = weeklyListener;
         this.continueListener = continueListener;
@@ -504,6 +506,16 @@ final class ShowsHubView extends FrameLayout {
         if (w > 0 && h > 0) {
             int height = Math.max(dp(180), Math.min(Math.round(w * 9f / 16f),
                     Math.min(dp(320), Math.round(h * .57f))));
+            // MATCH_PARENT children use the rail's padded width. Let the next card peek
+            // through the padding only while there is more than one resume item.
+            RecyclerView resume = continueShelf.rail;
+            boolean several = continueShelf.adapter.getItemCount() > 1;
+            int railWidth = w - body.getPaddingLeft() - body.getPaddingRight();
+            int peek = several ? Math.max(Math.round(railWidth * .18f), railWidth - dp(374)) : 0;
+            if (resume.getPaddingEnd() != peek) resume.setPaddingRelative(0, 0, peek, 0);
+            int resumeWidth = railWidth - peek - (several ? dp(10) : 0);
+            int minHeight = dp(getResources().getConfiguration().fontScale > 1.25f ? 172 : 138);
+            resume.getLayoutParams().height = Math.max(minHeight, Math.min(dp(284), Math.round(resumeWidth * .5625f)));
             heroArtworkCard.getLayoutParams().height = height;
             heroShade.getLayoutParams().height = height;
             heroSwipe.getLayoutParams().height = heroItem == null ? dp(78) : height + dp(60);
@@ -747,6 +759,7 @@ final class ShowsHubView extends FrameLayout {
         final boolean anchorVisible = preserveAnchor && before[1] < viewport[1] + scroll.getHeight();
         List<PlaybackHistoryStore.Item> items =
                 PlaybackHistoryStore.continueWatchingShows(getContext());
+        thisWeekShelf.adapter.refreshHistory();
         continueShelf.adapter.replace(items);
         continueShelf.container.setVisibility(items.isEmpty() ? View.GONE : View.VISIBLE);
         if (anchorVisible) {
@@ -1338,13 +1351,6 @@ final class ShowsHubView extends FrameLayout {
         heading.setPadding(0, 0, 0, dp(7));
 
         heading.addView(ShowsShelfHeading.CONTINUE.create(getContext()), new LinearLayout.LayoutParams(-1, -2));
-        TextView subtitle = text("Pick up where you stopped", 12f,
-                AppearanceTheme.secondaryText(getContext()));
-        subtitle.setSingleLine(true);
-        subtitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(-1, -2);
-        subtitleParams.topMargin = dp(2);
-        heading.addView(subtitle, subtitleParams);
         block.addView(heading);
 
         RecyclerView rail = new RecyclerView(getContext());
@@ -1358,8 +1364,8 @@ final class ShowsHubView extends FrameLayout {
 
         ContinueAdapter adapter = new ContinueAdapter();
         rail.setAdapter(adapter);
-        rail.setPadding(0, 0, dp(16), 0);
-        block.addView(rail, new LinearLayout.LayoutParams(-1, dp(97) + shelfTitleHeight));
+        rail.setItemAnimator(null);
+        block.addView(rail, new LinearLayout.LayoutParams(-1, dp(180)));
 
         block.setVisibility(View.GONE);
         return new ContinueShelf(block, rail, adapter);
@@ -1377,15 +1383,22 @@ final class ShowsHubView extends FrameLayout {
         heading.setOrientation(LinearLayout.VERTICAL);
         heading.setPadding(0, 0, 0, dp(7));
 
-        heading.addView(name.create(getContext()), new LinearLayout.LayoutParams(-1, -2));
         if (showSource) {
-            TextView subtitleView = text("Videos from the source homepages", 11f,
-                    AppearanceTheme.secondaryText(getContext()));
-            subtitleView.setMaxLines(2);
-            subtitleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(-1, -2);
-            subtitleParams.topMargin = dp(2);
-            heading.addView(subtitleView, subtitleParams);
+            heading.setOrientation(LinearLayout.HORIZONTAL);
+            heading.setGravity(Gravity.CENTER_VERTICAL);
+            heading.setPadding(0, 0, 0, 0);
+            heading.addView(name.create(getContext()), new LinearLayout.LayoutParams(0, -2, 1f));
+            TextView viewAll = text("View all", 14f, themeAccent());
+            viewAll.setGravity(Gravity.CENTER);
+            viewAll.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
+            viewAll.setMinHeight(dp(48));
+            viewAll.setPadding(dp(12), 0, dp(4), 0);
+            viewAll.setContentDescription("View all This Week videos");
+            viewAll.setOnClickListener(v -> showWeek());
+            ZeroChillMotion.installPressFeedback(viewAll);
+            heading.addView(viewAll);
+        } else {
+            heading.addView(name.create(getContext()), new LinearLayout.LayoutParams(-1, -2));
         }
         block.addView(heading);
 
@@ -1408,6 +1421,65 @@ final class ShowsHubView extends FrameLayout {
 
         block.setVisibility(View.GONE);
         return new Shelf(block, rail, adapter);
+    }
+
+    // A second presentation of the exact same ranked list. The home rail stays
+    // attached at its original column and the sheet never fetches another page.
+    private void showWeek() {
+        android.app.Activity activity = ShitTokShareSheet.activity(this);
+        if (activity == null || activity.isFinishing() || activity.isDestroyed() || thisWeekItems.isEmpty()) return;
+        List<NativeContentItem> videos = thisWeekItems;
+        BottomSheetDialog dialog = new BottomSheetDialog(activity);
+        LinearLayout root = new LinearLayout(activity);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(12), dp(12), dp(12), 0);
+        root.setBackground(ZeroChillUi.rounded(activity, Color.rgb(9, 11, 16),
+                ZeroChillUi.color(activity, R.color.zc_edge), R.dimen.zc_radius_large));
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
+            androidx.core.graphics.Insets bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars());
+            v.setPadding(dp(12) + bars.left, dp(12), dp(12) + bars.right, bars.bottom);
+            return insets;
+        });
+        LinearLayout heading = new LinearLayout(activity);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        heading.setPadding(dp(4), 0, dp(4), dp(9));
+        heading.addView(ShowsShelfHeading.WEEK.create(activity), new LinearLayout.LayoutParams(0, -2, 1f));
+        heading.addView(text(videos.size() + (videos.size() == 1 ? " video" : " videos"),
+                14f, AppearanceTheme.secondaryText(activity)));
+        root.addView(heading, new LinearLayout.LayoutParams(-1, -2));
+
+        // Size the cells before the first layout, including after a window resize.
+        RecyclerView grid = new RecyclerView(activity) {
+            private int lastWidth;
+
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                int space = MeasureSpec.getSize(widthSpec);
+                if (space > 0 && space != lastWidth) {
+                    lastWidth = space;
+                    int columns = Math.max(1, space / dp(144));
+                    int width = space / columns - dp(8);
+                    setLayoutManager(new GridLayoutManager(activity, columns));
+                    RailAdapter adapter = new RailAdapter(ShowsShelfHeading.WEEK, width, item -> {
+                        if (!dialog.isShowing()) return;
+                        dialog.dismiss();
+                        if (weeklyListener != null) weeklyListener.onOpen(item);
+                    });
+                    adapter.replace(videos);
+                    setAdapter(adapter);
+                }
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
+        grid.setPadding(0, 0, 0, dp(16));
+        grid.setClipToPadding(false);
+        int rows = (videos.size() + 1) / 2;
+        int sheetHeight = Math.min(dp(620), Math.max(dp(192), rows * dp(176)));
+        root.addView(grid, new LinearLayout.LayoutParams(-1, sheetHeight, 1f));
+        dialog.setContentView(root);
+        dialog.getBehavior().setSkipCollapsed(true);
+        dialog.getBehavior().setState(BottomSheetBehavior.STATE_EXPANDED);
+        dialog.setOnDismissListener(ignored -> grid.setAdapter(null));
+        dialog.show();
     }
 
     private void requestCategoryArtwork() {
@@ -1689,11 +1761,11 @@ final class ShowsHubView extends FrameLayout {
     }
 
     private void styleThumbnailCaption(TextView title) {
-        title.setTextSize(12f);
+        title.setTextSize(13f);
         title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         title.setIncludeFontPadding(false);
         androidx.core.widget.TextViewCompat.setLineHeight(title, Math.round(
-                16f * getResources().getDisplayMetrics().scaledDensity));
+                17f * getResources().getDisplayMetrics().scaledDensity));
         title.setGravity(Gravity.TOP | Gravity.START);
         title.setPadding(0, dp(6), 0, 0);
         title.setBackground(null);
@@ -1732,7 +1804,7 @@ final class ShowsHubView extends FrameLayout {
                     PlaybackHistoryStore.Item a = items.get(i), b = next.get(i);
                     if (!a.pageUrl.equals(b.pageUrl) || !a.title.equals(b.title)
                             || !a.posterUrl.equals(b.posterUrl) || a.durationMs != b.durationMs
-                            || a.positionMs != b.positionMs) break;
+                            || a.positionMs != b.positionMs || a.lastWatched != b.lastWatched) break;
                     i++;
                 }
                 if (i == count) return;
@@ -1767,81 +1839,81 @@ final class ShowsHubView extends FrameLayout {
         ) {
             MaterialCardView card = new MaterialCardView(getContext());
             ZeroChillUi.styleMediaCard(card, R.dimen.zc_radius_medium);
-            card.setRadius(0f);
-            card.setCardBackgroundColor(Color.TRANSPARENT);
+            card.setRadius(dp(10));
+            card.setCardBackgroundColor(Color.rgb(16, 19, 26));
             card.setCardElevation(0f);
             card.setClickable(true);
             card.setFocusable(true);
             ZeroChillMotion.installPressFeedback(card);
-
-            RecyclerView.LayoutParams params =
-                    new RecyclerView.LayoutParams(dp(160), dp(91) + shelfTitleHeight);
-            params.setMargins(0, dp(3), dp(12), dp(3));
-            card.setLayoutParams(params);
-
-            FrameLayout frame = new FrameLayout(getContext());
-            card.addView(frame, new MaterialCardView.LayoutParams(-1, -1));
+            card.setLayoutParams(new RecyclerView.LayoutParams(-1, -1));
 
             ImageView image = new ImageView(getContext());
             image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            GradientDrawable imageCorners = new GradientDrawable();
-            imageCorners.setColor(Color.rgb(17, 26, 34));
-            imageCorners.setCornerRadius(dp(8));
-            image.setBackground(imageCorners);
-            image.setClipToOutline(true);
-            frame.addView(image, new FrameLayout.LayoutParams(-1, dp(91), Gravity.TOP));
+            card.addView(image, new FrameLayout.LayoutParams(-1, -1));
 
-            View shade = new View(getContext());
-            shade.setBackground(new GradientDrawable(
-                    GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[] {
-                            Color.argb(0, 0, 0, 0),
-                            Color.argb(54, 0, 0, 0),
-                            Color.argb(244, 0, 0, 0)
-                    }
-            ));
-            ((GradientDrawable) shade.getBackground()).setCornerRadius(dp(8));
-            frame.addView(shade, new FrameLayout.LayoutParams(-1, dp(91), Gravity.TOP));
+            LinearLayout copy = new LinearLayout(getContext());
+            copy.setOrientation(LinearLayout.VERTICAL);
+            copy.setGravity(Gravity.BOTTOM);
+            copy.setPadding(dp(13), 0, dp(13), dp(4));
+            copy.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{0x00040810, 0x12040810, 0x72040810, 0xd9040810, 0xf5040810}));
+            copy.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            card.addView(copy, new FrameLayout.LayoutParams(-1, -1));
 
-            TextView meta = text("", 12f, Color.WHITE);
-            meta.setTypeface(null, android.graphics.Typeface.BOLD);
-            meta.setPadding(dp(8), dp(4), dp(8), dp(4));
-            GradientDrawable metaBackground = new GradientDrawable();
-            metaBackground.setColor(Color.argb(205, 8, 10, 12));
-            metaBackground.setCornerRadius(dp(8));
-            meta.setBackground(metaBackground);
-            FrameLayout.LayoutParams metaParams =
-                    new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
-            metaParams.setMargins(dp(6), dp(6), dp(6), 0);
-            frame.addView(meta, metaParams);
-
-            TextView title = text("", 16.5f, Color.WHITE);
+            TextView title = text("", 17f, Color.WHITE);
             title.setTypeface(null, android.graphics.Typeface.BOLD);
+            title.setIncludeFontPadding(false);
+            title.setShadowLayer(dp(3), 0, dp(1), 0xff000000);
             title.setMaxLines(2);
             title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            styleThumbnailCaption(title);
-            frame.addView(title, new FrameLayout.LayoutParams(-1, shelfTitleHeight, Gravity.BOTTOM));
+            copy.addView(title, new LinearLayout.LayoutParams(-1, -2));
 
-            FrameLayout progressTrack = new FrameLayout(getContext());
-            progressTrack.setBackground(BrowseUi.rounded(getContext(), 0x88FFFFFF, 2));
-            progressTrack.setClipToOutline(true);
-            FrameLayout.LayoutParams trackParams =
-                    new FrameLayout.LayoutParams(-1, dp(4), Gravity.TOP);
-            trackParams.setMargins(dp(7), dp(82), dp(7), 0);
-            frame.addView(progressTrack, trackParams);
+            LinearLayout actions = new LinearLayout(getContext());
+            actions.setGravity(Gravity.CENTER_VERTICAL);
+            actions.setPadding(0, dp(8), 0, dp(6));
+            TextView action = text("Resume", 13f, AppearanceTheme.onAccent(getContext()));
+            action.setTypeface(null, android.graphics.Typeface.BOLD);
+            action.setMaxLines(1);
+            action.setIncludeFontPadding(false);
+            action.setGravity(Gravity.CENTER);
+            action.setPadding(dp(7), dp(5), dp(13), dp(5));
+            action.setBackground(BrowseUi.rounded(getContext(), themeAccent(), 24));
+            Drawable play = getContext().getDrawable(R.drawable.ic_player_play).mutate();
+            play.setTint(action.getCurrentTextColor());
+            play.setBounds(0, 0, dp(20), dp(20));
+            action.setCompoundDrawables(play, null, null, null);
+            action.setCompoundDrawablePadding(dp(2));
+            actions.addView(action);
+            TextView meta = text("", 12f, 0xfff0f1f6);
+            meta.setTypeface(null, android.graphics.Typeface.BOLD);
+            meta.setPaddingRelative(dp(10), 0, 0, 0);
+            meta.setMaxLines(2);
+            actions.addView(meta, new LinearLayout.LayoutParams(0, -2, 1));
+            copy.addView(actions, new LinearLayout.LayoutParams(-1, -2));
 
-            View progressFill = new View(getContext());
-            progressFill.setBackgroundColor(AppearanceTheme.accent(getContext()));
-            progressFill.setPivotX(0f);
-            progressTrack.addView(progressFill, new FrameLayout.LayoutParams(-1, -1));
-
-            return new ContinueHolder(card, image, title, meta, progressTrack, progressFill);
+            ResumeProgress progress = new ResumeProgress(getContext());
+            copy.addView(progress, new LinearLayout.LayoutParams(-1, dp(11)));
+            return new ContinueHolder(card, image, title, meta, progress);
         }
 
         @Override
         public void onBindViewHolder(@NonNull ContinueHolder holder, int position) {
             PlaybackHistoryStore.Item history = items.get(position);
-            ShitTokShareSheet.attach(holder.card, () -> SharedContentReference.historyItem(history));
+            RecyclerView.LayoutParams params = (RecyclerView.LayoutParams) holder.card.getLayoutParams();
+            params.setMarginEnd(items.size() > 1 ? dp(10) : 0);
+            holder.card.setLayoutParams(params);
+            holder.card.setOnLongClickListener(view -> {
+                android.app.Activity activity = ShitTokShareSheet.activity(view);
+                if (activity == null) return false;
+                ShitTokShareSheet.share(activity, SharedContentReference.fromHistory(history),
+                        VideoActionSheet.section("Continue Watching", VideoActionSheet.action(
+                                R.drawable.ic_action_hide, "Remove from Continue Watching",
+                                "Keep history and saved position", () -> {
+                                    PlaybackHistoryStore.dismissFromShowsShelf(getContext(), history);
+                                    refreshContinueWatching();
+                                })));
+                return true;
+            });
             holder.image.setTag(R.id.shows_watch_source_page, history.pageUrl);
             NativeContentItem item = new NativeContentItem(
                     NativeContentItem.KIND_MEDIA,
@@ -1854,15 +1926,13 @@ final class ShowsHubView extends FrameLayout {
             );
             holder.title.setText(history.title);
             String remaining = formatTimeRemaining(history.positionMs, history.durationMs);
-            holder.meta.setText(remaining);
-            holder.meta.setVisibility(remaining.isEmpty() ? View.GONE : View.VISIBLE);
-            holder.card.setContentDescription("Resume " + history.title + (remaining.isEmpty() ? "" : ", " + remaining));
+            holder.meta.setText(remaining.isEmpty() ? "At " + FullscreenPlayerStyle.time(history.positionMs) : remaining);
+            holder.card.setContentDescription("Resume " + history.title + ", " + holder.meta.getText());
             float progress = history.durationMs <= 0L
                     ? 0f
                     : Math.max(0f, Math.min(1f,
                     history.positionMs / (float) history.durationMs));
-            holder.progressFill.setScaleX(progress);
-            holder.progressTrack.setVisibility(history.durationMs > 0L ? View.VISIBLE : View.GONE);
+            holder.progress.bind(progress, history.durationMs > 0L);
             holder.card.setOnClickListener(v -> {
                 if (continueListener != null) continueListener.onResume(history, holder.image);
             });
@@ -1892,14 +1962,48 @@ final class ShowsHubView extends FrameLayout {
         private final boolean collection;
         private final List<NativeContentItem> items = new ArrayList<>();
 
+        private final boolean grid;
+        private java.util.Map<String, PlaybackHistoryStore.Item> watched;
+
         RailAdapter(ShowsShelfHeading name) {
-            // Continue Watching owns a separate adapter. Only This Week shows landscape headlines here.
+            this(name, 0, null);
+        }
+
+        RailAdapter(ShowsShelfHeading name, int gridWidth, Listener selection) {
             collection = name != ShowsShelfHeading.WEEK;
+            grid = gridWidth > 0;
             int window = getResources().getConfiguration().screenWidthDp;
-            width = dp(collection ? (window >= 600 ? 164 : 148) : 160);
-            height = collection ? Math.round(width * 178f / 128f) : dp(91) + shelfTitleHeight;
-            clickListener = collection ? listener : weeklyListener;
+            int weeklyWidth = Math.min(220, Math.max(168, (window - 42) / 2));
+            width = grid ? gridWidth : dp(collection ? (window >= 600 ? 164 : 148) : weeklyWidth);
+            height = collection ? Math.round(width * 178f / 128f) : Math.round(width * .5625f) + shelfTitleHeight;
+            clickListener = grid ? selection : collection ? listener : weeklyListener;
+            if (!collection) watched = PlaybackHistoryStore.cachedForArtwork();
             setHasStableIds(true);
+        }
+
+        void refreshHistory() {
+            java.util.Map<String, PlaybackHistoryStore.Item> previous = watched;
+            watched = PlaybackHistoryStore.cachedForArtwork();
+            for (int i = 0; i < items.size(); i++) {
+                String page = items.get(i).url;
+                if (previous.get(page) != watched.get(page)) notifyItemChanged(i, Boolean.TRUE);
+            }
+        }
+
+        @Override public void onBindViewHolder(@NonNull RailHolder holder, int position,
+                                                @NonNull List<Object> payloads) {
+            if (!collection && !payloads.isEmpty() && holder.bound == items.get(position)) {
+                bindHistory(holder, holder.bound);
+            } else onBindViewHolder(holder, position);
+        }
+
+        private void bindHistory(RailHolder holder, NativeContentItem item) {
+            PlaybackHistoryStore.Item state = watched.get(item.url);
+            ((WatchArtwork) holder.image).bindHistory(state);
+            String status = state == null ? "" : state.complete ? ", watched" : state.durationMs > 0
+                    ? ", " + state.progressPercent() + "% played" : ", at " + FullscreenPlayerStyle.time(state.positionMs);
+            holder.card.setContentDescription("Open " + item.title + ", " +
+                    WeeklyShowsFeed.sourceLabel(item) + status);
         }
 
         void replace(List<NativeContentItem> next) {
@@ -1932,10 +2036,11 @@ final class ShowsHubView extends FrameLayout {
             ZeroChillMotion.installPressFeedback(card);
             RecyclerView.LayoutParams params = new RecyclerView.LayoutParams(width, height);
             params.setMargins(0, dp(3), 0, dp(3));
-            params.setMarginEnd(dp(7));
+            if (grid) params.setMargins(dp(4), dp(3), dp(4), dp(3));
+            else params.setMarginEnd(dp(collection ? 7 : 10));
             card.setLayoutParams(params);
 
-            ImageView image = collection ? new ShowsPosterImage(getContext()) : new ImageView(getContext());
+            ImageView image = collection ? new ShowsPosterImage(getContext()) : new WatchArtwork(getContext(), null);
             image.setScaleType(ImageView.ScaleType.CENTER_CROP);
             GradientDrawable corners = new GradientDrawable();
             corners.setColor(Color.rgb(17, 26, 34));
@@ -1945,17 +2050,15 @@ final class ShowsHubView extends FrameLayout {
             card.addView(image, new MaterialCardView.LayoutParams(-1, collection ? -1 : Math.round(width * 9f / 16f)));
             if (collection) return new RailHolder(card, image, null, null);
 
-            TextView source = text("", 8f, AppearanceTheme.accent(getContext()));
-            source.setTypeface(null, android.graphics.Typeface.BOLD);
-            source.setGravity(Gravity.CENTER);
-            GradientDrawable badge = new GradientDrawable();
-            badge.setShape(GradientDrawable.OVAL);
-            badge.setColor(Color.argb(190, 9, 16, 23));
-            source.setBackground(badge);
-            FrameLayout.LayoutParams sourceParams = new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.TOP | Gravity.START);
-            sourceParams.setMargins(dp(6), dp(6), 0, 0);
+            ImageView source = new ImageView(getContext());
+            source.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            source.setBackground(BrowseUi.rounded(getContext(), 0xda090d15, 7));
+            source.setPadding(dp(3), dp(3), dp(3), dp(3));
+            source.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            FrameLayout.LayoutParams sourceParams = new FrameLayout.LayoutParams(dp(25), dp(25), Gravity.TOP | Gravity.START);
+            sourceParams.setMargins(dp(6), dp(6), dp(6), 0);
             card.addView(source, sourceParams);
-            TextView title = text("", 12f, AppearanceTheme.primaryText(getContext()));
+            TextView title = text("", 13f, AppearanceTheme.primaryText(getContext()));
             title.setMaxLines(2);
             title.setEllipsize(android.text.TextUtils.TruncateAt.END);
             styleThumbnailCaption(title);
@@ -1971,13 +2074,14 @@ final class ShowsHubView extends FrameLayout {
             if (collection) {
                 ShowsPosterImage poster = (ShowsPosterImage) holder.image;
                 poster.bind(item, width, height);
+                holder.card.setContentDescription("Open " + item.title);
             } else {
                 holder.title.setText(item.title);
                 String provider = WeeklyShowsFeed.sourceLabel(item);
-                holder.source.setText(sourceMark(provider));
-                holder.source.setContentDescription(provider.isEmpty() ? null : provider + " source");
+                holder.source.setImageResource("KAOTIC".equals(provider) ? R.drawable.ic_source_kaotic
+                        : "EFUKT".equals(provider) ? R.drawable.ic_source_efukt : R.drawable.ic_source_crazyshit);
+                bindHistory(holder, item);
             }
-            holder.card.setContentDescription("Open " + item.title);
             holder.card.setOnClickListener(v -> {
                 if (clickListener != null) clickListener.onOpen(item, holder.image);
             });
@@ -2002,15 +2106,6 @@ final class ShowsHubView extends FrameLayout {
         public int getItemCount() {
             return items.size();
         }
-    }
-
-    private String sourceMark(String provider) {
-        if ("CrazyShit".equalsIgnoreCase(provider)) return "CS";
-        if ("EFukt".equalsIgnoreCase(provider)) return "eF";
-        if ("Kaotic".equalsIgnoreCase(provider)) return "K";
-        if ("BaddieHub".equalsIgnoreCase(provider)) return "BH";
-        if ("XMegaDrive".equalsIgnoreCase(provider)) return "XM";
-        return provider.isEmpty() ? "" : provider.substring(0, 1).toUpperCase(java.util.Locale.US);
     }
 
     private final class Shelf {
@@ -2038,40 +2133,67 @@ final class ShowsHubView extends FrameLayout {
         }
     }
 
+    private static final class ResumeProgress extends View {
+        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final int accent;
+        private float fraction;
+
+        ResumeProgress(Context context) {
+            super(context);
+            accent = AppearanceTheme.accent(context);
+        }
+
+        void bind(float value, boolean knownDuration) {
+            fraction = value;
+            setVisibility(knownDuration ? VISIBLE : INVISIBLE);
+            invalidate();
+        }
+
+        @Override protected void onDraw(android.graphics.Canvas canvas) {
+            float y = getHeight() / 2f;
+            float r = 1.5f * getResources().getDisplayMetrics().density;
+            float end = Math.max(r, getWidth() * fraction);
+            paint.setColor(0x60ffffff);
+            canvas.drawRoundRect(0, y - r, getWidth(), y + r, r, r, paint);
+            paint.setColor(accent);
+            paint.setAlpha(45);
+            canvas.drawRoundRect(0, y - 2*r, end, y + 2*r, 2*r, 2*r, paint);
+            paint.setAlpha(255);
+            canvas.drawRoundRect(0, y - r, end, y + r, r, r, paint);
+        }
+    }
+
     private static final class ContinueHolder extends RecyclerView.ViewHolder {
         final MaterialCardView card;
         final ImageView image;
         final TextView title;
         final TextView meta;
-        final View progressTrack;
-        final View progressFill;
+        final ResumeProgress progress;
 
         ContinueHolder(
                 MaterialCardView card,
                 ImageView image,
                 TextView title,
                 TextView meta,
-                View progressTrack,
-                View progressFill
+                ResumeProgress progress
         ) {
             super(card);
             this.card = card;
             this.image = image;
             this.title = title;
             this.meta = meta;
-            this.progressTrack = progressTrack;
-            this.progressFill = progressFill;
+            this.progress = progress;
         }
     }
 
     private static final class RailHolder extends RecyclerView.ViewHolder {
         final MaterialCardView card;
         final ImageView image;
-        final TextView source;
+        final ImageView source;
         final TextView title;
         NativeContentItem bound;
 
-        RailHolder(MaterialCardView card, ImageView image, TextView source, TextView title) {
+        RailHolder(MaterialCardView card, ImageView image, ImageView source, TextView title) {
             super(card);
             this.card = card;
             this.image = image;
