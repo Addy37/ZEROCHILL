@@ -433,6 +433,62 @@ def video_source(source):
 
 
 
+class BaddiePlayer(HTMLParser):
+    """Mirror the native player's inline document path without executing or fetching it."""
+    def __init__(self, base, inline=False):
+        super().__init__()
+        self.base, self.inline = base, inline
+        self.player_depth = self.video_depth = self.documents = 0
+        self.playable = False
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == 'div' and (self.player_depth or 'responsive-player' in (attrs.get('class') or '').split()):
+            self.player_depth += 1
+        if tag == 'iframe' and self.player_depth and not self.inline:
+            doc = attrs.get('srcdoc') or ''
+            if 0 < len(doc) <= 256 * 1024:
+                self.documents += 1
+                nested = BaddiePlayer(self.base, inline=True)
+                nested.feed(doc)
+                nested.close()
+                self.playable |= nested.playable
+        if tag == 'video':
+            self.video_depth += 1
+        if tag not in ('video', 'source') or not self.video_depth or not attrs.get('src'):
+            return
+        try:
+            address = url.urljoin(self.base, attrs['src'].strip())
+            asset = url.urlsplit(address)
+            host = url.urlsplit(self.base).hostname.removeprefix('www.')
+            if self.inline and (asset.hostname not in (host, 'cdn.' + host)
+                                or asset.username is not None or asset.port is not None):
+                return
+            if https(address) and asset.path.lower().endswith(('.mp4', '.m4v', '.webm')):
+                self.playable = True
+        except ValueError:
+            return
+
+    def handle_endtag(self, tag):
+        if tag == 'div' and self.player_depth:
+            self.player_depth -= 1
+        if tag == 'video' and self.video_depth:
+            self.video_depth -= 1
+
+
+def baddie_player(body, address):
+    player = BaddiePlayer(address)
+    player.feed(body)
+    player.close()
+    if player.playable:
+        return
+    # Retain the legacy player. Do not count media strings in scripts or ad frames.
+    frames = [frame for frame in Metadata(body, address).frames if 'player-x.php' in frame and 'q=' in frame]
+    require(bool(frames), f'no playable video or legacy player ({player.documents} inline documents, '
+            f'{len(Metadata(body, address).frames)} linked frames, {len(body)} page characters)')
+    detail(fetch(frames[0], 'baddiehub'), frames[0])
+
+
 def baddiehub():
     source, base = 'baddiehub', CONFIG['baddiehub']['baseUrl']
     excluded = {'categories', 'category', 'tags', 'tag', 'login', 'register', 'privacy-policy', 'dmca', 'contact'}
@@ -454,12 +510,7 @@ def baddiehub():
         require(bool(found), 'no listing video to inspect')
         address = sorted(found)[0]
         body = fetch(address, source)
-        frames = [frame for frame in Metadata(body, address).frames if 'player-x.php' in frame and 'q=' in frame]
-        if frames:
-            frame = frames[0]
-            detail(fetch(frame, source), frame)
-        else:
-            detail(body, address)
+        baddie_player(body, address)
         artwork(body, address, source)
     run(source, 'detail/player/playable-metadata/artwork', playable)
 

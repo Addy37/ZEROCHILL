@@ -1,4 +1,4 @@
-"""Offline regressions for the active Bunkr audit path; never contact providers."""
+"""Offline regressions for the active Bunkr and BaddieHub audit paths; never contact providers."""
 import unittest
 from unittest.mock import patch
 import audit_source_contracts as audit
@@ -52,6 +52,35 @@ class ActiveBunkrAuditTest(unittest.TestCase):
             audit.bunkr()
         self.assertEqual('FAIL', audit.RESULTS[0]['status'])
         self.assertIn('repeated first-page', audit.RESULTS[0]['reason'])
+
+
+class BaddiePlayerTest(unittest.TestCase):
+    base = "https://baddiehub.com/sample/"
+
+    def inline(self, markup, wrapper='responsive-player'):
+        return f'<div class="{wrapper}"><iframe srcdoc="{audit.html.escape(markup)}"></iframe></div>'
+
+    def test_inline_resolves_relative_and_cdn_video_without_fetching(self):
+        with patch.object(audit, 'fetch') as fetch:
+            for src in ['/movie.mp4?token=one&amp;t=2', '//cdn.baddiehub.com/clip.webm']:
+                audit.baddie_player(self.inline(f'<video><source src="{src}"></video>'), self.base)
+            fetch.assert_not_called()
+
+    def test_ad_frames_unsupported_and_untrusted_media_do_not_pass(self):
+        for markup in [self.inline('<video src="/ad.mp4"></video>', 'ad'),
+                       self.inline('<source src="/audio.mp4">'),
+                       self.inline('<video src="https://other.invalid/ad.mp4"></video>'),
+                       self.inline('<video src="//cdn.baddiehub.com:5000/ad.mp4"></video>'),
+                       self.inline('<video src="/placeholder.webp"></video>'),
+                       self.inline(' ' * (256 * 1024) + '<video src="/oversize.mp4"></video>')]:
+            with self.assertRaises(ValueError):
+                audit.baddie_player(markup, self.base)
+
+    def test_preserves_direct_and_legacy_players(self):
+        audit.baddie_player(self.inline('<video></video>') + '<video src="/direct.m4v"></video>', self.base)
+        with patch.object(audit, 'fetch', return_value='<video src="/legacy.mp4"></video>') as fetch:
+            audit.baddie_player('<iframe src="/player-x.php?q=example"></iframe>', self.base)
+            fetch.assert_called_once_with('https://baddiehub.com/player-x.php?q=example', 'baddiehub')
 
 
 if __name__ == '__main__':
