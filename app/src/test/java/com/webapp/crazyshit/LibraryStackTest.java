@@ -96,6 +96,12 @@ public class LibraryStackTest {
         }
     }
 
+    private static java.util.Map<String, ?> collectionTiles(FavoritesActivity detail) {
+        // Each filter rebuilds the collection's viewport loader and its own bindings.
+        CollectionArtwork artwork = ReflectionHelpers.getField(detail, "collectionArtwork");
+        return ReflectionHelpers.getField(artwork, "tiles");
+    }
+
     @Test public void mixedDetailFiltersPhotosAndVideosWithoutChangingFavorites() throws Exception {
         Activity host = Robolectric.buildActivity(Activity.class).setup().get();
         AppearanceTheme.setAccent(host, AppearanceTheme.Accent.PURPLE);
@@ -111,10 +117,10 @@ public class LibraryStackTest {
                 FavoritesActivity.collection(host, id)).setup()) {
             FavoritesActivity detail = controller.get();
             View root = ((ViewGroup) detail.findViewById(android.R.id.content)).getChildAt(0);
-            java.util.Map<String, List<ImageView>> images = ReflectionHelpers.getField(detail, "thumbnailTargets");
+            java.util.Map<String, ?> images = collectionTiles(detail);
             assertEquals(5, images.size());
             for (int i = 0; i < titles.length; i++) {
-                ImageView image = images.get("https://fixture.invalid/v/" + i).get(0);
+                ImageView image = ReflectionHelpers.getField(images.get("https://fixture.invalid/v/" + i), "image");
                 com.bumptech.glide.Glide.with(image).clear(image);
                 image.setImageBitmap(ShowsPosterGalleryTest.artwork(i, i != 2));
             }
@@ -124,9 +130,11 @@ public class LibraryStackTest {
             items.setTranslationY(0);
             ZeroChillPublicProfileUiTest.capture(root, "library-collection-detail.png", 360, 820);
             LibraryProfileTest.description(root, "Photos media").performClick();
+            images = collectionTiles(detail);
             assertEquals(2, images.size());
             assertTrue(images.containsKey("https://fixture.invalid/v/1"));
             LibraryProfileTest.description(root, "Videos media").performClick();
+            images = collectionTiles(detail);
             assertEquals(3, images.size());
             assertFalse(images.containsKey("https://fixture.invalid/v/1"));
             assertEquals(5, MediaCollectionStore.items(host, id).size());

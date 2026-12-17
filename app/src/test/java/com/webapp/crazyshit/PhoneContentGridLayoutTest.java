@@ -133,10 +133,18 @@ public class PhoneContentGridLayoutTest {
             assertTrue(holder.itemView.getHeight() > holder.itemView.getWidth());
             assertEquals(216f / 148f,
                     holder.itemView.getHeight() / (float) holder.itemView.getWidth(), 0.01f);
-            // The copy container contains only the creator name, with no helper label.
-            android.view.ViewGroup copy = (android.view.ViewGroup) title.getParent();
-            assertEquals(1, copy.getChildCount());
-            assertEquals(dp(activity, 4), copy.getPaddingBottom());
+            // Creator names now sit directly over the bottom of the artwork.
+            android.view.ViewGroup frame = (android.view.ViewGroup) title.getParent();
+            int labels = 0;
+            for (int child = 0; child < frame.getChildCount(); child++) {
+                View view = frame.getChildAt(child);
+                if (view instanceof TextView && view.getVisibility() == View.VISIBLE
+                        && view != ReflectionHelpers.getField(holder, "initials")) labels++;
+            }
+            assertEquals(1, labels);
+            assertEquals(frame.getHeight(), title.getBottom());
+            assertTrue(title.getTop() >= 0);
+            assertTrue(title.getPaddingBottom() >= dp(activity, 9));
         }
         onlyRail.findViewHolderForAdapterPosition(1).itemView.performClick();
         assertSame(creators.get(1), clicked.get(1));
@@ -197,7 +205,7 @@ public class PhoneContentGridLayoutTest {
     }
 
     private void checkTitle(TextView title) {
-        assertEquals(2, title.getMinLines());
+        assertTrue(title.getLineCount() >= 1 && title.getLineCount() <= 2);
         assertEquals(2, title.getMaxLines());
         assertEquals(TextUtils.TruncateAt.END, title.getEllipsize());
     }
