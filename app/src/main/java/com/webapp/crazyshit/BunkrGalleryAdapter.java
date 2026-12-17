@@ -2,13 +2,17 @@ package com.webapp.crazyshit;
 
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.BlurMaskFilter;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.Rect;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.util.SparseArray;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -837,6 +841,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
     private final boolean adaptiveAspectRatios;
     private boolean wideLandscapeRows;
     private boolean creatorBadges;
+    private final SparseArray<Bitmap> sourceMarks = new SparseArray<>(5);
     private int mediaBadgeFill, mediaBadgeEdge;
     private int gridColumns = 2;
     private RecyclerView previewViewport;
@@ -1203,6 +1208,31 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         mediaBadgeEdge = Color.argb(Math.round(92 * AppearanceTheme.glassEdge(context)), 255, 255, 255);
     }
 
+    // Keep the shadow on the silhouette. Rasterize each of the five local vectors
+    // once per gallery at its display density, never the underlying media.
+    private Bitmap sourceMark(ImageView icon, int resId) {
+        Bitmap cached = sourceMarks.get(resId);
+        int size = dp(icon, 26);
+        if (cached != null && cached.getWidth() == size) return cached;
+        int inset = dp(icon, 3);
+        Drawable glyph = icon.getContext().getDrawable(resId);
+        Bitmap mask = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        glyph.setBounds(inset, inset, size - inset, size - inset);
+        glyph.draw(new Canvas(mask));
+        Paint shadow = new Paint();
+        shadow.setMaskFilter(new BlurMaskFilter(size * .06f, BlurMaskFilter.Blur.NORMAL));
+        int[] offset = new int[2];
+        Bitmap alpha = mask.extractAlpha(shadow, offset);
+        Bitmap mark = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(mark);
+        canvas.drawBitmap(alpha, offset[0], offset[1] + size * .025f, null);
+        canvas.drawBitmap(mask, 0, 0, null);
+        alpha.recycle();
+        mask.recycle();
+        sourceMarks.put(resId, mark);
+        return mark;
+    }
+
     private GradientDrawable mediaBadge(View parent) {
         GradientDrawable badge = BrowseUi.rounded(parent.getContext(), mediaBadgeFill, 18);
         badge.setStroke(dp(parent, 1), mediaBadgeEdge);
@@ -1246,13 +1276,11 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         tile.addView(unavailable, new FrameLayout.LayoutParams(-1, -1));
 
         FrameLayout source = new FrameLayout(parent.getContext());
-        source.setBackground(creatorBadges ? mediaBadge(parent) : BrowseUi.rounded(
-                parent.getContext(),
-                Color.argb(215, 0, 0, 0),
-                7
-        ));
-        source.setElevation(dp(parent, 5));
-        source.setAlpha(creatorBadges ? 1f : 0.85f);
+        if (!creatorBadges) {
+            source.setBackground(BrowseUi.rounded(parent.getContext(), Color.argb(215, 0, 0, 0), 7));
+            source.setElevation(dp(parent, 5));
+            source.setAlpha(0.85f);
+        }
         FrameLayout.LayoutParams sourceParams = new FrameLayout.LayoutParams(
                 dp(parent, 26),
                 dp(parent, 26)
@@ -1262,8 +1290,12 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         tile.addView(source, sourceParams);
 
         ImageView sourceIcon = new ImageView(parent.getContext());
-        sourceIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        sourceIcon.setPadding(dp(parent, 3), dp(parent, 3), dp(parent, 3), dp(parent, 3));
+        if (creatorBadges) {
+            sourceIcon.setImageAlpha(194); // 76% opacity, including the silhouette shadow.
+        } else {
+            sourceIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            sourceIcon.setPadding(dp(parent, 3), dp(parent, 3), dp(parent, 3), dp(parent, 3));
+        }
         source.addView(sourceIcon, new FrameLayout.LayoutParams(-1, -1));
 
         TextView sourceVariant = new TextView(parent.getContext());
@@ -1455,8 +1487,9 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         SourceBadge source = sourceBadge(item);
         holder.source.setVisibility(source == null ? View.GONE : View.VISIBLE);
         if (source != null) {
-            holder.sourceIcon.setImageResource(source.drawableRes);
-            holder.sourceVariant.setVisibility(source.wikiFeetX ? View.VISIBLE : View.GONE);
+            if (creatorBadges) holder.sourceIcon.setImageBitmap(sourceMark(holder.sourceIcon, source.drawableRes));
+            else holder.sourceIcon.setImageResource(source.drawableRes);
+            holder.sourceVariant.setVisibility(source.showVariant ? View.VISIBLE : View.GONE);
         } else {
             holder.sourceIcon.setImageDrawable(null);
             holder.sourceVariant.setVisibility(View.GONE);
@@ -2241,7 +2274,8 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
             return new SourceBadge(R.drawable.ic_content_pawchive, "Pawchive", false);
         if (FapelloRepository.isFapelloUrl(item.url) ||
                 FapelloRepository.isModelUrl(item.uploader)) {
-            return new SourceBadge(R.drawable.ic_source_fapello, "Fapello", false);
+            return new SourceBadge(creatorBadges ? R.drawable.ic_gallery_fapello : R.drawable.ic_source_fapello,
+                    "Fapello", false);
         }
         if (OnlyHavenRepository.isOnlyHavenUrl(item.url) ||
                 OnlyHavenRepository.isOnlyHavenUrl(item.uploader) ||
@@ -2249,10 +2283,12 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
             return new SourceBadge(R.drawable.ic_source_onlyhaven, "OnlyHaven", false);
         }
         if (WikiFeetRepository.isXItem(item)) {
-            return new SourceBadge(R.drawable.ic_source_wikifeet, "WikiFeet X", true);
+            return new SourceBadge(creatorBadges ? R.drawable.ic_gallery_wikifeet_x : R.drawable.ic_source_wikifeet,
+                    "WikiFeet X", !creatorBadges);
         }
         if (BunkrRepository.isBunkrUrl(item.url)) {
-            return new SourceBadge(R.drawable.ic_source_bunkr, "Bunkr", false);
+            return new SourceBadge(creatorBadges ? R.drawable.ic_gallery_bunkr : R.drawable.ic_source_bunkr,
+                    "Bunkr", false);
         }
         return null;
     }
@@ -2281,12 +2317,12 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
     private static final class SourceBadge {
         final int drawableRes;
         final String name;
-        final boolean wikiFeetX;
+        final boolean showVariant;
 
-        SourceBadge(int drawableRes, String name, boolean wikiFeetX) {
+        SourceBadge(int drawableRes, String name, boolean showVariant) {
             this.drawableRes = drawableRes;
             this.name = name;
-            this.wikiFeetX = wikiFeetX;
+            this.showVariant = showVariant;
         }
     }
 

@@ -1,0 +1,11 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <!-- Bunkr vault wheel without the square door. -->
+    <path android:strokeColor="#B088FF" android:strokeWidth="2.4"
+        android:pathData="M12,2.5a9.5,9.5 0,1 1,0 19a9.5,9.5 0,1 1,0 -19Z
+            M12,7.5a4.5,4.5 0,1 1,0 9a4.5,4.5 0,1 1,0 -9Z" />
+    <path android:strokeColor="#B088FF" android:strokeWidth="1.8"
+        android:pathData="M12,3V7.5M12,16.5V21M3,12H7.5M16.5,12H21
+            M5.6,5.6L8.8,8.8M15.2,15.2L18.4,18.4M5.6,18.4L8.8,15.2M15.2,8.8L18.4,5.6" />
+</vector>
