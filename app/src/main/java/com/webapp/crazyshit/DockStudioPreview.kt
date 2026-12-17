@@ -6,8 +6,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -30,6 +28,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -118,22 +118,29 @@ internal fun DockStudioPreview(theme: DockTheme, modifier: Modifier = Modifier) 
                     remember { { tab.intValue.toFloat() } }, remember { { false } })
             }
         }
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val scroll = maxWidth < 48.dp * Scene.entries.size
-            Row(Modifier.fillMaxWidth().selectableGroup().then(
-                if (scroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier)) {
-                Scene.entries.forEach { mode ->
-                    val active = mode == scene
-                    val target = if (scroll) Modifier.width(48.dp) else Modifier.weight(1f)
-                    Box(target.height(48.dp).selectable(active, role = Role.Tab) {
-                        scene = mode
-                        tap()
-                    }, contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(39.dp, 33.dp).background(
-                            if (active) Color(roles.selection(theme.accent)) else Color.Transparent, RoundedCornerShape(12.dp)),
-                            contentAlignment = Alignment.Center) {
-                            Icon(painterResource(mode.icon), "Preview " + mode.kind, Modifier.size(21.dp),
-                                tint = if (active) accent else Color(roles.secondary()))
+        BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
+            val capacity = (maxWidth / 48.dp).toInt().coerceAtLeast(1)
+            val perRow = if (capacity >= Scene.entries.size) Scene.entries.size
+                else minOf(capacity, (Scene.entries.size + 1) / 2)
+            val tabWidth = maxWidth / perRow
+            Column {
+                Scene.entries.chunked(perRow).forEach { modes ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                        modes.forEach { mode ->
+                            val active = mode == scene
+                            Box(Modifier.width(tabWidth).height(48.dp)
+                                .semantics { contentDescription = "Preview " + mode.kind }
+                                .selectable(active, role = Role.Tab) {
+                                    scene = mode
+                                    tap()
+                                }, contentAlignment = Alignment.Center) {
+                                Box(Modifier.size(39.dp, 33.dp).background(
+                                    if (active) Color(roles.selection(theme.accent)) else Color.Transparent,
+                                    RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                                    Icon(painterResource(mode.icon), null, Modifier.size(21.dp),
+                                        tint = if (active) accent else Color(roles.secondary()))
+                                }
+                            }
                         }
                     }
                 }
