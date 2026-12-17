@@ -24,7 +24,8 @@ final class BackupDocument {
     static final Set<String> INTEGER_SETTINGS = new HashSet<>(Arrays.asList(
             "native_view_home", "native_view_collection", "notification_check_frequency_hours"));
     static final Set<String> APPEARANCE_STRING_SETTINGS = new HashSet<>(Arrays.asList(
-            AppearanceTheme.KEY_MODE, AppearanceTheme.KEY_ACCENT, AppearanceTheme.KEY_GLASS_PRESET));
+            AppearanceTheme.KEY_MODE, AppearanceTheme.KEY_ACCENT, AppearanceTheme.KEY_GLASS_PRESET,
+            AppearanceTheme.KEY_INTERFACE_STYLE));
     static final Set<String> APPEARANCE_FLOAT_SETTINGS = new HashSet<>(Arrays.asList(
             AppearanceTheme.KEY_GLASS, AppearanceTheme.KEY_MENU_TINT,
             AppearanceTheme.KEY_GLASS_TRANSPARENCY, AppearanceTheme.KEY_GLASS_BLUR,
@@ -123,6 +124,10 @@ final class BackupDocument {
             }
             if (AppearanceTheme.KEY_ACCENT.equals(key) && value instanceof String) {
                 try { AppearanceTheme.Accent.valueOf((String) value); continue; }
+                catch (IllegalArgumentException ignored) { }
+            }
+            if (AppearanceTheme.KEY_INTERFACE_STYLE.equals(key) && value instanceof String) {
+                try { InterfaceStyle.valueOf((String) value); continue; }
                 catch (IllegalArgumentException ignored) { }
             }
             if (APPEARANCE_FLOAT_SETTINGS.contains(key) && value instanceof Number) {

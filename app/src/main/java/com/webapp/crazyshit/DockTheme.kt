@@ -43,9 +43,12 @@ internal data class DockTheme(
         }
     }
 
-    fun apply(context: Context) {
+    fun apply(context: Context) = apply(context, null)
+
+    internal fun apply(context: Context, interfaceStyle: InterfaceStyle?) {
         val editor = AppearanceTheme.prefs(context).edit()
         write(editor)
+        if (interfaceStyle != null) editor.putString(AppearanceTheme.KEY_INTERFACE_STYLE, interfaceStyle.name)
         editor.apply()
         ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.DOCK, ZeroChillDiagnostics.Event.MODE_CHANGED, style.ordinal)
     }

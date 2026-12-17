@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -70,6 +71,8 @@ object AppearanceComposeScreen {
     private fun AppearancePage(activity: AppearanceActivity) {
         var applied by remember { mutableStateOf(DockTheme.read(activity)) }
         var draft by rememberSaveable { mutableStateOf(applied) }
+        var appliedStyle by remember { mutableStateOf(AppearanceTheme.interfaceStyle(activity)) }
+        var draftStyle by rememberSaveable { mutableStateOf(appliedStyle) }
         var focusHaptics by rememberSaveable {
             mutableStateOf(activity.intent.getBooleanExtra(AppearanceActivity.EXTRA_FOCUS_HAPTICS, false))
         }
@@ -78,7 +81,7 @@ object AppearanceComposeScreen {
         var saved by remember { mutableStateOf(DockTheme.saved(activity)) }
         var deleting by rememberSaveable { mutableStateOf<String?>(null) }
         val view = LocalView.current
-        val dirty = draft != applied
+        val dirty = draft != applied || draftStyle != appliedStyle
         val accent = Color(draft.accent)
         fun tick() {
             if (draft.haptics) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -112,10 +115,16 @@ object AppearanceComposeScreen {
                         modifier = Modifier.weight(1f).padding(end = 4.dp))
                     Button(
                         onClick = {
-                            draft.apply(activity)
-                            AppearanceTheme.applyRuntimeTheme(activity)
+                            if (draft != applied) {
+                                draft.apply(activity, draftStyle.takeIf { it != appliedStyle })
+                                AppearanceTheme.applyRuntimeTheme(activity)
+                            } else if (draftStyle != appliedStyle) {
+                                AppearanceTheme.setInterfaceStyle(activity, draftStyle)
+                            }
                             applied = DockTheme.read(activity)
                             draft = applied
+                            appliedStyle = AppearanceTheme.interfaceStyle(activity)
+                            draftStyle = appliedStyle
                             tick()
                             ZeroChillToast.makeText(activity, "Appearance applied", ZeroChillToast.LENGTH_SHORT).show()
                         },
@@ -138,8 +147,11 @@ object AppearanceComposeScreen {
                         Column(editor.fillMaxWidth().padding(bottom = 24.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             when (page) {
-                                Page.THEMES -> Themes(draft, saved, { prompt = Prompt.SAVE },
-                                    { prompt = Prompt.COLOR }, { deleting = it }) { draft = it; tick() }
+                                Page.THEMES -> {
+                                    InterfaceStyles(draftStyle, accent) { draftStyle = it; tick() }
+                                    Themes(draft, saved, { prompt = Prompt.SAVE },
+                                        { prompt = Prompt.COLOR }, { deleting = it }) { draft = it; tick() }
+                                }
                                 Page.DOCK -> Dock(draft) { draft = it }
                                 Page.GLASS -> Glass(draft) { draft = it }
                                 Page.MOTION -> Motion(draft, focusHaptics, { focusHaptics = false }) {
@@ -159,10 +171,11 @@ object AppearanceComposeScreen {
                 Prompt.DISCARD -> Confirm("Discard changes?", "Your current appearance will stay in place.",
                     "Discard", { prompt = null }, "Keep editing") { activity.finish() }
                 Prompt.RESET -> Confirm("Preview default appearance?",
-                    "Restore the original colors and glass. Your saved themes, animation and haptic preferences stay intact.",
+                    "Restore the original interface, colors and glass. Your saved themes, animation and haptic preferences stay intact.",
                     "Reset", { prompt = null }) {
                         draft = DockTheme.defaults().copy(motion = draft.motion, haptics = draft.haptics,
                             animation = draft.animation)
+                        draftStyle = InterfaceStyle.ZEROCHILL
                         prompt = null
                     }
                 Prompt.COLOR -> AccentDialog(draft.accent, { prompt = null }) {
@@ -215,6 +228,81 @@ object AppearanceComposeScreen {
                                 fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = if (compact) 12.dp else 0.dp))
                         }
                     }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun InterfaceStyles(selected: InterfaceStyle, accent: Color, change: (InterfaceStyle) -> Unit) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Title("Interface style", Modifier.padding(start = 4.dp, top = 8.dp))
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val compact = maxWidth < 330.dp || LocalDensity.current.fontScale > 1.35f
+                Row(Modifier.fillMaxWidth().selectableGroup()
+                    .then(if (compact) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    InterfaceStyle.values().forEach { style ->
+                        val active = selected == style
+                        val shape = RoundedCornerShape(18.dp)
+                        val modifier = if (compact) Modifier.width(144.dp) else Modifier.weight(1f)
+                        Column(modifier.heightIn(min = 128.dp).clip(shape)
+                            .background(Surface)
+                            .border(if (active) 2.dp else 1.dp, if (active) accent else Stroke, shape)
+                            .selectable(active, role = Role.RadioButton) { change(style) }
+                            .padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            InterfaceStylePreview(style, accent)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(style.label, modifier = Modifier.weight(1f), fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold, color = if (active) accent else Ink)
+                                if (active) Box(Modifier.size(18.dp).background(accent, CircleShape),
+                                    contentAlignment = Alignment.Center) { Check() }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun InterfaceStylePreview(style: InterfaceStyle, accent: Color) {
+        val branded = style == InterfaceStyle.ZEROCHILL
+        val material = style == InterfaceStyle.MATERIAL_3
+        val corner = if (material) 12.dp else if (branded) 4.dp else 6.dp
+        val shape = RoundedCornerShape(corner)
+        val hero = when (style) {
+            InterfaceStyle.ZEROCHILL -> Brush.linearGradient(
+                listOf(Color(0xff25173c), accent.copy(alpha = .40f), Color(0xff111023)))
+            InterfaceStyle.CLASSIC -> Brush.verticalGradient(
+                listOf(Color(0xff3c4a57), Color(0xff20272d), Black))
+            InterfaceStyle.MATERIAL_3 -> Brush.verticalGradient(
+                listOf(accent.copy(alpha = .23f), Color(0xff242731)))
+        }
+
+        // Abstract cover art uses the same hierarchy as the landing screens.
+        Column(Modifier.fillMaxWidth().height(84.dp).clip(RoundedCornerShape(8.dp))
+            .background(Black).padding(4.dp).clearAndSetSemantics {},
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(Modifier.fillMaxWidth().height(if (branded) 43.dp else 40.dp)
+                .clip(shape).background(hero).padding(horizontal = 5.dp, vertical = 3.dp)) {
+                Box(Modifier.width(16.dp).height(3.dp).align(Alignment.TopStart)
+                    .background(Secondary, CircleShape))
+                Text("Shows", color = if (branded) Color.White else Ink,
+                    fontSize = if (branded) 13.sp else 10.sp,
+                    fontWeight = if (branded) FontWeight.Black else FontWeight.SemiBold,
+                    modifier = Modifier.align(if (branded) Alignment.Center else Alignment.CenterStart))
+                Box(Modifier.width(if (material) 24.dp else 18.dp).height(4.dp)
+                    .align(if (material) Alignment.BottomEnd else Alignment.BottomStart)
+                    .background(if (material || branded) accent else Secondary, CircleShape))
+            }
+            Box(Modifier.width(if (branded) 38.dp else 25.dp).height(3.dp)
+                .background(if (branded) accent else Secondary, CircleShape))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                repeat(if (branded) 3 else 2) { index ->
+                    val colors = listOf(Color(0xff263b57), Color(0xff543b4e), Color(0xff29515a))
+                    Box(Modifier.weight(1f).height(if (branded) 24.dp else 19.dp)
+                        .clip(shape).background(if (material) Raised else colors[index]))
                 }
             }
         }

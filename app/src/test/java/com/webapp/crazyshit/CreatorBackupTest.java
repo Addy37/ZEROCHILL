@@ -190,6 +190,18 @@ public class CreatorBackupTest {
         assertFalse(context.getSharedPreferences("app_prefs", 0).contains("private_cookie"));
     }
 
+    @Test public void interfaceStyleBackupRoundTripsAndRejectsUnknownStyle() throws Exception {
+        AppearanceTheme.setInterfaceStyle(context, InterfaceStyle.CLASSIC);
+        JSONObject backup = AppBackupStore.export(context);
+        assertEquals("CLASSIC", backup.getJSONObject("settings").getString(AppearanceTheme.KEY_INTERFACE_STYLE));
+        AppearanceTheme.setInterfaceStyle(context, InterfaceStyle.MATERIAL_3);
+        AppBackupStore.restore(context, backup);
+        assertEquals(InterfaceStyle.CLASSIC, AppearanceTheme.interfaceStyle(context));
+        backup.getJSONObject("settings").put(AppearanceTheme.KEY_INTERFACE_STYLE, "UNKNOWN");
+        try { BackupDocument.validate(backup); fail("Unknown style should be rejected"); }
+        catch (java.io.IOException expected) { }
+    }
+
     @Test public void invalidWebLinksAndFutureSchemasAreRejected() throws Exception {
         CreatorFavoriteStore.toggle(context, creator("Anna"));
         JSONObject backup = AppBackupStore.export(context);

@@ -13,6 +13,7 @@ import android.graphics.Color;
 final class AppearanceTheme {
     static final String KEY_MODE = "appearance_theme_mode";
     static final String KEY_ACCENT = "appearance_accent";
+    static final String KEY_INTERFACE_STYLE = "appearance_interface_style";
     static final String KEY_GLASS = "appearance_glass_intensity";
     static final String KEY_MENU_TINT = "appearance_menu_tint";
     static final String KEY_GLASS_PRESET = "appearance_glass_preset";
@@ -59,6 +60,18 @@ final class AppearanceTheme {
 
     static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    static InterfaceStyle interfaceStyle(Context context) {
+        String saved = prefs(context).getString(KEY_INTERFACE_STYLE, null);
+        if (saved != null) try { return InterfaceStyle.valueOf(saved); }
+        catch (IllegalArgumentException ignored) { }
+        return InterfaceStyle.ZEROCHILL;
+    }
+
+    static void setInterfaceStyle(Context context, InterfaceStyle style) {
+        if (style.name().equals(prefs(context).getString(KEY_INTERFACE_STYLE, null))) return;
+        prefs(context).edit().putString(KEY_INTERFACE_STYLE, style.name()).apply();
     }
 
     // Legacy Mode values are retained only for importing earlier preview backups.
@@ -214,6 +227,7 @@ final class AppearanceTheme {
         SharedPreferences.Editor edit = prefs(context).edit()
                 .putString(KEY_MODE, Mode.OLED.name()).putBoolean("oled_black_enabled", true)
                 .remove(KEY_ACCENT).remove(KEY_GLASS).remove(KEY_MENU_TINT)
+                .remove(KEY_INTERFACE_STYLE)
                 .remove(DockTheme.STYLE).remove(DockTheme.GLOW)
                 .remove(DockTheme.CORNER).remove(DockTheme.ANIMATION);
         removeAdvancedGlass(edit);

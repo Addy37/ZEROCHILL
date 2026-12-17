@@ -120,6 +120,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
     private String feedTitle = "Home";
     private int currentPage;
     private String appliedAppearanceColors;
+    private InterfaceStyle appliedInterfaceStyle;
     private boolean loading;
     private boolean endReached;
     private int generation;
@@ -138,6 +139,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         if (activeConfig != null) ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.CONFIG, ZeroChillDiagnostics.Event.CONFIG_VERSION, (int) Math.min(Integer.MAX_VALUE, activeConfig.configVersion));
         whatsNewPending = WhatsNewPolicy.pending(this);
         appliedAppearanceColors = AppearanceTheme.colorSignature(this);
+        appliedInterfaceStyle = AppearanceTheme.interfaceStyle(this);
         long activityStartedAt = android.os.SystemClock.elapsedRealtime();
         AppPerformance.startup("main");
         android.os.Trace.beginSection("zc.startup.main_activity");
@@ -1783,7 +1785,14 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         if (liveDock != null) liveDock.resume();
         if (miniPlayer != null) miniPlayer.onResume();
         if (searchPanel != null) searchPanel.resume();
-        if (primaryPagerAdapter != null) primaryPagerAdapter.onHostResume();
+        if (primaryPagerAdapter != null) {
+            InterfaceStyle style = AppearanceTheme.interfaceStyle(this);
+            if (style != appliedInterfaceStyle) {
+                primaryPagerAdapter.setInterfaceStyle(style);
+                appliedInterfaceStyle = style;
+            }
+            primaryPagerAdapter.onHostResume();
+        }
         if (appUpdater != null) {
             appUpdater.onHostResume();
             appUpdater.offerDockUpdate();

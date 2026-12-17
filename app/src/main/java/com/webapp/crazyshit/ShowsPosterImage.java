@@ -19,6 +19,7 @@ final class ShowsPosterImage extends AppCompatImageView {
     private ShowsTitleArt.Sample sample;
     private Paint edges;
     private boolean official;
+    private boolean branded = true;
 
     ShowsPosterImage(Context context) {
         super(context);
@@ -26,13 +27,21 @@ final class ShowsPosterImage extends AppCompatImageView {
     }
 
     void bind(NativeContentItem next, int width, int height) {
+        bind(next, width, height, InterfaceStyle.ZEROCHILL);
+    }
+
+    void bind(NativeContentItem next, int width, int height, InterfaceStyle style) {
+        boolean styleChanged = branded != (style == InterfaceStyle.ZEROCHILL);
+        branded = style == InterfaceStyle.ZEROCHILL;
         item = next;
-        art.bind(ShowsArtCatalog.lookup(next.url, next.title, false));
+        art.bind(branded ? ShowsArtCatalog.lookup(next.url, next.title, false) : 0);
         official = next.isSeries() && SeriesArtwork.applies(next.url);
         setScaleType(official ? ScaleType.FIT_CENTER : ScaleType.CENTER_CROP);
-        lettering = ShowsTitleArt.lettering(next.title, width, height, getResources().getConfiguration().fontScale);
+        lettering = branded ? ShowsTitleArt.lettering(next.title, width, height,
+                getResources().getConfiguration().fontScale) : null;
         sample = null;
         edges = null;
+        if (styleChanged && branded) updateTreatment();
         invalidate();
     }
 
@@ -57,7 +66,7 @@ final class ShowsPosterImage extends AppCompatImageView {
     private void updateTreatment() {
         edges = null;
         sample = null;
-        if (item == null) return;
+        if (!branded || item == null) return;
         Drawable drawable = getDrawable();
         Bitmap bitmap = drawable instanceof BitmapDrawable ? ((BitmapDrawable) drawable).getBitmap() : null;
         int w = getWidth(), h = getHeight();

@@ -48,6 +48,14 @@ public class ColdTabSnapshotTest {
         assertNull(ColdTabSnapshot.read(file));
     }
 
+    @Test public void snapshotKeysPreserveLegacyDefaultAndSeparateOtherStyles() {
+        for (String tab : new String[] {"shows", "onlyfap"}) {
+            assertEquals(tab, ColdTabSnapshot.cacheKey(tab, InterfaceStyle.ZEROCHILL));
+            assertEquals(tab + "-classic", ColdTabSnapshot.cacheKey(tab, InterfaceStyle.CLASSIC));
+            assertEquals(tab + "-material-3", ColdTabSnapshot.cacheKey(tab, InterfaceStyle.MATERIAL_3));
+        }
+    }
+
     @Test public void showsCoverReleasesOnFirstArtworkOrShortSafetyDeadline() {
         assertFalse(ColdTabSnapshot.releaseShowsCover(false, true, 100L));
         assertFalse(ColdTabSnapshot.releaseShowsCover(true, false, 100L));

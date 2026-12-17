@@ -116,6 +116,151 @@ def ui_dump():
     raise AssertionError('UIAutomator never returned a focused accessibility window')
 
 
+def interface_style_value():
+    state = ET.fromstring(shell('cat', DATA + '/shared_prefs/app_prefs.xml'))
+    return next((node.text for node in state if node.get('name') == 'appearance_interface_style'), None)
+
+
+def nodes_matching(root, value):
+    return [node for node in root.iter('node') if node.get('text') == value
+            or node.get('content-desc') == value]
+
+
+def selected_control(root, value):
+    def visit(node, selected=False):
+        selected = selected or node.get('selected') == 'true' or node.get('checked') == 'true'
+        if selected and (node.get('text') == value or node.get('content-desc') == value):
+            return True
+        return any(visit(child, selected) for child in node)
+    return visit(root)
+
+
+def visible_node(value):
+    for _ in range(4):
+        root = ET.fromstring(ui_dump())
+        matches = nodes_matching(root, value)
+        if matches:
+            return matches[0]
+        time.sleep(1)
+    raise AssertionError(f'Expected visible control: {value}')
+
+
+def bottom_tab_node(value):
+    screen = shell('wm', 'size').splitlines()[0]
+    height = int(re.search(r'(\d+)x(\d+)', screen).group(2))
+    for _ in range(4):
+        root = ET.fromstring(ui_dump())
+        for node in nodes_matching(root, value):
+            bounds = list(map(int, re.findall(r'\d+', node.get('bounds', ''))))
+            if len(bounds) == 4 and (bounds[1] + bounds[3]) // 2 > height * .70:
+                return node
+        time.sleep(1)
+    raise AssertionError(f'Bottom tab missing: {value}')
+
+
+def choose_interface_style(label):
+    for attempt in range(5):
+        root = ET.fromstring(ui_dump())
+        matches = nodes_matching(root, label)
+        if matches:
+            tap_node(matches[0])
+            return
+        heading = nodes_matching(root, 'Interface style')
+        assert heading, 'Appearance interface style section missing'
+        _, _, _, bottom = map(int, re.findall(r'\d+', heading[0].get('bounds')))
+        screen = shell('wm', 'size').splitlines()[0]
+        width, height = map(int, re.search(r'(\d+)x(\d+)', screen).groups())
+        y = min(height - 100, bottom + 95)
+        start, end = ((width * 4 // 5, width // 5) if label == 'Material 3'
+                      else (width // 5, width * 4 // 5))
+        shell('input', 'swipe', str(start), str(y), str(end), str(y), '300')
+        time.sleep(.5)
+    raise AssertionError(f'Interface style option inaccessible: {label}')
+
+
+def verify_interface_styles(output):
+    # The stable fixture has no style preference. Upgrading must keep the 9.0 look
+    # by default, and Appearance must persist every choice through a cold start.
+    assert interface_style_value() is None, 'Legacy install gained an unexpected style preference'
+    evidence = {'legacy_default_without_pref': True, 'applied_and_restarted': []}
+    initial = shell('am', 'start', '-W', '-n', PKG + '/com.webapp.crazyshit.AppearanceActivity')
+    assert 'Status: ok' in initial, initial
+    assert selected_control(ET.fromstring(ui_dump()), 'ZEROCHILL'), 'Legacy style is not selected'
+    shell('input', 'keyevent', 'KEYCODE_BACK')
+    for label, saved in [('Classic', 'CLASSIC'), ('Material 3', 'MATERIAL_3'),
+                         ('ZEROCHILL', 'ZEROCHILL')]:
+        launch = shell('am', 'start', '-W', '-n', PKG + '/com.webapp.crazyshit.AppearanceActivity')
+        assert 'Status: ok' in launch, launch
+        visible_node('Appearance')
+        choose_interface_style(label)
+        tap_node(visible_node('Apply'))
+        for _ in range(8):
+            if interface_style_value() == saved:
+                break
+            time.sleep(.5)
+        assert interface_style_value() == saved, f'{label} was not saved by Appearance'
+        shell('input', 'keyevent', 'KEYCODE_BACK')
+        for _ in range(8):
+            if 'NativeMainActivity' in resumed_activity():
+                break
+            time.sleep(.5)
+        assert 'NativeMainActivity' in resumed_activity(), 'Appearance did not return to the warm host'
+        assert_interface_tabs(label)
+
+        shell('am', 'force-stop', PKG)
+        launch = shell('am', 'start', '-W', '-n', PKG + '/com.webapp.crazyshit.NativeMainActivity')
+        assert 'Status: ok' in launch, launch
+        assert interface_style_value() == saved, f'{label} did not survive restart'
+        trace_interface_tabs(output, saved, label)
+        evidence['applied_and_restarted'].append(saved)
+    (output / 'interface-styles.json').write_text(json.dumps(evidence, indent=2) + '\n')
+
+
+def assert_interface_tabs(label):
+    for tab in ('Shows', 'OnlyFap'):
+        tap_node(bottom_tab_node(tab))
+        for _ in range(5):
+            root = ET.fromstring(ui_dump())
+            if selected_control(root, tab):
+                break
+            time.sleep(.5)
+        assert selected_control(root, tab), f'{tab} tab did not select under {label}'
+        assert 'NativeMainActivity' in resumed_activity(), f'{tab} left main activity'
+
+
+def trace_interface_tabs(output, style, label):
+    # Use the toolkit's bounded frame/scheduling configuration on the offline signed APK.
+    name = style.lower().replace('_', '-')
+    trace_path = f'/data/misc/perfetto-traces/zc-interface-{name}.pftrace'
+    config = pathlib.Path('tools/developer-toolkit/perfetto/shows.pbtxt').read_text()
+    config = config.replace(PKG + '.dev.toolkit', PKG).replace('duration_ms: 90000', 'duration_ms: 45000')
+    try:
+        trace_process = subprocess.run(
+            ['adb', 'shell', 'perfetto', '--background-wait', '--txt', '-c', '-', '-o', trace_path],
+            input=config, text=True, capture_output=True, timeout=15, check=False)
+    except subprocess.TimeoutExpired:
+        print(f'Perfetto startup timed out for {name}', flush=True)
+        assert_interface_tabs(label)
+        return
+    pid = trace_process.stdout.strip()
+    try:
+        assert_interface_tabs(label)
+    finally:
+        if trace_process.returncode == 0 and pid.isdigit():
+            try:
+                shell('kill', '-TERM', pid)
+                for _ in range(10):
+                    if pid not in shell('ps', '-A', '-o', 'PID').split():
+                        break
+                    time.sleep(.25)
+                adb('pull', trace_path, output / f'{name}.pftrace')
+                shell('rm', '-f', trace_path)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+                print(f'Perfetto capture unavailable for {name}: {error}', flush=True)
+        else:
+            print(f'Perfetto did not start for {name}: {trace_process.stderr}', flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--previous', required=True)
@@ -128,6 +273,7 @@ def main():
     parser.add_argument('--disable-emulator-launcher', action='store_true')
     parser.add_argument('--smart-cache-fixture', action='store_true')
     parser.add_argument('--shittok-beta-fixture', action='store_true')
+    parser.add_argument('--interface-styles', action='store_true')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     try:
@@ -199,10 +345,16 @@ def verify(args):
         fixtures['shared_prefs/whats_new_state.xml'] = prefs(
             acknowledged_version_code=args.earlier_code,
             first_install_time=0)
-    if args.shittok_beta_fixture:
+    if args.shittok_beta_fixture or args.interface_styles:
         app_preferences = ET.fromstring(fixtures['shared_prefs/app_prefs.xml'])
-        ET.SubElement(app_preferences, 'int', name='shittok_chaos_mix', value='9')
-        ET.SubElement(app_preferences, 'string', name='shittok_content_preference').text = 'following'
+        if args.shittok_beta_fixture:
+            ET.SubElement(app_preferences, 'int', name='shittok_chaos_mix', value='9')
+            ET.SubElement(app_preferences, 'string', name='shittok_content_preference').text = 'following'
+        if args.interface_styles and not args.check_launcher:
+            ET.SubElement(app_preferences, 'string', name='appearance_accent').text = 'PURPLE'
+            ET.SubElement(app_preferences, 'float', name='appearance_menu_tint', value='0.41')
+            ET.SubElement(app_preferences, 'boolean', name='haptics_enabled', value='false')
+            ET.SubElement(app_preferences, 'boolean', name='immersive_motion_enabled', value='false')
         fixtures['shared_prefs/app_prefs.xml'] = ET.tostring(app_preferences, encoding='utf-8', xml_declaration=True)
     temporary = args.output / 'fixture'
     for relative, data in fixtures.items():
@@ -312,6 +464,8 @@ def verify(args):
         assert any(n.get('name') == 'acknowledged_version_code' and n.get('value') == str(args.code)
                    for n in state), 'Clicked popup did not acknowledge this release'
     assert shell('pidof', PKG).strip(), 'App exited at startup'
+    if args.interface_styles:
+        verify_interface_styles(args.output)
     (args.output / 'memory-start.txt').write_text(shell('dumpsys', 'meminfo', PKG))
     download_screen = PKG + '/com.webapp.crazyshit.DownloadedActivity'
     launch = shell('am', 'start', '-W', '-n', download_screen)
@@ -364,6 +518,7 @@ def verify(args):
         'seeded_saved_stores_and_download_preserved':True,
         'seeded_smart_cache_preserved':args.smart_cache_fixture,
         'seeded_shittok_preferences_preserved':args.shittok_beta_fixture,
+        'interface_styles_applied_and_restarted':args.interface_styles,
         'launcher_upgrade_popup_acknowledged':args.check_launcher,
         'offline_startup_and_navigation':True, 'android':shell('getprop','ro.build.version.release').strip(),
         'limitations':'Synthetic emulator data; no live playback/login or OEM crash reproduction.'}, indent=2))

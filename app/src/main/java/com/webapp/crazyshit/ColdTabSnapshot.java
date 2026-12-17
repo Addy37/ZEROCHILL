@@ -43,6 +43,7 @@ final class ColdTabSnapshot implements ViewTreeObserver.OnPreDrawListener,
     private ImageView cover;
     private Bitmap pixels;
     private boolean done;
+    private boolean styleChanged;
     private boolean coverFading;
     private boolean released;
     private long started;
@@ -57,12 +58,32 @@ final class ColdTabSnapshot implements ViewTreeObserver.OnPreDrawListener,
     /** Reveal usable live content early; keep the stronger gate for saving a new snapshot. */
     static ColdTabSnapshot install(FrameLayout root, ScrollView live, ImageView hero,
             String tab, BooleanSupplier loaded, BooleanSupplier usable) {
-        return STARTED.add(tab) ? new ColdTabSnapshot(root, live, hero, tab, loaded, usable, false) : null;
+        return install(root, live, hero, tab, loaded, usable, false);
     }
 
     static ColdTabSnapshot installShows(FrameLayout root, ScrollView live, ImageView hero,
             BooleanSupplier loaded, BooleanSupplier usable) {
-        return STARTED.add("shows") ? new ColdTabSnapshot(root, live, hero, "shows", loaded, usable, true) : null;
+        return install(root, live, hero, "shows", loaded, usable, true);
+    }
+
+    private static ColdTabSnapshot install(FrameLayout root, ScrollView live, ImageView hero,
+            String tab, BooleanSupplier loaded, BooleanSupplier usable, boolean quickShows) {
+        String cacheKey = cacheKey(tab, AppearanceTheme.interfaceStyle(root.getContext()));
+        return STARTED.add(cacheKey)
+                ? new ColdTabSnapshot(root, live, hero, cacheKey, loaded, usable, quickShows)
+                : null;
+    }
+
+    static String cacheKey(String tab, InterfaceStyle style) {
+        if (style == InterfaceStyle.CLASSIC) return tab + "-classic";
+        if (style == InterfaceStyle.MATERIAL_3) return tab + "-material-3";
+        return tab;
+    }
+
+    void discardForStyleChange() {
+        styleChanged = true;
+        finish(false);
+        removeCover();
     }
 
     static boolean releaseShowsCover(boolean usable, boolean artworkReady, long elapsed) {
@@ -186,7 +207,7 @@ final class ColdTabSnapshot implements ViewTreeObserver.OnPreDrawListener,
     }
 
     private void capture() {
-        if (!root.isAttachedToWindow() || !root.isShown() || live.getScrollY() != 0) return;
+        if (styleChanged || !root.isAttachedToWindow() || !root.isShown() || live.getScrollY() != 0) return;
         try {
             android.content.Context context = root.getContext();
             while (context instanceof android.content.ContextWrapper
@@ -206,7 +227,7 @@ final class ColdTabSnapshot implements ViewTreeObserver.OnPreDrawListener,
                 try {
                     android.view.PixelCopy.request(((android.app.Activity) context).getWindow(),
                         area, raw, result -> {
-                            if (result == android.view.PixelCopy.SUCCESS) saveSnapshot(raw);
+                            if (!styleChanged && result == android.view.PixelCopy.SUCCESS) saveSnapshot(raw);
                             else raw.recycle();
                         }, new android.os.Handler(android.os.Looper.getMainLooper()));
                 } catch (RuntimeException | OutOfMemoryError failure) {

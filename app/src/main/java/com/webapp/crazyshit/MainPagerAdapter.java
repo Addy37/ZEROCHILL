@@ -330,6 +330,11 @@ public final class MainPagerAdapter extends RecyclerView.Adapter<MainPagerAdapte
         });
     }
 
+    void setInterfaceStyle(InterfaceStyle style) {
+        pages[PAGE_SERIES].showsHub.setInterfaceStyle(style);
+        pages[PAGE_ONLYFAP].onlyFapHub.setInterfaceStyle(style);
+    }
+
     public void onHostResume() {
         hostResumed = true;
         if (primaryPage == PAGE_ONLYFAP) pages[PAGE_ONLYFAP].onlyFapHub.onOpenRequested();

@@ -128,4 +128,28 @@ public class AppearanceThemeTest {
         assertEquals(0.5f, AppearanceTheme.menuTint(app), 0.001f);
         assertFalse(AppearanceTheme.prefs(app).getBoolean("immersive_motion_enabled", true));
     }
+
+    @Test public void interfaceStyleDefaultsPersistsAndRejectsUnknownValues() {
+        Context app = app();
+        assertEquals(InterfaceStyle.ZEROCHILL, AppearanceTheme.interfaceStyle(app));
+        String signature = AppearanceTheme.signature(app);
+        AppearanceTheme.setInterfaceStyle(app, InterfaceStyle.CLASSIC);
+        assertEquals(InterfaceStyle.CLASSIC, AppearanceTheme.interfaceStyle(app));
+        assertEquals(signature, AppearanceTheme.signature(app));
+        assertEquals("CLASSIC", AppearanceTheme.prefs(app).getString(
+                AppearanceTheme.KEY_INTERFACE_STYLE, null));
+        AppearanceTheme.prefs(app).edit().putString(AppearanceTheme.KEY_INTERFACE_STYLE, "FUTURE").commit();
+        assertEquals(InterfaceStyle.ZEROCHILL, AppearanceTheme.interfaceStyle(app));
+    }
+
+    @Test public void interfaceStyleStaysIndependentOfDockPresetsAndSavedThemes() {
+        Context app = app();
+        AppearanceTheme.setInterfaceStyle(app, InterfaceStyle.MATERIAL_3);
+        DockTheme.presets().get("Midnight").apply(app);
+        assertTrue(DockTheme.save(app, "My dock", DockTheme.read(app)));
+        assertEquals(InterfaceStyle.MATERIAL_3, AppearanceTheme.interfaceStyle(app));
+        AppearanceTheme.reset(app);
+        assertEquals(InterfaceStyle.ZEROCHILL, AppearanceTheme.interfaceStyle(app));
+        assertTrue(DockTheme.saved(app).containsKey("My dock"));
+    }
 }

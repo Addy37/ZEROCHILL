@@ -35,6 +35,8 @@ final class AppBackupStore {
         }
         if (settings.has(AppearanceTheme.KEY_ACCENT))
             settings.put(AppearanceTheme.KEY_ACCENT, AppearanceTheme.accentChoice(context).name());
+        if (settings.has(AppearanceTheme.KEY_INTERFACE_STYLE))
+            settings.put(AppearanceTheme.KEY_INTERFACE_STYLE, AppearanceTheme.interfaceStyle(context).name());
         document.put("settings", settings);
         DockTheme.export(context, document);
         BackupDocument.validate(document);
