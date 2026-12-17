@@ -196,7 +196,7 @@ private fun SampleDock(theme: DockTheme, screen: PreviewScreen, compact: Boolean
     val roles = AppearanceTheme.roles(theme.accent)
     val height = if (compact) 16.dp else 22.dp
     val shape = RoundedCornerShape(dockCorner(height, theme.corner))
-    val selectionShape = dockIndicatorShape(height - 4.dp, theme.corner)
+    val selectionShape = dockIndicatorShape(theme.corner)
     Row(Modifier.fillMaxWidth().height(height).clip(shape)
         .background(when (theme.style) {
             DockStyle.OLED -> Color.Black

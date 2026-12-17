@@ -72,3 +72,15 @@ grep -q 'Motion & feedback' "$output/appearance-mcp-hierarchy.json"
 "${mcp[@]}" take_screenshot "$device_arg" --image "$output/screens/appearance-landscape.jpg" \
   > "$output/appearance-mcp-screenshot.json"
 test -s "$output/screens/appearance-landscape.jpg"
+
+adb exec-out screencap -p > "$output/screens/appearance-landscape.png"
+python3 - "$output/screens/appearance-landscape.png" <<'PYTHON'
+from pathlib import Path
+import struct
+import sys
+
+with Path(sys.argv[1]).open('rb') as capture:
+    header = capture.read(24)
+width, height = struct.unpack('>II', header[16:24])
+assert width > height, f'Appearance remained in portrait: {width} × {height}'
+PYTHON

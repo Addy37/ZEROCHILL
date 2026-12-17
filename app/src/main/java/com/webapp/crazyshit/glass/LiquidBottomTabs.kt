@@ -27,6 +27,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -418,69 +419,73 @@ fun LiquidBottomTabs(
             }
         }
 
-        // Clear live page, restrained wash, then the original rim and shadows.
-        Box(
-            slotPlacement
-                .then(interactiveHighlight.gestureModifier)
-                .then(dampedDragAnimation.modifier)
-                .height(height - 8f.dp)
-                .fillMaxWidth(1f / tabsCount)
-                .then(slotGrowth)
-                .drawBackdrop(
-                    backdrop = pressedBackdrop,
-                    shape = { indicatorShape },
-                    effects = {
-                        vibrancy()
-                        val progress = dampedDragAnimation.pressProgress.coerceIn(0f, 1f)
-                        blur((1f - .75f * progress).dp.toPx())
-                        dropletLens()
-                    },
-                    highlight = {
-                        val progress = dampedDragAnimation.pressProgress
-                        Highlight.Default.copy(alpha = progress)
-                    },
-                    shadow = {
-                        val progress = dampedDragAnimation.pressProgress
-                        Shadow(alpha = progress)
-                    },
-                    innerShadow = {
-                        val progress = dampedDragAnimation.pressProgress
-                        InnerShadow(
-                            radius = 8f.dp * progress,
-                            alpha = progress
-                        )
-                    },
-                    onDrawSurface = {
-                        val progress = dampedDragAnimation.pressProgress
-                        drawRect(containerColor, alpha = 1f - progress)
-                        drawRect(
-                            indicatorColor ?: if (isLightTheme) Color.Black.copy(0.1f)
-                            else Color.White.copy(0.1f),
-                            alpha = 1f - progress
-                        )
-                        drawRect(Color.Black.copy(alpha = 0.03f * progress))
-                    }
-                )
-        )
+        // Backdrop layers retain their layout outlines across repaints. Replace only
+        // the draw layers on a shape change, keeping the drag and pager state intact.
+        key(indicatorShape) {
+            // Clear live page, restrained wash, then the original rim and shadows.
+            Box(
+                slotPlacement
+                    .then(interactiveHighlight.gestureModifier)
+                    .then(dampedDragAnimation.modifier)
+                    .height(height - 8f.dp)
+                    .fillMaxWidth(1f / tabsCount)
+                    .then(slotGrowth)
+                    .drawBackdrop(
+                        backdrop = pressedBackdrop,
+                        shape = { indicatorShape },
+                        effects = {
+                            vibrancy()
+                            val progress = dampedDragAnimation.pressProgress.coerceIn(0f, 1f)
+                            blur((1f - .75f * progress).dp.toPx())
+                            dropletLens()
+                        },
+                        highlight = {
+                            val progress = dampedDragAnimation.pressProgress
+                            Highlight.Default.copy(alpha = progress)
+                        },
+                        shadow = {
+                            val progress = dampedDragAnimation.pressProgress
+                            Shadow(alpha = progress)
+                        },
+                        innerShadow = {
+                            val progress = dampedDragAnimation.pressProgress
+                            InnerShadow(
+                                radius = 8f.dp * progress,
+                                alpha = progress
+                            )
+                        },
+                        onDrawSurface = {
+                            val progress = dampedDragAnimation.pressProgress
+                            drawRect(containerColor, alpha = 1f - progress)
+                            drawRect(
+                                indicatorColor ?: if (isLightTheme) Color.Black.copy(0.1f)
+                                else Color.White.copy(0.1f),
+                                alpha = 1f - progress
+                            )
+                            drawRect(Color.Black.copy(alpha = 0.03f * progress))
+                        }
+                    )
+            )
 
-        // LOCAL CHANGE: the lit tab, over its slot rather than under the wash.
-        //
-        // With Square's original ink refraction and the same drag, so while a
-        // finger is on the bar it still reads as one piece of glass; no rim or
-        // shadow of its own, those belong to the slot. Nothing takes touches
-        // here, so the slot underneath still gets them.
-        Box(
-            slotPlacement
-                .height(height - 8f.dp)
-                .fillMaxWidth(1f / tabsCount)
-                .then(slotGrowth)
-                .drawBackdrop(
-                    backdrop = tabsBackdrop,
-                    shape = { indicatorShape },
-                    effects = slotLens,
-                    highlight = null,
-                    shadow = null,
-                )
-        )
+            // LOCAL CHANGE: the lit tab, over its slot rather than under the wash.
+            //
+            // With Square's original ink refraction and the same drag, so while a
+            // finger is on the bar it still reads as one piece of glass; no rim or
+            // shadow of its own, those belong to the slot. Nothing takes touches
+            // here, so the slot underneath still gets them.
+            Box(
+                slotPlacement
+                    .height(height - 8f.dp)
+                    .fillMaxWidth(1f / tabsCount)
+                    .then(slotGrowth)
+                    .drawBackdrop(
+                        backdrop = tabsBackdrop,
+                        shape = { indicatorShape },
+                        effects = slotLens,
+                        highlight = null,
+                        shadow = null,
+                    )
+            )
+        }
     }
 }

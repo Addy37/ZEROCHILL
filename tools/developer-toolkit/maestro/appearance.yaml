@@ -16,6 +16,17 @@ name: Appearance draft, media preview and dock geometry
 - takeScreenshot: appearance-dock-square
 - tapOn: "Round"
 - takeScreenshot: appearance-dock-round
+- tapOn: "Solid"
+- tapOn: "Neon"
+- tapOn: "Floating Glass"
+- scrollUntilVisible:
+    element: "Quality"
+    direction: DOWN
+- tapOn: "Quality"
+- takeScreenshot: appearance-quality-glass
+- tapOn: "Balanced"
+- tapOn: "Fast"
+- tapOn: "Off"
 - tapOn: "^Themes$"
 - scrollUntilVisible:
     element: "Custom color"

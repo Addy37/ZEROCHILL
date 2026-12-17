@@ -94,7 +94,7 @@ internal fun DockSurface(
     val height = (61f - 11f * folded).dp
     val extra = with(LocalDensity.current) { chrome.heightPx.toDp() }
     val shape = RoundedCornerShape(dockCorner(height, theme.corner))
-    val indicator = dockIndicatorShape(height - 8.dp, theme.corner)
+    val indicator = dockIndicatorShape(theme.corner)
     val glass = theme.style == DockStyle.FLOATING || theme.style == DockStyle.NEON
     val neon = theme.style == DockStyle.NEON
     val film = when (theme.style) {
@@ -204,8 +204,8 @@ internal fun DockSurface(
 
 internal fun dockCorner(height: Dp, corner: Float): Dp = height * (corner.coerceIn(0f, 1f) / 2f)
 
-internal fun dockIndicatorShape(height: Dp, corner: Float): Shape =
-    if (corner >= 1f) ContinuousCapsule() else RoundedCornerShape(dockCorner(height, corner))
+internal fun dockIndicatorShape(corner: Float): Shape =
+    if (corner >= 1f) ContinuousCapsule() else RoundedCornerShape((corner.coerceIn(0f, 1f) * 50f).roundToInt())
 
 @Composable
 private fun ActivityHeader(chrome: DockChrome, actions: DockCallbacks, theme: DockTheme, extra: Dp) {

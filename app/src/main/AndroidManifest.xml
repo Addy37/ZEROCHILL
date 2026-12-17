@@ -100,7 +100,7 @@
 
         <activity
             android:name=".AppearanceActivity"
-            android:screenOrientation="portrait"
+            android:screenOrientation="fullUser"
             android:enableOnBackInvokedCallback="true"
             android:exported="false" />
 

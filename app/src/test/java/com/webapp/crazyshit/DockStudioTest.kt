@@ -33,8 +33,8 @@ class DockStudioTest {
         val height = 61.dp
         assertEquals(0f, dockCorner(height, 0f).value)
         assertEquals(30.5f, dockCorner(height, 1f).value)
-        assertEquals(androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
-            dockIndicatorShape(53.dp, 0f))
+        assertEquals(androidx.compose.foundation.shape.RoundedCornerShape(0), dockIndicatorShape(0f))
+        assertEquals(androidx.compose.foundation.shape.RoundedCornerShape(15), dockIndicatorShape(.3f))
     }
 
     @Test fun previewActionsAreLocalAndOnlyApplyChangesTheRealDock() {
