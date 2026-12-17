@@ -31,6 +31,7 @@ final class LibraryProfileHeader extends LinearLayout {
     private final TextView stats;
     private final LinearLayout identity;
     private boolean motion;
+    private final java.util.Map<TextView, TextView> unreadBadges = new java.util.HashMap<>();
     private final List<View> actionTiles = new ArrayList<>();
     private final List<ImageView> actionIcons = new ArrayList<>();
     private final List<SharedPreferences> observed = new ArrayList<>();
@@ -64,7 +65,7 @@ final class LibraryProfileHeader extends LinearLayout {
         this.activity = activity;
         this.reader = reader;
         setOrientation(VERTICAL);
-        setPadding(0, 0, 0, dp(12));
+        setPadding(0, 0, 0, dp(8));
 
         FrameLayout hero = new FrameLayout(activity);
         cover = new LibraryCoverArtwork(activity);
@@ -168,8 +169,8 @@ final class LibraryProfileHeader extends LinearLayout {
         LinearLayout tile = new LinearLayout(activity);
         tile.setOrientation(VERTICAL);
         tile.setGravity(Gravity.CENTER);
-        tile.setPadding(dp(4), dp(6), dp(4), dp(6));
-        tile.setMinimumHeight(dp(56));
+        tile.setPadding(dp(4), dp(5), dp(4), dp(5));
+        tile.setMinimumHeight(dp(48));
         tile.setClickable(true);
         tile.setFocusable(true);
         tile.setContentDescription(title);
@@ -178,13 +179,31 @@ final class LibraryProfileHeader extends LinearLayout {
         ImageView icon = new ImageView(activity);
         icon.setImageResource(drawable);
         icon.setColorFilter(AppearanceTheme.accent(activity));
-        tile.addView(icon, new LayoutParams(dp(20), dp(20)));
+        LinearLayout mark = new LinearLayout(activity);
+        mark.setGravity(Gravity.CENTER);
+        mark.addView(icon, new LayoutParams(dp(19), dp(19)));
+        tile.addView(mark, new LayoutParams(-1, -2));
         TextView caption = label(title, 11, AppearanceTheme.secondaryText(activity));
         caption.setGravity(Gravity.CENTER);
         caption.setMaxLines(2);
         LayoutParams captionParams = new LayoutParams(-1, -2);
-        captionParams.topMargin = dp(4);
+        captionParams.topMargin = dp(2);
         tile.addView(caption, captionParams);
+        if (destination != SettingsActivity.class) {
+            TextView unread = label("", 10, AppearanceTheme.onAccent(activity));
+            unread.setGravity(Gravity.CENTER);
+            unread.setTypeface(null, android.graphics.Typeface.BOLD);
+            unread.setIncludeFontPadding(false);
+            unread.setMinWidth(dp(16));
+            unread.setMinHeight(dp(16));
+            unread.setPadding(dp(4), dp(1), dp(4), dp(1));
+            unread.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            unread.setVisibility(GONE);
+            LayoutParams badge = new LayoutParams(-2, -2);
+            badge.setMarginStart(dp(4));
+            mark.addView(unread, badge);
+            unreadBadges.put(caption, unread);
+        }
         LayoutParams tileParams = new LayoutParams(0, -1, 1);
         if (row.getChildCount() > 0) tileParams.setMarginStart(dp(8));
         row.addView(tile, tileParams);
@@ -235,6 +254,10 @@ final class LibraryProfileHeader extends LinearLayout {
             tile.setBackground(surface);
         }
         for (ImageView icon : actionIcons) icon.setColorFilter(accent);
+        for (TextView unread : unreadBadges.values()) {
+            unread.setTextColor(AppearanceTheme.onAccent(activity));
+            unread.setBackground(BrowseUi.rounded(activity, accent, 12));
+        }
         messages.setTextColor(AppearanceTheme.secondaryText(activity));
         notifications.setTextColor(AppearanceTheme.secondaryText(activity));
         if (!motion) setScrollOffset(0);
@@ -414,7 +437,9 @@ final class LibraryProfileHeader extends LinearLayout {
     }
 
     private void badge(TextView view, String title, int count) {
-        view.setText(title + (count > 0 ? " (" + (count > 99 ? "99+" : count) + ")" : ""));
+        TextView unread = unreadBadges.get(view);
+        unread.setText(count > 99 ? "99+" : Integer.toString(count));
+        unread.setVisibility(count > 0 ? VISIBLE : GONE);
         ((View) view.getParent()).setContentDescription(title + ". "
                 + (count > 0 ? count + " unread" : "No unread " + title.toLowerCase(java.util.Locale.US)));
     }

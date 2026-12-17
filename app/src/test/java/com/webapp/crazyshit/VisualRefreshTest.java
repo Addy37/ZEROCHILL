@@ -140,15 +140,18 @@ public class VisualRefreshTest {
         topBar = ((android.view.ViewGroup) topBar).getChildAt(1);
         assertTrue(topBar instanceof LinearLayout);
         // The ShitTok All/OnlyFap selector occupies its own header slot.
-        assertEquals(5, ((LinearLayout) topBar).getChildCount());
+        assertEquals(6, ((LinearLayout) topBar).getChildCount());
         assertTrue(((LinearLayout) topBar).getChildAt(1) instanceof ShitTokSourceControl);
-        View search = ((LinearLayout) topBar).getChildAt(2);
+        View privacy = ((LinearLayout) topBar).getChildAt(2);
+        assertSame(ReflectionHelpers.getField(main, "libraryPrivacy"), privacy);
+        assertEquals(View.GONE, privacy.getVisibility());
+        View search = ((LinearLayout) topBar).getChildAt(3);
         // The live search controller updates the accessible action label.
         assertEquals("Global Search", String.valueOf(search.getContentDescription()));
-        View avatar = ((LinearLayout) topBar).getChildAt(3);
+        View avatar = ((LinearLayout) topBar).getChildAt(4);
         assertTrue(avatar instanceof HeaderProfileAvatar);
         assertEquals(View.GONE, avatar.getVisibility());
-        View more = ((LinearLayout) topBar).getChildAt(4);
+        View more = ((LinearLayout) topBar).getChildAt(5);
         assertEquals("More", String.valueOf(more.getContentDescription()));
 
         RecyclerView homeList = ReflectionHelpers.getField(home, "recycler");

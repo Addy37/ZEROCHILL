@@ -949,7 +949,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         if (!(topBar instanceof GlassHeaderView)) return;
         boolean glass = position == MainPagerAdapter.PAGE_SERIES
                 || position == MainPagerAdapter.PAGE_LIBRARY;
-        ((GlassHeaderView) topBar).setGlassEnabled(glass);
+        ((GlassHeaderView) topBar).setGlassEnabled(glass, position == MainPagerAdapter.PAGE_LIBRARY);
     }
 
     private void setZeroChillWordmark() {

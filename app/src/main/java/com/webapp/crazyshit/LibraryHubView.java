@@ -134,13 +134,13 @@ final class LibraryHubView extends ScrollView {
                 () -> activity.startActivity(new Intent(activity, DownloadedActivity.class)),
                 () -> openSavedVideos(FavoritesActivity.START_HISTORY), this::openMediaFavorites);
         content.addView(collection, new LinearLayout.LayoutParams(-1, -2));
-        galleryQueue = new LibraryCacheRow(activity);
-        content.addView(galleryQueue, new LinearLayout.LayoutParams(-1, -2));
         customCollections = new CustomCollectionsView(activity);
         content.addView(customCollections, new LinearLayout.LayoutParams(-1, -2));
         mediaContent = new LinearLayout(activity);
         mediaContent.setOrientation(LinearLayout.VERTICAL);
         content.addView(mediaContent, new LinearLayout.LayoutParams(-1, -2));
+        galleryQueue = new LibraryCacheRow(activity);
+        content.addView(galleryQueue, new LinearLayout.LayoutParams(-1, -2));
         addLoadingState();
     }
 
@@ -495,17 +495,22 @@ final class LibraryHubView extends ScrollView {
         if (customCollections != null) customCollections.applyTheme();
         int accent = AppearanceTheme.accent(activity);
         galleryQueue.applyTheme();
-        for (int i = 0; i < mediaContent.getChildCount(); i++) {
-            View section = mediaContent.getChildAt(i);
-            if (!(section instanceof LinearLayout) || ((LinearLayout) section).getChildCount() == 0) continue;
-            View heading = ((LinearLayout) section).getChildAt(0);
-            if (!(heading instanceof LinearLayout) || ((LinearLayout) heading).getChildCount() < 2) continue;
-            View action = ((LinearLayout) heading).getChildAt(1);
-            if (action instanceof TextView && action.getContentDescription() != null
-                    && action.getContentDescription().toString().startsWith("View all ")) {
-                ((TextView) action).setTextColor(accent);
+        if (resumeSection != null) {
+            recolorHeading(resumeSection, accent);
+            LinearLayout rail = resumeSection.findViewWithTag("library-resume-rail");
+            for (int i = 0; i < rail.getChildCount(); i++) {
+                ResumeCaption caption = rail.getChildAt(i).findViewWithTag("library-resume-caption");
+                caption.applyTheme();
             }
         }
+        for (int i = 0; i < mediaContent.getChildCount(); i++) {
+            recolorHeading(mediaContent.getChildAt(i), accent);
+        }
+    }
+
+    private static void recolorHeading(View section, int accent) {
+        TextView action = section.findViewWithTag("library-section-action");
+        if (action != null) action.setTextColor(accent);
     }
 
     private void addMediaPreview(Snapshot snapshot) {
@@ -572,9 +577,14 @@ final class LibraryHubView extends ScrollView {
         resumeSection = (LinearLayout) mediaContent.findViewWithTag("Continue Watching");
         mediaContent.removeView(resumeSection);
         content.addView(resumeSection, content.indexOfChild(customCollections));
+        rail.setTag("library-resume-rail");
+        boolean single = snapshot.resume.size() == 1;
+        int height = dp(single ? 166 : 140);
+        int fontRoom = Math.max(0, Math.round((getResources().getConfiguration().fontScale - 1f) * dp(80)));
+        if (single) ((HorizontalScrollView) rail.getParent()).setFillViewport(true);
         for (PlaybackHistoryStore.Item entry : snapshot.resume) {
-            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(248), dp(140));
-            size.setMarginEnd(dp(10));
+            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(248), height + fontRoom, single ? 1 : 0);
+            if (!single) size.setMarginEnd(dp(10));
             rail.addView(continueCard(entry), size);
         }
         View scroll = resumeSection.getChildAt(1);
@@ -583,7 +593,7 @@ final class LibraryHubView extends ScrollView {
     }
 
     private View continueCard(PlaybackHistoryStore.Item item) {
-        MaterialCardView card = mediaCard(16);
+        MaterialCardView card = mediaCard(11);
         FrameLayout frame = new FrameLayout(activity);
         card.addView(frame, new MaterialCardView.LayoutParams(-1, -1));
 
@@ -592,56 +602,13 @@ final class LibraryHubView extends ScrollView {
         image.setTag(R.id.shows_watch_source_page, item.pageUrl);
         loadMediaImage(image, item.pageUrl, item.posterUrl, true);
 
-        View shade = new View(activity);
-        shade.setBackground(bottomShade());
-        frame.addView(shade, new FrameLayout.LayoutParams(-1, dp(88), Gravity.BOTTOM));
-
+        frame.addView(new ResumeCaption(item), new FrameLayout.LayoutParams(-1, -1));
         String source = LibraryMedia.source(SharedContentReference.historyItem(item), item.fromShows);
         if (!source.isEmpty()) {
             FrameLayout.LayoutParams start = new FrameLayout.LayoutParams(-2, dp(28), Gravity.TOP | Gravity.START);
             start.setMargins(dp(10), dp(10), 0, 0);
             frame.addView(pill(source), start);
         }
-        TextView remaining = pill(item.complete ? "Watched" : item.durationMs > 0L
-                ? formatRemaining(item.positionMs, item.durationMs) : "Resume");
-        FrameLayout.LayoutParams remainingParams =
-                new FrameLayout.LayoutParams(-2, dp(28), Gravity.TOP | Gravity.END);
-        remainingParams.setMargins(0, dp(10), dp(10), 0);
-        frame.addView(remaining, remainingParams);
-
-        TextView title = mediaTitle(OnlyFapVideoMetadata.displayTitle(
-                videoItem(item.title, item.pageUrl, item.posterUrl)));
-        FrameLayout.LayoutParams titleParams =
-                new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
-        titleParams.setMargins(dp(10), 0, dp(10), dp(17));
-        frame.addView(title, titleParams);
-
-        if (item.durationMs > 0L) {
-            FrameLayout track = new FrameLayout(activity);
-            GradientDrawable trackBg = new GradientDrawable();
-            trackBg.setColor(Color.argb(118, 255, 255, 255));
-            trackBg.setCornerRadius(dp(2));
-            track.setBackground(trackBg);
-            FrameLayout.LayoutParams trackParams =
-                    new FrameLayout.LayoutParams(-1, dp(4), Gravity.BOTTOM);
-            trackParams.setMargins(dp(10), 0, dp(10), dp(7));
-            frame.addView(track, trackParams);
-
-            View fill = new View(activity);
-            GradientDrawable fillBg = new GradientDrawable();
-            fillBg.setColor(AppearanceTheme.accent(activity));
-            fillBg.setCornerRadius(dp(2));
-            fill.setBackground(fillBg);
-            int fillWidth = Math.max(dp(4),
-                    Math.round(dp(148) * (item.progressPercent() / 100f)));
-            track.addView(fill, new FrameLayout.LayoutParams(fillWidth, -1));
-            track.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
-                int width = Math.max(dp(4), Math.round((right - left) * item.progressPercent() / 100f));
-                android.view.ViewGroup.LayoutParams params = fill.getLayoutParams();
-                if (params.width != width) { params.width = width; fill.setLayoutParams(params); }
-            });
-        }
-
         card.setContentDescription((item.complete ? "Watch again " : "Resume ") + item.title
                 + (item.durationMs > 0L ? ". " + item.progressPercent() + "% watched" : ""));
         card.setOnClickListener(v -> openHistoryItem(item));
@@ -653,6 +620,69 @@ final class LibraryHubView extends ScrollView {
             return true;
         });
         return card;
+    }
+
+    /** One tap target, with the title and playback state grouped above the progress line. */
+    private final class ResumeCaption extends LinearLayout {
+        private final TextView action;
+        private final View progress;
+
+        ResumeCaption(PlaybackHistoryStore.Item item) {
+            super(activity);
+            setTag("library-resume-caption");
+            setOrientation(VERTICAL);
+            setGravity(Gravity.BOTTOM);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            setPadding(dp(10), 0, dp(10), dp(8));
+            setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{0x00040810, 0x14040810, 0x74040810, 0xd9040810, 0xf5040810}));
+
+            TextView title = mediaTitle(OnlyFapVideoMetadata.displayTitle(
+                    videoItem(item.title, item.pageUrl, item.posterUrl)));
+            title.setMinLines(1);
+            title.setTextSize(14f);
+            title.setIncludeFontPadding(false);
+            addView(title, new LayoutParams(-1, -2));
+            LinearLayout buttons = new LinearLayout(activity);
+            buttons.setGravity(Gravity.CENTER_VERTICAL);
+            buttons.setPadding(0, dp(6), 0, dp(7));
+            action = text(item.complete ? "Watch again" : "Resume", 12, AppearanceTheme.onAccent(activity));
+            action.setTypeface(null, android.graphics.Typeface.BOLD);
+            action.setIncludeFontPadding(false);
+            action.setGravity(Gravity.CENTER);
+            action.setPadding(dp(5), dp(4), dp(11), dp(4));
+            action.setCompoundDrawablePadding(dp(2));
+            buttons.addView(action);
+            if (!item.complete) {
+                String time = item.durationMs > 0L ? formatRemaining(item.positionMs, item.durationMs)
+                        : "At " + FullscreenPlayerStyle.time(item.positionMs);
+                TextView remaining = text(time, 12f, Color.WHITE);
+                remaining.setPaddingRelative(dp(9), 0, 0, 0);
+                remaining.setMaxLines(2);
+                buttons.addView(remaining, new LayoutParams(0, -2, 1));
+            }
+            addView(buttons, new LayoutParams(-1, -2));
+            FrameLayout track = new FrameLayout(activity);
+            track.setBackground(BrowseUi.rounded(activity, 0x66ffffff, 2));
+            progress = new View(activity);
+            progress.setPivotX(0);
+            progress.setScaleX(item.progressPercent() / 100f);
+            track.addView(progress, new FrameLayout.LayoutParams(-1, -1));
+            if (item.durationMs <= 0) track.setVisibility(INVISIBLE);
+            addView(track, new LayoutParams(-1, dp(3)));
+            applyTheme();
+        }
+
+        void applyTheme() {
+            int accent = AppearanceTheme.accent(activity);
+            action.setBackground(BrowseUi.rounded(activity, accent, 24));
+            action.setTextColor(AppearanceTheme.onAccent(activity));
+            android.graphics.drawable.Drawable play = activity.getDrawable(R.drawable.ic_player_play).mutate();
+            play.setTint(action.getCurrentTextColor());
+            play.setBounds(0, 0, dp(17), dp(17));
+            action.setCompoundDrawables(play, null, null, null);
+            progress.setBackground(BrowseUi.rounded(activity, accent, 2));
+        }
     }
 
     private void addCreatorSection(List<CreatorCatalog.FavoriteGroup> creators,
@@ -966,6 +996,7 @@ final class LibraryHubView extends ScrollView {
         headingRow.addView(copy, new LinearLayout.LayoutParams(0, -2, 1f));
 
         TextView viewAll = text(actionLabel, 13f, AppearanceTheme.accent(activity));
+        viewAll.setTag("library-section-action");
         viewAll.setTypeface(null, android.graphics.Typeface.BOLD);
         viewAll.setGravity(Gravity.CENTER);
         viewAll.setPadding(dp(14), dp(10), dp(14), dp(10));
@@ -993,11 +1024,11 @@ final class LibraryHubView extends ScrollView {
         scroll.addView(rail, new HorizontalScrollView.LayoutParams(-2, -2));
 
         LinearLayout.LayoutParams railParams = new LinearLayout.LayoutParams(-1, -2);
-        railParams.topMargin = dp(8);
+        railParams.topMargin = dp(3);
         section.addView(scroll, railParams);
 
         LinearLayout.LayoutParams sectionParams = new LinearLayout.LayoutParams(-1, -2);
-        sectionParams.setMargins(0, 0, 0, dp(22));
+        sectionParams.setMargins(0, 0, 0, dp(13));
         mediaContent.addView(section, sectionParams);
         return rail;
     }
@@ -1310,14 +1341,9 @@ final class LibraryHubView extends ScrollView {
 
     private LinearLayout.LayoutParams creatorRailParams(boolean last) {
         LinearLayout.LayoutParams params =
-                new LinearLayout.LayoutParams(dp(92), creatorCardHeight());
+                new LinearLayout.LayoutParams(dp(92), -2);
         params.setMarginEnd(last ? 0 : dp(5));
         return params;
-    }
-
-    private int creatorCardHeight() {
-        TextView title = text("", 12.5f, AppearanceTheme.primaryText(activity));
-        return dp(80 + 7 + 4) + title.getLineHeight() * 2;
     }
 
     private TextView text(String value, float size, int color) {

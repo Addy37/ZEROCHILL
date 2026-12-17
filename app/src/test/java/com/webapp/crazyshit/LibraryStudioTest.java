@@ -107,6 +107,16 @@ public class LibraryStudioTest {
                 for (String key : new java.util.ArrayList<>(work.keySet()))
                     if (key.startsWith("library-orientation:")) work.remove(key).run();
                 capture(hub, "library-studio-home.png", 390, 844);
+                android.view.ViewGroup content = ReflectionHelpers.getField(hub, "content");
+                assertSame(hub.findViewWithTag("Continue Watching"), content.getChildAt(2));
+                assertSame(hub.findViewWithTag("library-custom-collections"), content.getChildAt(3));
+                assertTrue(content.getChildAt(content.getChildCount() - 1) instanceof LibraryCacheRow);
+                View cache = content.getChildAt(content.getChildCount() - 1);
+                hub.scrollTo(0, content.getHeight());
+                assertTrue(hub.getScrollY() > 0);
+                assertTrue(cache.getBottom() - hub.getScrollY() <= hub.getHeight()
+                        - host.getResources().getDimensionPixelSize(R.dimen.zc_bottom_nav_height));
+                capture(content, "library-studio-content.png", 390, content.getHeight());
                 hub.scrollTo(0, 810);
                 settle();
                 View lower = ReflectionHelpers.getField(hub, "mediaContent");
@@ -132,6 +142,39 @@ public class LibraryStudioTest {
                         shadowOf(host).getNextStartedActivity().getComponent().getClassName());
             } finally { hub.close(); }
         }
+    }
+
+    @Test @Config(qualifiers = "w320dp-h760dp-mdpi")
+    public void oneResumeExpandsAndLargeUnreadCountsLeaveRoomForLabels() throws Exception {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.35f);
+        try (var controller = Robolectric.buildActivity(Activity.class).setup()) {
+            Activity host = controller.get();
+            seed(host);
+            AppearanceTheme.setAccent(host, AppearanceTheme.Accent.PURPLE);
+            ZeroChillMessageBadgeStore.setUnreadCount(host, 125);
+            for (PlaybackHistoryStore.Item item : PlaybackHistoryStore.continueWatching(host))
+                if (!item.title.equals("Chasing the Midnight Sun")) LibraryResume.hide(host, item);
+            LibraryHubView hub = new LibraryHubView(host, null);
+            host.setContentView(hub);
+            Map<String, Runnable> work = new LinkedHashMap<>();
+            hub.setWorkScheduler(work::put);
+            try {
+                hub.setSocialActive(true);
+                publish(hub, work);
+                settle();
+                capture(hub, "library-studio-large-type.png", 320, 760);
+                View single = description(hub, "Resume Chasing the Midnight Sun");
+                assertNotNull(single);
+                assertEquals(320 - 2 * (16 + 4), single.getWidth());
+                assertNotNull(text(hub, "Messages"));
+                assertNotNull(text(hub, "99+"));
+                View inbox = description(hub, "Messages. 125 unread");
+                assertTrue(inbox.getHeight() >= 48);
+                inbox.performClick();
+                assertEquals(ZeroChillInboxActivity.class.getName(),
+                        shadowOf(host).getNextStartedActivity().getComponent().getClassName());
+            } finally { hub.close(); }
+        } finally { org.robolectric.RuntimeEnvironment.setFontScale(1f); }
     }
 
     @Test public void discreetCoverRestoresOnPauseAndDoesNotHideOtherScopes() throws Exception {

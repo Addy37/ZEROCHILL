@@ -67,12 +67,12 @@ public class LibraryCollectionTest {
             View grid = hub.findViewWithTag("library-collection");
             LinearLayout content = ReflectionHelpers.getField(hub, "content");
             assertSame(grid, content.getChildAt(1));
-            LibraryCacheRow queue = (LibraryCacheRow) content.getChildAt(2);
+            LibraryCacheRow queue = (LibraryCacheRow) content.getChildAt(content.getChildCount() - 1);
             TextView smartCache = queue.findViewWithTag("library-cache-title");
             assertEquals("Smart Cache", smartCache.getText().toString());
             assertTrue(queue.isClickable());
-            assertSame(hub.findViewWithTag("library-custom-collections"), content.getChildAt(3));
-            assertSame(ReflectionHelpers.getField(hub, "mediaContent"), content.getChildAt(4));
+            assertSame(hub.findViewWithTag("library-custom-collections"), content.getChildAt(2));
+            assertSame(ReflectionHelpers.getField(hub, "mediaContent"), content.getChildAt(3));
             Object snapshot = ReflectionHelpers.getField(hub, "displayed");
             work.clear();
             AppearanceTheme.setAccent(activity, AppearanceTheme.Accent.PURPLE);
