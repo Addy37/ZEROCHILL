@@ -21,8 +21,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
-      APP_VERSION_NAME: '9.1.0-beta.5'
-      APP_VERSION_CODE: '9001004'
+      APP_VERSION_NAME: '9.1.0-beta.6'
+      APP_VERSION_CODE: '9001005'
       PREVIOUS_VERSION: '9.0.0'
       PREVIOUS_CODE: '9000000'
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
@@ -184,7 +184,7 @@ jobs:
             --source-sha "$ZEROCHILL_SOURCE_SHA" --source-branch "$ZEROCHILL_SOURCE_BRANCH" \
             --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" \
             --previous-version "$PREVIOUS_VERSION" --previous-code "$PREVIOUS_CODE" \
-            --approved-code 9001003 \
+            --approved-code 9001004 \
             --output candidate/VALIDATION.json
           cp "$RUNNER_TEMP/BUILD_LINEAGE.txt" candidate/
           (cd candidate && sha256sum *.apk > SHA256SUMS.txt)
