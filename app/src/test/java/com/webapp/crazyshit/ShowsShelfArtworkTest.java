@@ -7,6 +7,8 @@ import android.graphics.Rect;
 import android.graphics.drawable.BitmapDrawable;
 import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.ValueCallback;
+import android.webkit.WebView;
 import android.widget.ImageView;
 
 import androidx.recyclerview.widget.GridLayoutManager;
@@ -22,6 +24,8 @@ import com.bumptech.glide.load.model.ModelLoaderFactory;
 import com.bumptech.glide.load.model.MultiModelLoaderFactory;
 import com.bumptech.glide.request.target.DrawableImageViewTarget;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -31,7 +35,9 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
+import org.robolectric.annotation.RealObject;
 import org.robolectric.shadows.ShadowLooper;
+import org.robolectric.shadows.ShadowWebView;
 import org.robolectric.util.ReflectionHelpers;
 
 import java.io.ByteArrayInputStream;
@@ -148,9 +154,9 @@ public class ShowsShelfArtworkTest {
     }
 
     @Test
-    @Config(shadows = CategoryPages.class)
+    @Config(shadows = CategoryWebView.class)
     public void xMegaDriveUsesCategoryPreviewsAfterMissingOrFailedCovers() throws Exception {
-        CategoryPages.requested.clear();
+        CategoryWebView.requested.clear();
         List<String> thumbnails = new CopyOnWriteArrayList<>();
         installThumbnailFixture(thumbnails);
         activity.setContentView(hub);
@@ -164,16 +170,17 @@ public class ShowsShelfArtworkTest {
         Object shelf = ReflectionHelpers.getField(hub, "xMegaDriveCategoryShelf");
         RecyclerView rail = ReflectionHelpers.getField(shelf, "rail");
         android.widget.ScrollView scroll = ReflectionHelpers.getField(hub, "scroll");
-        waitFor(() -> thumbnails.contains(image("broken-cover.jpg")));
-        assertTrue(CategoryPages.requested.isEmpty());
+        waitFor("Directory cover attempted", () -> thumbnails.contains(image("broken-cover.jpg")));
+        assertTrue(CategoryWebView.requested.isEmpty());
 
         scroll.scrollTo(0, hub.getHeight() * 4);
         ReflectionHelpers.callInstanceMethod(hub, "planCategoryArtwork");
-        waitFor(() -> poster(rail, 0).getDrawable() instanceof BitmapDrawable
+        waitFor("The screen's WebView opened both category pages", () -> CategoryWebView.requested.size() >= 2);
+        waitFor("Category previews rendered", () -> poster(rail, 0).getDrawable() instanceof BitmapDrawable
                 && poster(rail, 1).getDrawable() instanceof BitmapDrawable
                 && poster(rail, 2).getDrawable() instanceof BitmapDrawable);
 
-        assertEquals(List.of(category("Missing", "").url, category("Broken", "").url), CategoryPages.requested);
+        assertEquals(List.of(category("Missing", "").url, category("Broken", "").url), CategoryWebView.requested);
         assertTrue(thumbnails.contains(image("missing.jpg")));
         assertTrue(thumbnails.contains(image("failed-preview.jpg")));
         assertTrue(thumbnails.contains(image("broken.jpg")));
@@ -185,12 +192,12 @@ public class ShowsShelfArtworkTest {
         return (ImageView) ((ViewGroup) rail.findViewHolderForAdapterPosition(position).itemView).getChildAt(0);
     }
 
-    private static void waitFor(java.util.function.BooleanSupplier ready) throws InterruptedException {
+    private static void waitFor(String message, java.util.function.BooleanSupplier ready) throws InterruptedException {
         for (int i = 0; i < 500 && !ready.getAsBoolean(); i++) {
             Thread.sleep(5);
             ShadowLooper.idleMainLooper(10, TimeUnit.MILLISECONDS);
         }
-        assertTrue(ready.getAsBoolean());
+        assertTrue(message, ready.getAsBoolean());
     }
 
     private static NativeContentItem category(String name, String cover) {
@@ -203,20 +210,35 @@ public class ShowsShelfArtworkTest {
         return "https://www.xmegadrive.com/contents/" + name;
     }
 
-    @Implements(XMegaDriveRepository.class)
-    public static class CategoryPages {
+    @Implements(WebView.class)
+    public static class CategoryWebView extends ShadowWebView {
         static final List<String> requested = new CopyOnWriteArrayList<>();
+        @RealObject private WebView view;
 
-        @Implementation protected List<NativeContentItem> fetchCategory(Context context, String url, int page) {
+        @Override @Implementation protected void loadUrl(String url, Map<String, String> headers) {
+            super.loadUrl(url, headers);
             requested.add(url);
-            assertEquals(1, page);
-            return XMegaDriveRepository.parseCategoryVideosHtml(
-                    "<a href='/videos/not-an-image/'><img src='" + image("clip.mp4") + "'></a>"
-                    + (url.endsWith("/broken/")
-                    ? "<a href='/videos/stale/'><img src='" + image("failed-preview.jpg") + "'></a>"
-                    : "")
-                    + "<a href='/videos/preview/'><img src='"
-                    + image(url.endsWith("/missing/") ? "missing.jpg" : "broken.jpg") + "'></a>");
+            view.post(() -> getWebViewClient().onPageFinished(view, url));
+        }
+
+        @Override @Implementation protected void evaluateJavascript(String script, ValueCallback<String> callback) {
+            if (callback == null) return;
+            if (!script.contains("nodes:nodes")) {
+                callback.onReceiveValue(JSONObject.quote("{}"));
+                return;
+            }
+            String url = getLastLoadedUrl();
+            JSONArray nodes = new JSONArray();
+            nodes.put(video("not-an-image", "clip.mp4"));
+            if (url.endsWith("/broken/")) nodes.put(video("stale", "failed-preview.jpg"));
+            nodes.put(video("preview", url.endsWith("/missing/") ? "missing.jpg" : "broken.jpg"));
+            JSONObject page = new JSONObject(Map.of("url", url, "title", "Category fixture", "nodes", nodes));
+            callback.onReceiveValue(JSONObject.quote(page.toString()));
+        }
+
+        private static JSONObject video(String slug, String thumbnail) {
+            return new JSONObject(Map.of("tag", "a", "href", "/videos/" + slug + "/",
+                    "img", new JSONObject(Map.of("data-src", image(thumbnail)))));
         }
     }
 
