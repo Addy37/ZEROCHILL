@@ -16,6 +16,7 @@ import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -223,6 +224,85 @@ class InterfaceStyleScreenshotTest {
             hub.setInterfaceStyle(InterfaceStyle.MATERIAL_3)
             assertEquals(originalColor, title.currentTextColor)
             assertEquals(expected.typeface, title.typeface)
+        }
+    }
+
+    @Test fun materialCardsSwitchIllustratedPosterTitlesInPlace() {
+        Robolectric.buildActivity(ShowsToolkitActivity::class.java).setup().use { controller ->
+            val host = controller.get()
+            val prefs = AppearanceTheme.prefs(host)
+            fun item(kind: String, title: String, url: String) =
+                NativeContentItem(kind, title, url, "", "", "", "")
+            val series = item(NativeContentItem.KIND_SERIES, "Favorites", "https://efukt.com/series/favorites/")
+            val gallery = item(NativeContentItem.KIND_CATEGORY, "Gallery Dumps",
+                "https://crazyshit.com/category/gallery-dumps/")
+            val seriesItems = listOf(series, item(NativeContentItem.KIND_SERIES, "Camtastrophes",
+                "https://efukt.com/series/camtastrophes/"),
+                item(NativeContentItem.KIND_SERIES, "Caught Compilations", "https://efukt.com/series/caught-compilations/"),
+                item(NativeContentItem.KIND_SERIES, "Public Degeneracy", "https://efukt.com/series/public-degeneracy/"))
+            val categoryItems = listOf(gallery) + listOf("Funny", "Bizarre", "Animals").map {
+                item(NativeContentItem.KIND_CATEGORY, it, "https://crazyshit.com/category/" + it.lowercase() + "/")
+            }
+            (seriesItems + categoryItems).forEach {
+                val resource = ShowsArtCatalog.lookup(it.url, it.title, false)
+                assertTrue(resource != 0)
+                checkNotNull(ShowsWordmark.decode(host.resources, resource))
+            }
+            val hub = ShowsHubView(host, {}, {}, {})
+            host.setContentView(hub)
+            hub.setInterfaceStyle(InterfaceStyle.MATERIAL_3)
+            hub.setEfukt(seriesItems)
+            hub.setCategories(categoryItems)
+            hub.finishLoading()
+            layout(hub)
+            val shelves = listOf("efuktShelf", "categoryShelf")
+            shelves.forEach { fillRail(hub, it, true) }
+            val firstItems = listOf(series, gallery)
+            val cards = shelves.map {
+                val shelf = ReflectionHelpers.getField<Any>(hub, it)
+                val rail = ReflectionHelpers.getField<RecyclerView>(shelf, "rail")
+                rail.getChildAt(0) as com.google.android.material.card.MaterialCardView
+            }
+            val posterViews = cards.map { it.getChildAt(0) as ShowsPosterImage }
+            val captions = cards.map { it.getChildAt(1) as TextView }
+            val covers = posterViews.map { it.drawable }
+            val heights = cards.map { it.height }
+            val radii = cards.map { it.radius }
+            val originalPosterHeights = posterViews.map { it.height }
+            posterViews.forEach { assertNull(ReflectionHelpers.getField<Any?>(it, "lettering")) }
+            captions.forEach { assertEquals(View.VISIBLE, it.visibility) }
+
+            prefs.edit().putBoolean(AppearanceTheme.KEY_BRANDED_TITLES, true).commit()
+            hub.setInterfaceStyle(InterfaceStyle.MATERIAL_3)
+            layout(hub)
+
+            cards.forEachIndexed { i, card ->
+                val poster = posterViews[i]
+                val wordmark = ReflectionHelpers.getField<ShowsWordmark>(poster, "art")
+                assertTrue(wordmark.ready())
+                assertEquals(ShowsArtCatalog.lookup(firstItems[i].url, firstItems[i].title, false),
+                    ReflectionHelpers.getField<Int>(wordmark, "resource"))
+                assertEquals(View.GONE, captions[i].visibility)
+                assertSame(covers[i], poster.drawable)
+                assertEquals(heights[i], card.height)
+                assertEquals(radii[i], card.radius)
+                assertTrue(poster.height > originalPosterHeights[i])
+                assertEquals("Open " + firstItems[i].title, card.contentDescription)
+            }
+            val body = ReflectionHelpers.getField<View>(hub, "body")
+            body.setBackgroundColor(Color.BLACK)
+            capture(body, "interface-shows-material-3-poster-artwork", body.height)
+
+            prefs.edit().remove(AppearanceTheme.KEY_BRANDED_TITLES).commit()
+            hub.setInterfaceStyle(InterfaceStyle.MATERIAL_3)
+            layout(hub)
+            posterViews.forEachIndexed { i, poster ->
+                assertEquals(originalPosterHeights[i], poster.height)
+                assertSame(covers[i], poster.drawable)
+                assertNull(ReflectionHelpers.getField<Any?>(poster, "lettering"))
+                assertEquals(View.VISIBLE, captions[i].visibility)
+            }
+            assertTrue(!ShowsPosterImage.usesTitleArtwork(InterfaceStyle.MATERIAL_3, true, 1.5f))
         }
     }
 

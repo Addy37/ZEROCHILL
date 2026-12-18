@@ -26,13 +26,17 @@ final class ShowsPosterImage extends AppCompatImageView {
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 
-    void bind(NativeContentItem next, int width, int height) {
-        bind(next, width, height, InterfaceStyle.ZEROCHILL);
+    static boolean usesTitleArtwork(InterfaceStyle style, boolean override, float fontScale) {
+        return style == InterfaceStyle.ZEROCHILL || (override && fontScale <= 1.3f);
     }
 
-    void bind(NativeContentItem next, int width, int height, InterfaceStyle style) {
-        boolean styleChanged = branded != (style == InterfaceStyle.ZEROCHILL);
-        branded = style == InterfaceStyle.ZEROCHILL;
+    void bind(NativeContentItem next, int width, int height) {
+        bind(next, width, height, true);
+    }
+
+    void bind(NativeContentItem next, int width, int height, boolean titleArtwork) {
+        boolean styleChanged = branded != titleArtwork;
+        branded = titleArtwork;
         item = next;
         art.bind(branded ? ShowsArtCatalog.lookup(next.url, next.title, false) : 0);
         official = next.isSeries() && SeriesArtwork.applies(next.url);
@@ -91,7 +95,7 @@ final class ShowsPosterImage extends AppCompatImageView {
             }
         } else {
             if (official && bitmap != null) setScaleType(ScaleType.CENTER_CROP);
-            if (lettering == null && w > 0 && h > 0)
+            if (w > 0 && h > 0 && (lettering == null || lettering.width != w || lettering.height != h))
                 lettering = ShowsTitleArt.lettering(item.title, w, h, getResources().getConfiguration().fontScale);
             sample = ShowsTitleArt.sample(bitmap);
         }

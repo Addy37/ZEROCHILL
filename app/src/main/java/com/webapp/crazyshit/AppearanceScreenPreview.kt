@@ -184,11 +184,19 @@ private fun SampleScreen(
                         horizontalAlignment = if (style == InterfaceStyle.ZEROCHILL)
                             Alignment.CenterHorizontally else Alignment.Start,
                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(if (shows) "Gallery Dumps" else "Featured Creators",
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            fontFamily = heading, fontWeight = FontWeight.Bold,
-                            color = if (brandedTitles) Color(ShowsWordmark.titleInk(theme.accent)) else Color.White,
-                            fontSize = if (style == InterfaceStyle.MATERIAL_3) 17.sp else 19.sp)
+                        if (shows && brandedTitles && ShowsPosterImage.usesTitleArtwork(
+                                style, brandedTitles, LocalDensity.current.fontScale)) {
+                            Image(painterResource(R.drawable.show_cs_gallery_dumps_wide), "Gallery Dumps",
+                                Modifier.height(26.dp).widthIn(max = 148.dp).fillMaxWidth(),
+                                alignment = if (style == InterfaceStyle.ZEROCHILL) Alignment.Center else Alignment.CenterStart,
+                                contentScale = ContentScale.Fit)
+                        } else {
+                            Text(if (shows) "Gallery Dumps" else "Featured Creators",
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                fontFamily = heading, fontWeight = FontWeight.Bold,
+                                color = if (brandedTitles) Color(ShowsWordmark.titleInk(theme.accent)) else Color.White,
+                                fontSize = if (style == InterfaceStyle.MATERIAL_3) 17.sp else 19.sp)
+                        }
                         Row(Modifier.background(accent, RoundedCornerShape(if (style == InterfaceStyle.CLASSIC)
                             5.dp else 14.dp)).padding(horizontal = 7.dp, vertical = 3.dp),
                             verticalAlignment = Alignment.CenterVertically) {

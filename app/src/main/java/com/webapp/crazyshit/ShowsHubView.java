@@ -2370,8 +2370,7 @@ final class ShowsHubView extends FrameLayout {
             ShitTokShareSheet.attach(holder.card, () -> item);
             holder.bound = item;
             if (collection) {
-                ShowsPosterImage poster = (ShowsPosterImage) holder.image;
-                poster.bind(item, width, height, interfaceStyle);
+                bindPosterTitle(holder);
                 holder.title.setText(item.title);
                 holder.card.setContentDescription("Open " + item.title);
             } else {
@@ -2419,12 +2418,13 @@ final class ShowsHubView extends FrameLayout {
 
         private void styleHolder(RailHolder holder) {
             InterfaceStyle style = grid ? InterfaceStyle.ZEROCHILL : interfaceStyle;
-            if (holder.brandedTitles != brandedTitles) {
+            boolean titlesChanged = holder.brandedTitles != brandedTitles;
+            if (titlesChanged) {
                 holder.brandedTitles = brandedTitles;
                 styleCardTitle(holder.title, android.graphics.Typeface.create("sans-serif-medium", 0),
                         AppearanceTheme.primaryText(getContext()));
             }
-            if (holder.style == style) return;
+            if (holder.style == style && !(collection && titlesChanged)) return;
             holder.style = style;
             boolean classic = style == InterfaceStyle.CLASSIC;
             boolean material = style == InterfaceStyle.MATERIAL_3;
@@ -2441,15 +2441,17 @@ final class ShowsHubView extends FrameLayout {
             holder.card.setCardBackgroundColor(material ? MATERIAL_SURFACE : Color.TRANSPARENT);
             holder.card.setStrokeWidth(dp(material ? 1 : 0));
             if (material) holder.card.setStrokeColor(MATERIAL_OUTLINE);
+            boolean posterTitles = collection && usesPosterTitles(style);
             int imageHeight = Math.round(frameWidth * 9f / 16f);
-            if (classic && classicSeriesPoster()) imageHeight = params.height - caption;
+            if (posterTitles) imageHeight = LayoutParams.MATCH_PARENT;
+            else if (classic && classicSeriesPoster()) imageHeight = params.height - caption;
             else if (collection && (!classic || portrait)) imageHeight = material ? params.height - caption : -1;
             holder.image.getLayoutParams().height = imageHeight;
             GradientDrawable corners = new GradientDrawable();
             corners.setColor(Color.rgb(17, 26, 34));
             corners.setCornerRadius(dp(classic ? 17 : material ? 16 : 6));
             holder.image.setBackground(corners);
-            holder.title.setVisibility(collection && !classic && !material ? GONE : VISIBLE);
+            holder.title.setVisibility(posterTitles ? GONE : VISIBLE);
             styleThumbnailCaption(holder.title);
             holder.title.getLayoutParams().height = caption;
             if (classic) {
@@ -2466,9 +2468,19 @@ final class ShowsHubView extends FrameLayout {
                 holder.title.setTextSize(14f);
                 holder.title.setPadding(dp(12), dp(6), dp(12), 0);
             }
-            if (collection && holder.bound != null) {
-                ((ShowsPosterImage) holder.image).bind(holder.bound, width, height, style);
-            }
+            if (collection && holder.bound != null) bindPosterTitle(holder);
+        }
+
+        private boolean usesPosterTitles(InterfaceStyle style) {
+            return ShowsPosterImage.usesTitleArtwork(style, brandedTitles,
+                    getResources().getConfiguration().fontScale);
+        }
+
+        private void bindPosterTitle(RailHolder holder) {
+            int artworkHeight = holder.image.getLayoutParams().height;
+            if (artworkHeight == LayoutParams.MATCH_PARENT) artworkHeight = cardHeight();
+            ((ShowsPosterImage) holder.image).bind(holder.bound, cardWidth(), artworkHeight,
+                    usesPosterTitles(holder.style));
         }
 
         @Override

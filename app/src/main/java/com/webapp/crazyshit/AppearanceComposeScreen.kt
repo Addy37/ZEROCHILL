@@ -185,7 +185,7 @@ object AppearanceComposeScreen {
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Option("Match layout", "Titles from your layout", !draftTitles,
                                             Modifier.weight(1f).fillMaxHeight()) { draftTitles = false; tick() }
-                                        Option("ZEROCHILL titles", "Themed artwork and Shows captions", draftTitles,
+                                        Option("ZEROCHILL titles", "Illustrated Shows titles and themed headers", draftTitles,
                                             Modifier.weight(1f).fillMaxHeight()) { draftTitles = true; tick() }
                                     }
                                     Title("Fonts", Modifier.padding(start = 4.dp))
