@@ -51,6 +51,12 @@ class AppearanceStudioScreenshotTest {
             heading = AppearanceFont.ROAD_RAGE, app = AppearanceFont.GEIST)
     }
 
+    @Test fun fullEditorWithExpressiveFonts() {
+        capture("appearance-expressive-editor", DockTheme.presets().getValue("Midnight"),
+            InterfaceStyle.MATERIAL_3, 393, 1350, brandedTitles = true,
+            heading = AppearanceFont.ROAD_RAGE, app = AppearanceFont.METAL_MANIA)
+    }
+
     private fun capture(name: String, theme: DockTheme, style: InterfaceStyle, width: Int, height: Int,
                         brandedTitles: Boolean = false, heading: AppearanceFont = AppearanceFont.MATCH_LAYOUT,
                         app: AppearanceFont = AppearanceFont.MATCH_LAYOUT) {

@@ -22,6 +22,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -29,6 +31,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -62,7 +65,16 @@ internal fun ThemeCard(name: String, theme: DockTheme, style: InterfaceStyle, se
         .semantics { contentDescription = name }
         .padding(9.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.fillMaxWidth().height(94.dp).clearAndSetSemantics {}) {
-            SampleScreen(theme, style, PreviewScreen.SHOWS, Modifier.fillMaxSize(), compact = true)
+            Column(Modifier.fillMaxSize().clip(RoundedCornerShape(11.dp)).background(Color.Black)
+                .padding(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                PreviewCover(theme.accent, PreviewScreen.SHOWS, Modifier.weight(1f).fillMaxWidth()
+                    .clip(browsePreviewShape(style))) {
+                    Text("Shows", Modifier.align(Alignment.BottomStart).padding(7.dp),
+                        fontFamily = FontFamily.Default, color = Color.White, fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+                SampleDock(theme, PreviewScreen.SHOWS, compact = true)
+            }
             if (selected) Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(20.dp)
                 .background(accent, CircleShape), contentAlignment = Alignment.Center) {
                 Icon(painterResource(R.drawable.ic_save_sheet_check), null,
@@ -97,14 +109,18 @@ internal fun AppearanceScreenPreview(
                 val selected = choice == screen
                 Box(Modifier.heightIn(min = 48.dp).widthIn(min = 56.dp).clip(RoundedCornerShape(10.dp))
                     .selectable(selected, role = Role.Tab) { screen = choice }
-                    .padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
-                    Text(choice.label, color = if (selected) accent else Color(roles.secondary()),
+                    .padding(horizontal = 3.dp), contentAlignment = Alignment.Center) {
+                    Text(choice.label, Modifier.background(
+                        if (selected) Color(roles.selection(theme.accent)) else Color.Transparent,
+                        RoundedCornerShape(9.dp)).padding(horizontal = 8.dp, vertical = 6.dp),
+                        color = if (selected) accent else Color(roles.secondary()),
                         fontSize = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
                 }
             }
         }
+        val textRoom = ((LocalDensity.current.fontScale - 1f).coerceIn(0f, 1f) * 45).dp
         Box(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp)) {
-            SampleScreen(theme, style, screen, Modifier.fillMaxWidth().height(146.dp),
+            SampleScreen(theme, style, screen, Modifier.fillMaxWidth().height(181.dp + textRoom),
                 liked = reacted, onReaction = { reacted = it }, saved = saved, onSave = { saved = it },
                 brandedTitles = brandedTitles,
                 headingFont = headingFont, appFont = appFont)
@@ -112,116 +128,159 @@ internal fun AppearanceScreenPreview(
     }
 }
 
-/** Offline samples share the production color and shape roles and use synthetic artwork. */
+/** Offline samples of the real destinations and their current draft styling. */
 @Composable
 private fun SampleScreen(
     theme: DockTheme,
     style: InterfaceStyle,
     screen: PreviewScreen,
     modifier: Modifier,
-    compact: Boolean = false,
-    liked: Boolean = false,
-    onReaction: ((Boolean) -> Unit)? = null,
-    saved: Boolean = false,
-    onSave: ((Boolean) -> Unit)? = null,
-    brandedTitles: Boolean = false,
-    headingFont: AppearanceFont = AppearanceFont.MATCH_LAYOUT,
-    appFont: AppearanceFont = AppearanceFont.MATCH_LAYOUT,
+    liked: Boolean,
+    onReaction: (Boolean) -> Unit,
+    saved: Boolean,
+    onSave: (Boolean) -> Unit,
+    brandedTitles: Boolean,
+    headingFont: AppearanceFont,
+    appFont: AppearanceFont,
 ) {
     val roles = AppearanceTheme.roles(theme.accent)
     val accent = Color(theme.accent)
-    val reaction = Color(AppearanceTheme.reaction(theme.accent))
-    val isBrowse = screen == PreviewScreen.SHOWS || screen == PreviewScreen.ONLYFAP
-    val radius = when {
-        !isBrowse -> 10.dp
-        style == InterfaceStyle.MATERIAL_3 -> 13.dp
-        style == InterfaceStyle.CLASSIC -> 5.dp
-        else -> 8.dp
-    }
-    val card = RoundedCornerShape(radius)
-    val selected = Color(roles.selection(theme.accent))
-    Column(modifier.clip(RoundedCornerShape(11.dp)).background(Color.Black)
-        .padding(if (compact) 5.dp else 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        if (!compact) Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(screen.icon), null, Modifier.size(14.dp), tint = accent)
-            Spacer(Modifier.width(5.dp))
-            Text(screen.label, Modifier.weight(1f), fontFamily = headingFont.family() ?: FontFamily.Default, color = Color(roles.primary()), fontSize = 12.sp,
-                fontWeight = FontWeight.Bold)
-            Icon(painterResource(R.drawable.ic_more_view_style), null, Modifier.size(15.dp),
+    val heading = headingFont.family() ?: FontFamily.Default
+    val body = appFont.family() ?: FontFamily.Default
+    val card = browsePreviewShape(style)
+    Column(modifier.clip(RoundedCornerShape(13.dp)).background(Color.Black).padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(screen.icon), null, Modifier.size(15.dp), tint = accent)
+            Text(screen.label, Modifier.weight(1f).padding(start = 6.dp), fontFamily = heading,
+                color = Color(roles.primary()), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Icon(painterResource(R.drawable.ic_nav_search), null, Modifier.size(13.dp),
+                tint = Color(roles.secondary()))
+            Spacer(Modifier.width(8.dp))
+            Icon(painterResource(R.drawable.ic_more_overflow), null, Modifier.size(13.dp),
                 tint = Color(roles.secondary()))
         }
         when (screen) {
-            PreviewScreen.SHITTOK -> Box(Modifier.weight(1f).fillMaxWidth().clip(card)) {
-                DockLandscape(accent, Modifier.fillMaxSize())
-                Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-                    listOf(Color.Transparent, Color.Black.copy(alpha = .75f)))))
-                Text("Night drive", Modifier.align(Alignment.BottomStart).padding(7.dp),
-                    fontFamily = headingFont.family() ?: FontFamily.Default, fontWeight = FontWeight.Bold, color = Color.White, fontSize = 12.sp)
-                if (onReaction != null && onSave != null) {
-                    Row(Modifier.align(Alignment.CenterEnd)) {
-                        PreviewRailAction(ShitTokRailIcon.HEART, theme.accent, liked,
-                            if (liked) "Unlike preview" else "Like preview", onReaction)
-                        PreviewRailAction(ShitTokRailIcon.WATCH_LATER, theme.accent, saved,
-                            if (saved) "Remove from Watch Later" else "Save to Watch Later", onSave)
-                    }
+            PreviewScreen.SHITTOK -> PreviewCover(theme.accent, screen,
+                Modifier.weight(1f).fillMaxWidth().clip(card)) {
+                Text("Chaos", Modifier.align(Alignment.BottomStart).padding(9.dp),
+                    fontFamily = heading, fontWeight = FontWeight.Bold,
+                    color = Color.White, fontSize = 17.sp, maxLines = 1)
+                Row(Modifier.align(Alignment.CenterEnd)) {
+                    PreviewRailAction(ShitTokRailIcon.HEART, theme.accent, liked,
+                        if (liked) "Unlike preview" else "Like preview", onReaction)
+                    PreviewRailAction(ShitTokRailIcon.WATCH_LATER, theme.accent, saved,
+                        if (saved) "Remove from Watch Later" else "Save to Watch Later", onSave)
                 }
             }
             PreviewScreen.SHOWS, PreviewScreen.ONLYFAP -> {
-                Box(Modifier.weight(1f).fillMaxWidth().clip(card)) {
-                    DockLandscape(accent, Modifier.fillMaxSize())
-                    Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
-                        listOf(Color.Black.copy(alpha = .78f), Color.Transparent))))
-                    Text(if (screen == PreviewScreen.SHOWS) "Night drive" else "Featured creators",
-                        Modifier.align(if (style == InterfaceStyle.ZEROCHILL) Alignment.Center
-                        else Alignment.CenterStart).padding(horizontal = 7.dp), maxLines = 1,
-                        fontFamily = headingFont.family() ?: FontFamily.Default,
-                        fontWeight = if (brandedTitles) FontWeight.Black else FontWeight.Bold,
-                        fontStyle = if (brandedTitles && screen == PreviewScreen.ONLYFAP)
-                            androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
-                        color = if (brandedTitles) Color(ShowsWordmark.titleInk(theme.accent)) else Color.White,
-                        fontSize = if (compact) 10.sp else if (brandedTitles) 17.sp else 14.sp)
-                }
-                if (brandedTitles) {
-                    val filter = remember(theme.accent) {
-                        ColorFilter.colorMatrix(ColorMatrix(ShowsWordmark.titleMatrix(theme.accent)))
-                    }
-                    Image(painterResource(if (screen == PreviewScreen.SHOWS) R.drawable.show_weekly_wide
-                        else R.drawable.onlyfap_shelf_discover), null,
-                        Modifier.width(104.dp).height(19.dp),
-                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                        alignment = Alignment.CenterStart, colorFilter = filter)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    repeat(if (style == InterfaceStyle.CLASSIC) 2 else 3) { index ->
-                        Box(Modifier.weight(1f).height(if (compact) 11.dp else 22.dp).clip(card)
-                            .background(when (index) {
-                                0 -> selected
-                                1 -> Color(roles.raised())
-                                else -> Color(roles.floating())
-                            })) {
-                            if (index == 0 && appFont != AppearanceFont.MATCH_LAYOUT) {
-                                Text("Browse", Modifier.align(Alignment.CenterStart).padding(start = 6.dp),
-                                    fontFamily = appFont.family() ?: FontFamily.Default, color = Color(roles.primary()), fontSize = 10.sp,
-                                    maxLines = 1)
-                            } else if (index == 0) Box(Modifier.align(Alignment.CenterStart).padding(start = 6.dp)
-                                .width(if (compact) 10.dp else 21.dp).height(3.dp).background(accent, CircleShape))
+                val shows = screen == PreviewScreen.SHOWS
+                PreviewCover(theme.accent, screen, Modifier.weight(1f).fillMaxWidth().clip(card)) {
+                    Column(Modifier.align(if (style == InterfaceStyle.ZEROCHILL) Alignment.Center
+                        else Alignment.CenterStart).padding(horizontal = 10.dp),
+                        horizontalAlignment = if (style == InterfaceStyle.ZEROCHILL)
+                            Alignment.CenterHorizontally else Alignment.Start,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(if (shows) "Gallery Dumps" else "Featured Creators",
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            fontFamily = heading, fontWeight = FontWeight.Bold,
+                            color = if (brandedTitles) Color(ShowsWordmark.titleInk(theme.accent)) else Color.White,
+                            fontSize = if (style == InterfaceStyle.MATERIAL_3) 17.sp else 19.sp)
+                        Row(Modifier.background(accent, RoundedCornerShape(if (style == InterfaceStyle.CLASSIC)
+                            5.dp else 14.dp)).padding(horizontal = 7.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            val ink = Color(AppearanceTheme.onAccent(theme.accent))
+                            Icon(painterResource(if (shows) R.drawable.ic_player_play else R.drawable.ic_more_account),
+                                null, Modifier.size(10.dp), tint = ink)
+                            Text(if (shows) "View show" else "View gallery", Modifier.padding(start = 4.dp),
+                                fontFamily = body, fontWeight = FontWeight.SemiBold, fontSize = 10.sp,
+                                color = ink, maxLines = 1)
                         }
                     }
+                }
+                Row(Modifier.fillMaxWidth().heightIn(min = 22.dp).padding(horizontal = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    val shelf = if (shows) "This Week" else "Discover"
+                    if ((style == InterfaceStyle.ZEROCHILL || brandedTitles) &&
+                        LocalDensity.current.fontScale <= 1.3f) {
+                        val filter = remember(theme.accent, brandedTitles) {
+                            if (brandedTitles) ColorFilter.colorMatrix(ColorMatrix(
+                                ShowsWordmark.titleMatrix(theme.accent))) else null
+                        }
+                        Image(painterResource(if (shows) R.drawable.show_weekly_wide else R.drawable.onlyfap_shelf_discover),
+                            shelf, Modifier.width(90.dp).height(20.dp), contentScale = ContentScale.Fit,
+                            alignment = Alignment.CenterStart, colorFilter = filter)
+                        Spacer(Modifier.weight(1f))
+                    } else {
+                        Text(shelf, Modifier.weight(1f), fontFamily = heading, fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold, color = Color(roles.primary()))
+                    }
+                    Text("View all", fontFamily = body, fontSize = 11.sp, color = accent)
                 }
             }
-            PreviewScreen.LIBRARY -> Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf("Favorites" to R.drawable.ic_action_heart_filled, "Downloads" to R.drawable.ic_action_download)
-                    .forEachIndexed { index, (name, icon) ->
-                        Row(Modifier.weight(1f).fillMaxWidth().clip(card)
-                            .background(if (index == 0) selected else Color(roles.raised()))
-                            .padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(painterResource(icon), null, Modifier.size(14.dp), tint = if (index == 0) reaction else accent)
-                            Text(name, Modifier.padding(start = 7.dp), fontFamily = appFont.family() ?: FontFamily.Default, color = Color(roles.primary()), fontSize = 11.sp)
+            PreviewScreen.LIBRARY -> Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Watch Later" to R.drawable.ic_shittok_rail_bookmark,
+                        "Favorites" to R.drawable.ic_action_heart_filled).forEach { (name, icon) ->
+                        Row(Modifier.weight(1f).clip(card).background(Color(roles.raised()))
+                            .padding(horizontal = 6.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Icon(painterResource(icon), null, Modifier.size(13.dp), tint = accent)
+                            Text(name, Modifier.padding(start = 5.dp), fontFamily = body,
+                                fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                color = Color(roles.primary()))
                         }
                     }
+                }
+                Text("Continue Watching", fontFamily = heading, fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold, color = Color(roles.primary()), maxLines = 1)
+                Row(Modifier.weight(1f).fillMaxWidth().clip(card).background(Color(roles.raised())),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Image(painterResource(R.drawable.appearance_preview_skatepark), null,
+                        Modifier.fillMaxHeight().width(63.dp), contentScale = ContentScale.Crop,
+                        alignment = Alignment.CenterEnd)
+                    Column(Modifier.weight(1f).padding(horizontal = 9.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Shows", fontFamily = heading, color = Color(roles.primary()),
+                            fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Box(Modifier.fillMaxWidth().height(3.dp).background(Color(roles.outline()), CircleShape)) {
+                            Box(Modifier.fillMaxWidth(.44f).fillMaxHeight().background(accent, CircleShape))
+                        }
+                    }
+                    Icon(painterResource(R.drawable.ic_player_play), null,
+                        Modifier.padding(end = 4.dp).size(13.dp), tint = accent)
+                    Text("Resume", Modifier.padding(end = 8.dp), fontFamily = body,
+                        color = Color(roles.primary()), fontSize = 11.sp, maxLines = 1)
+                }
             }
         }
-        SampleDock(theme, screen, compact)
+        SampleDock(theme, screen, compact = false)
+    }
+}
+
+private fun browsePreviewShape(style: InterfaceStyle) = RoundedCornerShape(when (style) {
+    InterfaceStyle.MATERIAL_3 -> 14.dp
+    InterfaceStyle.CLASSIC -> 5.dp
+    InterfaceStyle.ZEROCHILL -> 9.dp
+})
+
+@Composable
+private fun PreviewCover(accent: Int, screen: PreviewScreen, modifier: Modifier,
+                         content: @Composable BoxScope.() -> Unit) {
+    val roles = AppearanceTheme.roles(accent)
+    Box(modifier.background(Color(roles.raised()))) {
+        if (screen == PreviewScreen.ONLYFAP) {
+            Icon(painterResource(R.drawable.ic_more_account), null,
+                Modifier.align(Alignment.CenterEnd).padding(end = 20.dp).size(62.dp),
+                tint = Color(accent).copy(alpha = .34f))
+        } else {
+            Image(painterResource(R.drawable.appearance_preview_skatepark), null, Modifier.matchParentSize(),
+                contentScale = ContentScale.Crop, alignment = Alignment.Center)
+        }
+        Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
+            listOf(Color.Black.copy(alpha = .84f), Color.Black.copy(alpha = .35f),
+                Color(accent).copy(alpha = .16f)))))
+        content()
     }
 }
 

@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -180,17 +181,22 @@ object AppearanceComposeScreen {
                                     Accents(draft, { prompt = Prompt.COLOR }, change)
                                     InterfaceStyles(draftStyle, accent) { draftStyle = it; tick() }
                                     Title("Titles", Modifier.padding(start = 4.dp))
-                                    Row(Modifier.fillMaxWidth().selectableGroup(),
+                                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).selectableGroup(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Option("Match layout", "Use the layout’s titles", !draftTitles,
-                                            Modifier.weight(1f)) { draftTitles = false; tick() }
-                                        Option("ZEROCHILL titles", "Accent-colored artwork and Shows captions", draftTitles,
-                                            Modifier.weight(1f)) { draftTitles = true; tick() }
+                                        Option("Match layout", "Titles from your layout", !draftTitles,
+                                            Modifier.weight(1f).fillMaxHeight()) { draftTitles = false; tick() }
+                                        Option("ZEROCHILL titles", "Themed artwork and Shows captions", draftTitles,
+                                            Modifier.weight(1f).fillMaxHeight()) { draftTitles = true; tick() }
                                     }
                                     Title("Fonts", Modifier.padding(start = 4.dp))
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        FontButton("Heading font", draftHeadingFont, Modifier.weight(1f)) { prompt = Prompt.HEADING_FONT }
-                                        FontButton("App font", draftAppFont, Modifier.weight(1f)) { prompt = Prompt.APP_FONT }
+                                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        FontButton("Heading font", draftHeadingFont, Modifier.weight(1f).fillMaxHeight()) {
+                                            prompt = Prompt.HEADING_FONT
+                                        }
+                                        FontButton("App font", draftAppFont, Modifier.weight(1f).fillMaxHeight()) {
+                                            prompt = Prompt.APP_FONT
+                                        }
                                     }
                                     SavedThemes(draft, saved, { prompt = Prompt.SAVE }, { deleting = it }) {
                                         draft = it
@@ -292,9 +298,13 @@ object AppearanceComposeScreen {
     private fun FontButton(label: String, font: AppearanceFont, modifier: Modifier, choose: () -> Unit) {
         OutlinedButton(onClick = choose, modifier = modifier.heightIn(min = 58.dp),
             shape = RoundedCornerShape(15.dp), contentPadding = PaddingValues(10.dp)) {
-            Column(Modifier.fillMaxWidth()) {
-                Text(label, color = Ink, fontWeight = FontWeight.SemiBold)
-                Text(font.label, color = Secondary, fontFamily = font.family(), fontSize = 13.sp)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(label, color = Ink, fontWeight = FontWeight.SemiBold)
+                    Text(font.label, color = Secondary, fontFamily = font.family() ?: FontFamily.Default,
+                        fontSize = 13.sp)
+                }
+                Icon(painterResource(R.drawable.ic_more_chevron), null, Modifier.size(16.dp), tint = Secondary)
             }
         }
     }
@@ -430,7 +440,8 @@ object AppearanceComposeScreen {
         Panel {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Title("Accent color", Modifier.weight(1f))
-                Text(hex(theme.accent), fontSize = 13.sp, color = accent, fontWeight = FontWeight.SemiBold)
+                Text(hex(theme.accent), fontFamily = FontFamily.Monospace, fontSize = 12.sp,
+                    color = accent, fontWeight = FontWeight.SemiBold)
             }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val colors = AppearanceTheme.Accent.values()

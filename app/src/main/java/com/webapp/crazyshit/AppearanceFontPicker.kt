@@ -71,7 +71,7 @@ internal fun AppearanceFontPicker(
                         Column(Modifier.weight(1f)) {
                             Text(font.label, style = MaterialTheme.typography.labelMedium)
                             Text(
-                                if (heading) "Night drive" else "Pick up where you left off.",
+                                if (heading) "Continue Watching" else "Watch Later · Resume",
                                 fontFamily = font.family() ?: FontFamily.Default,
                                 fontSize = if (heading) 27.sp else 18.sp,
                                 lineHeight = if (heading) 34.sp else 23.sp,

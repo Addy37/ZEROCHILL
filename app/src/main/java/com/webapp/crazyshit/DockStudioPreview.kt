@@ -69,7 +69,7 @@ internal fun DockStudioPreview(theme: DockTheme, modifier: Modifier = Modifier) 
         val finish = Runnable { scene = Scene.TABS }
         when (scene) {
             Scene.TABS, Scene.MENU -> null
-            Scene.PLAYER -> DockItem("Midnight drive", 47, if (playing) "Pause" else "Play",
+            Scene.PLAYER -> DockItem("Gallery Dumps", 47, if (playing) "Pause" else "Play",
                 { playing = !playing }, "Close", finish, null, { playing = !playing }, playing)
             Scene.DOWNLOAD -> DockItem("68%  Downloading…", 68, "Cancel", finish, null, null, null, null)
             Scene.CACHE -> DockItem(if (preparing) "Smart Cache · 24 of 80" else "Smart Cache · Paused",
