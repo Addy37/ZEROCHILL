@@ -192,11 +192,14 @@ public class CreatorBackupTest {
 
     @Test public void interfaceStyleBackupRoundTripsAndRejectsUnknownStyle() throws Exception {
         AppearanceTheme.setInterfaceStyle(context, InterfaceStyle.CLASSIC);
+        AppearanceTheme.prefs(context).edit().putBoolean(AppearanceTheme.KEY_BRANDED_TITLES, true).commit();
         JSONObject backup = AppBackupStore.export(context);
         assertEquals("CLASSIC", backup.getJSONObject("settings").getString(AppearanceTheme.KEY_INTERFACE_STYLE));
         AppearanceTheme.setInterfaceStyle(context, InterfaceStyle.MATERIAL_3);
+        AppearanceTheme.prefs(context).edit().remove(AppearanceTheme.KEY_BRANDED_TITLES).commit();
         AppBackupStore.restore(context, backup);
         assertEquals(InterfaceStyle.CLASSIC, AppearanceTheme.interfaceStyle(context));
+        assertTrue(AppearanceTheme.brandedTitles(context));
         backup.getJSONObject("settings").put(AppearanceTheme.KEY_INTERFACE_STYLE, "UNKNOWN");
         try { BackupDocument.validate(backup); fail("Unknown style should be rejected"); }
         catch (java.io.IOException expected) { }

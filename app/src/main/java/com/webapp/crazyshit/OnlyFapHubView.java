@@ -271,6 +271,7 @@ final class OnlyFapHubView extends FrameLayout {
     private final LinearLayout content;
     private final LinearLayout body;
     private final MaterialCardView heroCard;
+    private boolean brandedTitles;
     private InterfaceStyle interfaceStyle = InterfaceStyle.ZEROCHILL;
     private TextView heroBrand, favoriteAll, favoriteHint;
     private LinearLayout heroCopy;
@@ -712,7 +713,9 @@ final class OnlyFapHubView extends FrameLayout {
 
     /** Restyle the retained page and attached cards without replacing artwork targets or rails. */
     void setInterfaceStyle(InterfaceStyle style) {
-        if (style == null || style == interfaceStyle) return;
+        boolean titles = AppearanceTheme.brandedTitles(getContext());
+        if (style == null || (style == interfaceStyle && titles == brandedTitles)) return;
+        brandedTitles = titles;
         if (coldSnapshot != null) coldSnapshot.discardForStyleChange();
         int oldScrollY = scroll.getScrollY();
         int oldHeroHeight = content.getChildAt(0).getHeight();
@@ -740,10 +743,11 @@ final class OnlyFapHubView extends FrameLayout {
         heroCopy.setPadding(dp(classic ? 24 : material ? 20 : 12), dp(classic ? 28 : 16),
                 dp(classic ? 24 : material ? 20 : 12), dp(classic ? 20 : material ? 18 : 4));
         for (TextView title : new TextView[]{heroTitle, previousHeroTitle}) {
-            title.setTextSize(classic ? 29f : material ? 32f : 35f);
+            title.setTextSize(brandedTitles ? 35f : classic ? 29f : material ? 32f : 35f);
+            title.setTextColor(brandedTitles ? ShowsWordmark.titleInk(AppearanceTheme.accent(getContext())) : Color.WHITE);
             title.setMinLines(classic ? 2 : 0);
             title.setPadding(classic ? 0 : dp(4), 0, classic ? 0 : dp(4), classic ? 0 : dp(3));
-            if (classic || material) {
+            if ((classic || material) && !brandedTitles) {
                 title.setTypeface(material ? android.graphics.Typeface.create("sans-serif-medium", 0)
                         : android.graphics.Typeface.DEFAULT_BOLD);
                 title.setLetterSpacing(0f);
@@ -756,7 +760,7 @@ final class OnlyFapHubView extends FrameLayout {
             hint.setTextColor(classic ? ZeroChillUi.color(getContext(), R.color.zc_text_secondary)
                     : material ? 0xffd3d6e0 : 0xfff0eaf6);
         }
-        if (material) {
+        if (material && !brandedTitles) {
             heroBrand.setText("OnlyFap");
             heroBrand.setTextSize(26f);
             heroBrand.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
@@ -765,6 +769,7 @@ final class OnlyFapHubView extends FrameLayout {
         } else {
             heroBrand.setText(ZeroChillUi.sectionTitle(getContext(), "OnlyFap", 4, 7));
             ZeroChillTypography.apply(heroBrand, ZeroChillTypography.Role.DISPLAY);
+            if (brandedTitles) heroBrand.setTextColor(ShowsWordmark.titleInk(AppearanceTheme.accent(getContext())));
         }
         ((LinearLayout.LayoutParams) heroCopy.getChildAt(1).getLayoutParams()).topMargin = dp(classic ? 5 : 3);
         ((LinearLayout.LayoutParams) heroDots.getLayoutParams()).topMargin = dp(classic ? 8 : 6);

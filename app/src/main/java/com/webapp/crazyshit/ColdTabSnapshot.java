@@ -1,5 +1,6 @@
 package com.webapp.crazyshit;
 
+import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -68,7 +69,10 @@ final class ColdTabSnapshot implements ViewTreeObserver.OnPreDrawListener,
 
     private static ColdTabSnapshot install(FrameLayout root, ScrollView live, ImageView hero,
             String tab, BooleanSupplier loaded, BooleanSupplier usable, boolean quickShows) {
-        String cacheKey = cacheKey(tab, AppearanceTheme.interfaceStyle(root.getContext()));
+        Context context = root.getContext();
+        String cacheKey = cacheKey(tab, AppearanceTheme.interfaceStyle(context));
+        if (AppearanceTheme.brandedTitles(context))
+            cacheKey += "-titles-" + Integer.toHexString(AppearanceTheme.accent(context));
         return STARTED.add(cacheKey)
                 ? new ColdTabSnapshot(root, live, hero, cacheKey, loaded, usable, quickShows)
                 : null;

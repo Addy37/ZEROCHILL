@@ -121,6 +121,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
     private int currentPage;
     private String appliedAppearanceColors;
     private InterfaceStyle appliedInterfaceStyle;
+    private boolean appliedBrandedTitles;
     private boolean loading;
     private boolean endReached;
     private int generation;
@@ -140,6 +141,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         whatsNewPending = WhatsNewPolicy.pending(this);
         appliedAppearanceColors = AppearanceTheme.colorSignature(this);
         appliedInterfaceStyle = AppearanceTheme.interfaceStyle(this);
+        appliedBrandedTitles = AppearanceTheme.brandedTitles(this);
         long activityStartedAt = android.os.SystemClock.elapsedRealtime();
         AppPerformance.startup("main");
         android.os.Trace.beginSection("zc.startup.main_activity");
@@ -1787,7 +1789,9 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         if (searchPanel != null) searchPanel.resume();
         if (primaryPagerAdapter != null) {
             InterfaceStyle style = AppearanceTheme.interfaceStyle(this);
-            if (style != appliedInterfaceStyle) {
+            boolean titles = AppearanceTheme.brandedTitles(this);
+            if (style != appliedInterfaceStyle || titles != appliedBrandedTitles) {
+                appliedBrandedTitles = titles;
                 primaryPagerAdapter.setInterfaceStyle(style);
                 appliedInterfaceStyle = style;
             }

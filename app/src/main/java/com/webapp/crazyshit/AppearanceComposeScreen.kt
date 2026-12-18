@@ -77,6 +77,8 @@ object AppearanceComposeScreen {
         var draft by rememberSaveable { mutableStateOf(applied) }
         var appliedStyle by remember { mutableStateOf(AppearanceTheme.interfaceStyle(activity)) }
         var draftStyle by rememberSaveable { mutableStateOf(appliedStyle) }
+        var appliedTitles by remember { mutableStateOf(AppearanceTheme.brandedTitles(activity)) }
+        var draftTitles by rememberSaveable { mutableStateOf(appliedTitles) }
         var focusHaptics by rememberSaveable {
             mutableStateOf(activity.intent.getBooleanExtra(AppearanceActivity.EXTRA_FOCUS_HAPTICS, false))
         }
@@ -85,7 +87,7 @@ object AppearanceComposeScreen {
         var saved by remember { mutableStateOf(DockTheme.saved(activity)) }
         var deleting by rememberSaveable { mutableStateOf<String?>(null) }
         val view = LocalView.current
-        val dirty = draft != applied || draftStyle != appliedStyle
+        val dirty = draft != applied || draftStyle != appliedStyle || draftTitles != appliedTitles
         val accent = Color(draft.accent)
         fun tick() {
             if (draft.haptics) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -117,11 +119,18 @@ object AppearanceComposeScreen {
                     Button(
                         onClick = {
                             if (draft != applied) {
-                                draft.apply(activity, draftStyle.takeIf { it != appliedStyle })
+                                draft.apply(activity, draftStyle.takeIf { it != appliedStyle }, draftTitles.takeIf { it != appliedTitles })
                                 AppearanceTheme.applyRuntimeTheme(activity)
-                            } else if (draftStyle != appliedStyle) {
-                                AppearanceTheme.setInterfaceStyle(activity, draftStyle)
+                            } else {
+                                val editor = AppearanceTheme.prefs(activity).edit()
+                                if (draftStyle != appliedStyle)
+                                    editor.putString(AppearanceTheme.KEY_INTERFACE_STYLE, draftStyle.name)
+                                if (draftTitles != appliedTitles)
+                                    editor.putBoolean(AppearanceTheme.KEY_BRANDED_TITLES, draftTitles)
+                                editor.apply()
                             }
+                            appliedTitles = AppearanceTheme.brandedTitles(activity)
+                            draftTitles = appliedTitles
                             applied = DockTheme.read(activity)
                             draft = applied
                             appliedStyle = AppearanceTheme.interfaceStyle(activity)
@@ -145,7 +154,7 @@ object AppearanceComposeScreen {
                     val scroll = key(page) { rememberScrollState() }
                     val change: (DockTheme) -> Unit = { draft = it }
                     val preview: @Composable (Modifier) -> Unit = { modifier ->
-                        if (page == Page.THEMES) AppearanceScreenPreview(draft, draftStyle, modifier)
+                        if (page == Page.THEMES) AppearanceScreenPreview(draft, draftStyle, modifier, brandedTitles = draftTitles)
                         else DockStudioPreview(draft, modifier)
                     }
                     val editor: @Composable (Modifier) -> Unit = { modifier ->
@@ -157,6 +166,14 @@ object AppearanceComposeScreen {
                                     if (!wide) preview(Modifier.fillMaxWidth())
                                     Accents(draft, { prompt = Prompt.COLOR }, change)
                                     InterfaceStyles(draftStyle, accent) { draftStyle = it; tick() }
+                                    Title("Titles", Modifier.padding(start = 4.dp))
+                                    Row(Modifier.fillMaxWidth().selectableGroup(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Option("Match layout", "Use the layout’s titles", !draftTitles,
+                                            Modifier.weight(1f)) { draftTitles = false; tick() }
+                                        Option("ZEROCHILL titles", "Use your accent on Shows and OnlyFap", draftTitles,
+                                            Modifier.weight(1f)) { draftTitles = true; tick() }
+                                    }
                                     SavedThemes(draft, saved, { prompt = Prompt.SAVE }, { deleting = it }) {
                                         draft = it
                                         tick()
@@ -212,6 +229,7 @@ object AppearanceComposeScreen {
                         draft = DockTheme.defaults().copy(motion = draft.motion, haptics = draft.haptics,
                             animation = draft.animation)
                         draftStyle = InterfaceStyle.ZEROCHILL
+                        draftTitles = false
                         prompt = null
                     }
                 Prompt.COLOR -> AccentDialog(draft.accent, { prompt = null }) {

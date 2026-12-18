@@ -40,9 +40,15 @@ class AppearanceStudioScreenshotTest {
         capture("appearance-landscape", theme, InterfaceStyle.MATERIAL_3, 852, 393)
     }
 
-    private fun capture(name: String, theme: DockTheme, style: InterfaceStyle, width: Int, height: Int) {
+    @Test fun materialWithZeroChillTitlesAndCustomAccent() {
+        val theme = DockTheme.defaults().copy(accent = 0xfffc9c67.toInt())
+        capture("appearance-material-titles", theme, InterfaceStyle.MATERIAL_3, 393, 852, true)
+    }
+
+    private fun capture(name: String, theme: DockTheme, style: InterfaceStyle, width: Int, height: Int,
+                        brandedTitles: Boolean = false) {
         val context = RuntimeEnvironment.getApplication()
-        theme.apply(context, style)
+        theme.apply(context, style, brandedTitles)
         Robolectric.buildActivity(AppearanceActivity::class.java).setup().use { controller ->
             val view = controller.get().findViewById<View>(android.R.id.content)
             repeat(3) {

@@ -32,7 +32,7 @@ final class BackupDocument {
             AppearanceTheme.KEY_GLASS_REFRACTION, AppearanceTheme.KEY_GLASS_VIBRANCY,
             AppearanceTheme.KEY_GLASS_EDGE));
     static final Set<String> APPEARANCE_BOOLEAN_SETTINGS = new HashSet<>(Arrays.asList(
-            AppearanceTheme.KEY_GLASS_SPLIT));
+            AppearanceTheme.KEY_GLASS_SPLIT, AppearanceTheme.KEY_BRANDED_TITLES));
 
     private BackupDocument() { }
 

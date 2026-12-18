@@ -87,6 +87,7 @@ final class ShowsHubView extends FrameLayout {
     private static final int MATERIAL_SURFACE = 0xff17191f;
     private static final int MATERIAL_OUTLINE = 0xff383c46;
     private final int shelfTitleHeight;
+    private boolean brandedTitles;
     private InterfaceStyle interfaceStyle = InterfaceStyle.ZEROCHILL;
     private final Listener listener;
     private final Listener weeklyListener;
@@ -503,7 +504,8 @@ final class ShowsHubView extends FrameLayout {
         ZeroChillMotion.installPressFeedback(heroAction);
         refreshContinueWatching();
         InterfaceStyle savedStyle = AppearanceTheme.interfaceStyle(context);
-        if (savedStyle != interfaceStyle) {
+        brandedTitles = AppearanceTheme.brandedTitles(context);
+        if (savedStyle != interfaceStyle || brandedTitles) {
             interfaceStyle = savedStyle;
             applyInterfaceStyle();
         }
@@ -513,7 +515,9 @@ final class ShowsHubView extends FrameLayout {
     }
 
     void setInterfaceStyle(InterfaceStyle style) {
-        if (style == interfaceStyle) return;
+        boolean titles = AppearanceTheme.brandedTitles(getContext());
+        if (style == interfaceStyle && titles == brandedTitles) return;
+        brandedTitles = titles;
         if (snapshot != null) snapshot.discardForStyleChange();
         int scrollY = scroll.getScrollY();
         View anchor = null;
@@ -543,7 +547,7 @@ final class ShowsHubView extends FrameLayout {
         boolean classic = interfaceStyle == InterfaceStyle.CLASSIC;
         boolean material = interfaceStyle == InterfaceStyle.MATERIAL_3;
         int accent = themeAccent();
-        if (material) {
+        if (material && !brandedTitles) {
             heroBrand.setTextSize(22f);
             heroBrand.setTypeface(android.graphics.Typeface.DEFAULT);
         } else {
@@ -551,7 +555,9 @@ final class ShowsHubView extends FrameLayout {
             heroBrand.setTextSize(28f);
             heroBrand.setTypeface(null, android.graphics.Typeface.BOLD);
         }
-        heroBrand.setLetterSpacing(material ? 0f : -.015f);
+        heroBrand.setTextColor(brandedTitles ? ShowsWordmark.titleInk(accent) : AppearanceTheme.primaryText(getContext()));
+        heroTitleLogo.setColorFilter(brandedTitles ? ShowsWordmark.titleFilter(accent) : null);
+        heroBrand.setLetterSpacing(material && !brandedTitles ? 0f : -.015f);
         heroBrand.setShadowLayer(material ? 0 : dp(8), 0f, dp(2), Color.argb(150, 0, 0, 0));
         heroCopy.setGravity(Gravity.BOTTOM | (classic || material ? Gravity.START : Gravity.CENTER_HORIZONTAL));
         heroSource.setGravity(classic || material ? Gravity.START : Gravity.CENTER);
@@ -622,9 +628,13 @@ final class ShowsHubView extends FrameLayout {
 
     private void styleHeroTitle() {
         String title = heroItem == null ? getContext().getString(R.string.shows_featured) : heroItem.title;
-        if (interfaceStyle == InterfaceStyle.ZEROCHILL && heroItem != null) {
+        ((ShowsWordmark.Label) heroTitle).themeTitle(brandedTitles);
+        heroTitle.setShadowLayer(dp(8), 0f, dp(2), brandedTitles
+                ? androidx.core.graphics.ColorUtils.setAlphaComponent(themeAccent(), 130) : 0xa0000000);
+        if ((interfaceStyle == InterfaceStyle.ZEROCHILL || brandedTitles) && heroItem != null) {
             ShowsTitleArt.header(heroTitle, title, ShowsTitleArt.custom(heroItem),
                     24f, heroItem.url, true);
+            if (brandedTitles) heroTitle.setTextColor(ShowsWordmark.titleInk(themeAccent()));
             return;
         }
         boolean material = interfaceStyle == InterfaceStyle.MATERIAL_3;
@@ -632,6 +642,7 @@ final class ShowsHubView extends FrameLayout {
         androidx.core.widget.TextViewCompat.setAutoSizeTextTypeWithDefaults(heroTitle,
                 androidx.core.widget.TextViewCompat.AUTO_SIZE_TEXT_TYPE_NONE);
         heroTitle.setText(title);
+        heroTitle.setTextColor(Color.WHITE);
         heroTitle.setTextSize(material ? 22f : 24f);
         heroTitle.setTypeface(material ? android.graphics.Typeface.create("sans-serif-medium", 0)
                 : android.graphics.Typeface.DEFAULT_BOLD);
@@ -672,7 +683,7 @@ final class ShowsHubView extends FrameLayout {
             if (heroItem != null) {
                 int available = height - dp(78) - heroSource.getLineHeight();
                 int titleHeight = Math.min(dp(124), Math.max(dp(52), available));
-                heroTitle.getLayoutParams().height = classic || material ? LayoutParams.WRAP_CONTENT : titleHeight;
+                heroTitle.getLayoutParams().height = (classic || material) && !brandedTitles ? LayoutParams.WRAP_CONTENT : titleHeight;
                 heroTitleLogo.getLayoutParams().height = classic || material ? dp(52) : titleHeight;
             }
         }
@@ -1532,16 +1543,19 @@ final class ShowsHubView extends FrameLayout {
         boolean material = interfaceStyle == InterfaceStyle.MATERIAL_3;
         LinearLayout heading = (LinearLayout) block.getChildAt(0);
         ShowsWordmark.Label label = (ShowsWordmark.Label) heading.getChildAt(0);
-        label.setTextSize(material ? 22f : 19f);
-        label.setTypeface(android.graphics.Typeface.create("sans-serif", material ? 0
+        label.setTextSize(material && !brandedTitles ? 22f : 19f);
+        label.themeTitle(brandedTitles);
+        label.setTextColor(brandedTitles ? ShowsWordmark.titleInk(themeAccent())
+                : AppearanceTheme.primaryText(getContext()));
+        label.setTypeface(android.graphics.Typeface.create("sans-serif", material && !brandedTitles ? 0
                 : android.graphics.Typeface.BOLD));
         if (classic) {
             ZeroChillTypography.apply(label, ZeroChillTypography.Role.SECTION);
             label.setTextSize(19f);
             label.setTypeface(null, android.graphics.Typeface.BOLD);
         }
-        label.setMinHeight(classic || material ? 0 : Math.round(label.getTextSize() * 34f / 19f));
-        label.designHeading(!classic && !material
+        label.setMinHeight((classic || material) && !brandedTitles ? 0 : Math.round(label.getTextSize() * 34f / 19f));
+        label.designHeading((brandedTitles || (!classic && !material))
                 && getResources().getConfiguration().fontScale <= 1.3f ? name.artwork : 0);
         TextView subtitle = (TextView) (name == ShowsShelfHeading.CONTINUE
                 ? heading.getChildAt(1) : block.getChildAt(1));

@@ -1,6 +1,7 @@
 package com.webapp.crazyshit
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -19,6 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -73,7 +76,9 @@ internal fun ThemeCard(name: String, theme: DockTheme, style: InterfaceStyle, se
 }
 
 @Composable
-internal fun AppearanceScreenPreview(theme: DockTheme, style: InterfaceStyle, modifier: Modifier = Modifier) {
+internal fun AppearanceScreenPreview(
+    theme: DockTheme, style: InterfaceStyle, modifier: Modifier = Modifier, brandedTitles: Boolean = false,
+) {
     var screen by rememberSaveable { mutableStateOf(PreviewScreen.SHOWS) }
     var reacted by rememberSaveable { mutableStateOf(false) }
     val roles = AppearanceTheme.roles(theme.accent)
@@ -96,7 +101,7 @@ internal fun AppearanceScreenPreview(theme: DockTheme, style: InterfaceStyle, mo
         }
         Box(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp)) {
             SampleScreen(theme, style, screen, Modifier.fillMaxWidth().height(146.dp),
-                liked = reacted, onReaction = { reacted = !reacted })
+                liked = reacted, onReaction = { reacted = !reacted }, brandedTitles = brandedTitles)
         }
     }
 }
@@ -111,6 +116,7 @@ private fun SampleScreen(
     compact: Boolean = false,
     liked: Boolean = false,
     onReaction: (() -> Unit)? = null,
+    brandedTitles: Boolean = false,
 ) {
     val roles = AppearanceTheme.roles(theme.accent)
     val accent = Color(theme.accent)
@@ -158,7 +164,21 @@ private fun SampleScreen(
                     Text(if (screen == PreviewScreen.SHOWS) "Night drive" else "Featured creators",
                         Modifier.align(if (style == InterfaceStyle.ZEROCHILL) Alignment.Center
                         else Alignment.CenterStart).padding(horizontal = 7.dp), maxLines = 1,
-                        fontWeight = FontWeight.Bold, color = Color.White, fontSize = if (compact) 10.sp else 14.sp)
+                        fontWeight = if (brandedTitles) FontWeight.Black else FontWeight.Bold,
+                        fontStyle = if (brandedTitles && screen == PreviewScreen.ONLYFAP)
+                            androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
+                        color = if (brandedTitles) Color(ShowsWordmark.titleInk(theme.accent)) else Color.White,
+                        fontSize = if (compact) 10.sp else if (brandedTitles) 17.sp else 14.sp)
+                }
+                if (brandedTitles) {
+                    val filter = remember(theme.accent) {
+                        ColorFilter.colorMatrix(ColorMatrix(ShowsWordmark.titleMatrix(theme.accent)))
+                    }
+                    Image(painterResource(if (screen == PreviewScreen.SHOWS) R.drawable.show_weekly_wide
+                        else R.drawable.onlyfap_shelf_discover), null,
+                        Modifier.width(104.dp).height(19.dp),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                        alignment = Alignment.CenterStart, colorFilter = filter)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     repeat(if (style == InterfaceStyle.CLASSIC) 2 else 3) { index ->

@@ -121,6 +121,21 @@ class InterfaceStyleScreenshotTest {
                 assertEquals("Gallery Dumps", ReflectionHelpers.getField<NativeContentItem>(hub, "heroItem").title)
                 capture(hub, "interface-shows-${slug(style)}")
             }
+            hub.setInterfaceStyle(InterfaceStyle.MATERIAL_3)
+            val themed = AppearanceTheme.prefs(host)
+            themed.edit().putBoolean(AppearanceTheme.KEY_BRANDED_TITLES, true).commit()
+            try {
+                hub.setInterfaceStyle(InterfaceStyle.MATERIAL_3)
+                layout(hub)
+                fillRail(hub, "categoryShelf", false)
+                fillRail(hub, "baddieHubCategoryShelf", true)
+                assertSame(heroDrawable, hero.drawable)
+                val title = ReflectionHelpers.getField<TextView>(hub, "heroTitle")
+                assertEquals(ShowsWordmark.titleInk(AppearanceTheme.accent(host)), title.currentTextColor)
+                capture(hub, "interface-shows-material-3-titles")
+            } finally {
+                themed.edit().remove(AppearanceTheme.KEY_BRANDED_TITLES).commit()
+            }
         }
     }
 

@@ -15,6 +15,7 @@ import androidx.core.graphics.ColorUtils;
 final class AppearanceTheme {
     static final String KEY_MODE = "appearance_theme_mode";
     static final String KEY_ACCENT = "appearance_accent";
+    static final String KEY_BRANDED_TITLES = "appearance_branded_titles";
     static final String KEY_INTERFACE_STYLE = "appearance_interface_style";
     static final String KEY_GLASS = "appearance_glass_intensity";
     static final String KEY_MENU_TINT = "appearance_menu_tint";
@@ -62,6 +63,10 @@ final class AppearanceTheme {
 
     static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    static boolean brandedTitles(Context context) {
+        return prefs(context).getBoolean(KEY_BRANDED_TITLES, false);
     }
 
     static InterfaceStyle interfaceStyle(Context context) {
@@ -229,7 +234,7 @@ final class AppearanceTheme {
         SharedPreferences.Editor edit = prefs(context).edit()
                 .putString(KEY_MODE, Mode.OLED.name()).putBoolean("oled_black_enabled", true)
                 .remove(KEY_ACCENT).remove(KEY_GLASS).remove(KEY_MENU_TINT)
-                .remove(KEY_INTERFACE_STYLE)
+                .remove(KEY_INTERFACE_STYLE).remove(KEY_BRANDED_TITLES)
                 .remove(DockTheme.STYLE).remove(DockTheme.GLOW)
                 .remove(DockTheme.CORNER).remove(DockTheme.ANIMATION);
         removeAdvancedGlass(edit);

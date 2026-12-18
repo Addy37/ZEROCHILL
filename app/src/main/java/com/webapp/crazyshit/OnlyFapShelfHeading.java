@@ -25,10 +25,13 @@ final class OnlyFapShelfHeading {
     }
 
     static void bind(TextView label, String title, InterfaceStyle style) {
+        boolean themed = AppearanceTheme.brandedTitles(label.getContext());
+        if (themed) style = InterfaceStyle.ZEROCHILL;
         label.setText(title);
         // A mode change reuses the same view. Clear its old art even for unknown headings
         // and when the system text size calls for a wrapping native label.
         if (label instanceof ShowsWordmark.Label) {
+            ((ShowsWordmark.Label) label).themeTitle(themed);
             boolean largeText = label.getResources().getConfiguration().fontScale > 1.3f;
             ((ShowsWordmark.Label) label).designHeading(
                     largeText || style != InterfaceStyle.ZEROCHILL ? 0 : artwork(title));
@@ -44,6 +47,7 @@ final class OnlyFapShelfHeading {
             label.setMinHeight(0);
         } else {
             ZeroChillTypography.apply(label, ZeroChillTypography.Role.SECTION);
+            if (themed) label.setTextColor(ShowsWordmark.titleInk(AppearanceTheme.accent(label.getContext())));
             label.setMinHeight(Math.round(label.getTextSize() * 34f / ZeroChillTypography.Role.SECTION.size));
         }
     }

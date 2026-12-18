@@ -183,6 +183,25 @@ def interface_style_node(label):
     raise AssertionError(f'Interface style option inaccessible: {label}')
 
 
+def apply_branded_titles():
+    width, height = map(int, re.search(r'(\d+)x(\d+)', shell('wm', 'size').splitlines()[-1]).groups())
+    for _ in range(5):
+        root = ET.fromstring(ui_dump())
+        options = nodes_matching(root, 'ZEROCHILL titles')
+        if options:
+            tap_node(options[0])
+            return
+        shell('input', 'swipe', str(width // 2), str(height * 4 // 5),
+              str(width // 2), str(height * 2 // 5), '440')
+    raise AssertionError('ZEROCHILL titles option inaccessible')
+
+
+def branded_titles_value():
+    state = ET.fromstring(shell('cat', DATA + '/shared_prefs/app_prefs.xml'))
+    return any(node.get('name') == 'appearance_branded_titles' and node.get('value') == 'true'
+               for node in state)
+
+
 def verify_interface_styles(output):
     # The stable fixture has no style preference. Upgrading must keep the 9.0 look
     # by default, and Appearance must persist every choice through a cold start.
@@ -200,6 +219,8 @@ def verify_interface_styles(output):
         visible_node('Appearance')
         _, option = interface_style_node(label)
         tap_node(option)
+        if saved == 'MATERIAL_3':
+            apply_branded_titles()
         tap_node(visible_node('Apply'))
         for _ in range(8):
             if interface_style_value() == saved:
@@ -218,6 +239,9 @@ def verify_interface_styles(output):
         launch = shell('am', 'start', '-W', '-n', PKG + '/com.webapp.crazyshit.NativeMainActivity')
         assert 'Status: ok' in launch, launch
         assert interface_style_value() == saved, f'{label} did not survive restart'
+        if saved == 'MATERIAL_3':
+            assert branded_titles_value(), 'ZEROCHILL titles did not survive restart with Material 3'
+            evidence['material_with_zerochill_titles_restarted'] = True
         trace_interface_tabs(output, saved, label)
         evidence['applied_and_restarted'].append(saved)
     (output / 'interface-styles.json').write_text(json.dumps(evidence, indent=2) + '\n')
