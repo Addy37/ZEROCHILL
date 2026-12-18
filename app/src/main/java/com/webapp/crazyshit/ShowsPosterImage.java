@@ -18,6 +18,7 @@ final class ShowsPosterImage extends AppCompatImageView {
     private ShowsTitleArt.Lettering lettering;
     private ShowsTitleArt.Sample sample;
     private Paint edges;
+    private Integer titleInk;
     private boolean official;
     private boolean branded = true;
 
@@ -31,13 +32,15 @@ final class ShowsPosterImage extends AppCompatImageView {
     }
 
     void bind(NativeContentItem next, int width, int height) {
-        bind(next, width, height, true);
+        bind(next, width, height, true, null);
     }
 
-    void bind(NativeContentItem next, int width, int height, boolean titleArtwork) {
+    void bind(NativeContentItem next, int width, int height, boolean titleArtwork, Integer titleAccent) {
         boolean styleChanged = branded != titleArtwork;
         branded = titleArtwork;
         item = next;
+        art.themeTitle(titleAccent);
+        titleInk = titleAccent == null ? null : ShowsWordmark.titleInk(titleAccent);
         art.bind(branded ? ShowsArtCatalog.lookup(next.url, next.title, false) : 0);
         official = next.isSeries() && SeriesArtwork.applies(next.url);
         setScaleType(official ? ScaleType.FIT_CENTER : ScaleType.CENTER_CROP);
@@ -52,6 +55,8 @@ final class ShowsPosterImage extends AppCompatImageView {
     void reset() {
         item = null;
         art.bind(0);
+        art.themeTitle(null);
+        titleInk = null;
         lettering = null;
         sample = null;
         edges = null;
@@ -106,6 +111,6 @@ final class ShowsPosterImage extends AppCompatImageView {
         else if (lettering != null && (getDrawable() == null || getDrawable().getIntrinsicWidth() <= 1))
             lettering.drawFallback(canvas);
         else super.onDraw(canvas);
-        if (lettering != null) lettering.draw(canvas, sample, art);
+        if (lettering != null) lettering.draw(canvas, sample, art, titleInk);
     }
 }

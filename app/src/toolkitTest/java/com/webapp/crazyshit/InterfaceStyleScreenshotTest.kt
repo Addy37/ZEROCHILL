@@ -231,6 +231,7 @@ class InterfaceStyleScreenshotTest {
         Robolectric.buildActivity(ShowsToolkitActivity::class.java).setup().use { controller ->
             val host = controller.get()
             val prefs = AppearanceTheme.prefs(host)
+            prefs.edit().putString(AppearanceTheme.KEY_ACCENT, "#FC9C67").commit()
             fun item(kind: String, title: String, url: String) =
                 NativeContentItem(kind, title, url, "", "", "", "")
             val series = item(NativeContentItem.KIND_SERIES, "Favorites", "https://efukt.com/series/favorites/")
@@ -283,6 +284,7 @@ class InterfaceStyleScreenshotTest {
                 val poster = posterViews[i]
                 val wordmark = ReflectionHelpers.getField<ShowsWordmark>(poster, "art")
                 assertTrue(wordmark.ready())
+                assertEquals(0xFFFC9C67.toInt(), ReflectionHelpers.getField<Int>(wordmark, "titleAccent"))
                 assertEquals(ShowsArtCatalog.lookup(firstItems[i].url, firstItems[i].title, false),
                     ReflectionHelpers.getField<Int>(wordmark, "resource"))
                 assertEquals(View.GONE, captions[i].visibility)
@@ -303,6 +305,8 @@ class InterfaceStyleScreenshotTest {
                 assertEquals(originalPosterHeights[i], poster.height)
                 assertSame(covers[i], poster.drawable)
                 assertNull(ReflectionHelpers.getField<Any?>(poster, "lettering"))
+                val wordmark = ReflectionHelpers.getField<ShowsWordmark>(poster, "art")
+                assertNull(ReflectionHelpers.getField<Any?>(wordmark, "titleAccent"))
                 assertEquals(View.VISIBLE, captions[i].visibility)
             }
             assertTrue(!ShowsPosterImage.usesTitleArtwork(InterfaceStyle.MATERIAL_3, true, 1.5f))

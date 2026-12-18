@@ -179,6 +179,10 @@ private fun SampleScreen(
             }
             PreviewScreen.SHOWS, PreviewScreen.ONLYFAP -> {
                 val shows = screen == PreviewScreen.SHOWS
+                val titleTint = remember(theme.accent, brandedTitles) {
+                    if (brandedTitles) ColorFilter.colorMatrix(ColorMatrix(ShowsWordmark.titleMatrix(theme.accent)))
+                    else null
+                }
                 PreviewCover(theme.accent, screen, Modifier.weight(1f).fillMaxWidth().clip(card)) {
                     Column(Modifier.align(Alignment.CenterStart).fillMaxWidth(.62f).padding(horizontal = 10.dp),
                         horizontalAlignment = if (style == InterfaceStyle.ZEROCHILL)
@@ -189,7 +193,7 @@ private fun SampleScreen(
                             Image(painterResource(R.drawable.show_cs_gallery_dumps_wide), "Gallery Dumps",
                                 Modifier.height(26.dp).widthIn(max = 148.dp).fillMaxWidth(),
                                 alignment = if (style == InterfaceStyle.ZEROCHILL) Alignment.Center else Alignment.CenterStart,
-                                contentScale = ContentScale.Fit)
+                                contentScale = ContentScale.Fit, colorFilter = titleTint)
                         } else {
                             Text(if (shows) "Gallery Dumps" else "Featured Creators",
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -214,13 +218,9 @@ private fun SampleScreen(
                     val shelf = if (shows) "This Week" else "Discover"
                     if ((style == InterfaceStyle.ZEROCHILL || brandedTitles) &&
                         LocalDensity.current.fontScale <= 1.3f) {
-                        val filter = remember(theme.accent, brandedTitles) {
-                            if (brandedTitles) ColorFilter.colorMatrix(ColorMatrix(
-                                ShowsWordmark.titleMatrix(theme.accent))) else null
-                        }
                         Image(painterResource(if (shows) R.drawable.show_weekly_wide else R.drawable.onlyfap_shelf_discover),
                             shelf, Modifier.width(90.dp).height(20.dp), contentScale = ContentScale.Fit,
-                            alignment = Alignment.CenterStart, colorFilter = filter)
+                            alignment = Alignment.CenterStart, colorFilter = titleTint)
                         Spacer(Modifier.weight(1f))
                     } else {
                         Text(shelf, Modifier.weight(1f), fontFamily = heading, fontSize = 13.sp,

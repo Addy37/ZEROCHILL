@@ -34,6 +34,7 @@ final class ShowsWordmark implements View.OnAttachStateChangeListener {
 
     private final View view;
     private Paint themedPaint;
+    private Integer titleAccent;
     private final RectF bounds = new RectF();
     private boolean alignStart;
     private int resource;
@@ -68,6 +69,14 @@ final class ShowsWordmark implements View.OnAttachStateChangeListener {
             }
         };
         WORK.execute(pending);
+    }
+
+    void themeTitle(Integer accent) {
+        if (java.util.Objects.equals(titleAccent, accent)) return;
+        titleAccent = accent;
+        themedPaint = accent == null ? null : new Paint(FILTER);
+        if (themedPaint != null) themedPaint.setColorFilter(titleFilter(accent));
+        view.invalidate();
     }
 
     static Bitmap decode(Resources resources, int id) {
@@ -139,9 +148,7 @@ final class ShowsWordmark implements View.OnAttachStateChangeListener {
         Label(Context context) { super(context); }
 
         void themeTitle(boolean themed) {
-            art.themedPaint = themed ? new Paint(FILTER) : null;
-            if (themed) art.themedPaint.setColorFilter(titleFilter(AppearanceTheme.accent(getContext())));
-            invalidate();
+            art.themeTitle(themed ? AppearanceTheme.accent(getContext()) : null);
         }
 
         void design(int resource) { art.bind(resource); }

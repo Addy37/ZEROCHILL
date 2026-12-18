@@ -2479,8 +2479,9 @@ final class ShowsHubView extends FrameLayout {
         private void bindPosterTitle(RailHolder holder) {
             int artworkHeight = holder.image.getLayoutParams().height;
             if (artworkHeight == LayoutParams.MATCH_PARENT) artworkHeight = cardHeight();
+            boolean titleArtwork = usesPosterTitles(holder.style);
             ((ShowsPosterImage) holder.image).bind(holder.bound, cardWidth(), artworkHeight,
-                    usesPosterTitles(holder.style));
+                    titleArtwork, titleArtwork && brandedTitles ? themeAccent() : null);
         }
 
         @Override

@@ -348,11 +348,11 @@ final class ShowsTitleArt {
             canvas.restore();
         }
 
-        void draw(Canvas canvas, Sample sample) { draw(canvas, sample, null); }
+        void draw(Canvas canvas, Sample sample) { draw(canvas, sample, null, null); }
 
-        void draw(Canvas canvas, Sample sample, ShowsWordmark art) {
+        void draw(Canvas canvas, Sample sample, ShowsWordmark art, Integer titleInk) {
             boolean top = sample != null && sample.top;
-            int ink = sample == null || sample.ink == 0 ? INKS[style] : sample.ink;
+            int ink = titleInk != null ? titleInk : sample == null || sample.ink == 0 ? INKS[style] : sample.ink;
             shade.setShader(top ? topShade : bottomShade);
             canvas.drawRect(0, 0, width, height, shade);
             canvas.save();
@@ -367,7 +367,7 @@ final class ShowsTitleArt {
             canvas.translate(0, top ? unit * 13 : height - blockHeight - unit * 12);
             if (paragraph != null) {
                 canvas.translate((width - paragraph.getWidth()) / 2f, 0);
-                paint.setColor(Color.WHITE);
+                paint.setColor(titleInk == null ? Color.WHITE : ink);
                 paragraph.draw(canvas);
                 paint.setColor(ink);
                 float start = centered ? paragraph.getWidth() / 2f - 12 * unit : 0;
@@ -378,9 +378,11 @@ final class ShowsTitleArt {
                         style == 2 || style == 5 ? ink : Color.WHITE);
                 float baseline = leadSize * .95f + mainSize * .79f;
                 if (style == 0 || style == 4) {
-                    line(canvas, main, mainX, mainSize, baseline + 2 * unit, 0xff3d1018);
+                    line(canvas, main, mainX, mainSize, baseline + 2 * unit,
+                            titleInk == null ? 0xff3d1018 : 0xff151515);
                 }
-                line(canvas, main, mainX, mainSize, baseline, style == 2 || style == 5 ? Color.WHITE : ink);
+                line(canvas, main, mainX, mainSize, baseline,
+                        titleInk == null && (style == 2 || style == 5) ? Color.WHITE : ink);
                 paint.setColor(ink);
                 if (style == 3) {
                     canvas.drawRect(unit * 10, -unit * 5, unit * 29, -unit * 2, paint);
