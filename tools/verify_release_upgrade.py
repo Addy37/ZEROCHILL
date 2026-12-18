@@ -183,17 +183,16 @@ def interface_style_node(label):
     raise AssertionError(f'Interface style option inaccessible: {label}')
 
 
-def apply_branded_titles():
+def appearance_choice(label):
     width, height = map(int, re.search(r'(\d+)x(\d+)', shell('wm', 'size').splitlines()[-1]).groups())
     for _ in range(5):
         root = ET.fromstring(ui_dump())
-        options = nodes_matching(root, 'ZEROCHILL titles')
+        options = nodes_matching(root, label)
         if options:
-            tap_node(options[0])
-            return
+            return options[0]
         shell('input', 'swipe', str(width // 2), str(height * 4 // 5),
               str(width // 2), str(height * 2 // 5), '440')
-    raise AssertionError('ZEROCHILL titles option inaccessible')
+    raise AssertionError(f'Appearance option inaccessible: {label}')
 
 
 def branded_titles_value():
@@ -202,10 +201,17 @@ def branded_titles_value():
                for node in state)
 
 
+def appearance_fonts():
+    state = ET.fromstring(shell('cat', DATA + '/shared_prefs/app_prefs.xml'))
+    names = ('appearance_heading_font', 'appearance_app_font')
+    return {node.get('name'): node.text for node in state if node.get('name') in names}
+
+
 def verify_interface_styles(output):
     # The stable fixture has no style preference. Upgrading must keep the 9.0 look
     # by default, and Appearance must persist every choice through a cold start.
     assert interface_style_value() is None, 'Legacy install gained an unexpected style preference'
+    assert not appearance_fonts(), 'Legacy install gained unexpected font preferences'
     evidence = {'legacy_default_without_pref': True, 'applied_and_restarted': []}
     initial = shell('am', 'start', '-W', '-n', PKG + '/com.webapp.crazyshit.AppearanceActivity')
     assert 'Status: ok' in initial, initial
@@ -220,7 +226,11 @@ def verify_interface_styles(output):
         _, option = interface_style_node(label)
         tap_node(option)
         if saved == 'MATERIAL_3':
-            apply_branded_titles()
+            tap_node(appearance_choice('ZEROCHILL titles'))
+            tap_node(appearance_choice('Heading font'))
+            tap_node(visible_node('Road Rage'))
+            tap_node(appearance_choice('App font'))
+            tap_node(visible_node('Geist'))
         tap_node(visible_node('Apply'))
         for _ in range(8):
             if interface_style_value() == saved:
@@ -242,6 +252,9 @@ def verify_interface_styles(output):
         if saved == 'MATERIAL_3':
             assert branded_titles_value(), 'ZEROCHILL titles did not survive restart with Material 3'
             evidence['material_with_zerochill_titles_restarted'] = True
+            fonts = appearance_fonts()
+            assert fonts == {'appearance_heading_font': 'ROAD_RAGE', 'appearance_app_font': 'GEIST'}, fonts
+            evidence['appearance_fonts_restarted'] = fonts
         trace_interface_tabs(output, saved, label)
         evidence['applied_and_restarted'].append(saved)
     (output / 'interface-styles.json').write_text(json.dumps(evidence, indent=2) + '\n')

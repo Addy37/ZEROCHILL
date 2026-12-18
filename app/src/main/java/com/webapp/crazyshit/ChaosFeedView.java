@@ -4852,13 +4852,7 @@ public final class ChaosFeedView extends FrameLayout {
     private void updateSaveButton(NativeContentItem item, TextView button) {
         if (button == null || item == null) return;
         boolean saved = FavoriteStore.contains(activity, item.url);
-        button.setCompoundDrawablesWithIntrinsicBounds(
-                0,
-                saved ? R.drawable.ic_shittok_rail_bookmark_filled : R.drawable.ic_shittok_rail_bookmark,
-                0,
-                0
-        );
-        button.setCompoundDrawableTintList(ColorStateList.valueOf(saved ? AppearanceTheme.accent(activity) : Color.WHITE));
+        ShitTokRailIcon.WATCH_LATER.bind(button, AppearanceTheme.accent(activity), saved);
         button.setContentDescription(saved ? "Saved to Watch Later, save options" : "Save options");
     }
 
@@ -6329,8 +6323,7 @@ public final class ChaosFeedView extends FrameLayout {
         private void showHeart(float x, float y) {
             if (heartOverlay == null) {
                 heartOverlay = new ImageView(activity);
-                heartOverlay.setImageResource(R.drawable.ic_action_heart_filled);
-                heartOverlay.setImageTintList(ColorStateList.valueOf(AppearanceTheme.reaction(activity, true)));
+                styleHeartOverlay(AppearanceTheme.accent(activity));
                 heartOverlay.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
                 heartOverlay.setTag("shittok_double_tap_heart");
                 root.addView(heartOverlay, new FrameLayout.LayoutParams(dp(88), dp(88)));
@@ -6748,7 +6741,7 @@ public final class ChaosFeedView extends FrameLayout {
                 updateSaveButton(item, save);
                 updateSaveButton(item, landscapeSave);
             }
-            if (heartOverlay != null) heartOverlay.setImageTintList(ColorStateList.valueOf(AppearanceTheme.reaction(accent)));
+            if (heartOverlay != null) styleHeartOverlay(accent);
             tintAccessChevrons(accent);
             accessIcon.setImageTintList(ColorStateList.valueOf(accent));
             syncMuteButtons();
@@ -7002,30 +6995,25 @@ public final class ChaosFeedView extends FrameLayout {
             );
         }
 
+        private void styleHeartOverlay(int accent) {
+            boolean midnight = ShitTokRailIcon.usesMidnightArtwork(accent, true);
+            heartOverlay.setImageResource(midnight ? ShitTokRailIcon.HEART.artwork(accent, true)
+                    : R.drawable.ic_action_heart_filled);
+            heartOverlay.setImageTintList(midnight ? null
+                    : ColorStateList.valueOf(ShitTokRailIcon.HEART.tint(accent, true)));
+        }
+
         private void updateVideoLikeButton() {
             if (like == null) return;
-            like.setCompoundDrawablesWithIntrinsicBounds(
-                    0,
-                    videoLiked ? R.drawable.ic_shittok_rail_heart_filled : R.drawable.ic_shittok_rail_heart,
-                    0,
-                    0
-            );
-            like.setCompoundDrawableTintList(ColorStateList.valueOf(
-                    AppearanceTheme.reaction(activity, videoLiked)
-            ));
+            int accent = AppearanceTheme.accent(activity);
+            ShitTokRailIcon.HEART.bind(like, accent, videoLiked);
+            ShitTokRailIcon.HEART.bind(landscapeLike, accent, videoLiked);
             like.setText(videoLikeCount > 0 ? String.valueOf(videoLikeCount) : "");
-            like.setTextColor(AppearanceTheme.reaction(activity, videoLiked));
-            like.setContentDescription(
-            videoLiked ? "Unlike video" : "Like video"
-            );
-            landscapeLike.setCompoundDrawablesWithIntrinsicBounds(
-                    0, videoLiked ? R.drawable.ic_shittok_rail_heart_filled
-                            : R.drawable.ic_shittok_rail_heart, 0, 0);
-            TextViewCompat.setCompoundDrawableTintList(landscapeLike, ColorStateList.valueOf(
-                    AppearanceTheme.reaction(activity, videoLiked)));
-            landscapeLike.setContentDescription(videoLiked ? "Unlike video" : "Like video");
-            like.setSelected(videoLiked);
-            landscapeLike.setSelected(videoLiked);
+            like.setTextColor(ShitTokRailIcon.usesMidnightArtwork(accent, videoLiked)
+                    ? Color.WHITE : ShitTokRailIcon.HEART.tint(accent, videoLiked));
+            String description = videoLiked ? "Unlike video" : "Like video";
+            like.setContentDescription(description);
+            landscapeLike.setContentDescription(description);
             like.setEnabled(!videoLikePending);
             landscapeLike.setEnabled(!videoLikePending);
         }

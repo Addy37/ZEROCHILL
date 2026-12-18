@@ -21,8 +21,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
-      APP_VERSION_NAME: '9.1.0-beta.4'
-      APP_VERSION_CODE: '9001003'
+      APP_VERSION_NAME: '9.1.0-beta.5'
+      APP_VERSION_CODE: '9001004'
       PREVIOUS_VERSION: '9.0.0'
       PREVIOUS_CODE: '9000000'
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
@@ -128,6 +128,7 @@ jobs:
                       '**/DockStudioTest.class',
                       '**/ColdTabSnapshotTest.class',
                       '**/CreatorBackupTest.class',
+                      '**/ConversationCleanupUiTest.class',
                       '**/ShowsSurfaceTest.class',
                       '**/ShowsHomeShelvesTest.class',
                       '**/ShowsTitleArtTest.class',
@@ -155,7 +156,7 @@ jobs:
           suites = [ET.parse(p).getroot() for p in Path('app/build/test-results/testReleaseUnitTest').glob('TEST-*.xml')]
           totals = {key: sum(int(s.get(key, 0)) for s in suites) for key in ('tests', 'failures', 'errors', 'skipped')}
           print('Focused test totals', len(suites), totals)
-          if len(suites) < 16 or not totals['tests'] or totals['failures'] or totals['errors']:
+          if len(suites) < 17 or not totals['tests'] or totals['failures'] or totals['errors']:
               raise SystemExit('Missing or failed focused test results')
           PY
       - name: Preserve failed test reports
@@ -183,7 +184,7 @@ jobs:
             --source-sha "$ZEROCHILL_SOURCE_SHA" --source-branch "$ZEROCHILL_SOURCE_BRANCH" \
             --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" \
             --previous-version "$PREVIOUS_VERSION" --previous-code "$PREVIOUS_CODE" \
-            --approved-code 9001002 \
+            --approved-code 9001003 \
             --output candidate/VALIDATION.json
           cp "$RUNNER_TEMP/BUILD_LINEAGE.txt" candidate/
           (cd candidate && sha256sum *.apk > SHA256SUMS.txt)

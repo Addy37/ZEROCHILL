@@ -84,6 +84,7 @@ internal fun AppearanceScreenPreview(
 ) {
     var screen by rememberSaveable { mutableStateOf(PreviewScreen.SHOWS) }
     var reacted by rememberSaveable { mutableStateOf(false) }
+    var saved by rememberSaveable { mutableStateOf(false) }
     val roles = AppearanceTheme.roles(theme.accent)
     val accent = Color(theme.accent)
     val shape = RoundedCornerShape(20.dp)
@@ -104,7 +105,8 @@ internal fun AppearanceScreenPreview(
         }
         Box(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp)) {
             SampleScreen(theme, style, screen, Modifier.fillMaxWidth().height(146.dp),
-                liked = reacted, onReaction = { reacted = !reacted }, brandedTitles = brandedTitles,
+                liked = reacted, onReaction = { reacted = it }, saved = saved, onSave = { saved = it },
+                brandedTitles = brandedTitles,
                 headingFont = headingFont, appFont = appFont)
         }
     }
@@ -119,7 +121,9 @@ private fun SampleScreen(
     modifier: Modifier,
     compact: Boolean = false,
     liked: Boolean = false,
-    onReaction: (() -> Unit)? = null,
+    onReaction: ((Boolean) -> Unit)? = null,
+    saved: Boolean = false,
+    onSave: ((Boolean) -> Unit)? = null,
     brandedTitles: Boolean = false,
     headingFont: AppearanceFont = AppearanceFont.MATCH_LAYOUT,
     appFont: AppearanceFont = AppearanceFont.MATCH_LAYOUT,
@@ -153,12 +157,12 @@ private fun SampleScreen(
                     listOf(Color.Transparent, Color.Black.copy(alpha = .75f)))))
                 Text("Night drive", Modifier.align(Alignment.BottomStart).padding(7.dp),
                     fontFamily = headingFont.family() ?: FontFamily.Default, fontWeight = FontWeight.Bold, color = Color.White, fontSize = 12.sp)
-                if (onReaction != null) {
-                    androidx.compose.material3.IconToggleButton(checked = liked, onCheckedChange = { onReaction() },
-                        modifier = Modifier.align(Alignment.CenterEnd).padding(end = 5.dp)) {
-                        Icon(painterResource(if (liked) R.drawable.ic_shittok_rail_heart_filled
-                        else R.drawable.ic_shittok_rail_heart), if (liked) "Unlike preview" else "Like preview",
-                            Modifier.size(22.dp), tint = if (liked) reaction else Color.White)
+                if (onReaction != null && onSave != null) {
+                    Row(Modifier.align(Alignment.CenterEnd)) {
+                        PreviewRailAction(ShitTokRailIcon.HEART, theme.accent, liked,
+                            if (liked) "Unlike preview" else "Like preview", onReaction)
+                        PreviewRailAction(ShitTokRailIcon.WATCH_LATER, theme.accent, saved,
+                            if (saved) "Remove from Watch Later" else "Save to Watch Later", onSave)
                     }
                 }
             }
@@ -218,6 +222,16 @@ private fun SampleScreen(
             }
         }
         SampleDock(theme, screen, compact)
+    }
+}
+
+@Composable
+private fun PreviewRailAction(icon: ShitTokRailIcon, accent: Int, selected: Boolean,
+                              description: String, onChange: (Boolean) -> Unit) {
+    androidx.compose.material3.IconToggleButton(checked = selected, onCheckedChange = onChange) {
+        Icon(painterResource(icon.artwork(accent, selected)), description, Modifier.size(24.dp),
+            tint = if (ShitTokRailIcon.usesMidnightArtwork(accent, selected)) Color.Unspecified
+            else Color(icon.tint(accent, selected)))
     }
 }
 
