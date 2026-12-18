@@ -286,6 +286,13 @@ final class XMegaDriveRepository {
         return isOwnHost(hostOf(value)) && "https".equalsIgnoreCase(schemeOf(value));
     }
 
+    static boolean isPreviewThumbnail(String value) {
+        if (!isXMegaDriveUrl(value) || httpImage(value).isEmpty()) return false;
+        String path = URI.create(value.trim()).getPath().toLowerCase(Locale.US);
+        return path.endsWith(".jpg") || path.endsWith(".jpeg") || path.endsWith(".png")
+                || path.endsWith(".webp") || path.endsWith(".avif");
+    }
+
     /** Main-frame navigations may stay on XMegaDrive or the Cloudflare check. Popunders may not. */
     static boolean allowsMainFrame(String url) {
         if (url == null) return false;

@@ -158,6 +158,7 @@ final class ShowsHubView extends FrameLayout {
     private Animator heroRevealAnimator;
     private boolean active;
     private ShowsCategoryLoader categoryLoader;
+    private boolean xMegaFallbackLoading;
     private Bundle pendingRestoreState;
     private final Bundle lateRailOffsets = new Bundle();
 
@@ -1725,7 +1726,7 @@ final class ShowsHubView extends FrameLayout {
     }
 
     private void requestCategoryArtwork() {
-        if (!active || !isAttachedToWindow() || planPosted || waitingForShelfIndex) return;
+        if (!active || !isAttachedToWindow() || planPosted) return;
         planPosted = true;
         postOnAnimation(artworkPlan);
     }
@@ -1742,6 +1743,8 @@ final class ShowsHubView extends FrameLayout {
     private void planCategoryArtwork() {
         planPosted = false;
         if (!active || !isAttachedToWindow()) return;
+        requestVisibleXMegaFallback();
+        if (waitingForShelfIndex) return;
         int top = scroll.getScrollY() - body.getTop();
         int bottom = top + scroll.getHeight();
         int largest = 0;
@@ -1791,6 +1794,84 @@ final class ShowsHubView extends FrameLayout {
         shelfQueue.prioritize(plan, 1);
     }
 
+    private void requestVisibleXMegaFallback() {
+        RecyclerView rail = xMegaDriveCategoryShelf.rail;
+        if (xMegaFallbackLoading) return;
+        android.graphics.Rect visible = new android.graphics.Rect();
+        if (!rail.getLocalVisibleRect(visible)) return;
+        for (int i = 0; i < rail.getChildCount(); i++) {
+            RailHolder holder = (RailHolder) rail.getChildViewHolder(rail.getChildAt(i));
+            if (!holder.needsXMegaFallback || holder.bound == null
+                    || !holder.image.getLocalVisibleRect(visible)) continue;
+            NativeContentItem category = holder.bound;
+            int binding = holder.artworkBinding;
+            holder.needsXMegaFallback = false;
+            xMegaFallbackLoading = true;
+            ShowsCollectionWarmCache.request(getContext(), category, (url, items) -> {
+                xMegaFallbackLoading = false;
+                if (holder.artworkBinding == binding) {
+                    if (active && holder.image.isAttachedToWindow() && holder.image.getLocalVisibleRect(visible)) {
+                        loadXMegaFallback(holder, category, items);
+                    } else {
+                        holder.needsXMegaFallback = !items.isEmpty();
+                    }
+                }
+                requestCategoryArtwork();
+            });
+            return;
+        }
+    }
+
+    private void loadXMegaFallback(RailHolder holder, NativeContentItem category, List<NativeContentItem> items) {
+        // Only provider-owned HTTPS image URLs from the category listing participate.
+        // The second candidate covers an individual thumbnail failing to decode or download.
+        List<NativeContentItem> candidates = new ArrayList<>(2);
+        for (NativeContentItem item : items) {
+            if (item.imageUrl.equals(category.imageUrl)
+                    || !XMegaDriveRepository.isPreviewThumbnail(item.imageUrl)) continue;
+            if (!candidates.isEmpty() && item.imageUrl.equals(candidates.get(0).imageUrl)) continue;
+            candidates.add(item);
+            if (candidates.size() == 2) break;
+        }
+        if (candidates.isEmpty()) {
+            traceXMegaFallback(false);
+            return;
+        }
+
+        ImageView image = holder.image;
+        RequestManager manager = Glide.with(image);
+        RequestBuilder<Drawable> request = null;
+        Drawable placeholder = artworkPlaceholder();
+        for (int i = candidates.size() - 1; i >= 0; i--) {
+            RequestBuilder<Drawable> candidate = shelfRequest(manager, candidates.get(i),
+                    holder.artworkWidth, holder.artworkHeight)
+                    .priority(com.bumptech.glide.Priority.LOW)
+                    .transition(SharedArtworkReveal.showsShelfArtwork(category.url, () -> !active))
+                    .placeholder(placeholder).error(placeholder);
+            boolean last = request == null;
+            candidate.listener(new RequestListener<Drawable>() {
+                @Override public boolean onLoadFailed(GlideException error, Object model,
+                        Target<Drawable> target, boolean first) {
+                    if (last) traceXMegaFallback(false);
+                    return false;
+                }
+                @Override public boolean onResourceReady(Drawable resource, Object model,
+                        Target<Drawable> target, DataSource source, boolean first) {
+                    traceXMegaFallback(true);
+                    return false;
+                }
+            });
+            request = last ? candidate : candidate.error(request);
+        }
+        request.into(image);
+    }
+
+    private static void traceXMegaFallback(boolean ready) {
+        ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.SHOWS,
+                ready ? ZeroChillDiagnostics.Event.ARTWORK_READY : ZeroChillDiagnostics.Event.ARTWORK_OMITTED,
+                SmartCacheDiagnostics.Provider.XMEGADRIVE, 1);
+    }
+
     private void loadArtwork(ImageView view, NativeContentItem item, boolean hero) {
         loadArtwork(view, item, hero, false);
     }
@@ -1806,6 +1887,8 @@ final class ShowsHubView extends FrameLayout {
         // BaddieHub already supplied the cover in its directory. Bind it immediately,
         // even while the unrelated CrazyShit artwork index is still loading.
         boolean directoryCover = holder != null && holder.getBindingAdapter() == baddieHubCategoryShelf.adapter;
+        boolean xMegaCover = holder != null && holder.getBindingAdapter() == xMegaDriveCategoryShelf.adapter
+                && XMegaDriveRepository.isCategoryUrl(item.url);
         if (shelf) SharedArtworkReveal.finishNow(view);
         // Only CrazyShit categories use the bundled index. A recycled target must
         // also forget any deferred operation before binding a direct URL or frame.
@@ -1832,6 +1915,10 @@ final class ShowsHubView extends FrameLayout {
             } else {
                 view.setImageDrawable(artworkPlaceholder());
             }
+            if (xMegaCover) {
+                holder.needsXMegaFallback = true;
+                requestCategoryArtwork();
+            }
             return;
         }
 
@@ -1844,6 +1931,10 @@ final class ShowsHubView extends FrameLayout {
                                 Target<Drawable> target, boolean first) {
                             AppPerformance.record("Shows shelf request failed", android.os.SystemClock.elapsedRealtime() - start);
                             if (directoryCover) traceDirectoryCover(false);
+                            if (xMegaCover && holder.bound == item) {
+                                holder.needsXMegaFallback = true;
+                                requestCategoryArtwork();
+                            }
                             return false;
                         }
                         @Override public boolean onResourceReady(Drawable resource, Object model,
@@ -2368,6 +2459,8 @@ final class ShowsHubView extends FrameLayout {
             NativeContentItem item = items.get(position);
             styleHolder(holder);
             ShitTokShareSheet.attach(holder.card, () -> item);
+            holder.artworkBinding++;
+            holder.needsXMegaFallback = false;
             holder.bound = item;
             if (collection) {
                 bindPosterTitle(holder);
@@ -2389,6 +2482,7 @@ final class ShowsHubView extends FrameLayout {
 
         @Override public void onViewAttachedToWindow(@NonNull RailHolder holder) {
             styleHolder(holder);
+            if (holder.needsXMegaFallback) requestCategoryArtwork();
         }
 
         private boolean classicPortrait() {
@@ -2490,6 +2584,8 @@ final class ShowsHubView extends FrameLayout {
             EmbeddedBrowseArtwork.cancel(holder.image);
             Glide.with(holder.image).clear(holder.image);
             holder.image.setTag(R.id.shows_watch_source_page, null);
+            holder.artworkBinding++;
+            holder.needsXMegaFallback = false;
             holder.bound = null;
             if (collection) ((ShowsPosterImage) holder.image).reset();
             holder.card.setOnClickListener(null);
@@ -2593,6 +2689,8 @@ final class ShowsHubView extends FrameLayout {
         final TextView title;
         final int artworkWidth, artworkHeight;
         NativeContentItem bound;
+        int artworkBinding;
+        boolean needsXMegaFallback;
         InterfaceStyle style = InterfaceStyle.ZEROCHILL;
         boolean brandedTitles;
 
