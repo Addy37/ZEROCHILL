@@ -1,315 +1,208 @@
-<div align="center">
-  <img src="docs/brand/zerochill-hero.svg" alt="ZEROCHILL | NO LIMITS. ALL CONTENT." width="820">
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/brand/readme/hero-mobile.svg">
+  <img src="docs/brand/readme/hero.svg" alt="ZEROCHILL. NO LIMITS. ALL CONTENT. Your feed. Your rules." width="100%">
+</picture>
 
-  <h1>ZEROCHILL</h1>
-  <p><strong>Your media. Your feed. Your way.</strong></p>
-  <p>A native Android media client with independent video feeds, creator galleries, universal search, custom collections, downloads, social features and an OLED-black interface.</p>
+<p align="center">
+  <a href="https://github.com/Addy37/ZEROCHILL/releases/latest/download/ZeroChill.apk"><img src="docs/brand/readme/download.svg" alt="Download the latest official signed APK" width="224" height="54"></a>
+  <a href="https://github.com/Addy37/ZEROCHILL/releases/latest"><img src="docs/brand/readme/releases.svg" alt="Read the latest release notes" width="164" height="54"></a>
+</p>
 
-  <a href="https://github.com/Addy37/ZEROCHILL/releases/latest/download/ZeroChill.apk"><img alt="Download the official APK" src="https://img.shields.io/badge/DOWNLOAD-ZEROCHILL-00B8D9?style=for-the-badge&logo=android&logoColor=black"></a>
-  <a href="https://github.com/Addy37/ZEROCHILL/releases/latest"><img alt="View release notes" src="https://img.shields.io/badge/RELEASE-NOTES-181C24?style=for-the-badge&logo=github&logoColor=white"></a>
+<p align="center">
+  <a href="https://github.com/Addy37/ZEROCHILL/releases/latest"><img src="https://img.shields.io/github/v/release/Addy37/ZEROCHILL?style=flat-square&amp;color=0892D0&amp;label=stable" alt="Latest published stable release"></a>
+  &nbsp; Android 8.0+ &nbsp; · &nbsp; Native playback &nbsp; · &nbsp; Optional account
+</p>
 
-  <p>
-    <a href="https://github.com/Addy37/ZEROCHILL/releases/latest"><img alt="Latest published release" src="https://img.shields.io/github/v/release/Addy37/ZEROCHILL?style=flat-square&color=00B8D9&label=release"></a>
-    <a href="https://github.com/Addy37/ZEROCHILL/releases"><img alt="Total release downloads" src="https://img.shields.io/github/downloads/Addy37/ZEROCHILL/total?style=flat-square&color=00B8D9&label=downloads"></a>
-    <a href="https://github.com/Addy37/ZEROCHILL/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Addy37/ZEROCHILL?style=flat-square&color=00B8D9"></a>
-    <img alt="Android 8.0 and newer" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white">
-    <img alt="Signed APK" src="https://img.shields.io/badge/APK-signed-00B8D9?style=flat-square">
-    <a href="LICENSE"><img alt="MIT License for original code" src="https://img.shields.io/badge/Original%20code-MIT-00B8D9?style=flat-square"></a>
-  </p>
+<p align="center">
+  <strong>ShitTok. Shows. OnlyFap. Library.</strong><br>
+  Swipe through your feeds, browse creator galleries, and keep the good stuff.<br>
+  All in one Android app, with an OLED-black interface you can make your own.
+</p>
 
-  <p>
-    <a href="#the-experience-update">What's new</a> ·
-    <a href="#explore-zerochill">Features</a> ·
-    <a href="#install-zerochill">Install</a> ·
-    <a href="#frequently-asked-questions">FAQ</a> ·
-    <a href="#support-the-project">Support</a>
-  </p>
-</div>
+<p align="center">
+  <a href="#make-it-yours-in-91">9.1 preview</a> &nbsp; · &nbsp;
+  <a href="#four-places-one-app">The app</a> &nbsp; · &nbsp;
+  <a href="#install-zerochill">Install</a> &nbsp; · &nbsp;
+  <a href="#questions">Questions</a> &nbsp; · &nbsp;
+  <a href="#support-zerochill">Support</a>
+</p>
 
-> [!WARNING]
-> **Adults 18+ only.** Connected sources may contain explicit, graphic, violent or sensitive material. Source availability varies by region. ZEROCHILL is an independent client and does not host the connected websites' media.
+> **Adults 18+ only.** Connected sources may contain explicit, graphic or sensitive material. ZEROCHILL is an independent client. It does not host those sites' media. Source availability varies by region.
 
----
+## Make it yours in 9.1
 
-## The Experience Update
+**9.1 preview:** the [9.1 release candidate](https://github.com/Addy37/ZEROCHILL/pull/580) is being prepared. The download button always serves the latest **published stable release**. These previews show the 9.1 interface.
 
-**ZEROCHILL 7.5** brings the biggest set of changes in this release cycle together in one app.
+<a href="docs/brand/readme/appearance.png">
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/brand/readme/appearance.png">
+    <img src="docs/brand/readme/appearance-wide.png" alt="9.1 Appearance preview: eight themes, three layouts, separate fonts, and a live preview before applying." width="100%">
+  </picture>
+</a>
 
-| New in 7.5 | What changed |
-| :--- | :--- |
-| **Independent feeds** | Five ShitTok feeds remember their own playback state and position. |
-| **Fullscreen playback** | Dedicated landscape player, double-tap seeking, scrubbing and speed controls. |
-| **Source integrations** | Pawchive and Erome support across their respective browsing surfaces. |
-| **Spotlight and Shows** | Improved search, results that load as you scroll, and better Continue Watching previews. |
-| **Personal Library** | Custom collections, direct saving from players, adaptive grids and alphabetical creator navigation. |
-| **Refreshed interface** | Searchable Settings, compact More menu, updated notifications and account screens. |
-| **First-run experience** | Cinematic onboarding with the ZEROCHILL mascot, accent-aware splash and refreshed launcher icon. |
-| **Reliability** | Startup, messaging, backup validation and playback improvements. |
+<p align="center"><sub>Actual app renders with offline sample artwork. Tap the preview to see the full Appearance screen.</sub></p>
 
-[Read the full 7.5 changelog](RELEASE_NOTES.md) · [Browse published releases](https://github.com/Addy37/ZEROCHILL/releases)
+**Pick a theme. Preview it. Apply when it feels right.**
 
-The highlights describe the 7.5 codebase. The download buttons always point to the **latest published signed release**, not a development or test APK.
+- **Eight themes:** Zero, Midnight, Overdrive, Afterglow, Lagoon, Inferno, Toxic and Glacier. Or choose your own accent and save a theme.
+- **Three layouts:** ZEROCHILL, Classic and Material 3 for the **Shows and OnlyFap home screens**. Your theme works with any of them.
+- **Your lettering:** choose heading and app fonts separately from 12 bundled font families. Mix ZEROCHILL's illustrated Shows titles with your preferred layout.
+- **Your finishing touches:** dock style, corner shape, glass, motion and haptics. Preview the changes before applying.
+- **Clearer feedback:** filled liked and saved states, a visible Midnight reaction color, and dock selections that follow the chosen corner shape.
 
----
+<details>
+<summary><strong>Compare ZEROCHILL, Classic and Material 3</strong></summary>
 
-## Explore ZEROCHILL
+### ZEROCHILL
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>📱 ShitTok</h3>
-      <p>A swipe-first video feed with autoplay, preloading and independent preferences.</p>
-      <ul>
-        <li>Five feeds: Chaos, Straight, Gay, Trans and Groups.</li>
-        <li>Resume each feed from its own saved position.</li>
-        <li>Fullscreen landscape playback without accidental feed switching.</li>
-        <li>Provider badges, eligible creator and album shortcuts, and direct saving.</li>
-      </ul>
-    </td>
-    <td width="50%" valign="top">
-      <h3>📺 Shows</h3>
-      <p>Browse collections, categories and episodes using the native video player.</p>
-      <ul>
-        <li>Source-aware search and playback.</li>
-        <li>Continue Watching and playback history.</li>
-        <li>Double-tap seeking, speed controls and fullscreen.</li>
-        <li>Save to Watch Later or a custom collection.</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>🖼️ OnlyFap</h3>
-      <p>Creator galleries with supported photos, videos and animated media.</p>
-      <ul>
-        <li>Discovery shelves and creator search.</li>
-        <li>Adaptive grids with adjustable column counts.</li>
-        <li>Progressive thumbnail loading and gallery navigation.</li>
-        <li>Favorite creators, saved media and supported downloads.</li>
-      </ul>
-    </td>
-    <td width="50%" valign="top">
-      <h3>🖤 Library</h3>
-      <p>A personal space for the media and creators you want to return to.</p>
-      <ul>
-        <li>Custom named collections with artwork previews.</li>
-        <li>Favorites, Watch Later, history and downloads.</li>
-        <li>Favorite Creators with a draggable alphabetical index.</li>
-        <li>Local backup and restore tools.</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>🔎 Spotlight Search</h3>
-      <p>Search supported content from one interface.</p>
-      <ul>
-        <li>Unified results with source-aware routing.</li>
-        <li>List and grid presentation where supported.</li>
-        <li>Recent searches and clear empty/error states.</li>
-        <li>More Bunkr and Erome results as you scroll.</li>
-      </ul>
-    </td>
-    <td width="50%" valign="top">
-      <h3>⚙️ More &amp; Settings</h3>
-      <p>Quick access to account tools, downloads and app preferences.</p>
-      <ul>
-        <li>Compact two-column More menu.</li>
-        <li>Unread messages and active download badges.</li>
-        <li>Searchable Settings hub.</li>
-        <li>Feedback and project support.</li>
-      </ul>
-    </td>
-  </tr>
-</table>
+Poster-led browsing, illustrated titles and the current ZEROCHILL presentation.
 
-## Make it yours
+<img src="docs/brand/readme/shows-zerochill.png" alt="Shows in the ZEROCHILL layout, with illustrated titles and portrait category cards. Sample artwork." width="320">
 
-ZEROCHILL uses OLED black, white and cool gray text, and a user-selected accent. Electric cyan is the default.
+### Classic
 
-| Appearance | Control |
-| :--- | :--- |
-| **Colors** | Seven app accents with matching interface feedback. |
-| **Motion** | Animated transitions and touch feedback that respect motion settings. |
-| **Glass** | Adjustable liquid-glass effects on supported interface surfaces. |
-| **Startup** | Animated mascot onboarding and an accent-aware splash screen. |
+The familiar 8.0-style browsing layout, with the current app's features underneath.
 
-## Built for native playback
+<img src="docs/brand/readme/shows-classic.png" alt="Shows in the Classic layout, with plain headings and a compact category grid. Sample artwork." width="320">
 
-The Android player uses Media3 / ExoPlayer rather than relying entirely on embedded web players.
+### Material 3
 
-- **Playback controls:** fullscreen, resume, seeking, speed and picture-in-picture where supported.
-- **Feed continuity:** nearby videos can prepare ahead, while independent feeds retain their playback position.
-- **Gallery loading:** bounded thumbnail preparation keeps new results arriving in batches.
-- **Source-aware media:** preserve album and creator context when returning to saved items where supported.
-- **Downloads:** save supported media through the app and manage downloads from Library or More.
+Rounded cards and Android-style typography, using your selected theme.
 
-Performance and media compatibility depend on the device, network and connected source. Some formats or unavailable streams may require an alternative supported playback path.
+<img src="docs/brand/readme/shows-material-3.png" alt="Shows in the Material 3 layout, with rounded cards and separate captions. Sample artwork." width="320">
 
-## Your Library, your organization
+Layout and theme are separate choices. These are 9.1 app renders with sample artwork, not live provider content. [Preview sources and update notes](docs/brand/readme/README.md).
 
-Keep the media you save separate from the content you are still browsing.
+</details>
 
-| Tool | Purpose |
-| :--- | :--- |
-| **Watch Later** | Keep videos for another time. |
-| **Collections** | Group saved photos and videos into named sets. |
-| **Favorites** | Return to saved content and creators. |
-| **History** | Revisit content and resume playback where supported. |
-| **Downloads** | Manage saved files and active transfers. |
-| **Backups** | Export and restore compatible local settings and saved data, including 7.5 collections. |
+<details>
+<summary><strong>See custom fonts and saved themes</strong></summary>
 
-Tap the bookmark in ShitTok or Shows to choose **Watch Later** or **Add to collection**. Existing collection and gallery tools remain available in Library.
+Midnight with custom heading and app fonts, the Material 3 layout, and ZEROCHILL titles selected. These controls work together in the same Appearance preview.
 
-## ZEROCHILL ID
+<img src="docs/brand/readme/appearance-fonts.png" alt="Full 9.1 Appearance screen showing Midnight, Material 3, ZEROCHILL titles, Road Rage headings and Metal Mania app text." width="360">
 
-An optional project account adds social features to the app.
+</details>
 
-- Profiles and avatars.
-- Likes, comments and replies.
-- Private messages and notifications.
-- Creator updates and social activity.
+## Four places. One app.
 
-A project account is not required for basic browsing. Local saved media, backups and account-backed features have different storage behavior; do not assume every item automatically syncs across devices.
+### ShitTok
+**Scroll into something good.**
+
+Swipe through videos, choose which sources appear in Chaos with **Your Mix**, or open **Following** for videos from your favorite creators. Keep separate feed positions, seek through a clip, and save something without leaving the player.
+
+### Shows
+**Give your next watch a proper home.**
+
+Browse series and categories by poster. Open a show, choose an episode, or pick up from **Continue Watching**. Keep native playback controls, fullscreen viewing and your saved position.
+
+### OnlyFap
+**Your creators, up close.**
+
+Browse creator shelves, open photo and video galleries, and pinch to change the gallery grid. Search inside supported albums, swipe through previews, and favorite the creators you want to return to.
+
+### Library
+**Keep the good stuff.**
+
+Bring together favorites, Watch Later, history, downloads and **My Collections**. Pin collections, choose their covers, filter your saved media, or save a live link to a whole supported album.
 
 ---
+
+### Keep watching. Keep browsing.
+
+- **Live Dock:** minimize a video from Shows, OnlyFap or Library while you browse inside the app.
+- **Spotlight:** search supported sources in one place, including matching files inside Bunkr albums.
+- **Smart Cache:** prepare gallery listings and previews ahead of time. Pause, resume or retry preparation from the app.
+- **ZEROCHILL ID:** optional profiles, follows, messages, likes, comments and notifications, with profile audience controls.
+- **A hands-on start:** try gestures in the startup tour and replay it from **Settings → Help & support**.
+
+These features are already part of the published 9.0 experience. [Read the Overdrive release notes](https://github.com/Addy37/ZEROCHILL/releases/tag/v9.0.0).
 
 ## Install ZEROCHILL
 
-<div align="center">
-  <a href="https://github.com/Addy37/ZEROCHILL/releases/latest/download/ZeroChill.apk"><img alt="Get ZeroChill.apk" src="https://img.shields.io/badge/GET%20THE%20SIGNED%20APK-ZeroChill.apk-00B8D9?style=for-the-badge&logo=android&logoColor=black"></a>
-  <a href="https://github.com/Addy37/ZEROCHILL/releases/latest"><img alt="Latest APK download count" src="https://img.shields.io/github/downloads/Addy37/ZEROCHILL/latest/ZeroChill.apk?style=for-the-badge&label=APK%20DOWNLOADS&color=181C24&logo=github&logoColor=white"></a>
-</div>
+**Android 8.0 or newer.** Live sources need an internet connection.
 
-**Requirements:** Android 8.0 (API 26) or newer. A network connection is needed for live sources.
+1. Download [**ZeroChill.apk**](https://github.com/Addy37/ZEROCHILL/releases/latest/download/ZeroChill.apk).
+2. Open it. If Android asks, allow installation from the browser or file manager you used.
+3. Install, open ZEROCHILL, and follow the startup tour.
 
-### First installation
+**Already using ZEROCHILL? Install the update over your current app. Do not uninstall first.** Official signed updates retain the compatible installation and local data. The in-app updater also points to the published release.
 
-1. Download [ZeroChill.apk](https://github.com/Addy37/ZEROCHILL/releases/latest/download/ZeroChill.apk) from this repository.
-2. Open the downloaded APK.
-3. If prompted, allow installation from the browser or file manager you used.
-4. Follow Android's installation prompt, then open ZEROCHILL.
-
-Keep Android's security protections enabled. Only install APKs from the official releases in this repository.
-
-### Updating an existing installation
-
-> [!IMPORTANT]
-> **Do not uninstall your current stable installation before updating.**
-
-Install the new signed APK directly over your existing ZEROCHILL or compatible legacy CrazyShit installation. The production application ID and signing identity remain the same to preserve upgrade compatibility and compatible local data.
-
-The in-app update prompt also links to the published release. Use the normal Android installer to complete the update.
-
-For extra protection, create a local backup before updating. A debug or side-by-side `.dev` build is a separate package and does not replace the stable app.
-
-### Official release files
-
-| File | Description |
-| :--- | :--- |
-| [ZeroChill.apk](https://github.com/Addy37/ZEROCHILL/releases/latest/download/ZeroChill.apk) | Official signed Android APK |
-| [SHA256SUMS.txt](https://github.com/Addy37/ZEROCHILL/releases/latest/download/SHA256SUMS.txt) | SHA-256 checksum for the published APK |
-
-Compare the checksum if you want to verify the downloaded file's integrity.
-
----
-
-## Sources and availability
-
-ZEROCHILL is an independent client that loads supported third-party media at runtime. It does not bundle the connected websites' content.
-
-Sources can change their pages, restrict access by region, limit requests, or go offline. The app uses source-specific handling and remote configuration with bundled fallbacks to respond to ordinary source changes where supported. A working app cannot guarantee that every external source or stream will be available.
-
-- Report app navigation, playback, download and interface issues to ZEROCHILL.
-- Direct questions about website accounts, hosted content or takedowns to the relevant website.
-
-## Frequently asked questions
+[Latest release and notes](https://github.com/Addy37/ZEROCHILL/releases/latest) · [APK checksum](https://github.com/Addy37/ZEROCHILL/releases/latest/download/SHA256SUMS.txt) · [All releases](https://github.com/Addy37/ZEROCHILL/releases)
 
 <details>
-<summary><strong>Will an update erase my favorites or downloads?</strong></summary>
+<summary><strong>Updating, backups and test builds</strong></summary>
 
-Install the official signed update over the existing compatible stable installation. The app retains its production package and signing identity. Compatible data is intended to survive the update. Uninstalling or clearing app storage can erase local data, so make a backup before major updates.
+Use the official signed APK from this repository. Keep Android's security protections enabled.
+
+Production updates retain the application ID and signing identity used by compatible existing ZEROCHILL installations. Create a local backup before a major update. Uninstalling or clearing app storage can erase local data.
+
+A debug or side-by-side `.dev` build is a separate installation. It does not replace the stable app. Check the candidate's upgrade instructions when moving from a beta to stable.
+
+The release includes `SHA256SUMS.txt` so you can check the downloaded APK's integrity. A backup does not necessarily contain downloaded media files or every account-backed item. Keep the original files until you have checked your restore.
+
+</details>
+
+## Questions
+
+<details>
+<summary><strong>Do I need an account?</strong></summary>
+
+No account is needed for basic browsing. Sign in for account-based social features. Profile sections have audience controls, and Watch Later sync is optional. Signing in does not automatically back up every local favorite, download or setting.
 
 </details>
 
 <details>
-<summary><strong>Why does a source show no results or a video fail to load?</strong></summary>
+<summary><strong>Does Smart Cache download entire videos?</strong></summary>
 
-The connected service may be unavailable, restricted in your region, or returning an unsupported media format. Try again later or use another available source. Include the affected source and device details when reporting an app issue.
-
-</details>
-
-<details>
-<summary><strong>Can I use the app without creating an account?</strong></summary>
-
-Yes. A ZEROCHILL account is optional for basic browsing. Account-based social features require sign-in.
+Smart Cache prepares gallery listings and previews. It is not a full-video offline downloader. Use the app's download controls for supported media you want to save as files.
 
 </details>
 
 <details>
-<summary><strong>Does ZEROCHILL have an advertising network?</strong></summary>
+<summary><strong>Why is a source unavailable, or a preview missing?</strong></summary>
 
-The project privacy notice states that the app does not include its own advertising network. Connected websites and third-party services may have their own advertising and privacy practices.
+Connected websites can change, restrict access by region, rate-limit requests or go offline. Media support also depends on the source and format. Report the source, screen and steps that failed through the app's feedback tools or a GitHub issue.
 
-</details>
-
-<details>
-<summary><strong>Can I restore my local data on another phone?</strong></summary>
-
-Use the built-in backup and restore tools for compatible local data. Do not assume a backup contains downloaded media files or every account-backed item. Retain your original device and files until you verify the restore.
+ZEROCHILL loads third-party media at runtime. Questions about hosted content, website accounts or takedowns belong with the relevant website.
 
 </details>
 
 <details>
-<summary><strong>Where should I get the latest APK?</strong></summary>
+<summary><strong>Is everything private or stored only on my phone?</strong></summary>
 
-Use the [official GitHub Releases page](https://github.com/Addy37/ZEROCHILL/releases/latest) or the app's existing updater. Avoid third-party reuploads.
+Local saved data and account-backed features have different storage behavior. The app sends usage analytics and supports optional feedback and social features. See the [privacy notice](PRIVACY.md) for details.
+
+The project does not include its own advertising network. Connected websites and third-party services have their own practices.
 
 </details>
 
----
+## Support ZEROCHILL
 
-## Support the project
+Found a bug or have an idea? Use **More → Send feedback** or [open an issue](https://github.com/Addy37/ZEROCHILL/issues). Include your app version, Android version, phone model, affected screen and steps to reproduce.
 
-ZEROCHILL is an independent community project. Feedback, issue reports and optional support help with maintenance.
+[**GitHub Sponsors**](https://github.com/sponsors/Addy37) &nbsp; · &nbsp; [**Cash App: $SupportZC**](https://cash.app/$SupportZC) &nbsp; · &nbsp; **More → Support ZEROCHILL**
 
-<div align="center">
-  <a href="https://github.com/Addy37/ZEROCHILL/issues"><img alt="Report an issue" src="https://img.shields.io/badge/REPORT-AN%20ISSUE-181C24?style=for-the-badge&logo=github&logoColor=white"></a>
-  <a href="https://github.com/sponsors/Addy37"><img alt="GitHub Sponsors" src="https://img.shields.io/badge/SUPPORT-GITHUB%20SPONSORS-00B8D9?style=for-the-badge&logo=githubsponsors&logoColor=black"></a>
-  <a href="https://cash.app/$SupportZC"><img alt="Cash App SupportZC" src="https://img.shields.io/badge/CASH%20APP-%24SupportZC-00D632?style=for-the-badge&logo=cashapp&logoColor=black"></a>
-</div>
+Support is optional. Keep passwords, session cookies, private messages and personal information out of public reports.
 
-You can also use **More → Send feedback** or **More → Support ZEROCHILL** inside the app. Support is optional.
+## Project information
 
-For bug reports, include your app version, Android version, device model, affected screen/source and steps to reproduce. Never post passwords, session cookies, signing keys, private messages or personal information in public issues.
+[Privacy](PRIVACY.md) · [Security](SECURITY.md) · [Rights and credits](NOTICE.md) · [License](LICENSE) · [Contributing](CONTRIBUTING.md)
 
-## Privacy, security and ownership
-
-- [Privacy notice](PRIVACY.md): project data practices and permissions.
-- [Security policy](SECURITY.md): supported releases and security reports.
-- [Rights and ownership](NOTICE.md): independent project status, third-party content and component credits.
-- [MIT License](LICENSE): original ZEROCHILL code. Third-party components retain their own licenses and notices.
-
-ZEROCHILL is not affiliated with or endorsed by connected websites. Their content and branding belong to their respective owners. The app does not host their media or bypass access controls.
-
----
-
-## Developer resources
+ZEROCHILL is independent of the connected websites. Their media and branding belong to their owners. Original project code uses the MIT License; third-party components keep their own licenses. The app does not host their media or bypass access controls.
 
 <details>
 <summary><strong>Build from source</strong></summary>
 
-The active development branch is **`main`**. The primary Android module is `app`; `feedbackadmin` is the private feedback and analytics companion.
+Development uses `main`. The Android app is in `app`; `feedbackadmin` is the private feedback and analytics companion.
 
 | Requirement | Version |
 | :--- | :--- |
-| Java source/toolchain | 17 |
-| CI Java toolchains | 17 and 21 |
+| Java source and toolchain | 17 |
 | Gradle | 8.11.1 |
-| Android SDK | 36 |
+| Compile SDK | 36 |
+| Target SDK | 35 |
 | Minimum Android API | 26 |
-| Target Android API | 35 |
-| Media playback | AndroidX Media3 |
 
 ```bash
 git clone https://github.com/Addy37/ZEROCHILL.git
@@ -317,42 +210,37 @@ cd ZEROCHILL
 gradle --no-daemon :app:assembleDebug
 ```
 
-For full app validation:
+For app validation:
 
 ```bash
 gradle --no-daemon :app:testDebugUnitTest :app:testReleaseUnitTest :app:assembleDebug :app:assembleRelease
 ```
 
-For the companion module:
+For the companion:
 
 ```bash
 gradle --no-daemon :feedbackadmin:assembleRelease
 ```
 
-Production APKs require the private signing setup described in [SIGNING.md](SIGNING.md). Debug-signed or unsigned APKs cannot replace the official stable installation.
+See [SIGNING.md](SIGNING.md) for production signing. Debug-signed or unsigned builds cannot replace an official stable installation.
 
 </details>
 
 <details>
-<summary><strong>Architecture, configuration and contributing</strong></summary>
+<summary><strong>Engineering and contribution guides</strong></summary>
 
-| Documentation | Purpose |
-| :--- | :--- |
-| [Repository instructions](AGENTS.md) | Engineering, compatibility and release rules |
-| [Build lineage](ZEROCHILL_BUILD_LINEAGE.md) | Approved source history and candidate verification |
-| [Remote source configuration](REMOTE_SOURCE_CONFIG.md) | Data-only source adjustments and local fallbacks |
-| [Signing](SIGNING.md) | Release signing requirements |
-| [Contributing](CONTRIBUTING.md) | Scoped changes and bug reporting |
-| [7.5 release notes](RELEASE_NOTES.md) | Full feature and compatibility changelog |
+- [AGENTS.md](AGENTS.md): repository rules and compatibility protections.
+- [Project map](PROJECT_MAP.md): where each subsystem lives.
+- [Build lineage](ZEROCHILL_BUILD_LINEAGE.md): source and candidate history.
+- [Remote source configuration](REMOTE_SOURCE_CONFIG.md): source adjustments and local fallbacks.
+- [Android Developer Toolkit](docs/engineering/developer-toolkit.md): app interaction, screenshot and performance tools.
+- [Current source release notes](RELEASE_NOTES.md): notes for the checked-out branch. [Published release notes](https://github.com/Addy37/ZEROCHILL/releases/latest) describe the public download.
+- [README assets](docs/brand/readme/README.md): preview provenance and upkeep.
 
-Preserve the production package, signing identity and stored user data. Keep private credentials out of source control. Do not commit third-party hosted media into this repository.
+Preserve the production package, signing identity and stored data. Keep private credentials and third-party hosted media out of the repository.
 
 </details>
 
 ---
 
-<div align="center">
-  <img src="docs/brand/zerochill-hero.svg" alt="ZEROCHILL" width="450">
-  <p><strong>NO LIMITS. ALL CONTENT.</strong></p>
-  <p><a href="https://github.com/Addy37/ZEROCHILL/releases/latest/download/ZeroChill.apk"><strong>Download ZEROCHILL</strong></a> · <a href="https://github.com/Addy37/ZEROCHILL/releases/latest">Latest release</a> · <a href="https://github.com/Addy37/ZEROCHILL">Source code</a></p>
-</div>
+<p align="center"><strong>NO LIMITS. ALL CONTENT.</strong><br><a href="https://github.com/Addy37/ZEROCHILL/releases/latest/download/ZeroChill.apk">Get ZEROCHILL for Android</a></p>
