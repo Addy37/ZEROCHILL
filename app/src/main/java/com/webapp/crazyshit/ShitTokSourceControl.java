@@ -37,6 +37,7 @@ final class ShitTokSourceControl extends FrameLayout {
             labels[mode.ordinal()] = label;
             label.setText(mode.label); label.setTextSize(12); label.setGravity(Gravity.CENTER);
             label.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+            AppearanceFont.body(label);
             label.setContentDescription("ShitTok sources: " + mode.label);
             label.setTag("shittok_source_" + mode.value);
             label.setFocusable(true);

@@ -3,6 +3,7 @@ package com.webapp.crazyshit
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.SystemClock
 import android.view.MotionEvent
@@ -13,9 +14,12 @@ import android.widget.SeekBar
 import android.widget.TextView
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.util.ReflectionHelpers
@@ -26,6 +30,65 @@ import org.robolectric.util.ReflectionHelpers
     shadows = [ShitTokInteractionUiTest.Account::class, ShitTokInteractionUiTest.Social::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ShitTokScreenshotTest {
+    @Test fun customFontsReachShitTokTitlesTabsAndControls() {
+        val context = RuntimeEnvironment.getApplication()
+        val settings = AppearanceTheme.prefs(context).edit()
+        AppearanceFont.write(settings, AppearanceFont.KEY_HEADING, AppearanceFont.ROAD_RAGE)
+        AppearanceFont.write(settings, AppearanceFont.KEY_APP, AppearanceFont.METAL_MANIA)
+        settings.commit()
+        ShitTokInteractionUiTest.fixture().use { f ->
+            val host = f.host.get()
+            val root = ShitTokInteractionUiTest.root(f.selected) as FrameLayout
+            val title = ReflectionHelpers.getField<TextView>(f.selected, "title")
+            val landscapeTitle = ReflectionHelpers.getField<TextView>(f.selected, "landscapeTitle")
+            val meta = ReflectionHelpers.getField<TextView>(f.selected, "meta")
+            val fullscreen = ReflectionHelpers.getField<TextView>(f.selected, "fullscreen")
+            val landscapeCreator = ReflectionHelpers.getField<TextView>(f.selected, "landscapeCreator")
+            val strip = ShitTokCategoryStrip(host)
+            root.addView(strip, FrameLayout.LayoutParams(-1, 48))
+
+            val medium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            val expectedHeading = TextView(host).also {
+                it.typeface = medium
+                AppearanceFont.heading(it)
+            }.typeface
+            val expectedBody = TextView(host).also {
+                it.typeface = medium
+                AppearanceFont.body(it)
+            }.typeface
+            assertNotEquals(medium, expectedHeading)
+            assertNotEquals(expectedHeading, expectedBody)
+            assertEquals(expectedHeading, title.typeface)
+            assertEquals(expectedBody, meta.typeface)
+            assertEquals(expectedBody, strip.findViewWithTag<TextView>("shittok_category_chaos").typeface)
+            assertEquals(TextView(host).also { AppearanceFont.body(it) }.typeface, fullscreen.typeface)
+            assertEquals(TextView(host).also {
+                it.setTypeface(null, Typeface.BOLD)
+                AppearanceFont.heading(it)
+            }.typeface, landscapeTitle.typeface)
+            assertEquals(TextView(host).also { AppearanceFont.body(it) }.typeface, landscapeCreator.typeface)
+
+            val poster = ReflectionHelpers.getField<ImageView>(f.selected, "poster")
+            poster.setImageDrawable(GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xff194052.toInt(), 0xff68757b.toInt(), 0xff1b1b20.toInt())))
+            poster.visibility = View.VISIBLE
+            poster.alpha = 1f
+            ReflectionHelpers.setField(f.selected, "stream", null)
+            title.text = "Last light on the coast"
+            meta.text = "Kaotic · 12 views"
+            fullscreen.visibility = View.VISIBLE
+            root.measure(View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY))
+            root.layout(0, 0, 400, 800)
+            val bitmap = Bitmap.createBitmap(400, 800, Bitmap.Config.ARGB_8888)
+            root.draw(Canvas(bitmap))
+            val golden = File(System.getProperty("zerochill.visual.baselines"), "shittok-custom-fonts.png")
+            if (System.getProperty("roborazzi.test.verify") == "true") check(golden.isFile)
+            bitmap.captureRoboImage(golden)
+            bitmap.recycle()
+        }
+    }
+
     @Test fun midnightSelectedActionsKeepTheirFillAndEdge() {
         ShitTokInteractionUiTest.fixture().use { f ->
             val host = f.host.get()

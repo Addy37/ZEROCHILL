@@ -5208,6 +5208,7 @@ public final class ChaosFeedView extends FrameLayout {
             failure = new TextView(activity);
             failure.setTextColor(Color.WHITE);
             failure.setTextSize(14);
+            AppearanceFont.body(failure);
             failure.setGravity(Gravity.CENTER);
             failure.setText("Couldn't play this one\nSwipe up for the next video");
             failure.setPadding(dp(28), dp(28), dp(28), dp(28));
@@ -5259,6 +5260,7 @@ public final class ChaosFeedView extends FrameLayout {
             accessLabel = new TextView(activity);
             accessLabel.setTextColor(Color.WHITE);
             accessLabel.setTextSize(12.5f);
+            AppearanceFont.body(accessLabel);
             accessLabel.setSingleLine(true);
             accessLabel.setEllipsize(TextUtils.TruncateAt.END);
             accessLabel.setIncludeFontPadding(false);
@@ -5290,6 +5292,7 @@ public final class ChaosFeedView extends FrameLayout {
             title.setTextColor(Color.WHITE);
             title.setTextSize(18);
             title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+            AppearanceFont.heading(title);
             title.setLetterSpacing(-.015f);
             title.setIncludeFontPadding(false);
             title.setMaxLines(3);
@@ -5310,6 +5313,7 @@ public final class ChaosFeedView extends FrameLayout {
             meta = new ShitTokOverlayTextView(activity);
             meta.setTextSize(13);
             meta.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
+            AppearanceFont.body(meta);
             meta.setSingleLine(true);
             meta.setEllipsize(TextUtils.TruncateAt.END);
             meta.setMaxWidth(dp(220));
@@ -5355,6 +5359,7 @@ public final class ChaosFeedView extends FrameLayout {
             sourceMarkName = new ShitTokOverlayTextView(activity);
             sourceMarkName.setTextSize(12);
             sourceMarkName.setTypeface(null, android.graphics.Typeface.BOLD);
+            AppearanceFont.body(sourceMarkName);
             sourceMarkName.setSingleLine(true);
             sourceMarkName.setEllipsize(TextUtils.TruncateAt.END);
             sourceMarkName.setMaxWidth(dp(132));
@@ -5504,6 +5509,7 @@ public final class ChaosFeedView extends FrameLayout {
                 shade.setColors(new int[]{0x52040810, 0x21040810, 0x00040810});
                 action.setBackground(shade);
                 action.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
+                AppearanceFont.body(action);
                 action.setMaxLines(1);
                 action.setFocusable(true);
             }
@@ -5516,6 +5522,7 @@ public final class ChaosFeedView extends FrameLayout {
             fullscreen.setText("Full screen");
             fullscreen.setTextColor(Color.WHITE);
             fullscreen.setTextSize(12);
+            AppearanceFont.body(fullscreen);
             fullscreen.setCompoundDrawablesWithIntrinsicBounds(
                     R.drawable.ic_action_fullscreen, 0, 0, 0);
             fullscreen.setCompoundDrawablePadding(dp(5));
@@ -5585,6 +5592,7 @@ public final class ChaosFeedView extends FrameLayout {
             landscapeTitle.setTextColor(Color.WHITE);
             landscapeTitle.setTextSize(16);
             landscapeTitle.setTypeface(null, android.graphics.Typeface.BOLD);
+            AppearanceFont.heading(landscapeTitle);
             landscapeTitle.setMaxLines(1);
             landscapeTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
             heading.addView(landscapeTitle, new LinearLayout.LayoutParams(-1, -2));
@@ -5600,6 +5608,7 @@ public final class ChaosFeedView extends FrameLayout {
             landscapeCreator = new TextView(activity);
             landscapeCreator.setTextColor(Color.WHITE);
             landscapeCreator.setTextSize(13);
+            AppearanceFont.body(landscapeCreator);
             landscapeCreator.setMaxLines(1);
             landscapeCreator.setEllipsize(android.text.TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams creatorName = new LinearLayout.LayoutParams(-2, -2);
@@ -5619,6 +5628,7 @@ public final class ChaosFeedView extends FrameLayout {
             landscapeDescription.setTag("shittok_landscape_description");
             landscapeDescription.setTextColor(Color.WHITE);
             landscapeDescription.setTextSize(12);
+            AppearanceFont.body(landscapeDescription);
             landscapeDescription.setMaxLines(1);
             landscapeDescription.setEllipsize(android.text.TextUtils.TruncateAt.END);
             landscapeDescription.setOnClickListener(v -> {
@@ -5634,6 +5644,7 @@ public final class ChaosFeedView extends FrameLayout {
             landscapeViews = new TextView(activity);
             landscapeViews.setTextColor(Color.WHITE);
             landscapeViews.setTextSize(12);
+            AppearanceFont.body(landscapeViews);
             landscapeViews.setVisibility(View.GONE);
             heading.addView(landscapeViews, new LinearLayout.LayoutParams(-1, -2));
 
@@ -5678,6 +5689,7 @@ public final class ChaosFeedView extends FrameLayout {
             fullscreenSpeed.setText("1×");
             fullscreenSpeed.setTextColor(Color.WHITE);
             fullscreenSpeed.setTextSize(14);
+            AppearanceFont.body(fullscreenSpeed);
             fullscreenSpeed.setGravity(Gravity.CENTER);
             fullscreenSpeed.setOnClickListener(v -> { haptic(v); showFullscreenSpeedMenu(); });
             fullscreenSpeed.setFocusable(true);
@@ -6245,6 +6257,7 @@ public final class ChaosFeedView extends FrameLayout {
                 galleryPull.setText("Gallery");
                 galleryPull.setTextSize(14);
                 galleryPull.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                AppearanceFont.body(galleryPull);
                 galleryPull.setGravity(Gravity.CENTER);
                 galleryPull.setPadding(dp(12), dp(10), dp(16), dp(10));
                 galleryPull.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_player_back, 0, 0, 0);
@@ -7832,6 +7845,7 @@ public final class ChaosFeedView extends FrameLayout {
             label.setText(initial);
             label.setTextColor(Color.WHITE);
             label.setTextSize(12);
+            AppearanceFont.body(label);
             label.setGravity(Gravity.CENTER);
             label.setMinWidth(dp(52));
             label.setVisibility(View.GONE);

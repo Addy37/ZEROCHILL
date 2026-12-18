@@ -202,6 +202,7 @@ final class ShitTokCategoryStrip extends LinearLayout {
         title.setText(label);
         title.setTextSize(FONT_SP);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        AppearanceFont.body(title);
         title.setShadowLayer(dp(1), 0f, dp(1), 0x80000000);
         title.setSingleLine(true);
         title.setGravity(Gravity.CENTER);
