@@ -192,7 +192,8 @@ public class PhoneContentGridLayoutTest {
         assertEquals(holder.itemView.getWidth(), image.getWidth());
         assertEquals(holder.itemView.getHeight(), image.getHeight());
         assertNotNull(holder.itemView.getContentDescription());
-        assertNull(ReflectionHelpers.getField(holder, "title"));
+        TextView caption = ReflectionHelpers.getField(holder, "title");
+        assertEquals(View.GONE, caption.getVisibility());
         assertNotNull(ReflectionHelpers.getField(image, "lettering"));
         assertTrue(image.getClipToOutline());
     }
