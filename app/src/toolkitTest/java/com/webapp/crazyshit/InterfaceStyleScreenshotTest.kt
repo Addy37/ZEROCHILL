@@ -243,6 +243,9 @@ class InterfaceStyleScreenshotTest {
             val categoryItems = listOf(gallery) + listOf("Funny", "Bizarre", "Animals").map {
                 item(NativeContentItem.KIND_CATEGORY, it, "https://crazyshit.com/category/" + it.lowercase() + "/")
             }
+            listOf(ShowsShelfHeading.EFUKT, ShowsShelfHeading.CRAZY_CATEGORIES).forEach {
+                checkNotNull(ShowsWordmark.decode(host.resources, it.artwork))
+            }
             (seriesItems + categoryItems).forEach {
                 val resource = ShowsArtCatalog.lookup(it.url, it.title, false)
                 assertTrue(resource != 0)
