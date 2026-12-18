@@ -1,6 +1,7 @@
 package com.webapp.crazyshit
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,7 +23,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -176,8 +180,7 @@ private fun SampleScreen(
             PreviewScreen.SHOWS, PreviewScreen.ONLYFAP -> {
                 val shows = screen == PreviewScreen.SHOWS
                 PreviewCover(theme.accent, screen, Modifier.weight(1f).fillMaxWidth().clip(card)) {
-                    Column(Modifier.align(if (style == InterfaceStyle.ZEROCHILL) Alignment.Center
-                        else Alignment.CenterStart).padding(horizontal = 10.dp),
+                    Column(Modifier.align(Alignment.CenterStart).fillMaxWidth(.62f).padding(horizontal = 10.dp),
                         horizontalAlignment = if (style == InterfaceStyle.ZEROCHILL)
                             Alignment.CenterHorizontally else Alignment.Start,
                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -236,9 +239,7 @@ private fun SampleScreen(
                     fontWeight = FontWeight.Bold, color = Color(roles.primary()), maxLines = 1)
                 Row(Modifier.weight(1f).fillMaxWidth().clip(card).background(Color(roles.raised())),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Image(painterResource(R.drawable.appearance_preview_skatepark), null,
-                        Modifier.fillMaxHeight().width(63.dp), contentScale = ContentScale.Crop,
-                        alignment = Alignment.CenterEnd)
+                    PreviewMascot(theme.accent, PreviewScreen.LIBRARY, Modifier.fillMaxHeight().width(63.dp))
                     Column(Modifier.weight(1f).padding(horizontal = 9.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Shows", fontFamily = heading, color = Color(roles.primary()),
@@ -265,22 +266,45 @@ private fun browsePreviewShape(style: InterfaceStyle) = RoundedCornerShape(when 
 })
 
 @Composable
-private fun PreviewCover(accent: Int, screen: PreviewScreen, modifier: Modifier,
-                         content: @Composable BoxScope.() -> Unit) {
+private fun PreviewCover(
+    accent: Int,
+    screen: PreviewScreen,
+    modifier: Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
     val roles = AppearanceTheme.roles(accent)
-    Box(modifier.background(Color(roles.raised()))) {
-        if (screen == PreviewScreen.ONLYFAP) {
-            Icon(painterResource(R.drawable.ic_more_account), null,
-                Modifier.align(Alignment.CenterEnd).padding(end = 20.dp).size(62.dp),
-                tint = Color(accent).copy(alpha = .34f))
-        } else {
-            Image(painterResource(R.drawable.appearance_preview_skatepark), null, Modifier.matchParentSize(),
-                contentScale = ContentScale.Crop, alignment = Alignment.Center)
-        }
-        Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
-            listOf(Color.Black.copy(alpha = .84f), Color.Black.copy(alpha = .35f),
-                Color(accent).copy(alpha = .16f)))))
+    val backdrop = Brush.horizontalGradient(listOf(Color(0xff0a0b0e), Color(roles.raised())))
+    Box(modifier.background(backdrop)) {
+        PreviewMascot(accent, screen, Modifier.align(Alignment.CenterEnd)
+            .fillMaxWidth(.46f).fillMaxHeight())
         content()
+    }
+}
+
+@Composable
+private fun PreviewMascot(accent: Int, screen: PreviewScreen, modifier: Modifier) {
+    val context = LocalContext.current
+    val artwork = remember(context, accent) { WizardMascotArt(context, accent) }
+    val pose = when (screen) {
+        PreviewScreen.SHITTOK -> WizardMascotArt.SWIPE
+        PreviewScreen.SHOWS -> WizardMascotArt.POPCORN
+        PreviewScreen.ONLYFAP -> WizardMascotArt.GALLERY
+        PreviewScreen.LIBRARY -> WizardMascotArt.STACK
+    }
+    Canvas(modifier) {
+        if (size.minDimension <= 0f) return@Canvas
+        val reach = size.minDimension * .66f
+        drawCircle(
+            brush = Brush.radialGradient(
+                listOf(Color(accent).copy(alpha = .26f), Color.Transparent), center, reach,
+            ),
+            radius = reach,
+        )
+        val span = size.minDimension * 1.1f
+        drawIntoCanvas { canvas ->
+            artwork.draw(canvas.nativeCanvas, center.x - span / 2, center.y - span / 2,
+                span, pose, 0f)
+        }
     }
 }
 
