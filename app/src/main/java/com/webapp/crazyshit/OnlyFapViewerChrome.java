@@ -342,7 +342,8 @@ final class OnlyFapViewerChrome extends FrameLayout {
         favorite = value;
         for (ImageButton button : new ImageButton[]{photoFavorite, videoFavorite}) {
             button.setImageResource(value ? R.drawable.ic_action_heart_filled : R.drawable.ic_action_heart_outline);
-            button.setColorFilter(value ? AppearanceTheme.accent(getContext()) : Color.WHITE);
+            button.setColorFilter(AppearanceTheme.reaction(getContext(), value));
+            button.setSelected(value);
             button.setContentDescription(value ? "Unfavorite media" : "Favorite media");
             button.setEnabled(position > 0); button.setAlpha(position > 0 ? 1f : .35f);
         }

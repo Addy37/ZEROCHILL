@@ -29,6 +29,19 @@ import androidx.compose.ui.unit.sp
 import java.util.Locale
 import kotlin.math.roundToInt
 
+internal fun appearanceColorScheme(accent: Int): ColorScheme {
+    val roles = AppearanceTheme.roles(accent)
+    return darkColorScheme(
+        primary = Color(accent), onPrimary = Color(AppearanceTheme.onAccent(accent)),
+        primaryContainer = Color(roles.selection(accent)), onPrimaryContainer = Color(roles.primary()),
+        background = Color.Black, onBackground = Color(roles.primary()),
+        surface = Color(roles.surface()), onSurface = Color(roles.primary()),
+        surfaceContainer = Color(roles.floating()), surfaceContainerHigh = Color(roles.raised()),
+        surfaceTint = Color.Transparent, onSurfaceVariant = Color(roles.secondary()),
+        outline = Color(roles.muted()), outlineVariant = Color(roles.outline()),
+    )
+}
+
 internal val HueWheel = listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red)
 internal fun hex(argb: Int) = String.format(Locale.ROOT, "#%06X", argb and 0xFFFFFF)
 

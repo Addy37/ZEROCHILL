@@ -699,7 +699,7 @@ public final class ZeroChillAccountActivity extends Activity {
         updateEditorPreview();
 
         TextView section = page.label("Identity", 19, true);
-        androidx.core.view.ViewCompat.setAccessibilityHeading(section, true);
+        ZeroChillTypography.heading(section);
         ProfilePresentation.add(editor, section, 18);
 
         TextView nameLabel = text("Display name", 13, AppearanceTheme.secondaryText(this), true);

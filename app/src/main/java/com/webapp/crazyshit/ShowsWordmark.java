@@ -33,6 +33,8 @@ final class ShowsWordmark implements View.OnAttachStateChangeListener {
             }, "Shows lettering"));
 
     private final View view;
+    private Paint themedPaint;
+    private Integer titleAccent;
     private final RectF bounds = new RectF();
     private boolean alignStart;
     private int resource;
@@ -69,12 +71,39 @@ final class ShowsWordmark implements View.OnAttachStateChangeListener {
         WORK.execute(pending);
     }
 
+    void themeTitle(Integer accent) {
+        if (java.util.Objects.equals(titleAccent, accent)) return;
+        titleAccent = accent;
+        themedPaint = accent == null ? null : new Paint(FILTER);
+        if (themedPaint != null) themedPaint.setColorFilter(titleFilter(accent));
+        view.invalidate();
+    }
+
     static Bitmap decode(Resources resources, int id) {
         Bitmap cached = ART.get(id);
         if (cached != null) return cached;
         Bitmap decoded = BitmapFactory.decodeResource(resources, id);
         if (decoded != null) ART.put(id, decoded);
         return decoded;
+    }
+
+    static int titleInk(int accent) {
+        return androidx.core.graphics.ColorUtils.blendARGB(accent, android.graphics.Color.WHITE, .32f);
+    }
+
+    static float[] titleMatrix(int accent) {
+        int ink = titleInk(accent);
+        android.graphics.ColorMatrix matrix = new android.graphics.ColorMatrix();
+        matrix.setSaturation(0f);
+        android.graphics.ColorMatrix tint = new android.graphics.ColorMatrix();
+        tint.setScale(android.graphics.Color.red(ink) / 255f, android.graphics.Color.green(ink) / 255f,
+                android.graphics.Color.blue(ink) / 255f, 1f);
+        matrix.postConcat(tint);
+        return matrix.getArray();
+    }
+
+    static android.graphics.ColorMatrixColorFilter titleFilter(int accent) {
+        return new android.graphics.ColorMatrixColorFilter(titleMatrix(accent));
     }
 
     static void trim() {
@@ -109,7 +138,7 @@ final class ShowsWordmark implements View.OnAttachStateChangeListener {
         float inset = Math.min(h * .085f, w * .072f);
         float y = !shelf ? (h - height) / 2 : top ? inset : h - height - inset;
         bounds.set(x, y, x + width, y + height);
-        canvas.drawBitmap(bitmap, null, bounds, FILTER);
+        canvas.drawBitmap(bitmap, null, bounds, themedPaint == null ? FILTER : themedPaint);
     }
 
     /** Preserve the unmodified, selectable-by-accessibility title as the failure path. */
@@ -117,6 +146,10 @@ final class ShowsWordmark implements View.OnAttachStateChangeListener {
         private final ShowsWordmark art = new ShowsWordmark(this);
 
         Label(Context context) { super(context); }
+
+        void themeTitle(boolean themed) {
+            art.themeTitle(themed ? AppearanceTheme.accent(getContext()) : null);
+        }
 
         void design(int resource) { art.bind(resource); }
 

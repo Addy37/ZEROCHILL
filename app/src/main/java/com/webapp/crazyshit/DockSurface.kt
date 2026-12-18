@@ -7,6 +7,8 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Shape
+import com.webapp.crazyshit.glass.shapes.ContinuousCapsule
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -87,16 +89,18 @@ internal fun DockSurface(
     }
     val shell = rememberLayerBackdrop()
     val selectedInk = Color(theme.accent)
-    val inactiveInk = Color(SquareNavigationBridge.INACTIVE_ARGB)
+    val roles = AppearanceTheme.roles(theme.accent)
+    val inactiveInk = Color(roles.secondary())
     val height = (61f - 11f * folded).dp
     val extra = with(LocalDensity.current) { chrome.heightPx.toDp() }
-    val shape = RoundedCornerShape((8f + (height.value / 2f - 8f) * theme.corner).dp)
+    val shape = RoundedCornerShape(dockCorner(height, theme.corner))
+    val indicator = dockIndicatorShape(theme.corner)
     val glass = theme.style == DockStyle.FLOATING || theme.style == DockStyle.NEON
     val neon = theme.style == DockStyle.NEON
     val film = when (theme.style) {
         DockStyle.OLED -> Color.Black
-        DockStyle.SOLID -> Color(0xff1b202a)
-        DockStyle.NEON -> Color(0xff090c14).copy(alpha = .65f)
+        DockStyle.SOLID -> Color(roles.raised())
+        DockStyle.NEON -> Color(roles.surface()).copy(alpha = .65f)
         DockStyle.FLOATING -> Color.White.copy(alpha = .04f)
     }
     val rim = (.30f + (theme.strength - .5f) * .40f) *
@@ -138,8 +142,9 @@ internal fun DockSurface(
                 tabsCount = 4,
                 accentColor = selectedInk,
                 containerColor = film,
-                indicatorColor = if (theme.style == DockStyle.FLOATING) Color.Black.copy(alpha = .15f)
-                    else selectedInk.copy(alpha = .10f + glow * .14f),
+                indicatorColor = selectedInk.copy(alpha = .13f + glow * .13f),
+                containerShape = shape,
+                indicatorShape = indicator,
                 motion = motion,
                 height = height,
                 lensDepth = 24.dp,
@@ -156,6 +161,7 @@ internal fun DockSurface(
                     val ink = if (replica || selectedIndex() == index) selectedInk else inactiveInk
                     LiquidBottomTab(
                         onClick = { actions.select(index) },
+                        shape = indicator,
                         modifier = Modifier.semantics {
                             this.selected = selectedIndex() == index
                             actions.controls?.let { controls -> onLongClick("Live Dock") { controls(); true } }
@@ -195,6 +201,11 @@ internal fun DockSurface(
         }
     }
 }
+
+internal fun dockCorner(height: Dp, corner: Float): Dp = height * (corner.coerceIn(0f, 1f) / 2f)
+
+internal fun dockIndicatorShape(corner: Float): Shape =
+    if (corner >= 1f) ContinuousCapsule() else RoundedCornerShape((corner.coerceIn(0f, 1f) * 50f).roundToInt())
 
 @Composable
 private fun ActivityHeader(chrome: DockChrome, actions: DockCallbacks, theme: DockTheme, extra: Dp) {

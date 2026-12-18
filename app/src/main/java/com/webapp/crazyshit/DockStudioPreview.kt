@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -22,13 +23,17 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.webapp.crazyshit.glass.liquidGlass
 import com.webapp.crazyshit.glass.backdrop.backdrops.layerBackdrop
 import com.webapp.crazyshit.glass.backdrop.backdrops.rememberLayerBackdrop
 
@@ -38,7 +43,8 @@ private enum class Scene(val kind: String, val label: String, val icon: Int) {
     DOWNLOAD("download", "Download", R.drawable.ic_action_download),
     CACHE("cache", "Smart Cache", R.drawable.ic_smart_cache_bolt),
     MESSAGE("message", "Message", R.drawable.ic_action_message),
-    UNDO("undo", "Undo", R.drawable.ic_action_heart_filled)
+    UNDO("undo", "Undo", R.drawable.ic_action_heart_filled),
+    MENU("menu", "Menu", R.drawable.ic_nav_more)
 }
 
 /** Controlled examples only. All actions target the draft, never the real dock or providers. */
@@ -62,8 +68,8 @@ internal fun DockStudioPreview(theme: DockTheme, modifier: Modifier = Modifier) 
     val item = remember(scene, playing, preparing) {
         val finish = Runnable { scene = Scene.TABS }
         when (scene) {
-            Scene.TABS -> null
-            Scene.PLAYER -> DockItem("Midnight drive", 47, if (playing) "Pause" else "Play",
+            Scene.TABS, Scene.MENU -> null
+            Scene.PLAYER -> DockItem("Gallery Dumps", 47, if (playing) "Pause" else "Play",
                 { playing = !playing }, "Close", finish, null, { playing = !playing }, playing)
             Scene.DOWNLOAD -> DockItem("68%  Downloading…", 68, "Cancel", finish, null, null, null, null)
             Scene.CACHE -> DockItem(if (preparing) "Smart Cache · 24 of 80" else "Smart Cache · Paused",
@@ -73,43 +79,69 @@ internal fun DockStudioPreview(theme: DockTheme, modifier: Modifier = Modifier) 
         }
     }
     val background = rememberLayerBackdrop()
+    val roles = AppearanceTheme.roles(theme.accent)
+    val optics = remember(theme) { dockGlassConfig(theme) }
     val full = activityRowHeight(LocalDensity.current.fontScale).dp
     val extra by animateDpAsState(if (item != null) full else 0.dp,
         tween(if (theme.movement == 0f) 0 else (130 + theme.movement * 120).toInt()), label = "dock height")
     val chrome = with(LocalDensity.current) {
         DockChrome(item, false, extra.roundToPx(), full.roundToPx(), scene.kind)
     }
-    Column(modifier.clip(RoundedCornerShape(22.dp)).background(Color(0xff101216))) {
+    Column(modifier.clip(RoundedCornerShape(22.dp)).background(Color(roles.surface()))) {
         Box(Modifier.fillMaxWidth().height(106.dp + full)) {
             DockLandscape(accent, Modifier.fillMaxSize().layerBackdrop(background))
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(6.dp).background(accent, CircleShape))
                 Spacer(Modifier.width(6.dp))
-                Text("PREVIEW", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 11.sp,
-                    letterSpacing = 1.sp)
+                Text("Live preview", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 12.sp)
                 Spacer(Modifier.weight(1f))
                 Text(scene.label, color = Color.White, fontSize = 12.sp, maxLines = 1)
             }
+            if (scene == Scene.MENU) {
+                val shape = RoundedCornerShape(15.dp)
+                val rim = Color(roles.outline())
+                Row(Modifier.align(Alignment.TopCenter).padding(top = 36.dp).clip(shape)
+                    .liquidGlass(optics, shape, ownBackdrop = background)
+                    .background(Color(roles.surface()).copy(alpha = .68f + theme.tint * .16f))
+                    .border(1.dp, rim, shape).padding(horizontal = 11.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(painterResource(R.drawable.ic_save_sheet_check), null, Modifier.size(15.dp), tint = accent)
+                    Text("Selected action", fontSize = 12.sp, color = Color(roles.primary()), fontWeight = FontWeight.SemiBold)
+                    Text("Unavailable", fontSize = 12.sp, color = Color(roles.muted()))
+                }
+            }
             Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = 9.dp, vertical = 8.dp)
                 .fillMaxWidth().height(61.dp + extra)) {
-                DockSurface(theme, remember(theme) { dockGlassConfig(theme) }, chrome, actions,
+                DockSurface(theme, optics, chrome, actions,
                     background, tab.intValue, 0f, scene == Scene.MESSAGE, scene == Scene.CACHE,
                     remember { { tab.intValue.toFloat() } }, remember { { false } })
             }
         }
-        Row(Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 4.dp)) {
-            Scene.values().forEach { mode ->
-                val active = mode == scene
-                Box(Modifier.weight(1f).height(50.dp).selectable(active, role = Role.Tab) {
-                    scene = mode
-                    tap()
-                }, contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(39.dp, 33.dp).background(
-                        if (active) accent.copy(alpha = .19f) else Color.Transparent, RoundedCornerShape(12.dp)),
-                        contentAlignment = Alignment.Center) {
-                        Icon(painterResource(mode.icon), "Preview " + mode.kind, Modifier.size(22.dp),
-                            tint = if (active) accent else Color(0xffb8c0cc))
+        BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
+            val capacity = (maxWidth / 48.dp).toInt().coerceAtLeast(1)
+            val perRow = if (capacity >= Scene.entries.size) Scene.entries.size
+                else minOf(capacity, (Scene.entries.size + 1) / 2)
+            val tabWidth = maxWidth / perRow
+            Column {
+                Scene.entries.chunked(perRow).forEach { modes ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                        modes.forEach { mode ->
+                            val active = mode == scene
+                            Box(Modifier.width(tabWidth).height(48.dp)
+                                .semantics { contentDescription = "Preview " + mode.kind }
+                                .selectable(active, role = Role.Tab) {
+                                    scene = mode
+                                    tap()
+                                }, contentAlignment = Alignment.Center) {
+                                Box(Modifier.size(39.dp, 33.dp).background(
+                                    if (active) Color(roles.selection(theme.accent)) else Color.Transparent,
+                                    RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                                    Icon(painterResource(mode.icon), null, Modifier.size(21.dp),
+                                        tint = if (active) accent else Color(roles.secondary()))
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -120,15 +152,18 @@ internal fun DockStudioPreview(theme: DockTheme, modifier: Modifier = Modifier) 
 /** A locally drawn dusk skyline puts real detail behind the preview's blur and refraction. */
 @Composable
 internal fun DockLandscape(accent: Color, modifier: Modifier) {
+    val roles = AppearanceTheme.roles(accent.toArgb())
     Canvas(modifier) {
         val w = size.width
         val h = size.height
-        val night = Color(0xff080d20)
-        val dusk = lerp(Color(0xff6959cd), accent, .58f)
-        drawRect(Brush.verticalGradient(0f to night, .45f to dusk, .66f to Color(0xffffa58a), 1f to night))
+        val night = lerp(Color.Black, Color(roles.surface()), .74f)
+        val dusk = lerp(Color(roles.floating()), accent, .55f)
+        val horizon = lerp(dusk, Color(roles.secondary()), .33f)
+        drawRect(Brush.verticalGradient(0f to night, .45f to dusk, .66f to horizon, 1f to night))
         val sun = Offset(w * .71f, h * .44f)
-        drawCircle(Brush.radialGradient(listOf(Color(0xffffd1a9), Color.Transparent), sun, h * .42f), h * .42f, sun)
-        drawCircle(Color(0xffffe2c8), h * .157f, sun)
+        val light = lerp(accent, Color(roles.primary()), .66f)
+        drawCircle(Brush.radialGradient(listOf(light, Color.Transparent), sun, h * .42f), h * .42f, sun)
+        drawCircle(light, h * .157f, sun)
         for (i in 1..42) {
             val point = Offset(w * (i * 71 % 113) / 113f, h * (i * 19 % 37) / 100f)
             drawCircle(Color.White.copy(alpha = .25f + i % 4 * .14f), (.34f + i % 3 * .19f).dp.toPx(), point)

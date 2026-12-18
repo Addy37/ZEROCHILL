@@ -91,9 +91,11 @@ final class ResponsiveFitmentController {
             installSafeInsets(activity, true);
             fitSecondaryShell(activity, landscape, widthDp, 980, 56);
             fitMessageComposer(activity);
+        } else if (activity instanceof ZeroChillInboxActivity) {
+            // BrowseUi.screen already applies the full safe area to the Messages inbox.
+            fitSecondaryShell(activity, landscape, widthDp, 980, 56);
         } else if (activity instanceof ZeroChillAccountActivity
-                || activity instanceof ZeroChillPublicProfileActivity
-                || activity instanceof ZeroChillInboxActivity) {
+                || activity instanceof ZeroChillPublicProfileActivity) {
             installSafeInsets(activity);
             fitSecondaryShell(activity, landscape, widthDp, 980, 56);
         } else if (activity instanceof WebFallbackActivity) {

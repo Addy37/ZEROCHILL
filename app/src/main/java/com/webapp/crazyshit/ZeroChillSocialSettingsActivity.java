@@ -378,7 +378,7 @@ public final class ZeroChillSocialSettingsActivity extends Activity {
                 : "CREATORS".equals(title) ? R.drawable.ic_action_heart_outline
                 : "APP".equals(title) ? R.drawable.ic_more_update : R.drawable.ic_action_block;
         LibrarySocialStyle.icon(label, icon, 17, false);
-        androidx.core.view.ViewCompat.setAccessibilityHeading(label, true);
+        ZeroChillTypography.heading(label);
         label.setLetterSpacing(.07f);
         label.setPadding(dp(4), 0, 0, 0);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);

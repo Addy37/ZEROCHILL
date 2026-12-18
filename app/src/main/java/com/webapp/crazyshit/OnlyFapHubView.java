@@ -130,12 +130,25 @@ final class OnlyFapHubView extends FrameLayout {
     }
 
     private void shelfCopy(CreatorShelf shelf, String title, String subtitle) {
-        OnlyFapShelfHeading.bind((TextView) shelf.container.getChildAt(0), title);
+        OnlyFapShelfHeading.bind((TextView) shelf.container.getChildAt(0), title, interfaceStyle);
         shelf.rail.invalidateItemDecorations();
+        shelf.subtitle = subtitle;
+        bindShelfSubtitle(shelf, title);
+        shelf.rail.setContentDescription(title.equals("New Creators") ? "New creators shelf" : title + " creators shelf");
+    }
+
+    private void bindShelfSubtitle(CreatorShelf shelf, String title) {
+        String subtitle = shelf.subtitle;
+        if (interfaceStyle == InterfaceStyle.CLASSIC && TextUtils.isEmpty(subtitle)) {
+            switch (title) {
+                case "New Creators": subtitle = "Recently added creators"; break;
+                case "Hot": subtitle = "Creators getting attention right now"; break;
+                case "Popular": subtitle = "Popular across OnlyFap sources"; break;
+            }
+        }
         TextView hint = (TextView) shelf.container.getChildAt(1);
         hint.setText(subtitle);
         hint.setVisibility(TextUtils.isEmpty(subtitle) ? GONE : VISIBLE);
-        shelf.rail.setContentDescription(title.equals("New Creators") ? "New creators shelf" : title + " creators shelf");
     }
 
     private void presentPreference() {
@@ -258,6 +271,10 @@ final class OnlyFapHubView extends FrameLayout {
     private final LinearLayout content;
     private final LinearLayout body;
     private final MaterialCardView heroCard;
+    private boolean brandedTitles;
+    private InterfaceStyle interfaceStyle = InterfaceStyle.ZEROCHILL;
+    private TextView heroBrand, favoriteAll, favoriteHint;
+    private LinearLayout heroCopy;
     private ImageView heroImage;
     private ImageView preferenceImage;
     private boolean preferenceHeroPending;
@@ -410,7 +427,7 @@ final class OnlyFapHubView extends FrameLayout {
         heroBar.setGravity(Gravity.CENTER_VERTICAL);
         heroBar.setPadding(dp(20), dp(5), dp(12), 0);
 
-        TextView heroBrand = text("OnlyFap", 28f, Color.WHITE);
+        heroBrand = text("OnlyFap", 28f, Color.WHITE);
         heroBrand.setText(ZeroChillUi.sectionTitle(context, "OnlyFap", 4, 7));
         ZeroChillTypography.apply(heroBrand, ZeroChillTypography.Role.DISPLAY);
         heroBrand.setSingleLine(true);
@@ -473,7 +490,7 @@ final class OnlyFapHubView extends FrameLayout {
         });
         heroDots.setVisibility(View.GONE);
 
-        LinearLayout heroCopy = new LinearLayout(context);
+        heroCopy = new LinearLayout(context);
         heroCopy.setOrientation(LinearLayout.VERTICAL);
         heroCopy.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         heroCopy.setPadding(dp(12), dp(16), dp(12), dp(4));
@@ -596,7 +613,7 @@ final class OnlyFapHubView extends FrameLayout {
         TextView favoriteTitle = OnlyFapShelfHeading.create(context, "Favorite Creators");
         favoriteHeading.addView(favoriteTitle, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        TextView favoriteAll = text("View all", 13f, AppearanceTheme.accent(getContext()));
+        favoriteAll = text("View all", 13f, AppearanceTheme.accent(getContext()));
         favoriteAll.setGravity(Gravity.CENTER);
         favoriteAll.setMinHeight(dp(48));
         favoriteAll.setMinWidth(dp(48));
@@ -608,6 +625,13 @@ final class OnlyFapHubView extends FrameLayout {
         favoriteAll.setOnClickListener(v -> listener.onViewAllFavorites());
         favoriteHeading.addView(favoriteAll);
         favoritesSection.addView(favoriteHeading);
+
+        favoriteHint = text("Your saved creators", 11.5f,
+                ZeroChillUi.color(context, R.color.zc_text_muted));
+        favoriteHint.setVisibility(View.GONE);
+        LinearLayout.LayoutParams favoriteHintParams = new LinearLayout.LayoutParams(-1, -2);
+        favoriteHintParams.topMargin = dp(1);
+        favoritesSection.addView(favoriteHint, favoriteHintParams);
 
         favoriteScroll = new HorizontalScrollView(context);
         favoriteScroll.setHorizontalScrollBarEnabled(false);
@@ -681,9 +705,151 @@ final class OnlyFapHubView extends FrameLayout {
         }
         refreshFavorites();
         availabilityWatch.start(context);
+        setInterfaceStyle(AppearanceTheme.interfaceStyle(context));
         coldSnapshot = ColdTabSnapshot.install(this, scroll, heroImage, "onlyfap",
                 () -> shelvesFinished && (heroItem != null || startupHero != null),
                 this::isUsableContentReady);
+    }
+
+    /** Restyle the retained page and attached cards without replacing artwork targets or rails. */
+    void setInterfaceStyle(InterfaceStyle style) {
+        boolean titles = AppearanceTheme.brandedTitles(getContext());
+        if (style == null || (style == interfaceStyle && titles == brandedTitles)) return;
+        brandedTitles = titles;
+        if (coldSnapshot != null) coldSnapshot.discardForStyleChange();
+        int oldScrollY = scroll.getScrollY();
+        int oldHeroHeight = content.getChildAt(0).getHeight();
+        LinearLayout.LayoutParams oldHeroParams = (LinearLayout.LayoutParams) content.getChildAt(0).getLayoutParams();
+        int oldHeroMargins = oldHeroParams.topMargin + oldHeroParams.bottomMargin;
+        interfaceStyle = style;
+        boolean classic = style == InterfaceStyle.CLASSIC;
+        boolean material = style == InterfaceStyle.MATERIAL_3;
+        setBackgroundColor(ZeroChillUi.background(getContext()));
+        LinearLayout.LayoutParams heroParams = (LinearLayout.LayoutParams) content.getChildAt(0).getLayoutParams();
+        heroParams.height = dp(classic ? 640 : OnlyFapEditorial.HERO_HEIGHT_DP);
+        heroParams.setMargins(material ? dp(16) : 0, material ? dp(12) : 0,
+                material ? dp(16) : 0, material ? dp(8) : 0);
+        content.getChildAt(0).setLayoutParams(heroParams);
+        heroCard.setRadius(material ? dp(28) : 0f);
+        heroCard.setClipToOutline(material);
+        heroCard.setCardBackgroundColor(material ? 0xff1b1d25
+                : ZeroChillUi.color(getContext(), R.color.zc_surface_glass));
+        heroShade.setBackground(classic ? classicHeroShade()
+                : material ? materialHeroShade() : OnlyFapEditorial.shade(getContext(), heroImage.getDrawable()));
+        heroImage.setBackground(new ColorDrawable(heroPlaceholder()));
+        if (heroImage.getDrawable() instanceof ColorDrawable) {
+            heroImage.setImageDrawable(new ColorDrawable(heroPlaceholder()));
+        }
+        heroCopy.setPadding(dp(classic ? 24 : material ? 20 : 12), dp(classic ? 28 : 16),
+                dp(classic ? 24 : material ? 20 : 12), dp(classic ? 20 : material ? 18 : 4));
+        for (TextView title : new TextView[]{heroTitle, previousHeroTitle}) {
+            title.setTextSize(brandedTitles ? 35f : classic ? 29f : material ? 32f : 35f);
+            title.setTextColor(brandedTitles ? ShowsWordmark.titleInk(AppearanceTheme.accent(getContext())) : Color.WHITE);
+            title.setMinLines(classic ? 2 : 0);
+            title.setPadding(classic ? 0 : dp(4), 0, classic ? 0 : dp(4), classic ? 0 : dp(3));
+            if ((classic || material) && !brandedTitles) {
+                title.setTypeface(material ? android.graphics.Typeface.create("sans-serif-medium", 0)
+                        : android.graphics.Typeface.DEFAULT_BOLD);
+                title.setLetterSpacing(0f);
+                title.setIncludeFontPadding(classic);
+            } else OnlyFapEditorial.name(title);
+            title.setGravity(classic || material ? Gravity.CENTER : Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        }
+        for (TextView hint : new TextView[]{heroHint, previousHeroHint}) {
+            hint.setMinLines(classic ? 2 : 0);
+            hint.setTextColor(classic ? ZeroChillUi.color(getContext(), R.color.zc_text_secondary)
+                    : material ? 0xffd3d6e0 : 0xfff0eaf6);
+        }
+        if (material && !brandedTitles) {
+            heroBrand.setText("OnlyFap");
+            heroBrand.setTextSize(26f);
+            heroBrand.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
+            heroBrand.setLetterSpacing(0f);
+            heroBrand.setTextColor(0xffe6eaf3);
+        } else {
+            heroBrand.setText(ZeroChillUi.sectionTitle(getContext(), "OnlyFap", 4, 7));
+            ZeroChillTypography.apply(heroBrand, ZeroChillTypography.Role.DISPLAY);
+            if (brandedTitles) heroBrand.setTextColor(ShowsWordmark.titleInk(AppearanceTheme.accent(getContext())));
+        }
+        AppearanceFont.heading(heroBrand);
+        if (!brandedTitles) {
+            AppearanceFont.heading(heroTitle);
+            AppearanceFont.heading(previousHeroTitle);
+        }
+        ((LinearLayout.LayoutParams) heroCopy.getChildAt(1).getLayoutParams()).topMargin = dp(classic ? 5 : 3);
+        ((LinearLayout.LayoutParams) heroDots.getLayoutParams()).topMargin = dp(classic ? 8 : 6);
+        LinearLayout heroActions = (LinearLayout) heroCopy.getChildAt(2);
+        heroActions.setPaddingRelative(classic ? 0 : dp(26), 0, 0, 0);
+        ((LinearLayout.LayoutParams) heroActions.getLayoutParams()).topMargin = dp(classic ? 10 : 13);
+        heroAction.setText(material ? "View gallery" : "VIEW GALLERY");
+        heroAction.setTypeface(material ? android.graphics.Typeface.create("sans-serif-medium", 0)
+                : android.graphics.Typeface.DEFAULT_BOLD);
+        AppearanceFont.body(heroAction);
+        LinearLayout.LayoutParams actionParams = (LinearLayout.LayoutParams) heroAction.getLayoutParams();
+        actionParams.width = dp(classic ? 136 : 150);
+        heroAction.setLayoutParams(actionParams);
+        heroAction.setLetterSpacing(classic ? 0f : .055f);
+        favoriteAll.setTextColor(classic ? AppearanceTheme.secondaryText(getContext())
+                : AppearanceTheme.accent(getContext()));
+        favoriteAll.setBackground(material ? roundedSurface(0xff262a35, 20) : null);
+        favoriteHint.setVisibility(classic ? VISIBLE : GONE);
+        for (TextView title : new TextView[]{(TextView) ((LinearLayout) favoritesSection.getChildAt(0)).getChildAt(0),
+                (TextView) trendingShelf.container.getChildAt(0), (TextView) newShelf.container.getChildAt(0),
+                (TextView) hotShelf.container.getChildAt(0), (TextView) popularShelf.container.getChildAt(0),
+                (TextView) recentShelf.container.getChildAt(0)})
+            OnlyFapShelfHeading.bind(title, title.getText().toString(), style);
+        for (CreatorShelf shelf : new CreatorShelf[]{trendingShelf, newShelf, hotShelf, popularShelf, recentShelf}) {
+            TextView title = (TextView) shelf.container.getChildAt(0);
+            bindShelfSubtitle(shelf, title.getText().toString());
+            shelf.container.setBackground(material ? roundedSurface(0xff191b22, 24) : null);
+            shelf.container.setPadding(material ? dp(12) : 0, material ? dp(12) : 0,
+                    material ? dp(12) : 0, material ? dp(8) : 0);
+            shelf.adapter.restyleGeometryAndCards();
+        }
+        for (int i = 0; i < favoritesRail.getChildCount(); i++) {
+            View view = favoritesRail.getChildAt(i);
+            styleFavoriteCard(view);
+        }
+        preferenceSelector.setBackground(material ? roundedSurface(0xff30343f, 24)
+                : ContentPreferenceUi.heroButtonBackground(getContext()));
+        if (style != InterfaceStyle.ZEROCHILL) preferenceSelector.setForeground(null);
+        applyHeroActionAccent();
+        if (oldScrollY > oldHeroHeight && oldHeroHeight > 0) {
+            int change = heroParams.height - oldHeroHeight + heroParams.topMargin + heroParams.bottomMargin
+                    - oldHeroMargins;
+            scroll.post(() -> scroll.scrollTo(0, Math.max(0, oldScrollY + change)));
+        }
+    }
+
+    private GradientDrawable roundedSurface(int color, int radius) {
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(color);
+        background.setCornerRadius(dp(radius));
+        return background;
+    }
+
+    private void styleFavoriteCard(View view) {
+        FavoriteCard card = (FavoriteCard) view.getTag();
+        boolean material = interfaceStyle == InterfaceStyle.MATERIAL_3;
+        card.name.setTextColor(material ? 0xffe6eaf3 : AppearanceTheme.primaryText(getContext()));
+        FrameLayout wrap = (FrameLayout) ((LinearLayout) view).getChildAt(0);
+        if (interfaceStyle == InterfaceStyle.CLASSIC) wrap.setBackground(null);
+        else if (material) {
+            GradientDrawable ring = roundedSurface(0xff252934, 42);
+            ring.setStroke(dp(2), AppearanceTheme.accent(getContext()));
+            wrap.setBackground(ring);
+        } else wrap.setBackground(OnlyFapEditorial.ring(getContext()));
+    }
+
+    private static GradientDrawable classicHeroShade() {
+        return new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{
+                Color.argb(6, 0, 0, 0), Color.argb(24, 0, 0, 0),
+                Color.argb(92, 0, 0, 0), Color.argb(218, 0, 0, 0), Color.BLACK});
+    }
+
+    private static GradientDrawable materialHeroShade() {
+        return new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{
+                0x22000000, 0x00000000, 0x44000000, 0xe9101116});
     }
 
     void onOpenRequested() {
@@ -989,15 +1155,28 @@ final class OnlyFapHubView extends FrameLayout {
 
     private void bindSelector() {
         ContentPreferenceUi.bindSelector(preferenceSelector);
-        OnlyFapEditorial.glass(preferenceSelector);
+        if (interfaceStyle == InterfaceStyle.ZEROCHILL) OnlyFapEditorial.glass(preferenceSelector);
+        else {
+            preferenceSelector.setForeground(null);
+            if (interfaceStyle == InterfaceStyle.MATERIAL_3) {
+                preferenceSelector.setBackground(roundedSurface(0xff30343f, 24));
+            }
+        }
     }
 
     private void applyHeroActionAccent() {
         android.graphics.drawable.GradientDrawable button = ContentPreferenceUi.heroButtonBackground(getContext());
         int accent = AppearanceTheme.accent(getContext());
         button.setColor(accent);
-        button.setStroke(dp(1), androidx.core.graphics.ColorUtils.blendARGB(accent, Color.WHITE, .48f));
-        OnlyFapEditorial.glass(preferenceSelector);
+        if (interfaceStyle == InterfaceStyle.MATERIAL_3) {
+            button.setCornerRadius(dp(24));
+            button.setStroke(0, Color.TRANSPARENT);
+        } else if (interfaceStyle == InterfaceStyle.CLASSIC) {
+            button.setStroke(dp(1), accent);
+        } else {
+            button.setStroke(dp(1), androidx.core.graphics.ColorUtils.blendARGB(accent, Color.WHITE, .48f));
+            OnlyFapEditorial.glass(preferenceSelector);
+        }
         heroAction.setBackground(button);
         heroAction.setTextColor(AppearanceTheme.onAccent(getContext()));
     }
@@ -1438,11 +1617,12 @@ final class OnlyFapHubView extends FrameLayout {
         rail.setItemAnimator(null);
         rail.setContentDescription(description);
 
-        if (format == Format.POPULAR || format == Format.DISCOVER)
-            rail.addItemDecoration(new OnlyFapEditorial.Positions(titleView));
         CreatorPortraitAdapter adapter = new CreatorPortraitAdapter(rail, format);
+        if (format == Format.POPULAR || format == Format.DISCOVER)
+            adapter.editorialDecoration = new OnlyFapEditorial.Positions(titleView);
         if (format == Format.HOT)
-            rail.addItemDecoration(new OnlyFapEditorial.EmberEdge(titleView, adapter.cardWidth));
+            adapter.editorialDecoration = new OnlyFapEditorial.EmberEdge(titleView, adapter.cardWidth);
+        if (adapter.editorialDecoration != null) rail.addItemDecoration(adapter.editorialDecoration);
         rail.setAdapter(adapter);
         int railHeight = format.rows * (OnlyFapEditorial.height(adapter.cardWidth) + dp(10))
                 + rail.getPaddingTop() + rail.getPaddingBottom();
@@ -1452,7 +1632,9 @@ final class OnlyFapHubView extends FrameLayout {
         sectionParams.setMargins(0, 0, 0, dp(14));
         body.addView(section, sectionParams);
 
-        return new CreatorShelf(section, rail, adapter);
+        CreatorShelf shelf = new CreatorShelf(section, rail, adapter);
+        shelf.subtitle = subtitle;
+        return shelf;
     }
 
     private void updateFavoriteCards(List<CreatorCatalog.FavoriteGroup> groups,
@@ -1641,6 +1823,7 @@ final class OnlyFapHubView extends FrameLayout {
         FavoriteCard binding = new FavoriteCard(CreatorCatalog.key(creator), image, initials, name, mergeBadge);
         wrapper.setTag(binding);
         binding.bind(wrapper, group, avatarOverrides);
+        styleFavoriteCard(wrapper);
         wrapper.setOnClickListener(v -> {
             listener.onOpenFavoriteCreator(binding.group, image);
             // Merged favorites must keep their grouped entry route.
@@ -2752,7 +2935,7 @@ final class OnlyFapHubView extends FrameLayout {
             heroTitle.setText(previousHeroTitle.getText()); heroHint.setText(previousHeroHint.getText());
             heroCard.setContentDescription(previousHeroTitle.getContentDescription());
             heroImage.bringToFront();
-            heroShade.setBackground(OnlyFapEditorial.shade(getContext(), heroImage.getDrawable()));
+            updateHeroShade();
             if (coldSnapshot != null) coldSnapshot.setHero(heroImage);
         }
         settleHeroMorph();
@@ -2925,16 +3108,28 @@ final class OnlyFapHubView extends FrameLayout {
         }
     }
 
+    private int heroPlaceholder() {
+        if (interfaceStyle == InterfaceStyle.CLASSIC) return 0xff0d1013;
+        if (interfaceStyle == InterfaceStyle.MATERIAL_3) return 0xff1b1d25;
+        return 0xff140e1c;
+    }
+
     private void clearHeroArt() {
         stopDrift();
-        heroImage.setImageDrawable(new ColorDrawable(0xff140e1c));
-        heroShade.setBackground(OnlyFapEditorial.shade(getContext(), null));
+        heroImage.setImageDrawable(new ColorDrawable(heroPlaceholder()));
+        updateHeroShade();
     }
 
     private void styleHeroArtwork() {
-        heroShade.setBackground(OnlyFapEditorial.shade(getContext(), heroImage.getDrawable()));
+        updateHeroShade();
         stopDrift();
         post(this::startDrift);
+    }
+
+    private void updateHeroShade() {
+        heroShade.setBackground(interfaceStyle == InterfaceStyle.CLASSIC ? classicHeroShade()
+                : interfaceStyle == InterfaceStyle.MATERIAL_3 ? materialHeroShade()
+                : OnlyFapEditorial.shade(getContext(), heroImage.getDrawable()));
     }
 
     private void startDrift() {
@@ -3254,6 +3449,7 @@ final class OnlyFapHubView extends FrameLayout {
     }
 
     private static final class CreatorShelf {
+        String subtitle;
         final LinearLayout container;
         final RecyclerView rail;
         List<NativeContentItem> presented;
@@ -3284,10 +3480,13 @@ final class OnlyFapHubView extends FrameLayout {
 
         private final Format format;
         private final int cardWidth;
+        private int layoutCardWidth;
+        private RecyclerView.ItemDecoration editorialDecoration;
 
         CreatorPortraitAdapter(RecyclerView rail, Format format) {
             this.format = format;
             cardWidth = dp(format.widthDp);
+            layoutCardWidth = cardWidth;
             this.rail = rail;
             setHasStableIds(true);
             rail.addOnScrollListener(new RecyclerView.OnScrollListener() {
@@ -3313,6 +3512,91 @@ final class OnlyFapHubView extends FrameLayout {
                     }
                 }
             });
+        }
+
+        void restyleGeometryAndCards() {
+            GridLayoutManager layout = (GridLayoutManager) rail.getLayoutManager();
+            int first = layout.findFirstVisibleItemPosition();
+            View anchor = layout.findViewByPosition(first);
+            int offset = anchor == null ? 0 : layout.getDecoratedLeft(anchor) - rail.getPaddingLeft();
+            int rows = interfaceStyle == InterfaceStyle.CLASSIC ? 2 : format.rows;
+            int width = interfaceStyle == InterfaceStyle.CLASSIC ? dp(128) : cardWidth;
+            if (layout.getSpanCount() != rows) layout.setSpanCount(rows);
+            layoutCardWidth = width;
+            int height = rows * (OnlyFapEditorial.height(width) + dp(10))
+                    + rail.getPaddingTop() + rail.getPaddingBottom();
+            ViewGroup.LayoutParams railParams = rail.getLayoutParams();
+            if (railParams.height != height) {
+                railParams.height = height;
+                rail.setLayoutParams(railParams);
+            }
+            if (editorialDecoration != null) {
+                boolean attached = false;
+                for (int i = 0; i < rail.getItemDecorationCount(); i++)
+                    attached |= rail.getItemDecorationAt(i) == editorialDecoration;
+                if (interfaceStyle == InterfaceStyle.ZEROCHILL && !attached)
+                    rail.addItemDecoration(editorialDecoration);
+                else if (interfaceStyle != InterfaceStyle.ZEROCHILL && attached)
+                    rail.removeItemDecoration(editorialDecoration);
+            }
+            for (int i = 0; i < rail.getChildCount(); i++) {
+                RecyclerView.ViewHolder child = rail.getChildViewHolder(rail.getChildAt(i));
+                if (child instanceof Holder) styleCard((Holder) child);
+            }
+            if (first >= 0) layout.scrollToPositionWithOffset(first, offset);
+        }
+
+        private void styleCard(Holder holder) {
+            if (holder.style == interfaceStyle) return;
+            holder.style = interfaceStyle;
+            boolean classic = interfaceStyle == InterfaceStyle.CLASSIC;
+            boolean material = interfaceStyle == InterfaceStyle.MATERIAL_3;
+            holder.card.setRadius(dp(classic ? 14 : material ? 20 : 8));
+            RecyclerView.LayoutParams cardParams = (RecyclerView.LayoutParams) holder.card.getLayoutParams();
+            int cardHeight = OnlyFapEditorial.height(layoutCardWidth);
+            if (cardParams.width != layoutCardWidth || cardParams.height != cardHeight) {
+                cardParams.width = layoutCardWidth;
+                cardParams.height = cardHeight;
+                holder.card.setLayoutParams(cardParams);
+            }
+            holder.card.setCardBackgroundColor(material ? 0xff292c36 : classic
+                    ? ZeroChillUi.color(getContext(), R.color.zc_surface_pressed) : 0xff171220);
+            holder.title.setTextSize(classic ? 14.5f : material ? 16f
+                    : format == Format.HOT ? 19f : cardWidth <= dp(124) ? 14f : 15.5f);
+            holder.title.setLetterSpacing(classic || material ? 0f : -.018f);
+            int inset = classic ? dp(12) : layoutCardWidth <= dp(124) ? dp(9) : dp(12);
+            holder.title.setPadding(inset, 0, inset, classic ? dp(4) : inset);
+            holder.title.setMinLines(classic ? 2 : 0);
+            holder.title.setTypeface(material
+                    ? android.graphics.Typeface.create("sans-serif-medium", 0)
+                    : android.graphics.Typeface.DEFAULT_BOLD);
+            AppearanceFont.heading(holder.title);
+            holder.initials.setTextSize(classic ? 34f : material ? 26f : 24f);
+            holder.initials.setTextColor(classic ? 0x48ffffff : portraitInitialsColor(getContext()));
+            View shade = ((ViewGroup) holder.card.getChildAt(0)).getChildAt(2);
+            FrameLayout.LayoutParams shadeParams = (FrameLayout.LayoutParams) shade.getLayoutParams();
+            int shadeHeight = classic ? dp(92) : Math.max(dp(104), layoutCardWidth * 4 / 5);
+            if (shadeParams.height != shadeHeight) {
+                shadeParams.height = shadeHeight;
+                shade.setLayoutParams(shadeParams);
+            }
+            if (classic) shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{Color.TRANSPARENT, 0x20000000, 0xee000000}));
+            else if (material) shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{Color.TRANSPARENT, 0x33000000, 0xe9161820}));
+            else shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{0x00040109, 0x18040109, 0x50040109, 0xab040109, 0xf6040109}));
+            holder.favorite.setColorFilter(classic || material ? AppearanceTheme.accent(getContext())
+                    : OnlyFapEditorial.FAVORITE_PINK);
+            styleCardOutline(holder, holder.favorite.getVisibility() == VISIBLE);
+        }
+
+        private void styleCardOutline(Holder holder, boolean saved) {
+            boolean branded = interfaceStyle == InterfaceStyle.ZEROCHILL;
+            boolean material = interfaceStyle == InterfaceStyle.MATERIAL_3;
+            holder.card.setStrokeColor(branded ? 0xc4ff83c1 : saved ? AppearanceTheme.accent(getContext())
+                    : 0xff383c46);
+            holder.card.setStrokeWidth(saved || material ? dp(1) : 0);
         }
 
         void replace(List<NativeContentItem> next) {
@@ -3425,8 +3709,7 @@ final class OnlyFapHubView extends FrameLayout {
         private void bindFavorite(Holder holder, int position, boolean animate) {
             boolean saved = favorites.contains(identities.get(position));
             holder.card.setContentDescription("Open " + items.get(position).title + " gallery" + (saved ? ", favorite" : ""));
-            holder.card.setStrokeColor(0xc4ff83c1);
-            holder.card.setStrokeWidth(saved ? dp(1) : 0);
+            styleCardOutline(holder, saved);
             ImageView heart = holder.favorite;
             boolean added = saved && heart.getVisibility() != VISIBLE;
             heart.animate().cancel();
@@ -3457,7 +3740,7 @@ final class OnlyFapHubView extends FrameLayout {
             ZeroChillMotion.installPressFeedback(card);
 
             RecyclerView.LayoutParams cardParams = new RecyclerView.LayoutParams(
-                    cardWidth, OnlyFapEditorial.height(cardWidth)
+                    layoutCardWidth, OnlyFapEditorial.height(layoutCardWidth)
             );
             cardParams.setMargins(
                     0,
@@ -3508,6 +3791,7 @@ final class OnlyFapHubView extends FrameLayout {
             title.setPadding(inset, 0, inset, inset);
             title.setShadowLayer(dp(4), 0f, dp(1), 0xdd000000);
             title.setTypeface(null, android.graphics.Typeface.BOLD);
+            AppearanceFont.heading(title);
             title.setMaxLines(2);
             title.setEllipsize(TextUtils.TruncateAt.END);
             title.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
@@ -3521,6 +3805,7 @@ final class OnlyFapHubView extends FrameLayout {
         public void onBindViewHolder(@NonNull Holder holder, int position) {
             NativeContentItem creator = items.get(position);
             Context context = holder.card.getContext();
+            styleCard(holder);
             holder.title.setText(creator.title);
             holder.initials.setText(initialsStatic(creator.title));
             bindFavorite(holder, position, false);
@@ -3550,6 +3835,7 @@ final class OnlyFapHubView extends FrameLayout {
         @Override
         public void onViewAttachedToWindow(@NonNull Holder holder) {
             super.onViewAttachedToWindow(holder);
+            styleCard(holder);
             if (holder.portrait != null && holder.portrait.needsRecovery()) requestShelfArtwork();
         }
 
@@ -3570,7 +3856,8 @@ final class OnlyFapHubView extends FrameLayout {
             LinearLayoutManager layout = (LinearLayoutManager) rail.getLayoutManager();
             int first = layout.findFirstVisibleItemPosition();
             int last = layout.findLastVisibleItemPosition();
-            int visible = format.rows * Math.max(1, (rail.getWidth() + cardWidth - 1) / cardWidth);
+            int rows = interfaceStyle == InterfaceStyle.CLASSIC ? 2 : format.rows;
+            int visible = rows * Math.max(1, (rail.getWidth() + layoutCardWidth - 1) / layoutCardWidth);
             int ahead = constrained ? visible : Math.min(30,
                     Math.round(visible * (2f + Math.min(1f, screensPerSecond))));
             if (last < 0) last = -1;
@@ -3590,7 +3877,8 @@ final class OnlyFapHubView extends FrameLayout {
             LinearLayoutManager layout = (LinearLayoutManager) rail.getLayoutManager();
             int position = artworkDirection > 0 ? layout.findLastVisibleItemPosition() + 1
                     : layout.findFirstVisibleItemPosition() - 1;
-            int lookAhead = Math.min(12, Math.max(4, rail.getWidth() * format.rows * 2 / Math.max(1, cardWidth)));
+            int rows = interfaceStyle == InterfaceStyle.CLASSIC ? 2 : format.rows;
+            int lookAhead = Math.min(12, Math.max(4, rail.getWidth() * rows * 2 / Math.max(1, layoutCardWidth)));
             for (int i = 0; i < lookAhead && position >= 0 && position < items.size(); i++, position += artworkDirection) {
                 NativeContentItem item = items.get(position);
                 if (!preparePrimary(item) && portraitOverride(item) == null)
@@ -3617,6 +3905,7 @@ final class OnlyFapHubView extends FrameLayout {
             final TextView title;
             final ImageView favorite;
             PortraitBinding portrait;
+            InterfaceStyle style = InterfaceStyle.ZEROCHILL;
 
             Holder(
                     MaterialCardView card,

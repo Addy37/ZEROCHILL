@@ -1,0 +1,44 @@
+appId: ${APP_ID}
+name: Appearance draft, media preview and dock geometry
+---
+- assertVisible: "Choose a theme"
+- tapOn: "^Midnight$"
+- takeScreenshot: appearance-midnight
+- tapOn: "^ShitTok$"
+- tapOn: "Like preview"
+- assertVisible: "Unlike preview"
+- takeScreenshot: appearance-midnight-reaction
+- tapOn: "^Dock$"
+- scrollUntilVisible:
+    element: "Square"
+    direction: DOWN
+- tapOn: "Square"
+- takeScreenshot: appearance-dock-square
+- tapOn: "Round"
+- takeScreenshot: appearance-dock-round
+- tapOn: "Solid"
+- tapOn: "Neon"
+- tapOn: "Floating Glass"
+- scrollUntilVisible:
+    element: "Quality"
+    direction: DOWN
+- tapOn: "Quality"
+- takeScreenshot: appearance-quality-glass
+- tapOn: "Balanced"
+- tapOn: "Fast"
+- tapOn: "Off"
+- tapOn: "^Themes$"
+- scrollUntilVisible:
+    element: "Custom color"
+    direction: DOWN
+- tapOn: "Custom color"
+- tapOn: "Hex color"
+- eraseText: 6
+- inputText: "71BBC2"
+- hideKeyboard
+- takeScreenshot: appearance-custom-picker
+- tapOn: "Use color"
+- assertVisible: "Unsaved changes"
+- pressKey: Back
+- assertVisible: "Discard changes?"
+- tapOn: "Discard"

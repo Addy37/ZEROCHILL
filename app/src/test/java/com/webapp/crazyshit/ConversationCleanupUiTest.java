@@ -5,6 +5,10 @@ import android.app.Dialog;
 import android.content.Context;
 import android.view.View;
 import android.widget.TextView;
+import android.widget.LinearLayout;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.recyclerview.widget.RecyclerView;
 import org.json.JSONObject;
 import org.junit.Test;
@@ -21,6 +25,23 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(application = Application.class, sdk = 35)
 public class ConversationCleanupUiTest {
+    @Test public void inboxAppliesStatusAndNavigationInsetsOnceAcrossResumes() throws Exception {
+        ZeroChillInboxActivity activity = shell();
+        LinearLayout root = (LinearLayout) ((android.view.ViewGroup)
+                activity.findViewById(android.R.id.content)).getChildAt(0);
+        WindowInsetsCompat bars = new WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 48, 0, 0))
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 28))
+                .build();
+        ViewCompat.dispatchApplyWindowInsets(root, bars);
+        for (int pass = 0; pass < 2; pass++) {
+            ResponsiveFitmentController.apply(activity);
+            ViewCompat.dispatchApplyWindowInsets(root, bars);
+            assertEquals(48, root.getPaddingTop());
+            assertEquals(28, root.getPaddingBottom());
+        }
+    }
+
     @Test public void boundedThreadLoadsNewestMessagesInDisplayOrder() throws Exception {
         assertTrue(ZeroChillSocialRepository.recentDirectMessagesPath("user", "partner")
                 .endsWith("&order=created_at.desc,id.desc&limit=500"));

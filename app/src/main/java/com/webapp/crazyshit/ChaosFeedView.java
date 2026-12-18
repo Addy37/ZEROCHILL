@@ -4852,13 +4852,7 @@ public final class ChaosFeedView extends FrameLayout {
     private void updateSaveButton(NativeContentItem item, TextView button) {
         if (button == null || item == null) return;
         boolean saved = FavoriteStore.contains(activity, item.url);
-        button.setCompoundDrawablesWithIntrinsicBounds(
-                0,
-                saved ? R.drawable.ic_shittok_rail_bookmark_filled : R.drawable.ic_shittok_rail_bookmark,
-                0,
-                0
-        );
-        button.setCompoundDrawableTintList(ColorStateList.valueOf(saved ? AppearanceTheme.accent(activity) : Color.WHITE));
+        ShitTokRailIcon.WATCH_LATER.bind(button, AppearanceTheme.accent(activity), saved);
         button.setContentDescription(saved ? "Saved to Watch Later, save options" : "Save options");
     }
 
@@ -5214,6 +5208,7 @@ public final class ChaosFeedView extends FrameLayout {
             failure = new TextView(activity);
             failure.setTextColor(Color.WHITE);
             failure.setTextSize(14);
+            AppearanceFont.body(failure);
             failure.setGravity(Gravity.CENTER);
             failure.setText("Couldn't play this one\nSwipe up for the next video");
             failure.setPadding(dp(28), dp(28), dp(28), dp(28));
@@ -5265,6 +5260,7 @@ public final class ChaosFeedView extends FrameLayout {
             accessLabel = new TextView(activity);
             accessLabel.setTextColor(Color.WHITE);
             accessLabel.setTextSize(12.5f);
+            AppearanceFont.body(accessLabel);
             accessLabel.setSingleLine(true);
             accessLabel.setEllipsize(TextUtils.TruncateAt.END);
             accessLabel.setIncludeFontPadding(false);
@@ -5296,6 +5292,7 @@ public final class ChaosFeedView extends FrameLayout {
             title.setTextColor(Color.WHITE);
             title.setTextSize(18);
             title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+            AppearanceFont.heading(title);
             title.setLetterSpacing(-.015f);
             title.setIncludeFontPadding(false);
             title.setMaxLines(3);
@@ -5316,6 +5313,7 @@ public final class ChaosFeedView extends FrameLayout {
             meta = new ShitTokOverlayTextView(activity);
             meta.setTextSize(13);
             meta.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
+            AppearanceFont.body(meta);
             meta.setSingleLine(true);
             meta.setEllipsize(TextUtils.TruncateAt.END);
             meta.setMaxWidth(dp(220));
@@ -5361,6 +5359,7 @@ public final class ChaosFeedView extends FrameLayout {
             sourceMarkName = new ShitTokOverlayTextView(activity);
             sourceMarkName.setTextSize(12);
             sourceMarkName.setTypeface(null, android.graphics.Typeface.BOLD);
+            AppearanceFont.body(sourceMarkName);
             sourceMarkName.setSingleLine(true);
             sourceMarkName.setEllipsize(TextUtils.TruncateAt.END);
             sourceMarkName.setMaxWidth(dp(132));
@@ -5510,6 +5509,7 @@ public final class ChaosFeedView extends FrameLayout {
                 shade.setColors(new int[]{0x52040810, 0x21040810, 0x00040810});
                 action.setBackground(shade);
                 action.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
+                AppearanceFont.body(action);
                 action.setMaxLines(1);
                 action.setFocusable(true);
             }
@@ -5522,6 +5522,7 @@ public final class ChaosFeedView extends FrameLayout {
             fullscreen.setText("Full screen");
             fullscreen.setTextColor(Color.WHITE);
             fullscreen.setTextSize(12);
+            AppearanceFont.body(fullscreen);
             fullscreen.setCompoundDrawablesWithIntrinsicBounds(
                     R.drawable.ic_action_fullscreen, 0, 0, 0);
             fullscreen.setCompoundDrawablePadding(dp(5));
@@ -5591,6 +5592,7 @@ public final class ChaosFeedView extends FrameLayout {
             landscapeTitle.setTextColor(Color.WHITE);
             landscapeTitle.setTextSize(16);
             landscapeTitle.setTypeface(null, android.graphics.Typeface.BOLD);
+            AppearanceFont.heading(landscapeTitle);
             landscapeTitle.setMaxLines(1);
             landscapeTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
             heading.addView(landscapeTitle, new LinearLayout.LayoutParams(-1, -2));
@@ -5606,6 +5608,7 @@ public final class ChaosFeedView extends FrameLayout {
             landscapeCreator = new TextView(activity);
             landscapeCreator.setTextColor(Color.WHITE);
             landscapeCreator.setTextSize(13);
+            AppearanceFont.body(landscapeCreator);
             landscapeCreator.setMaxLines(1);
             landscapeCreator.setEllipsize(android.text.TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams creatorName = new LinearLayout.LayoutParams(-2, -2);
@@ -5625,6 +5628,7 @@ public final class ChaosFeedView extends FrameLayout {
             landscapeDescription.setTag("shittok_landscape_description");
             landscapeDescription.setTextColor(Color.WHITE);
             landscapeDescription.setTextSize(12);
+            AppearanceFont.body(landscapeDescription);
             landscapeDescription.setMaxLines(1);
             landscapeDescription.setEllipsize(android.text.TextUtils.TruncateAt.END);
             landscapeDescription.setOnClickListener(v -> {
@@ -5640,6 +5644,7 @@ public final class ChaosFeedView extends FrameLayout {
             landscapeViews = new TextView(activity);
             landscapeViews.setTextColor(Color.WHITE);
             landscapeViews.setTextSize(12);
+            AppearanceFont.body(landscapeViews);
             landscapeViews.setVisibility(View.GONE);
             heading.addView(landscapeViews, new LinearLayout.LayoutParams(-1, -2));
 
@@ -5684,6 +5689,7 @@ public final class ChaosFeedView extends FrameLayout {
             fullscreenSpeed.setText("1×");
             fullscreenSpeed.setTextColor(Color.WHITE);
             fullscreenSpeed.setTextSize(14);
+            AppearanceFont.body(fullscreenSpeed);
             fullscreenSpeed.setGravity(Gravity.CENTER);
             fullscreenSpeed.setOnClickListener(v -> { haptic(v); showFullscreenSpeedMenu(); });
             fullscreenSpeed.setFocusable(true);
@@ -6251,6 +6257,7 @@ public final class ChaosFeedView extends FrameLayout {
                 galleryPull.setText("Gallery");
                 galleryPull.setTextSize(14);
                 galleryPull.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                AppearanceFont.body(galleryPull);
                 galleryPull.setGravity(Gravity.CENTER);
                 galleryPull.setPadding(dp(12), dp(10), dp(16), dp(10));
                 galleryPull.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_player_back, 0, 0, 0);
@@ -6329,8 +6336,7 @@ public final class ChaosFeedView extends FrameLayout {
         private void showHeart(float x, float y) {
             if (heartOverlay == null) {
                 heartOverlay = new ImageView(activity);
-                heartOverlay.setImageResource(R.drawable.ic_action_heart_filled);
-                heartOverlay.setImageTintList(ColorStateList.valueOf(AppearanceTheme.accent(activity)));
+                styleHeartOverlay(AppearanceTheme.accent(activity));
                 heartOverlay.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
                 heartOverlay.setTag("shittok_double_tap_heart");
                 root.addView(heartOverlay, new FrameLayout.LayoutParams(dp(88), dp(88)));
@@ -6748,7 +6754,7 @@ public final class ChaosFeedView extends FrameLayout {
                 updateSaveButton(item, save);
                 updateSaveButton(item, landscapeSave);
             }
-            if (heartOverlay != null) heartOverlay.setImageTintList(ColorStateList.valueOf(accent));
+            if (heartOverlay != null) styleHeartOverlay(accent);
             tintAccessChevrons(accent);
             accessIcon.setImageTintList(ColorStateList.valueOf(accent));
             syncMuteButtons();
@@ -7002,28 +7008,25 @@ public final class ChaosFeedView extends FrameLayout {
             );
         }
 
+        private void styleHeartOverlay(int accent) {
+            boolean midnight = ShitTokRailIcon.usesMidnightArtwork(accent, true);
+            heartOverlay.setImageResource(midnight ? ShitTokRailIcon.HEART.artwork(accent, true)
+                    : R.drawable.ic_action_heart_filled);
+            heartOverlay.setImageTintList(midnight ? null
+                    : ColorStateList.valueOf(ShitTokRailIcon.HEART.tint(accent, true)));
+        }
+
         private void updateVideoLikeButton() {
             if (like == null) return;
-            like.setCompoundDrawablesWithIntrinsicBounds(
-                    0,
-                    videoLiked ? R.drawable.ic_shittok_rail_heart_filled : R.drawable.ic_shittok_rail_heart,
-                    0,
-                    0
-            );
-            like.setCompoundDrawableTintList(ColorStateList.valueOf(
-                    videoLiked ? AppearanceTheme.accent(activity) : Color.WHITE
-            ));
+            int accent = AppearanceTheme.accent(activity);
+            ShitTokRailIcon.HEART.bind(like, accent, videoLiked);
+            ShitTokRailIcon.HEART.bind(landscapeLike, accent, videoLiked);
             like.setText(videoLikeCount > 0 ? String.valueOf(videoLikeCount) : "");
-            like.setTextColor(videoLiked ? AppearanceTheme.accent(activity) : Color.WHITE);
-            like.setContentDescription(
-            videoLiked ? "Unlike video" : "Like video"
-            );
-            landscapeLike.setCompoundDrawablesWithIntrinsicBounds(
-                    0, videoLiked ? R.drawable.ic_shittok_rail_heart_filled
-                            : R.drawable.ic_shittok_rail_heart, 0, 0);
-            TextViewCompat.setCompoundDrawableTintList(landscapeLike, ColorStateList.valueOf(
-                    videoLiked ? AppearanceTheme.accent(activity) : Color.WHITE));
-            landscapeLike.setContentDescription(videoLiked ? "Unlike video" : "Like video");
+            like.setTextColor(ShitTokRailIcon.usesMidnightArtwork(accent, videoLiked)
+                    ? Color.WHITE : ShitTokRailIcon.HEART.tint(accent, videoLiked));
+            String description = videoLiked ? "Unlike video" : "Like video";
+            like.setContentDescription(description);
+            landscapeLike.setContentDescription(description);
             like.setEnabled(!videoLikePending);
             landscapeLike.setEnabled(!videoLikePending);
         }
@@ -7842,6 +7845,7 @@ public final class ChaosFeedView extends FrameLayout {
             label.setText(initial);
             label.setTextColor(Color.WHITE);
             label.setTextSize(12);
+            AppearanceFont.body(label);
             label.setGravity(Gravity.CENTER);
             label.setMinWidth(dp(52));
             label.setVisibility(View.GONE);

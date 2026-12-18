@@ -188,7 +188,7 @@ final class CreatorProfileHeader extends LinearLayout {
         name.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         name.setPadding(dp(2), dp(6), dp(4), dp(2));
         name.setShadowLayer(dp(5), 0, dp(1), Color.BLACK);
-        androidx.core.view.ViewCompat.setAccessibilityHeading(name, true);
+        ZeroChillTypography.heading(name);
         name.setMaxLines(2);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         identity.addView(name, new LayoutParams(-1, -2));
@@ -285,7 +285,7 @@ final class CreatorProfileHeader extends LinearLayout {
     }
 
     private Drawable floatingAction(boolean selected) {
-        int fill = selected ? accent : ColorUtils.setAlphaComponent(0xff140e21,
+        int fill = selected ? accent : ColorUtils.setAlphaComponent(AppearanceTheme.surface(getContext()),
                 Math.round(184 + 68 * AppearanceTheme.menuTint(getContext())));
         GradientDrawable shape = BrowseUi.rounded(getContext(), fill, 24);
         shape.setStroke(dp(1), selected ? accent : 0x48ffffff);
@@ -465,7 +465,7 @@ final class CreatorProfileHeader extends LinearLayout {
         favorite.setSelected(saved);
         if (compactFavorite != null) {
             compactFavoriteBadge.setImageResource(saved?R.drawable.ic_action_heart_filled:R.drawable.ic_action_heart_outline);
-            compactFavoriteBadge.setColorFilter(saved?AppearanceTheme.accent(getContext()):Color.WHITE);
+            compactFavoriteBadge.setColorFilter(AppearanceTheme.reaction(getContext(), saved));
             compactFavorite.setContentDescription(description);
             compactFavorite.setSelected(saved);
         }

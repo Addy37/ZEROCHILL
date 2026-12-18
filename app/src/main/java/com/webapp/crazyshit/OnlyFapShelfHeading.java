@@ -21,12 +21,35 @@ final class OnlyFapShelfHeading {
     }
 
     static void bind(TextView label, String title) {
+        bind(label, title, AppearanceTheme.interfaceStyle(label.getContext()));
+    }
+
+    static void bind(TextView label, String title, InterfaceStyle style) {
+        boolean themed = AppearanceTheme.brandedTitles(label.getContext());
+        if (themed) style = InterfaceStyle.ZEROCHILL;
         label.setText(title);
         // A mode change reuses the same view. Clear its old art even for unknown headings
         // and when the system text size calls for a wrapping native label.
         if (label instanceof ShowsWordmark.Label) {
+            ((ShowsWordmark.Label) label).themeTitle(themed);
             boolean largeText = label.getResources().getConfiguration().fontScale > 1.3f;
-            ((ShowsWordmark.Label) label).designHeading(largeText ? 0 : artwork(title));
+            ((ShowsWordmark.Label) label).designHeading(
+                    largeText || style != InterfaceStyle.ZEROCHILL ? 0 : artwork(title));
+        }
+        if (style == InterfaceStyle.MATERIAL_3) {
+            label.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+            AppearanceFont.heading(label);
+            label.setTextSize(22f);
+            label.setTextColor(0xffe6eaf3);
+            label.setMinHeight(0);
+        } else if (style == InterfaceStyle.CLASSIC) {
+            ZeroChillTypography.apply(label, ZeroChillTypography.Role.SECTION);
+            label.setTextColor(AppearanceTheme.primaryText(label.getContext()));
+            label.setMinHeight(0);
+        } else {
+            ZeroChillTypography.apply(label, ZeroChillTypography.Role.SECTION);
+            if (themed) label.setTextColor(ShowsWordmark.titleInk(AppearanceTheme.accent(label.getContext())));
+            label.setMinHeight(Math.round(label.getTextSize() * 34f / ZeroChillTypography.Role.SECTION.size));
         }
     }
 

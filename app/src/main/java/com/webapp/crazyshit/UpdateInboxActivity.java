@@ -975,10 +975,10 @@ public final class UpdateInboxActivity extends Activity {
                     0
             );
             holder.like.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(
-                    state.likedByMe ? AppearanceTheme.accent(UpdateInboxActivity.this) : Color.WHITE
+                    AppearanceTheme.reaction(UpdateInboxActivity.this, state.likedByMe)
             ));
             holder.like.setText(state.likeCount > 0 ? String.valueOf(state.likeCount) : "");
-            holder.like.setTextColor(state.likedByMe ? AppearanceTheme.accent(UpdateInboxActivity.this) : Color.WHITE);
+            holder.like.setTextColor(AppearanceTheme.reaction(UpdateInboxActivity.this, state.likedByMe));
             holder.like.setContentDescription(state.likedByMe ? "Unlike reply" : "Like reply");
             holder.like.setOnClickListener(v -> toggleNotificationCommentLike(holder, entry));
         }

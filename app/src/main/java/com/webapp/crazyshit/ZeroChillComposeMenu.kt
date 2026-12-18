@@ -29,7 +29,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
@@ -42,7 +41,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -61,9 +64,6 @@ import kotlin.math.min
  * PreferenceGlassPanel supplies the real recorded-page lens on supported devices.
  */
 internal object ZeroChillComposeMenu {
-    private val TextInk = Color(0xFFF5F7FA)
-    private val TextMuted = Color(0xFF929DAC)
-    private val DividerInk = Color(0xFF36404B)
 
     /** Makes menu filtering and order independently testable without a rendering host. */
     @JvmStatic
@@ -184,16 +184,19 @@ internal object ZeroChillComposeMenu {
                     Color.White.copy(alpha = (.16f * edgeStrength).coerceAtMost(1f))),
             )
         }
+        val roles = AppearanceTheme.roles(accent.toArgb())
         val entrance = rememberSubmenuEntrance(motionEnabled, items.size)
         val shape = remember { RoundedCornerShape(22.dp) }
         val surfaceOpacity = (.68f + menuTint * .16f).coerceIn(0f, 1f)
 
-        MaterialTheme(colorScheme = darkColorScheme(primary = accent)) {
+        val context = LocalContext.current
+        MaterialTheme(colorScheme = remember(accent) { appearanceColorScheme(accent.toArgb()) },
+            typography = appearanceTypography(AppearanceFont.read(context, AppearanceFont.KEY_APP))) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = maxHeightDp.dp)
-                    .background(Color(0xFF0C121B).copy(alpha = surfaceOpacity), shape)
+                    .background(Color(roles.surface()).copy(alpha = surfaceOpacity), shape)
                     .border(BorderStroke(1.dp, rim), shape)
                     .verticalScroll(rememberScrollState())
                     .padding(7.dp),
@@ -203,21 +206,27 @@ internal object ZeroChillComposeMenu {
                     if (index != 0) HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 12.dp),
                         thickness = .6.dp,
-                        color = DividerInk.copy(alpha = .7f),
+                        color = Color(roles.outline()).copy(alpha = .7f),
                     )
                     val enabled = item.isEnabled
+                    val checked = item.isCheckable && item.isChecked
                     Row(
                         modifier = Modifier.fillMaxWidth()
                             .submenuEntrance(entrance, index, motionEnabled)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (checked && enabled) Color(roles.selection(accent.toArgb())) else Color.Transparent)
                             .clickable(enabled = enabled) { onChoose(item) }
-                            .semantics { contentDescription = item.title?.toString().orEmpty() }
+                            .semantics {
+                                contentDescription = item.title?.toString().orEmpty()
+                                if (item.isCheckable) selected = checked
+                            }
                             .padding(horizontal = 14.dp, vertical = 13.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
                             text = item.title?.toString().orEmpty(),
-                            color = if (enabled) TextInk else TextMuted,
+                            color = Color(if (enabled) roles.primary() else roles.muted()),
                             fontSize = 14.sp,
                             fontWeight = if (item.isChecked) FontWeight.SemiBold else FontWeight.Medium,
                             lineHeight = 19.sp,
@@ -225,8 +234,8 @@ internal object ZeroChillComposeMenu {
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        if (item.isCheckable && item.isChecked) {
-                            Text("✓", color = accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        if (checked) {
+                            Text("✓", color = if (enabled) accent else Color(roles.muted()), fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }

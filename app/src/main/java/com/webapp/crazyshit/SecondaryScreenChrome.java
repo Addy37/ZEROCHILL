@@ -25,7 +25,7 @@ final class SecondaryScreenChrome {
         title.setMaxLines(conversation ? 1 : 2);
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         title.setPadding(0, 0, 0, 0);
-        androidx.core.view.ViewCompat.setAccessibilityHeading(title, true);
+        ZeroChillTypography.heading(title);
     }
 
     static void back(TextView view, boolean selecting) {

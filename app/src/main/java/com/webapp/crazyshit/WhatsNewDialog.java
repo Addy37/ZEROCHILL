@@ -34,11 +34,11 @@ import java.util.List;
 @SuppressWarnings("deprecation")
 public final class WhatsNewDialog extends DialogFragment {
     static final String TAG = "zerochill_whats_new";
-    static final String NOTES_REVISION = "9.0-overdrive";
+    static final String NOTES_REVISION = "9.1-appearance";
     enum Highlight {
-        TOUR("Take the new tour", "Practice gestures and explore the tabs at your own pace.", "Try the tour"),
-        DOCK("Meet the Live Dock", "Minimize a video to keep it playing as you browse. Tap the title to return.", "Customize appearance"),
-        LIBRARY("Pick up where you left off", "Continue Watching now sits just below your Library shortcuts.", "Open Continue Watching");
+        TOUR("Explore ZEROCHILL", "Practice gestures and explore the tabs at your own pace.", "Try the tour"),
+        DOCK("Make ZEROCHILL yours", "Preview themes, fonts, layouts, and dock styles in Appearance.", "Customize appearance"),
+        LIBRARY("Pick up where you left off", "Find your unfinished videos in Continue Watching.", "Open Continue Watching");
 
         final String title, detail, action;
 

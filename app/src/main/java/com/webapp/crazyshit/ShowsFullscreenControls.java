@@ -307,7 +307,8 @@ final class ShowsFullscreenControls {
 
     void syncSaved(boolean saved, boolean options) {
         ImageButton save = view.findViewById(R.id.shows_save);
-        save.setImageResource(saved ? R.drawable.ic_action_save_outline : R.drawable.ic_action_save_outline);
+        save.setImageResource(saved ? R.drawable.ic_nav_saved : R.drawable.ic_action_save_outline);
+        save.setSelected(saved);
         save.setColorFilter(saved ? AppearanceTheme.accent(view.getContext()) : Color.WHITE);
         save.setContentDescription(options ? (saved ? "Saved to Watch Later, save options" : "Save options")
                 : (saved ? "Remove from Watch Later" : "Save to Watch Later"));
@@ -316,7 +317,8 @@ final class ShowsFullscreenControls {
     void syncLiked(boolean liked, boolean enabled) {
         ImageButton like = view.findViewById(R.id.shows_like);
         like.setImageResource(liked ? R.drawable.ic_action_heart_filled : R.drawable.ic_action_heart_outline);
-        like.setColorFilter(liked ? AppearanceTheme.accent(view.getContext()) : Color.WHITE);
+        like.setColorFilter(AppearanceTheme.reaction(view.getContext(), liked));
+        like.setSelected(liked);
         like.setEnabled(enabled);
         like.setContentDescription(liked ? "Unlike this video" : "Like this video");
     }

@@ -6,7 +6,7 @@ on:
       suite:
         description: Checks to run
         type: choice
-        options: [all, visual, device, compare-device, shittok, spotlight, dock, player, shelves, welcome, live-shelves, live-interactions]
+        options: [all, visual, device, compare-device, shittok, spotlight, dock, appearance, player, shelves, welcome, live-shelves, live-interactions]
         default: all
       visual_mode:
         description: Roborazzi mode (record uploads proposed reference images)
@@ -93,7 +93,7 @@ jobs:
 
   device:
     if: >-
-      (github.event_name == 'workflow_dispatch' && contains(fromJSON('["device","compare-device","all","shittok","spotlight","dock","player","shelves","welcome"]'), inputs.suite)) ||
+      (github.event_name == 'workflow_dispatch' && contains(fromJSON('["device","compare-device","all","shittok","spotlight","dock","appearance","player","shelves","welcome"]'), inputs.suite)) ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
       contains(fromJSON('["feature/zerochill-developer-toolkit","feature/shows-polish","feature/shittok-gestures","feature/following-rotation","feature/spotlight-3","feature/spotlight-tabs","feature/spotlight-artwork","feature/live-dock-studio","feature/cinematic-player","feature/home-shelves","feature/welcome-dock"]'), github.head_ref))
     strategy:
@@ -104,7 +104,8 @@ jobs:
     timeout-minutes: 35
     env:
       SCENARIO: >-
-        ${{ (inputs.suite == 'welcome' || github.head_ref == 'feature/welcome-dock') && 'welcome' ||
+        ${{ inputs.suite == 'appearance' && 'appearance' ||
+            (inputs.suite == 'welcome' || github.head_ref == 'feature/welcome-dock') && 'welcome' ||
             (inputs.suite == 'shelves' || github.head_ref == 'feature/home-shelves') && 'shelves' ||
             (inputs.suite == 'player' || github.head_ref == 'feature/cinematic-player') && 'player' ||
             (inputs.suite == 'dock' || github.head_ref == 'feature/live-dock-studio') && 'dock' ||
@@ -124,7 +125,7 @@ jobs:
           git restore --source=6eecbfc95ef74f3546abc0ac2ffc0d969183198c -- app/src/main
           # Keep the original Shows host. Beta 18 predates the other test hosts' APIs.
           git restore --source=01ecfed654474e94dd662dc909cfec86d61ea578 -- app/src/toolkit
-      - run: bash tools/developer-toolkit/central.sh ${{ (env.SCENARIO == 'spotlight' || env.SCENARIO == 'dock' || env.SCENARIO == 'welcome' || env.SCENARIO == 'player' || env.SCENARIO == 'shelves') && '--mirror' || '' }}
+      - run: bash tools/developer-toolkit/central.sh ${{ (env.SCENARIO == 'spotlight' || env.SCENARIO == 'dock' || env.SCENARIO == 'appearance' || env.SCENARIO == 'welcome' || env.SCENARIO == 'player' || env.SCENARIO == 'shelves') && '--mirror' || '' }}
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -170,7 +171,7 @@ jobs:
           emulator-options: >-
             ${{ env.SCENARIO == 'player'
                 && '-no-window -gpu swiftshader -feature -Vulkan -no-snapshot -noaudio -no-boot-anim'
-                || (env.SCENARIO == 'spotlight' || env.SCENARIO == 'dock' || env.SCENARIO == 'welcome' || env.SCENARIO == 'shelves')
+                || (env.SCENARIO == 'spotlight' || env.SCENARIO == 'dock' || env.SCENARIO == 'appearance' || env.SCENARIO == 'welcome' || env.SCENARIO == 'shelves')
                 && '-no-window -gpu swangle -no-snapshot -noaudio -no-boot-anim'
                 || '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim' }}
           script: bash tools/developer-toolkit/run_${{ env.SCENARIO == 'shelves' && 'shows' || env.SCENARIO == 'welcome' && 'dock' || env.SCENARIO }}.sh app/build/outputs/apk/debug/app-debug.apk "$EVIDENCE"

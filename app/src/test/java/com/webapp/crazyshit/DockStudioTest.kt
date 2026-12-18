@@ -7,6 +7,7 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,6 +29,14 @@ class DockStudioTest {
         org.robolectric.shadows.ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
     }
 
+    @Test fun squareAndRoundCornerExtremesAreSharedByDockAndSelector() {
+        val height = 61.dp
+        assertEquals(0f, dockCorner(height, 0f).value)
+        assertEquals(30.5f, dockCorner(height, 1f).value)
+        assertEquals(androidx.compose.foundation.shape.RoundedCornerShape(0), dockIndicatorShape(0f))
+        assertEquals(androidx.compose.foundation.shape.RoundedCornerShape(15), dockIndicatorShape(.3f))
+    }
+
     @Test fun previewActionsAreLocalAndOnlyApplyChangesTheRealDock() {
         val app = RuntimeEnvironment.getApplication()
         val original = DockTheme.read(app)
@@ -36,11 +45,16 @@ class DockStudioTest {
             val root = host.get().window.decorView
             settle()
             capture(root, "themes")
+            tap(root, "ShitTok")
+            tap(root, "Like preview")
+            action(root, "Unlike preview")
+            presets(root).config[SemanticsActions.ScrollToIndex].action!!.invoke(3)
+            settle()
+            tap(root, "Afterglow")
+            tap(root, "Dock")
             tap(root, "Pause")
             capture(root, "paused")
             tap(root, "Play")
-            tap(root, "Afterglow")
-            tap(root, "Dock")
             tap(root, "Solid")
             tap(root, "Preview download")
             capture(root, "solid")
@@ -52,9 +66,11 @@ class DockStudioTest {
             tap(root, "Reply")
             tap(root, "Preview undo")
             tap(root, "Undo")
+            tap(root, "Square")
             assertEquals(original, DockTheme.read(app))
             tap(root, "Apply")
             assertEquals(DockStyle.SOLID, DockTheme.read(app).style)
+            assertEquals(0f, DockTheme.read(app).corner)
             assertEquals(DockTheme.presets().getValue("Afterglow").accent, AppearanceTheme.accent(app))
         } finally {
             host.pause().stop().destroy()
@@ -70,8 +86,10 @@ class DockStudioTest {
         try {
             val root = host.get().window.decorView
             settle()
+            tap(root, "Dock")
+            // Draw the newly mounted preview before interacting with its controls in Robolectric.
+            capture(root, "compact-dock")
             tap(root, "Preview cache")
-            tap(root, "Motion")
             capture(root, "compact")
             assertTrue(action(root, "Pause").boundsInWindow.width >= 46f)
             assertTrue(action(root, "Stop").boundsInWindow.right <= root.width)
@@ -83,21 +101,29 @@ class DockStudioTest {
         }
     }
 
-    private fun action(root: View, label: String): SemanticsNode {
+    private fun semantics(root: View): SemanticsNode {
         fun owner(view: View): SemanticsOwner? {
             view.javaClass.methods.firstOrNull { it.name == "getSemanticsOwner" && it.parameterCount == 0 }
                 ?.let { return it.invoke(view) as? SemanticsOwner }
             if (view is ViewGroup) for (i in 0 until view.childCount) owner(view.getChildAt(i))?.let { return it }
             return null
         }
-        fun find(node: SemanticsNode): SemanticsNode? {
-            if (node.config.getOrNull(SemanticsActions.OnClick)?.action != null &&
-                (label in node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() ||
-                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == label })) return node
-            return node.children.firstNotNullOfOrNull(::find)
-        }
-        return requireNotNull(find(requireNotNull(owner(root)).rootSemanticsNode)) { "Missing action $label" }
+        return requireNotNull(owner(root)).rootSemanticsNode
     }
+
+    private fun find(node: SemanticsNode, predicate: (SemanticsNode) -> Boolean): SemanticsNode? =
+        if (predicate(node)) node else node.children.firstNotNullOfOrNull { find(it, predicate) }
+
+    private fun presets(root: View) = requireNotNull(find(semantics(root)) {
+        it.config.getOrNull(SemanticsProperties.TestTag) == "theme-rail"
+    })
+
+    private fun action(root: View, label: String): SemanticsNode =
+        requireNotNull(find(semantics(root)) { node ->
+            node.config.getOrNull(SemanticsActions.OnClick)?.action != null &&
+                (label in node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() ||
+                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == label })
+        }) { "Missing action $label" }
 
     private fun tap(root: View, label: String) {
         assertTrue(action(root, label).config[SemanticsActions.OnClick].action!!.invoke())

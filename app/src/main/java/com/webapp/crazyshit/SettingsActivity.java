@@ -30,7 +30,7 @@ public class SettingsActivity extends ComponentActivity {
     private static final int PICK_DOWNLOAD_FOLDER = 8310;
     private SettingsComposeScreen.Item downloadLocationView;
     private String renderedAppearanceSignature;
-    private String appliedAppearanceColors;
+    private String appliedNativeAppearance;
     private boolean notificationReceiverRegistered;
 
     private final BroadcastReceiver notificationCheckReceiver = new BroadcastReceiver() {
@@ -73,7 +73,7 @@ public class SettingsActivity extends ComponentActivity {
         });
         buildUi();
         renderedAppearanceSignature = AppearanceTheme.signature(this);
-        appliedAppearanceColors = AppearanceTheme.colorSignature(this);
+        appliedNativeAppearance = AppearanceTheme.nativeSignature(this);
 
         if (getIntent().getBooleanExtra(EXTRA_CHECK_FOR_UPDATES, false)) {
             getIntent().removeExtra(EXTRA_CHECK_FOR_UPDATES);
@@ -776,8 +776,8 @@ public class SettingsActivity extends ComponentActivity {
     protected void onResume() {
         super.onResume();
         refreshDownloadLocation();
-        String currentColors = AppearanceTheme.colorSignature(this);
-        if (appliedAppearanceColors != null && !appliedAppearanceColors.equals(currentColors)) {
+        String currentNativeAppearance = AppearanceTheme.nativeSignature(this);
+        if (appliedNativeAppearance != null && !appliedNativeAppearance.equals(currentNativeAppearance)) {
             recreate();
             return;
         }

@@ -58,6 +58,7 @@ final class ShitTokMixSheet {
             switches[i] = toggle;
             toggle.setTextColor(Color.WHITE);
             toggle.setTextSize(16);
+            AppearanceFont.body(toggle);
             toggle.setMinimumHeight(dp(context, 48));
             toggle.setThumbTintList(tint);
             toggle.setOnClickListener(v -> {
@@ -108,6 +109,7 @@ final class ShitTokMixSheet {
             row.setText(option.label);
             row.setTextColor(Color.WHITE);
             row.setTextSize(16);
+            AppearanceFont.body(row);
             row.setMinimumHeight(dp(context, 48));
             // Put the indicator on the trailing edge, matching Chaos's switches.
             row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -157,6 +159,7 @@ final class ShitTokMixSheet {
         title.setTextColor(Color.WHITE);
         title.setTextSize(22);
         title.setTypeface(null, Typeface.BOLD);
+        AppearanceFont.heading(title);
         androidx.core.view.ViewCompat.setAccessibilityHeading(title, true);
         content.addView(title);
 
@@ -164,6 +167,7 @@ final class ShitTokMixSheet {
         subtitle.setText(description);
         subtitle.setTextColor(0xFFBFC3CA);
         subtitle.setTextSize(14);
+        AppearanceFont.body(subtitle);
         LinearLayout.LayoutParams descriptionParams = new LinearLayout.LayoutParams(-1, -2);
         descriptionParams.bottomMargin = dp(context, 8);
         content.addView(subtitle, descriptionParams);
@@ -174,6 +178,7 @@ final class ShitTokMixSheet {
         Button button = new Button(context, null, android.R.attr.borderlessButtonStyle);
         button.setText(label);
         button.setAllCaps(false);
+        AppearanceFont.body(button);
         button.setTextColor(ColorStateList.valueOf(accent));
         return button;
     }

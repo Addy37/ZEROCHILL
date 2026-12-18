@@ -190,6 +190,38 @@ public class CreatorBackupTest {
         assertFalse(context.getSharedPreferences("app_prefs", 0).contains("private_cookie"));
     }
 
+    @Test public void interfaceStyleBackupRoundTripsAndRejectsUnknownStyle() throws Exception {
+        AppearanceTheme.setInterfaceStyle(context, InterfaceStyle.CLASSIC);
+        AppearanceTheme.prefs(context).edit().putBoolean(AppearanceTheme.KEY_BRANDED_TITLES, true).commit();
+        JSONObject backup = AppBackupStore.export(context);
+        assertEquals("CLASSIC", backup.getJSONObject("settings").getString(AppearanceTheme.KEY_INTERFACE_STYLE));
+        AppearanceTheme.setInterfaceStyle(context, InterfaceStyle.MATERIAL_3);
+        AppearanceTheme.prefs(context).edit().remove(AppearanceTheme.KEY_BRANDED_TITLES).commit();
+        AppBackupStore.restore(context, backup);
+        assertEquals(InterfaceStyle.CLASSIC, AppearanceTheme.interfaceStyle(context));
+        assertTrue(AppearanceTheme.brandedTitles(context));
+        backup.getJSONObject("settings").put(AppearanceTheme.KEY_INTERFACE_STYLE, "UNKNOWN");
+        try { BackupDocument.validate(backup); fail("Unknown style should be rejected"); }
+        catch (java.io.IOException expected) { }
+    }
+
+    @Test public void headingAndAppFontsRoundTripIndependently() throws Exception {
+        android.content.SharedPreferences.Editor editor = AppearanceTheme.prefs(context).edit();
+        AppearanceFont.write(editor, AppearanceFont.KEY_HEADING, AppearanceFont.ROAD_RAGE);
+        AppearanceFont.write(editor, AppearanceFont.KEY_APP, AppearanceFont.GEIST);
+        editor.commit();
+        JSONObject backup = AppBackupStore.export(context);
+        AppearanceTheme.prefs(context).edit().remove(AppearanceFont.KEY_HEADING)
+                .remove(AppearanceFont.KEY_APP).commit();
+        assertEquals(AppearanceFont.MATCH_LAYOUT, AppearanceFont.read(context, AppearanceFont.KEY_HEADING));
+        AppBackupStore.restore(context, backup);
+        assertEquals(AppearanceFont.ROAD_RAGE, AppearanceFont.read(context, AppearanceFont.KEY_HEADING));
+        assertEquals(AppearanceFont.GEIST, AppearanceFont.read(context, AppearanceFont.KEY_APP));
+        backup.getJSONObject("settings").put(AppearanceFont.KEY_APP, "UNKNOWN");
+        try { BackupDocument.validate(backup); fail("Unknown font should be rejected"); }
+        catch (java.io.IOException expected) { }
+    }
+
     @Test public void invalidWebLinksAndFutureSchemasAreRejected() throws Exception {
         CreatorFavoriteStore.toggle(context, creator("Anna"));
         JSONObject backup = AppBackupStore.export(context);

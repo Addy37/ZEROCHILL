@@ -75,14 +75,20 @@ final class ShowsCollectionWarmCache {
         }
         if (!IN_FLIGHT.add(url)) return;
 
-        Context appContext = context.getApplicationContext();
+        // XMegaDrive attaches a temporary WebView to its caller's Activity.
+        boolean needsBrowser = XMegaDriveRepository.isCategoryUrl(url);
+        Context requestContext = needsBrowser ? context : context.getApplicationContext();
         try {
             IO.execute(() -> {
                 List<NativeContentItem> loaded = null;
                 try {
-                    loaded = fetch(appContext, url);
+                    loaded = fetch(requestContext, url);
                     if (loaded != null && !loaded.isEmpty()) put(url, loaded);
-                } catch (Exception ignored) {
+                } catch (Exception failure) {
+                    if (needsBrowser && ZeroChillDiagnostics.detailed()) {
+                        ZeroChillDiagnostics.failure(ZeroChillDiagnostics.Area.SHOWS,
+                                SmartCacheDiagnostics.Provider.XMEGADRIVE, SmartCacheDiagnostics.Stage.PAGE, failure);
+                    }
                 } finally {
                     IN_FLIGHT.remove(url);
                     dispatch(url, loaded);

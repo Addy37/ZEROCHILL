@@ -1,5 +1,15 @@
 # ZEROCHILL build lineage
 
+## ZEROCHILL 9.1.0 release candidate
+
+`release/zerochill-9-1-0` continues signed `9.1.0-beta.9` from PR #575,
+source `857d8b71f4be3cd4c2c5706d814cb0c5e52a7179`, code `9001008`,
+run `50304905719`, artifact `17231552128`. The stable candidate uses
+code `9001009`. Full Debug and Release suites, production signing checks,
+and in-place upgrades from `9.0.0` and the exact distributed Beta 9 APK
+must pass before publication. Publish the verified APK unchanged as
+`ZeroChill.apk` with `SHA256SUMS.txt` after owner approval.
+
 ## ZEROCHILL 9.0.0 — The Overdrive Update
 
 `release/zerochill-9-0-0` promotes the approved `8.4.0-beta.44` feature set

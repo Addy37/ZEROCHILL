@@ -43,9 +43,21 @@ internal data class DockTheme(
         }
     }
 
-    fun apply(context: Context) {
+    fun apply(context: Context) = apply(context, null)
+
+    internal fun apply(
+        context: Context,
+        interfaceStyle: InterfaceStyle?,
+        brandedTitles: Boolean? = null,
+        headingFont: AppearanceFont? = null,
+        appFont: AppearanceFont? = null,
+    ) {
         val editor = AppearanceTheme.prefs(context).edit()
         write(editor)
+        if (interfaceStyle != null) editor.putString(AppearanceTheme.KEY_INTERFACE_STYLE, interfaceStyle.name)
+        if (brandedTitles != null) editor.putBoolean(AppearanceTheme.KEY_BRANDED_TITLES, brandedTitles)
+        headingFont?.let { AppearanceFont.write(editor, AppearanceFont.KEY_HEADING, it) }
+        appFont?.let { AppearanceFont.write(editor, AppearanceFont.KEY_APP, it) }
         editor.apply()
         ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.DOCK, ZeroChillDiagnostics.Event.MODE_CHANGED, style.ordinal)
     }
@@ -106,11 +118,20 @@ internal data class DockTheme(
         @JvmStatic fun presets(): Map<String, DockTheme> = linkedMapOf(
             "Zero" to defaults(),
             "Midnight" to DockTheme(accent = Color.WHITE, style = DockStyle.OLED, glow = 0f,
-                corner = .48f, animation = .15f).withGlass(GlassPreset.OFF),
+                corner = .30f, animation = .18f).withGlass(GlassPreset.OFF),
+            "Overdrive" to DockTheme(accent = 0xFF35E6FF.toInt(), style = DockStyle.NEON,
+                glow = .78f, corner = .72f, animation = .72f, strength = .68f).withGlass(GlassPreset.QUALITY),
             "Afterglow" to DockTheme(accent = 0xFFB686FF.toInt(), style = DockStyle.NEON,
-                glow = .92f, animation = .85f, strength = .7f).withGlass(GlassPreset.QUALITY),
+                glow = .65f, animation = .70f, strength = .62f).withGlass(GlassPreset.BALANCED),
             "Lagoon" to DockTheme(accent = 0xFF49E5C0.toInt(), style = DockStyle.SOLID,
-                glow = .18f, corner = .35f, animation = .45f).withGlass(GlassPreset.FAST),
+                glow = .18f, corner = .42f, animation = .40f).withGlass(GlassPreset.FAST),
+            "Inferno" to DockTheme(accent = 0xFFFF8067.toInt(), style = DockStyle.SOLID,
+                glow = .52f, corner = .20f, animation = .44f, tint = .72f).withGlass(GlassPreset.FAST),
+            "Toxic" to DockTheme(accent = 0xFFC5FA64.toInt(), style = DockStyle.NEON,
+                glow = .56f, corner = 0f, animation = .65f).withGlass(GlassPreset.FAST),
+            "Glacier" to DockTheme(accent = 0xFF9ECFFF.toInt(), style = DockStyle.FLOATING,
+                glow = .24f, animation = .32f, strength = .65f, tint = .62f)
+                .withGlass(GlassPreset.QUALITY).copy(splitting = false),
         )
 
         @JvmStatic fun read(context: Context): DockTheme {

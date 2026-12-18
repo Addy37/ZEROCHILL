@@ -307,7 +307,7 @@ final class LandscapeMoreDialog {
         wordmark.addView(chill);
         content.addView(wordmark, new LinearLayout.LayoutParams(-1, -2));
 
-        TextView title = supportText(context, "Support development", 19, Color.WHITE, true);
+        TextView title = supportText(context, "Support development", 19, AppearanceTheme.primaryText(context), true);
         title.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2);
         titleParams.topMargin = supportDp(context, 12);
@@ -354,7 +354,7 @@ final class LandscapeMoreDialog {
 
     private static TextView supportChoice(Context context, String label, boolean primary) {
         TextView choice = supportText(context, label, 15,
-                primary ? AppearanceTheme.onAccent(context) : Color.WHITE, true);
+                primary ? AppearanceTheme.onAccent(context) : AppearanceTheme.primaryText(context), true);
         choice.setGravity(Gravity.CENTER);
         choice.setMinHeight(supportDp(context, 50));
         choice.setClickable(true);
@@ -467,7 +467,7 @@ final class LandscapeMoreDialog {
         row.addView(mascot,new LinearLayout.LayoutParams(dp(activity,44),dp(activity,44)));
         LinearLayout copy=new LinearLayout(activity);copy.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,-2,1);cp.setMarginStart(dp(activity,8));
-        copy.addView(text(activity,"Smart Cache",15,Color.WHITE,true));
+        copy.addView(text(activity,"Smart Cache",15,AppearanceTheme.primaryText(activity),true));
         TextView detail=text(activity,"",12,Color.rgb(178,193,204),false);copy.addView(detail);
         SmartCacheProgressView progress=new SmartCacheProgressView(activity);
         LinearLayout.LayoutParams bar=new LinearLayout.LayoutParams(-1,dp(activity,5));bar.topMargin=dp(activity,5);copy.addView(progress,bar);
@@ -530,7 +530,7 @@ final class LandscapeMoreDialog {
         updateBadge(badge, action.badgeCount);
         tile.addView(icons, new LinearLayout.LayoutParams(-1, -2));
 
-        TextView title = text(activity, action.title, 16, Color.WHITE, true);
+        TextView title = text(activity, action.title, 16, AppearanceTheme.primaryText(activity), true);
         LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(-1, -2);
         labelParams.topMargin = dp(activity, 8);
         tile.addView(title, labelParams);
@@ -555,7 +555,7 @@ final class LandscapeMoreDialog {
         row.setPadding(dp(activity, 4), dp(activity, 6), dp(activity, 4), dp(activity, 6));
         ImageView icon = iconView(activity, action.iconRes, 26, 4);
         row.addView(icon, new LinearLayout.LayoutParams(dp(activity, 26), dp(activity, 32)));
-        TextView title = text(activity, action.title, 15, Color.WHITE, false);
+        TextView title = text(activity, action.title, 15, AppearanceTheme.primaryText(activity), false);
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(0, -2, 1f);
         titleParams.setMarginStart(dp(activity, 10));
         row.addView(title, titleParams);

@@ -18,27 +18,45 @@ final class ShowsPosterImage extends AppCompatImageView {
     private ShowsTitleArt.Lettering lettering;
     private ShowsTitleArt.Sample sample;
     private Paint edges;
+    private Integer titleInk;
     private boolean official;
+    private boolean branded = true;
 
     ShowsPosterImage(Context context) {
         super(context);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 
+    static boolean usesTitleArtwork(InterfaceStyle style, boolean override, float fontScale) {
+        return style == InterfaceStyle.ZEROCHILL || (override && fontScale <= 1.3f);
+    }
+
     void bind(NativeContentItem next, int width, int height) {
+        bind(next, width, height, true, null);
+    }
+
+    void bind(NativeContentItem next, int width, int height, boolean titleArtwork, Integer titleAccent) {
+        boolean styleChanged = branded != titleArtwork;
+        branded = titleArtwork;
         item = next;
-        art.bind(ShowsArtCatalog.lookup(next.url, next.title, false));
+        art.themeTitle(titleAccent);
+        titleInk = titleAccent == null ? null : ShowsWordmark.titleInk(titleAccent);
+        art.bind(branded ? ShowsArtCatalog.lookup(next.url, next.title, false) : 0);
         official = next.isSeries() && SeriesArtwork.applies(next.url);
         setScaleType(official ? ScaleType.FIT_CENTER : ScaleType.CENTER_CROP);
-        lettering = ShowsTitleArt.lettering(next.title, width, height, getResources().getConfiguration().fontScale);
+        lettering = branded ? ShowsTitleArt.lettering(next.title, width, height,
+                getResources().getConfiguration().fontScale) : null;
         sample = null;
         edges = null;
+        if (styleChanged && branded) updateTreatment();
         invalidate();
     }
 
     void reset() {
         item = null;
         art.bind(0);
+        art.themeTitle(null);
+        titleInk = null;
         lettering = null;
         sample = null;
         edges = null;
@@ -57,7 +75,7 @@ final class ShowsPosterImage extends AppCompatImageView {
     private void updateTreatment() {
         edges = null;
         sample = null;
-        if (item == null) return;
+        if (!branded || item == null) return;
         Drawable drawable = getDrawable();
         Bitmap bitmap = drawable instanceof BitmapDrawable ? ((BitmapDrawable) drawable).getBitmap() : null;
         int w = getWidth(), h = getHeight();
@@ -82,7 +100,7 @@ final class ShowsPosterImage extends AppCompatImageView {
             }
         } else {
             if (official && bitmap != null) setScaleType(ScaleType.CENTER_CROP);
-            if (lettering == null && w > 0 && h > 0)
+            if (w > 0 && h > 0 && (lettering == null || lettering.width != w || lettering.height != h))
                 lettering = ShowsTitleArt.lettering(item.title, w, h, getResources().getConfiguration().fontScale);
             sample = ShowsTitleArt.sample(bitmap);
         }
@@ -93,6 +111,6 @@ final class ShowsPosterImage extends AppCompatImageView {
         else if (lettering != null && (getDrawable() == null || getDrawable().getIntrinsicWidth() <= 1))
             lettering.drawFallback(canvas);
         else super.onDraw(canvas);
-        if (lettering != null) lettering.draw(canvas, sample, art);
+        if (lettering != null) lettering.draw(canvas, sample, art, titleInk);
     }
 }

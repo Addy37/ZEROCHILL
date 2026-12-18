@@ -220,6 +220,7 @@ public final class ZeroChillMessageActivity extends Activity {
         labels.setPadding(dp(10), 0, dp(6), 0);
         labels.setOnClickListener(v -> {if(selectedMessage==null)openProfile();});
         title = text("Loading…", 16, AppearanceTheme.primaryText(this), true);
+        AppearanceFont.heading(title);
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
         labels.addView(title);
@@ -302,6 +303,7 @@ public final class ZeroChillMessageActivity extends Activity {
         composer.setHintTextColor(AppearanceTheme.secondaryText(this));
         composer.setTextColor(AppearanceTheme.primaryText(this));
         composer.setTextSize(14);
+        AppearanceFont.body(composer);
         composer.setMaxLines(5);
         composer.setMinHeight(dp(48));
         composer.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
@@ -1288,8 +1290,8 @@ public final class ZeroChillMessageActivity extends Activity {
                 ? new GradientDrawable(GradientDrawable.Orientation.TL_BR, outgoingColors)
                 : new GradientDrawable();
         if (!mine) background.setColor(AppearanceTheme.surface(this));
-        background.setStroke(dp(1), ColorUtils.setAlphaComponent(
-                mine ? AppearanceTheme.accent(this) : Color.WHITE, mine ? 137 : 32));
+        background.setStroke(dp(1), mine ? ColorUtils.setAlphaComponent(AppearanceTheme.accent(this), 137)
+                : AppearanceTheme.outline(this));
         float round = dp(21);
         float joined = dp(8);
         float top = joinsPrevious ? joined : round;
@@ -1324,6 +1326,7 @@ public final class ZeroChillMessageActivity extends Activity {
         view.setTextSize(size);
         view.setTextColor(color);
         if (bold) view.setTypeface(null, android.graphics.Typeface.BOLD);
+        AppearanceFont.body(view);
         return view;
     }
 

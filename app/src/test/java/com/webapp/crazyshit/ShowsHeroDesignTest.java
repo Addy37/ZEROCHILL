@@ -58,8 +58,8 @@ public class ShowsHeroDesignTest {
         assertTrue(hasText(hub, "Continue Watching"));
         assertTrue(hasText(hub, "This Week"));
         assertTrue(hasText(hub, "View all"));
-        assertFalse(hasText(hub, "Pick up where you stopped"));
-        assertFalse(hasText(hub, "Videos from the source homepages"));
+        assertEquals(View.GONE, findText(hub, "Pick up where you stopped").getVisibility());
+        assertEquals(View.GONE, findText(hub, "Videos from the source homepages").getVisibility());
     }
 
     @Test
@@ -141,8 +141,9 @@ public class ShowsHeroDesignTest {
             assertEquals(name, width, card.getLayoutParams().width);
             assertEquals(name, height, card.getLayoutParams().height);
             assertEquals(name, dp(activity, 6), card.getRadius(), .5f);
-            assertEquals(name, 1, card.getChildCount());
+            assertEquals(name, 2, card.getChildCount());
             assertTrue(name, card.getChildAt(0) instanceof ShowsPosterImage);
+            assertEquals(name, View.GONE, card.getChildAt(1).getVisibility());
             assertEquals(name, 2 * (height + 2 * dp(activity, 3)), rail.getLayoutParams().height);
             androidx.recyclerview.widget.GridLayoutManager manager =
                     (androidx.recyclerview.widget.GridLayoutManager) rail.getLayoutManager();
@@ -278,14 +279,19 @@ public class ShowsHeroDesignTest {
     }
 
     private static boolean hasText(View view, String value) {
+        return findText(view, value) != null;
+    }
+
+    private static TextView findText(View view, String value) {
         if (view instanceof TextView && value.contentEquals(((TextView) view).getText())) {
-            return true;
+            return (TextView) view;
         }
-        if (!(view instanceof android.view.ViewGroup)) return false;
+        if (!(view instanceof android.view.ViewGroup)) return null;
         android.view.ViewGroup group = (android.view.ViewGroup) view;
         for (int index = 0; index < group.getChildCount(); index++) {
-            if (hasText(group.getChildAt(index), value)) return true;
+            TextView child = findText(group.getChildAt(index), value);
+            if (child != null) return child;
         }
-        return false;
+        return null;
     }
 }

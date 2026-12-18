@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="ZeroChillFontGeist">
+        <item name="android:fontFamily">@font/zc_geist</item>
+        <item name="fontFamily">@font/zc_geist</item>
+    </style>
+    <style name="ZeroChillFontAtkinson">
+        <item name="android:fontFamily">@font/zc_atkinson</item>
+        <item name="fontFamily">@font/zc_atkinson</item>
+    </style>
+    <style name="ZeroChillFontInstrumentSerif">
+        <item name="android:fontFamily">@font/zc_instrument_serif</item>
+        <item name="fontFamily">@font/zc_instrument_serif</item>
+    </style>
+    <style name="ZeroChillFontCormorant">
+        <item name="android:fontFamily">@font/zc_cormorant</item>
+        <item name="fontFamily">@font/zc_cormorant</item>
+    </style>
+    <style name="ZeroChillFontRoadRage">
+        <item name="android:fontFamily">@font/zc_road_rage</item>
+        <item name="fontFamily">@font/zc_road_rage</item>
+    </style>
+    <style name="ZeroChillFontMetalMania">
+        <item name="android:fontFamily">@font/zc_metal_mania</item>
+        <item name="fontFamily">@font/zc_metal_mania</item>
+    </style>
+    <style name="ZeroChillFontNewRocker">
+        <item name="android:fontFamily">@font/zc_new_rocker</item>
+        <item name="fontFamily">@font/zc_new_rocker</item>
+    </style>
+    <style name="ZeroChillFontNosifer">
+        <item name="android:fontFamily">@font/zc_nosifer</item>
+        <item name="fontFamily">@font/zc_nosifer</item>
+    </style>
+    <style name="ZeroChillFontClimateCrisis">
+        <item name="android:fontFamily">@font/zc_climate_crisis</item>
+        <item name="fontFamily">@font/zc_climate_crisis</item>
+    </style>
+    <style name="ZeroChillFontRubikGlitch">
+        <item name="android:fontFamily">@font/zc_rubik_glitch</item>
+        <item name="fontFamily">@font/zc_rubik_glitch</item>
+    </style>
+    <style name="ZeroChillFontArchivoBlack">
+        <item name="android:fontFamily">@font/zc_archivo_black</item>
+        <item name="fontFamily">@font/zc_archivo_black</item>
+    </style>
+    <style name="ZeroChillFontBarlowCondensed">
+        <item name="android:fontFamily">@font/zc_barlow_condensed</item>
+        <item name="fontFamily">@font/zc_barlow_condensed</item>
+    </style>
+</resources>

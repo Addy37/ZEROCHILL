@@ -17,6 +17,11 @@ final class ZeroChillTypography {
         Role(float size, boolean bold, int color) { this.size = size; this.bold = bold; this.color = color; }
     }
     private ZeroChillTypography() {}
+    static void heading(TextView view) {
+        androidx.core.view.ViewCompat.setAccessibilityHeading(view, true);
+        AppearanceFont.heading(view);
+    }
+
     static void apply(TextView view, Role role) {
         if (view == null) return;
         view.setTextSize(TypedValue.COMPLEX_UNIT_SP, role.size);
@@ -28,6 +33,11 @@ final class ZeroChillTypography {
             default: view.setTextColor(AppearanceTheme.primaryText(view.getContext())); break;
         }
         view.setTypeface(Typeface.create(role.bold ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
+        if (role == Role.DISPLAY || role == Role.TITLE || role == Role.SECTION) {
+            AppearanceFont.heading(view);
+        } else {
+            AppearanceFont.body(view);
+        }
         view.setLetterSpacing(role == Role.DISPLAY || role == Role.TITLE ? -0.015f : 0f);
         view.setLineSpacing(0f, role == Role.BODY || role == Role.SUPPORT ? 1.12f : 1f);
     }

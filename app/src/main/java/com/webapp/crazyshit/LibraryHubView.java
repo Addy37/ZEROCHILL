@@ -529,7 +529,9 @@ final class LibraryHubView extends ScrollView {
             TextView chip = text(label, 13, AppearanceTheme.primaryText(activity));
             chip.setGravity(Gravity.CENTER);
             chip.setContentDescription(type == 0 ? "Open Liked Videos" : "Browse saved " + label);
-            chip.setBackground(BrowseUi.rounded(activity, 0xff171a23, 18));
+            chip.setBackground(ZeroChillUi.ripple(activity, ZeroChillUi.rounded(activity,
+                    AppearanceTheme.raised(activity), AppearanceTheme.outline(activity), R.dimen.zc_radius_pill),
+                    R.dimen.zc_radius_pill));
             chip.setPadding(dp(14), 0, dp(14), 0);
             chip.setOnClickListener(v -> {
                 if (type == 0) openLikedVideos();
@@ -648,6 +650,7 @@ final class LibraryHubView extends ScrollView {
             buttons.setPadding(0, dp(6), 0, dp(7));
             action = text(item.complete ? "Watch again" : "Resume", 12, AppearanceTheme.onAccent(activity));
             action.setTypeface(null, android.graphics.Typeface.BOLD);
+            AppearanceFont.body(action);
             action.setIncludeFontPadding(false);
             action.setGravity(Gravity.CENTER);
             action.setPadding(dp(5), dp(4), dp(11), dp(4));
@@ -998,6 +1001,7 @@ final class LibraryHubView extends ScrollView {
         TextView viewAll = text(actionLabel, 13f, AppearanceTheme.accent(activity));
         viewAll.setTag("library-section-action");
         viewAll.setTypeface(null, android.graphics.Typeface.BOLD);
+        AppearanceFont.body(viewAll);
         viewAll.setGravity(Gravity.CENTER);
         viewAll.setPadding(dp(14), dp(10), dp(14), dp(10));
         viewAll.setBackgroundColor(android.graphics.Color.TRANSPARENT);
@@ -1308,6 +1312,7 @@ final class LibraryHubView extends ScrollView {
                 Color.WHITE
         );
         title.setTypeface(null, android.graphics.Typeface.BOLD);
+        AppearanceFont.heading(title);
         title.setMinLines(2);
         title.setMaxLines(2);
         title.setGravity(Gravity.BOTTOM);
@@ -1319,6 +1324,7 @@ final class LibraryHubView extends ScrollView {
     private TextView pill(String value) {
         TextView badge = text(value, 12f, Color.WHITE);
         badge.setTypeface(null, android.graphics.Typeface.BOLD);
+        AppearanceFont.body(badge);
         badge.setGravity(Gravity.CENTER);
         badge.setPadding(dp(9), 0, dp(9), 0);
         GradientDrawable background = new GradientDrawable();
