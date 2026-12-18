@@ -2,6 +2,9 @@ name: Publish validated ZEROCHILL 9.1.0
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-zerochill-9-1-0.yml']
 
 permissions:
   actions: read
