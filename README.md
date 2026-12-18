@@ -1,6 +1,6 @@
 <picture>
   <source media="(max-width: 600px)" srcset="docs/brand/readme/hero-mobile.svg">
-  <img src="docs/brand/readme/hero.svg" alt="ZEROCHILL. NO LIMITS. ALL CONTENT. Your feed. Your rules." width="100%">
+  <img src="docs/brand/readme/hero.svg" alt="ZEROCHILL splash-screen logo. NO LIMITS. ALL CONTENT. Your feed. Your rules." width="100%">
 </picture>
 
 <p align="center">
