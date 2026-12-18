@@ -77,6 +77,8 @@ class ShitTokScreenshotTest {
             title.text = "Last light on the coast"
             meta.text = "Kaotic · 12 views"
             fullscreen.visibility = View.VISIBLE
+            // Let the centered single-line tab labels settle before drawing the fixture.
+            ShitTokInteractionUiTest.idle(120)
             root.measure(View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY))
             root.layout(0, 0, 400, 800)
