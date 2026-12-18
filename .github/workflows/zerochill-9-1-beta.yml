@@ -14,7 +14,6 @@ concurrency:
 
 jobs:
   android:
-    needs: visual
     if: >-
       github.repository == 'Addy37/ZEROCHILL' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
@@ -304,21 +303,24 @@ jobs:
             printf '%s  %s\n' "$checksum" "$dir/$jar.part" | sha512sum --status -c -
             mv "$dir/$jar.part" "$dir/$jar"
           fi
-      - name: Verify offline Appearance Studio, Shows and OnlyFap screenshots
+      - name: Verify offline Appearance Studio and representative screen renders
         run: >-
           gradle --no-daemon --console=plain --max-workers=2
           -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64
           -PzerochillDeveloperToolkit=true -PzerochillVisualMode=verify
           :app:testDebugUnitTest --tests '*.InterfaceStyleScreenshotTest' --tests '*.AppearanceStudioScreenshotTest'
+          --tests '*.ShitTokScreenshotTest'
       - uses: actions/upload-artifact@v4
         with:
           name: zerochill-9-1-appearance-screenshots
           path: |
             app/src/toolkitTest/screenshots/interface-*.png
             app/src/toolkitTest/screenshots/appearance-*.png
+            app/src/toolkitTest/screenshots/shittok-*.png
             docs/appearance/9.1-comparison.jpg
             app/build/outputs/developer-toolkit/visual/
             app/build/test-results/testDebugUnitTest/TEST-*AppearanceStudioScreenshotTest.xml
+            app/build/test-results/testDebugUnitTest/TEST-*ShitTokScreenshotTest.xml
             app/build/test-results/testDebugUnitTest/TEST-*InterfaceStyleScreenshotTest.xml
           if-no-files-found: error
           retention-days: 14

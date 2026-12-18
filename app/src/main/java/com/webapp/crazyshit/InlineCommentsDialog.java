@@ -698,7 +698,7 @@ final class InlineCommentsDialog extends BottomSheetDialog {
                     comment.likedByMe ? R.drawable.ic_comment_heart_filled : R.drawable.ic_comment_heart_outline,
                     0, 0);
             like.setCompoundDrawableTintList(ColorStateList.valueOf(
-                    comment.likedByMe ? AppearanceTheme.accent(activity) : Color.WHITE));
+                    AppearanceTheme.reaction(activity, comment.likedByMe)));
             like.setCompoundDrawablePadding(dp(1));
             like.setTag("comment_like_" + comment.id);
             like.setOnClickListener(v -> toggleLike(commentStates.get(comment.id)));
@@ -765,7 +765,7 @@ final class InlineCommentsDialog extends BottomSheetDialog {
                 comment.likedByMe ? R.drawable.ic_comment_heart_filled : R.drawable.ic_comment_heart_outline,
                 0, 0);
         like.setCompoundDrawableTintList(ColorStateList.valueOf(
-                comment.likedByMe ? AppearanceTheme.accent(activity) : Color.WHITE));
+                AppearanceTheme.reaction(activity, comment.likedByMe)));
         like.setContentDescription((comment.likedByMe ? "Unlike" : "Like") + " comment. " + comment.likeCount + " likes");
     }
 
