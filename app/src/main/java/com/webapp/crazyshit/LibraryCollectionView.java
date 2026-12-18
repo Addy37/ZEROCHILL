@@ -156,6 +156,7 @@ final class LibraryCollectionView extends LinearLayout {
             title = new TextView(context);
             ZeroChillTypography.apply(title, ZeroChillTypography.Role.BODY);
             title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
+            AppearanceFont.body(title);
             title.setPadding(dp(12), 0, dp(9), dp(11));
             title.setShadowLayer(dp(3), 0, dp(1), Color.BLACK);
             title.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);

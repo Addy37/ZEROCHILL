@@ -290,6 +290,7 @@ final class ShowsHubView extends FrameLayout {
         ZeroChillTypography.apply(heroBrand, ZeroChillTypography.Role.DISPLAY);
         heroBrand.setTextSize(28f);
         heroBrand.setTypeface(null, android.graphics.Typeface.BOLD);
+        AppearanceFont.heading(heroBrand);
         heroBrand.setGravity(Gravity.CENTER_VERTICAL);
         heroBrand.setSingleLine(true);
         heroBrand.setShadowLayer(dp(8), 0f, dp(2), Color.argb(150, 0, 0, 0));
@@ -368,6 +369,7 @@ final class ShowsHubView extends FrameLayout {
 
         heroAction = text("VIEW SHOW", 12f, Color.WHITE);
         heroAction.setTypeface(null, android.graphics.Typeface.BOLD);
+        AppearanceFont.body(heroAction);
         heroAction.setGravity(Gravity.CENTER);
         heroAction.setMaxLines(1);
         heroAction.setMinWidth(dp(128));
@@ -591,6 +593,7 @@ final class ShowsHubView extends FrameLayout {
         heroAction.setText(material ? "View show" : "VIEW SHOW");
         heroAction.setTypeface(material ? android.graphics.Typeface.create("sans-serif-medium", 0)
                 : android.graphics.Typeface.DEFAULT_BOLD);
+        AppearanceFont.body(heroAction);
         int actionInk = classic ? Color.WHITE : AppearanceTheme.onAccent(getContext());
         heroAction.setTextColor(actionInk);
         heroAction.getCompoundDrawablesRelative()[0].setTint(actionInk);
@@ -636,6 +639,7 @@ final class ShowsHubView extends FrameLayout {
             ShowsTitleArt.header(heroTitle, title, ShowsTitleArt.custom(heroItem),
                     24f, heroItem.url, true);
             if (brandedTitles) heroTitle.setTextColor(ShowsWordmark.titleInk(themeAccent()));
+            AppearanceFont.heading(heroTitle);
             return;
         }
         boolean material = interfaceStyle == InterfaceStyle.MATERIAL_3;
@@ -1625,6 +1629,7 @@ final class ShowsHubView extends FrameLayout {
             TextView viewAll = text("View all", 14f, themeAccent());
             viewAll.setGravity(Gravity.CENTER);
             viewAll.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
+            AppearanceFont.body(viewAll);
             viewAll.setMinHeight(dp(48));
             viewAll.setPadding(dp(12), 0, dp(4), 0);
             viewAll.setContentDescription("View all This Week videos");
@@ -1995,9 +2000,17 @@ final class ShowsHubView extends FrameLayout {
         return view;
     }
 
+    private void styleCardTitle(TextView title, android.graphics.Typeface standard, int color) {
+        title.setTypeface(brandedTitles ? android.graphics.Typeface.create("sans-serif-condensed",
+                android.graphics.Typeface.BOLD) : standard);
+        title.setTextColor(brandedTitles ? ShowsWordmark.titleInk(themeAccent()) : color);
+        AppearanceFont.heading(title);
+    }
+
     private void styleThumbnailCaption(TextView title) {
         title.setTextSize(13f);
-        title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        styleCardTitle(title, android.graphics.Typeface.create("sans-serif-medium", 0),
+                AppearanceTheme.primaryText(getContext()));
         title.setIncludeFontPadding(false);
         androidx.core.widget.TextViewCompat.setLineHeight(title, Math.round(
                 17f * getResources().getDisplayMetrics().scaledDensity));
@@ -2100,7 +2113,7 @@ final class ShowsHubView extends FrameLayout {
             card.addView(copy, new FrameLayout.LayoutParams(-1, -1));
 
             TextView title = text("", 17f, Color.WHITE);
-            title.setTypeface(null, android.graphics.Typeface.BOLD);
+            styleCardTitle(title, android.graphics.Typeface.DEFAULT_BOLD, Color.WHITE);
             title.setIncludeFontPadding(false);
             title.setShadowLayer(dp(3), 0, dp(1), 0xff000000);
             title.setMaxLines(2);
@@ -2112,6 +2125,7 @@ final class ShowsHubView extends FrameLayout {
             actions.setPadding(0, dp(8), 0, dp(6));
             TextView action = text("Resume", 13f, AppearanceTheme.onAccent(getContext()));
             action.setTypeface(null, android.graphics.Typeface.BOLD);
+            AppearanceFont.body(action);
             action.setMaxLines(1);
             action.setIncludeFontPadding(false);
             action.setGravity(Gravity.CENTER);
@@ -2125,6 +2139,7 @@ final class ShowsHubView extends FrameLayout {
             actions.addView(action);
             TextView meta = text("", 12f, 0xfff0f1f6);
             meta.setTypeface(null, android.graphics.Typeface.BOLD);
+            AppearanceFont.body(meta);
             meta.setPaddingRelative(dp(10), 0, 0, 0);
             meta.setMaxLines(2);
             actions.addView(meta, new LinearLayout.LayoutParams(0, -2, 1));
@@ -2187,10 +2202,14 @@ final class ShowsHubView extends FrameLayout {
         }
 
         private void styleHolder(ContinueHolder holder) {
+            if (holder.style == interfaceStyle && holder.brandedTitles == brandedTitles) return;
+            boolean material = interfaceStyle == InterfaceStyle.MATERIAL_3;
+            styleCardTitle(holder.title, material ? android.graphics.Typeface.create("sans-serif-medium", 0)
+                    : android.graphics.Typeface.DEFAULT_BOLD, Color.WHITE);
+            holder.brandedTitles = brandedTitles;
             if (holder.style == interfaceStyle) return;
             holder.style = interfaceStyle;
             boolean classic = interfaceStyle == InterfaceStyle.CLASSIC;
-            boolean material = interfaceStyle == InterfaceStyle.MATERIAL_3;
             holder.card.setRadius(dp(classic ? 17 : material ? 20 : 10));
             holder.card.setCardBackgroundColor(material ? MATERIAL_SURFACE : Color.rgb(16, 19, 26));
             holder.card.setStrokeWidth(dp(material ? 1 : 0));
@@ -2200,8 +2219,6 @@ final class ShowsHubView extends FrameLayout {
             params.setMarginEnd(classic ? dp(12) : items.size() > 1 ? dp(10) : 0);
             holder.card.setLayoutParams(params);
             holder.title.setTextSize(classic ? 12f : material ? 16f : 17f);
-            holder.title.setTypeface(material ? android.graphics.Typeface.create("sans-serif-medium", 0)
-                    : android.graphics.Typeface.DEFAULT_BOLD);
             holder.action.setVisibility(classic ? GONE : VISIBLE);
         }
 
@@ -2318,6 +2335,7 @@ final class ShowsHubView extends FrameLayout {
             card.addView(image, new MaterialCardView.LayoutParams(-1, collection ? -1 : Math.round(width * 9f / 16f)));
             if (collection) {
                 TextView title = text("", 12f, AppearanceTheme.primaryText(getContext()));
+                AppearanceFont.heading(title);
                 title.setMaxLines(2);
                 title.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 title.setVisibility(GONE);
@@ -2401,6 +2419,11 @@ final class ShowsHubView extends FrameLayout {
 
         private void styleHolder(RailHolder holder) {
             InterfaceStyle style = grid ? InterfaceStyle.ZEROCHILL : interfaceStyle;
+            if (holder.brandedTitles != brandedTitles) {
+                holder.brandedTitles = brandedTitles;
+                styleCardTitle(holder.title, android.graphics.Typeface.create("sans-serif-medium", 0),
+                        AppearanceTheme.primaryText(getContext()));
+            }
             if (holder.style == style) return;
             holder.style = style;
             boolean classic = style == InterfaceStyle.CLASSIC;
@@ -2530,6 +2553,7 @@ final class ShowsHubView extends FrameLayout {
         final ResumeProgress progress;
         final TextView action;
         InterfaceStyle style = InterfaceStyle.ZEROCHILL;
+        boolean brandedTitles;
 
         ContinueHolder(
                 MaterialCardView card,
@@ -2557,6 +2581,7 @@ final class ShowsHubView extends FrameLayout {
         final int artworkWidth, artworkHeight;
         NativeContentItem bound;
         InterfaceStyle style = InterfaceStyle.ZEROCHILL;
+        boolean brandedTitles;
 
         RailHolder(MaterialCardView card, ImageView image, ImageView source, TextView title,
                    int artworkWidth, int artworkHeight) {

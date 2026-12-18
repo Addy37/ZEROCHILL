@@ -15,6 +15,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -179,6 +180,49 @@ class InterfaceStyleScreenshotTest {
             val shelves = ReflectionHelpers.getField<View>(hub, "body")
             shelves.setBackgroundColor(Color.BLACK)
             capture(shelves, "interface-shows-classic-series", shelves.height)
+        }
+    }
+
+    @Test fun showsCaptionRestylesInPlaceWhenTitlesChanges() {
+        Robolectric.buildActivity(ShowsToolkitActivity::class.java).setup().use { controller ->
+            val host = controller.get()
+            val prefs = AppearanceTheme.prefs(host)
+            prefs.edit().putString(AppearanceFont.KEY_HEADING, AppearanceFont.ROAD_RAGE.name)
+                .putString(AppearanceFont.KEY_APP, AppearanceFont.GEIST.name).commit()
+            checkNotNull(ShowsWordmark.decode(host.resources, ShowsShelfHeading.WEEK.artwork))
+            val hub = ShowsHubView(host, {}, {}, {})
+            host.setContentView(hub)
+            hub.setInterfaceStyle(InterfaceStyle.MATERIAL_3)
+            hub.setThisWeek(listOf("Coastal railway", "Mountain lookout", "The last ferry").mapIndexed { i, title ->
+                NativeContentItem(NativeContentItem.KIND_MEDIA, title,
+                    "https://crazyshit.com/cnt/medias/${100 + i}/fixture", "", "", "", "")
+            })
+            hub.finishLoading()
+            layout(hub)
+            fillRail(hub, "thisWeekShelf", false)
+            val shelf = ReflectionHelpers.getField<Any>(hub, "thisWeekShelf")
+            val rail = ReflectionHelpers.getField<RecyclerView>(shelf, "rail")
+            val holder = rail.getChildViewHolder(rail.getChildAt(0))
+            val title = ReflectionHelpers.getField<TextView>(holder, "title")
+            val image = ReflectionHelpers.getField<ImageView>(holder, "image")
+            val originalColor = title.currentTextColor
+            val originalArtwork = image.drawable
+            val originalHeight = holder.itemView.layoutParams.height
+            val expected = TextView(host)
+            expected.typeface = android.graphics.Typeface.create("sans-serif-medium", 0)
+            AppearanceFont.heading(expected)
+            assertEquals(expected.typeface, title.typeface)
+            prefs.edit().putBoolean(AppearanceTheme.KEY_BRANDED_TITLES, true).commit()
+            hub.setInterfaceStyle(InterfaceStyle.MATERIAL_3)
+            assertEquals(ShowsWordmark.titleInk(AppearanceTheme.accent(host)), title.currentTextColor)
+            assertNotEquals(originalColor, title.currentTextColor)
+            assertSame(originalArtwork, image.drawable)
+            assertEquals(originalHeight, holder.itemView.layoutParams.height)
+            capture(hub, "interface-shows-themed-card-titles", 495)
+            prefs.edit().remove(AppearanceTheme.KEY_BRANDED_TITLES).commit()
+            hub.setInterfaceStyle(InterfaceStyle.MATERIAL_3)
+            assertEquals(originalColor, title.currentTextColor)
+            assertEquals(expected.typeface, title.typeface)
         }
     }
 

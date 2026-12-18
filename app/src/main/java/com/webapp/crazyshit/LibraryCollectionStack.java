@@ -78,6 +78,7 @@ final class LibraryCollectionStack extends ViewGroup {
         name = new TextView(activity);
         name.setText(preview.group.name);
         name.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        AppearanceFont.heading(name);
         name.setTextSize(wide ? 20 : 16);
         name.setMaxLines(2);
         if (!wide) name.setMinLines(2);

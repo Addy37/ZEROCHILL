@@ -184,7 +184,7 @@ object AppearanceComposeScreen {
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Option("Match layout", "Use the layout’s titles", !draftTitles,
                                             Modifier.weight(1f)) { draftTitles = false; tick() }
-                                        Option("ZEROCHILL titles", "Use your accent on Shows and OnlyFap", draftTitles,
+                                        Option("ZEROCHILL titles", "Accent-colored artwork and Shows captions", draftTitles,
                                             Modifier.weight(1f)) { draftTitles = true; tick() }
                                     }
                                     Title("Fonts", Modifier.padding(start = 4.dp))

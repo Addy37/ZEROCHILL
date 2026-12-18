@@ -174,7 +174,7 @@ private fun SampleScreen(
                     Text(if (screen == PreviewScreen.SHOWS) "Night drive" else "Featured creators",
                         Modifier.align(if (style == InterfaceStyle.ZEROCHILL) Alignment.Center
                         else Alignment.CenterStart).padding(horizontal = 7.dp), maxLines = 1,
-                        fontFamily = if (brandedTitles) FontFamily.Default else headingFont.family() ?: FontFamily.Default,
+                        fontFamily = headingFont.family() ?: FontFamily.Default,
                         fontWeight = if (brandedTitles) FontWeight.Black else FontWeight.Bold,
                         fontStyle = if (brandedTitles && screen == PreviewScreen.ONLYFAP)
                             androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,

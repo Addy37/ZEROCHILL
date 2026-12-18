@@ -266,6 +266,7 @@ final class LibraryDestinationChrome {
     static TextView mediaCaption(Context context, String value) {
         TextView title = BrowseUi.text(context, value, 14, AppearanceTheme.primaryText(context));
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        AppearanceFont.heading(title);
         title.setMaxLines(2);
         title.setMinLines(2);
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);

@@ -92,6 +92,31 @@ public class LibraryStudioTest {
         }
     }
 
+    @Test public void libraryShortcutLabelsAndCaptionsUseTheirOwnFontChoices() {
+        try (var controller = Robolectric.buildActivity(Activity.class).setup()) {
+            Activity host = controller.get();
+            var preferences = AppearanceTheme.prefs(host).edit();
+            AppearanceFont.write(preferences, AppearanceFont.KEY_APP, AppearanceFont.GEIST);
+            AppearanceFont.write(preferences, AppearanceFont.KEY_HEADING, AppearanceFont.ROAD_RAGE);
+            preferences.apply();
+
+            var tiles = new LibraryCollectionView(host, () -> {}, () -> {}, () -> {}, () -> {});
+            var expectedLabel = new android.widget.TextView(host);
+            expectedLabel.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
+            AppearanceFont.body(expectedLabel);
+            for (String label : List.of("Watch Later", "Favorites", "History", "Downloads")) {
+                assertEquals(expectedLabel.getTypeface(),
+                        ((android.widget.TextView) text(tiles, label)).getTypeface());
+            }
+
+            var expectedTitle = new android.widget.TextView(host);
+            expectedTitle.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+            AppearanceFont.heading(expectedTitle);
+            assertEquals(expectedTitle.getTypeface(),
+                    LibraryDestinationChrome.mediaCaption(host, "Ocean Drive").getTypeface());
+        }
+    }
+
     @Test public void hubShowsEligibleHistoryAndHidingOneWatchKeepsItsProgress() throws Exception {
         try (var controller = Robolectric.buildActivity(Activity.class).setup()) {
             Activity host = controller.get();

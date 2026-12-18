@@ -784,6 +784,7 @@ final class OnlyFapHubView extends FrameLayout {
         heroAction.setText(material ? "View gallery" : "VIEW GALLERY");
         heroAction.setTypeface(material ? android.graphics.Typeface.create("sans-serif-medium", 0)
                 : android.graphics.Typeface.DEFAULT_BOLD);
+        AppearanceFont.body(heroAction);
         LinearLayout.LayoutParams actionParams = (LinearLayout.LayoutParams) heroAction.getLayoutParams();
         actionParams.width = dp(classic ? 136 : 150);
         heroAction.setLayoutParams(actionParams);
@@ -3569,6 +3570,7 @@ final class OnlyFapHubView extends FrameLayout {
             holder.title.setTypeface(material
                     ? android.graphics.Typeface.create("sans-serif-medium", 0)
                     : android.graphics.Typeface.DEFAULT_BOLD);
+            AppearanceFont.heading(holder.title);
             holder.initials.setTextSize(classic ? 34f : material ? 26f : 24f);
             holder.initials.setTextColor(classic ? 0x48ffffff : portraitInitialsColor(getContext()));
             View shade = ((ViewGroup) holder.card.getChildAt(0)).getChildAt(2);
@@ -3789,6 +3791,7 @@ final class OnlyFapHubView extends FrameLayout {
             title.setPadding(inset, 0, inset, inset);
             title.setShadowLayer(dp(4), 0f, dp(1), 0xdd000000);
             title.setTypeface(null, android.graphics.Typeface.BOLD);
+            AppearanceFont.heading(title);
             title.setMaxLines(2);
             title.setEllipsize(TextUtils.TruncateAt.END);
             title.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
