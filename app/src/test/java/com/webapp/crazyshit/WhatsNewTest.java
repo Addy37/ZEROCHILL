@@ -168,11 +168,11 @@ public class WhatsNewTest {
         assertTrue(WhatsNewDialog.show(activity, false));
         WhatsNewDialog fragment = (WhatsNewDialog) activity.getFragmentManager().findFragmentByTag(WhatsNewDialog.TAG);
         java.util.List<String> notes = WhatsNewDialog.notes(activity, "7.0-test");
-        assertEquals(8, notes.size());
-        assertEquals("Try gestures in the startup tour. Replay it anytime from Help & support in Settings.", notes.get(0));
-        assertTrue(notes.get(1).contains("Live Dock"));
-        assertTrue(notes.get(notes.size() - 1).contains("Spotlight"));
-        assertEquals("Keep watching in the Live Dock, search inside albums and save whole albums to your Library.",
+        assertEquals(5, notes.size());
+        assertTrue(notes.get(0).contains("Preview themes"));
+        assertTrue(notes.get(1).contains("ZEROCHILL titles"));
+        assertTrue(notes.get(notes.size() - 1).contains("XMegaDrive"));
+        assertEquals("Make ZEROCHILL yours with new themes, customizable layouts and fonts, and live Appearance previews.",
                 WhatsNewDialog.summary(activity, BuildConfig.VERSION_NAME));
         assertNotNull(find(fragment.getDialog().getWindow().getDecorView(),
                 WhatsNewDialog.summary(activity, BuildConfig.VERSION_NAME)));
