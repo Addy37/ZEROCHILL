@@ -152,7 +152,7 @@ final class ShowDetailsHeader extends FrameLayout {
         if (!official && (category || "EFUKT SERIES".equals(sourceLabel)))
             ShowsTitleArt.header(heading, clean(title, "Show"), true, 28f, this.collectionUrl, false);
         heading.setGravity(Gravity.CENTER);
-        androidx.core.view.ViewCompat.setAccessibilityHeading(heading, true);
+        ZeroChillTypography.heading(heading);
         titleLogo = new ImageView(context);
         titleLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         titleLogo.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);

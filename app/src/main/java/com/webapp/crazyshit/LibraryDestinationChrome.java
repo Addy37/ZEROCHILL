@@ -50,6 +50,7 @@ final class LibraryDestinationChrome {
         title.setPadding(dp(context, 4), 0, dp(context, 4), 0);
         title.setTextColor(AppearanceTheme.primaryText(context));
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        AppearanceFont.heading(title);
         title.setMaxLines(2);
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         for (int i = 0; i < header.getChildCount(); i++) {
@@ -280,7 +281,7 @@ final class LibraryDestinationChrome {
         title.setCompoundDrawablePadding(dp(context, 8));
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         title.setPadding(dp(context, 2), dp(context, 6), dp(context, 2), dp(context, 10));
-        androidx.core.view.ViewCompat.setAccessibilityHeading(title, true);
+        ZeroChillTypography.heading(title);
         return title;
     }
 

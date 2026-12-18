@@ -26,7 +26,7 @@ final class LibrarySocialStyle {
                 ColorUtils.blendARGB(ink, accent, .19f),
                 ColorUtils.blendARGB(ink, accent, .055f), ink}));
         title.setLetterSpacing(-.035f);
-        ViewCompat.setAccessibilityHeading(title, true);
+        ZeroChillTypography.heading(title);
         if (status != null) {
             status.setTextSize(12);
             status.setLetterSpacing(.015f);

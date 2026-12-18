@@ -205,6 +205,23 @@ public class CreatorBackupTest {
         catch (java.io.IOException expected) { }
     }
 
+    @Test public void headingAndAppFontsRoundTripIndependently() throws Exception {
+        android.content.SharedPreferences.Editor editor = AppearanceTheme.prefs(context).edit();
+        AppearanceFont.write(editor, AppearanceFont.KEY_HEADING, AppearanceFont.ROAD_RAGE);
+        AppearanceFont.write(editor, AppearanceFont.KEY_APP, AppearanceFont.GEIST);
+        editor.commit();
+        JSONObject backup = AppBackupStore.export(context);
+        AppearanceTheme.prefs(context).edit().remove(AppearanceFont.KEY_HEADING)
+                .remove(AppearanceFont.KEY_APP).commit();
+        assertEquals(AppearanceFont.MATCH_LAYOUT, AppearanceFont.read(context, AppearanceFont.KEY_HEADING));
+        AppBackupStore.restore(context, backup);
+        assertEquals(AppearanceFont.ROAD_RAGE, AppearanceFont.read(context, AppearanceFont.KEY_HEADING));
+        assertEquals(AppearanceFont.GEIST, AppearanceFont.read(context, AppearanceFont.KEY_APP));
+        backup.getJSONObject("settings").put(AppearanceFont.KEY_APP, "UNKNOWN");
+        try { BackupDocument.validate(backup); fail("Unknown font should be rejected"); }
+        catch (java.io.IOException expected) { }
+    }
+
     @Test public void invalidWebLinksAndFutureSchemasAreRejected() throws Exception {
         CreatorFavoriteStore.toggle(context, creator("Anna"));
         JSONObject backup = AppBackupStore.export(context);

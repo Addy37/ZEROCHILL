@@ -243,7 +243,7 @@ final class InlineCommentsDialog extends BottomSheetDialog {
             LinearLayout heading = new LinearLayout(activity);
             heading.setGravity(Gravity.CENTER_VERTICAL);
             slot.addView(heading, new FrameLayout.LayoutParams(-2, -2));
-            ViewCompat.setAccessibilityHeading(headerTitle, true);
+            ZeroChillTypography.heading(headerTitle);
             headerTitle.setLetterSpacing(-.025f);
             headerTitle.setSingleLine();
             headerTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);

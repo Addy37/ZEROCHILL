@@ -771,6 +771,11 @@ final class OnlyFapHubView extends FrameLayout {
             ZeroChillTypography.apply(heroBrand, ZeroChillTypography.Role.DISPLAY);
             if (brandedTitles) heroBrand.setTextColor(ShowsWordmark.titleInk(AppearanceTheme.accent(getContext())));
         }
+        AppearanceFont.heading(heroBrand);
+        if (!brandedTitles) {
+            AppearanceFont.heading(heroTitle);
+            AppearanceFont.heading(previousHeroTitle);
+        }
         ((LinearLayout.LayoutParams) heroCopy.getChildAt(1).getLayoutParams()).topMargin = dp(classic ? 5 : 3);
         ((LinearLayout.LayoutParams) heroDots.getLayoutParams()).topMargin = dp(classic ? 8 : 6);
         LinearLayout heroActions = (LinearLayout) heroCopy.getChildAt(2);

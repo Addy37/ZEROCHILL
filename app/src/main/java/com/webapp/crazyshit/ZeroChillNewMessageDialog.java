@@ -44,7 +44,7 @@ final class ZeroChillNewMessageDialog {
         TextView title = BrowseUi.text(activity, "New message", 24, AppearanceTheme.primaryText(activity));
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         title.setLetterSpacing(-.035f);
-        androidx.core.view.ViewCompat.setAccessibilityHeading(title, true);
+        ZeroChillTypography.heading(title);
         heading.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         ImageView close = new ImageView(activity);
         close.setImageResource(R.drawable.ic_more_close);

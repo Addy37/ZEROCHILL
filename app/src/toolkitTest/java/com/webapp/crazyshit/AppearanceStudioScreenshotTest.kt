@@ -45,10 +45,17 @@ class AppearanceStudioScreenshotTest {
         capture("appearance-material-titles", theme, InterfaceStyle.MATERIAL_3, 393, 852, true)
     }
 
+    @Test fun independentFontsWithMaterialAndZeroChillTitles() {
+        capture("appearance-road-rage-geist", DockTheme.presets().getValue("Midnight"),
+            InterfaceStyle.MATERIAL_3, 393, 852, brandedTitles = true,
+            heading = AppearanceFont.ROAD_RAGE, app = AppearanceFont.GEIST)
+    }
+
     private fun capture(name: String, theme: DockTheme, style: InterfaceStyle, width: Int, height: Int,
-                        brandedTitles: Boolean = false) {
+                        brandedTitles: Boolean = false, heading: AppearanceFont = AppearanceFont.MATCH_LAYOUT,
+                        app: AppearanceFont = AppearanceFont.MATCH_LAYOUT) {
         val context = RuntimeEnvironment.getApplication()
-        theme.apply(context, style, brandedTitles)
+        theme.apply(context, style, brandedTitles, heading, app)
         Robolectric.buildActivity(AppearanceActivity::class.java).setup().use { controller ->
             val view = controller.get().findViewById<View>(android.R.id.content)
             repeat(3) {

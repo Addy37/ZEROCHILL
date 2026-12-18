@@ -69,7 +69,7 @@ object AppearanceComposeScreen {
     }
 
     private enum class Page(val label: String) { THEMES("Themes"), DOCK("Dock"), ADVANCED("Advanced") }
-    private enum class Prompt { RESET, DISCARD, SAVE, COLOR }
+    private enum class Prompt { RESET, DISCARD, SAVE, COLOR, HEADING_FONT, APP_FONT }
 
     @Composable
     private fun AppearancePage(activity: AppearanceActivity) {
@@ -79,6 +79,10 @@ object AppearanceComposeScreen {
         var draftStyle by rememberSaveable { mutableStateOf(appliedStyle) }
         var appliedTitles by remember { mutableStateOf(AppearanceTheme.brandedTitles(activity)) }
         var draftTitles by rememberSaveable { mutableStateOf(appliedTitles) }
+        var appliedHeadingFont by remember { mutableStateOf(AppearanceFont.read(activity, AppearanceFont.KEY_HEADING)) }
+        var appliedAppFont by remember { mutableStateOf(AppearanceFont.read(activity, AppearanceFont.KEY_APP)) }
+        var draftHeadingFont by rememberSaveable { mutableStateOf(appliedHeadingFont) }
+        var draftAppFont by rememberSaveable { mutableStateOf(appliedAppFont) }
         var focusHaptics by rememberSaveable {
             mutableStateOf(activity.intent.getBooleanExtra(AppearanceActivity.EXTRA_FOCUS_HAPTICS, false))
         }
@@ -88,6 +92,7 @@ object AppearanceComposeScreen {
         var deleting by rememberSaveable { mutableStateOf<String?>(null) }
         val view = LocalView.current
         val dirty = draft != applied || draftStyle != appliedStyle || draftTitles != appliedTitles
+                || draftHeadingFont != appliedHeadingFont || draftAppFont != appliedAppFont
         val accent = Color(draft.accent)
         fun tick() {
             if (draft.haptics) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -103,7 +108,7 @@ object AppearanceComposeScreen {
             onDispose { callback.remove() }
         }
         val scheme = remember(draft.accent) { appearanceColorScheme(draft.accent) }
-        MaterialTheme(colorScheme = scheme) {
+        MaterialTheme(colorScheme = scheme, typography = appearanceTypography(appliedAppFont, appliedHeadingFont)) {
             Column(Modifier.fillMaxSize().background(Black)
                 .padding(WindowInsets.safeDrawing.asPaddingValues()).padding(horizontal = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
@@ -113,13 +118,16 @@ object AppearanceComposeScreen {
                         Icon(painterResource(R.drawable.ic_player_back), "Back", tint = Ink)
                     }
                     Column(Modifier.weight(1f).padding(end = 4.dp)) {
-                        Text("Appearance", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = Ink)
+                        Text("Appearance", fontFamily = MaterialTheme.typography.titleLarge.fontFamily, fontSize = 23.sp, fontWeight = FontWeight.Bold, color = Ink)
                         if (dirty) Text("Unsaved changes", fontSize = 12.sp, color = accent)
                     }
                     Button(
                         onClick = {
+                            val headingChange = draftHeadingFont.takeIf { it != appliedHeadingFont }
+                            val appFontChange = draftAppFont.takeIf { it != appliedAppFont }
                             if (draft != applied) {
-                                draft.apply(activity, draftStyle.takeIf { it != appliedStyle }, draftTitles.takeIf { it != appliedTitles })
+                                draft.apply(activity, draftStyle.takeIf { it != appliedStyle },
+                                    draftTitles.takeIf { it != appliedTitles }, headingChange, appFontChange)
                                 AppearanceTheme.applyRuntimeTheme(activity)
                             } else {
                                 val editor = AppearanceTheme.prefs(activity).edit()
@@ -127,8 +135,12 @@ object AppearanceComposeScreen {
                                     editor.putString(AppearanceTheme.KEY_INTERFACE_STYLE, draftStyle.name)
                                 if (draftTitles != appliedTitles)
                                     editor.putBoolean(AppearanceTheme.KEY_BRANDED_TITLES, draftTitles)
+                                headingChange?.let { AppearanceFont.write(editor, AppearanceFont.KEY_HEADING, it) }
+                                appFontChange?.let { AppearanceFont.write(editor, AppearanceFont.KEY_APP, it) }
                                 editor.apply()
                             }
+                            appliedHeadingFont = draftHeadingFont
+                            appliedAppFont = draftAppFont
                             appliedTitles = AppearanceTheme.brandedTitles(activity)
                             draftTitles = appliedTitles
                             applied = DockTheme.read(activity)
@@ -154,7 +166,8 @@ object AppearanceComposeScreen {
                     val scroll = key(page) { rememberScrollState() }
                     val change: (DockTheme) -> Unit = { draft = it }
                     val preview: @Composable (Modifier) -> Unit = { modifier ->
-                        if (page == Page.THEMES) AppearanceScreenPreview(draft, draftStyle, modifier, brandedTitles = draftTitles)
+                        if (page == Page.THEMES) AppearanceScreenPreview(draft, draftStyle, modifier,
+                            brandedTitles = draftTitles, headingFont = draftHeadingFont, appFont = draftAppFont)
                         else DockStudioPreview(draft, modifier)
                     }
                     val editor: @Composable (Modifier) -> Unit = { modifier ->
@@ -173,6 +186,11 @@ object AppearanceComposeScreen {
                                             Modifier.weight(1f)) { draftTitles = false; tick() }
                                         Option("ZEROCHILL titles", "Use your accent on Shows and OnlyFap", draftTitles,
                                             Modifier.weight(1f)) { draftTitles = true; tick() }
+                                    }
+                                    Title("Fonts", Modifier.padding(start = 4.dp))
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        FontButton("Heading font", draftHeadingFont, Modifier.weight(1f)) { prompt = Prompt.HEADING_FONT }
+                                        FontButton("App font", draftAppFont, Modifier.weight(1f)) { prompt = Prompt.APP_FONT }
                                     }
                                     SavedThemes(draft, saved, { prompt = Prompt.SAVE }, { deleting = it }) {
                                         draft = it
@@ -230,11 +248,22 @@ object AppearanceComposeScreen {
                             animation = draft.animation)
                         draftStyle = InterfaceStyle.ZEROCHILL
                         draftTitles = false
+                        draftHeadingFont = AppearanceFont.MATCH_LAYOUT
+                        draftAppFont = AppearanceFont.MATCH_LAYOUT
                         prompt = null
                     }
                 Prompt.COLOR -> AccentDialog(draft.accent, { prompt = null }) {
                     draft = draft.copy(accent = it)
                     prompt = null
+                }
+                Prompt.HEADING_FONT, Prompt.APP_FONT -> {
+                    val heading = prompt == Prompt.HEADING_FONT
+                    AppearanceFontPicker(heading, if (heading) draftHeadingFont else draftAppFont,
+                        close = { prompt = null }) {
+                        if (heading) draftHeadingFont = it else draftAppFont = it
+                        prompt = null
+                        tick()
+                    }
                 }
                 Prompt.SAVE -> SaveDialog(saved.keys, { prompt = null }) { name ->
                     DockTheme.save(activity, name, draft).also { ok ->
@@ -255,6 +284,17 @@ object AppearanceComposeScreen {
                     saved = DockTheme.saved(activity)
                     deleting = null
                 }
+            }
+        }
+    }
+
+    @Composable
+    private fun FontButton(label: String, font: AppearanceFont, modifier: Modifier, choose: () -> Unit) {
+        OutlinedButton(onClick = choose, modifier = modifier.heightIn(min = 58.dp),
+            shape = RoundedCornerShape(15.dp), contentPadding = PaddingValues(10.dp)) {
+            Column(Modifier.fillMaxWidth()) {
+                Text(label, color = Ink, fontWeight = FontWeight.SemiBold)
+                Text(font.label, color = Secondary, fontFamily = font.family(), fontSize = 13.sp)
             }
         }
     }
@@ -624,7 +664,7 @@ object AppearanceComposeScreen {
     }
 
     @Composable private fun Title(title: String, modifier: Modifier = Modifier) {
-        Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Ink, modifier = modifier)
+        Text(title, fontFamily = MaterialTheme.typography.titleMedium.fontFamily, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Ink, modifier = modifier)
     }
 
     @Composable private fun Detail(text: String) {

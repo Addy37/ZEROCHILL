@@ -38,6 +38,7 @@ final class OnlyFapShelfHeading {
         }
         if (style == InterfaceStyle.MATERIAL_3) {
             label.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+            AppearanceFont.heading(label);
             label.setTextSize(22f);
             label.setTextColor(0xffe6eaf3);
             label.setMinHeight(0);

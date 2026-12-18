@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -78,6 +79,8 @@ internal fun ThemeCard(name: String, theme: DockTheme, style: InterfaceStyle, se
 @Composable
 internal fun AppearanceScreenPreview(
     theme: DockTheme, style: InterfaceStyle, modifier: Modifier = Modifier, brandedTitles: Boolean = false,
+    headingFont: AppearanceFont = AppearanceFont.MATCH_LAYOUT,
+    appFont: AppearanceFont = AppearanceFont.MATCH_LAYOUT,
 ) {
     var screen by rememberSaveable { mutableStateOf(PreviewScreen.SHOWS) }
     var reacted by rememberSaveable { mutableStateOf(false) }
@@ -101,7 +104,8 @@ internal fun AppearanceScreenPreview(
         }
         Box(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp)) {
             SampleScreen(theme, style, screen, Modifier.fillMaxWidth().height(146.dp),
-                liked = reacted, onReaction = { reacted = !reacted }, brandedTitles = brandedTitles)
+                liked = reacted, onReaction = { reacted = !reacted }, brandedTitles = brandedTitles,
+                headingFont = headingFont, appFont = appFont)
         }
     }
 }
@@ -117,6 +121,8 @@ private fun SampleScreen(
     liked: Boolean = false,
     onReaction: (() -> Unit)? = null,
     brandedTitles: Boolean = false,
+    headingFont: AppearanceFont = AppearanceFont.MATCH_LAYOUT,
+    appFont: AppearanceFont = AppearanceFont.MATCH_LAYOUT,
 ) {
     val roles = AppearanceTheme.roles(theme.accent)
     val accent = Color(theme.accent)
@@ -135,7 +141,7 @@ private fun SampleScreen(
         if (!compact) Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(screen.icon), null, Modifier.size(14.dp), tint = accent)
             Spacer(Modifier.width(5.dp))
-            Text(screen.label, Modifier.weight(1f), color = Color(roles.primary()), fontSize = 12.sp,
+            Text(screen.label, Modifier.weight(1f), fontFamily = headingFont.family() ?: FontFamily.Default, color = Color(roles.primary()), fontSize = 12.sp,
                 fontWeight = FontWeight.Bold)
             Icon(painterResource(R.drawable.ic_more_view_style), null, Modifier.size(15.dp),
                 tint = Color(roles.secondary()))
@@ -146,7 +152,7 @@ private fun SampleScreen(
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(
                     listOf(Color.Transparent, Color.Black.copy(alpha = .75f)))))
                 Text("Night drive", Modifier.align(Alignment.BottomStart).padding(7.dp),
-                    fontWeight = FontWeight.Bold, color = Color.White, fontSize = 12.sp)
+                    fontFamily = headingFont.family() ?: FontFamily.Default, fontWeight = FontWeight.Bold, color = Color.White, fontSize = 12.sp)
                 if (onReaction != null) {
                     androidx.compose.material3.IconToggleButton(checked = liked, onCheckedChange = { onReaction() },
                         modifier = Modifier.align(Alignment.CenterEnd).padding(end = 5.dp)) {
@@ -164,6 +170,7 @@ private fun SampleScreen(
                     Text(if (screen == PreviewScreen.SHOWS) "Night drive" else "Featured creators",
                         Modifier.align(if (style == InterfaceStyle.ZEROCHILL) Alignment.Center
                         else Alignment.CenterStart).padding(horizontal = 7.dp), maxLines = 1,
+                        fontFamily = if (brandedTitles) FontFamily.Default else headingFont.family() ?: FontFamily.Default,
                         fontWeight = if (brandedTitles) FontWeight.Black else FontWeight.Bold,
                         fontStyle = if (brandedTitles && screen == PreviewScreen.ONLYFAP)
                             androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
@@ -188,7 +195,11 @@ private fun SampleScreen(
                                 1 -> Color(roles.raised())
                                 else -> Color(roles.floating())
                             })) {
-                            if (index == 0) Box(Modifier.align(Alignment.CenterStart).padding(start = 6.dp)
+                            if (index == 0 && appFont != AppearanceFont.MATCH_LAYOUT) {
+                                Text("Browse", Modifier.align(Alignment.CenterStart).padding(start = 6.dp),
+                                    fontFamily = appFont.family() ?: FontFamily.Default, color = Color(roles.primary()), fontSize = 10.sp,
+                                    maxLines = 1)
+                            } else if (index == 0) Box(Modifier.align(Alignment.CenterStart).padding(start = 6.dp)
                                 .width(if (compact) 10.dp else 21.dp).height(3.dp).background(accent, CircleShape))
                         }
                     }
@@ -201,7 +212,7 @@ private fun SampleScreen(
                             .background(if (index == 0) selected else Color(roles.raised()))
                             .padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(painterResource(icon), null, Modifier.size(14.dp), tint = if (index == 0) reaction else accent)
-                            Text(name, Modifier.padding(start = 7.dp), color = Color(roles.primary()), fontSize = 11.sp)
+                            Text(name, Modifier.padding(start = 7.dp), fontFamily = appFont.family() ?: FontFamily.Default, color = Color(roles.primary()), fontSize = 11.sp)
                         }
                     }
             }

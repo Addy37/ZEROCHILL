@@ -188,7 +188,7 @@ final class CreatorProfileHeader extends LinearLayout {
         name.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         name.setPadding(dp(2), dp(6), dp(4), dp(2));
         name.setShadowLayer(dp(5), 0, dp(1), Color.BLACK);
-        androidx.core.view.ViewCompat.setAccessibilityHeading(name, true);
+        ZeroChillTypography.heading(name);
         name.setMaxLines(2);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         identity.addView(name, new LayoutParams(-1, -2));

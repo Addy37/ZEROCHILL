@@ -58,6 +58,7 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -177,7 +178,10 @@ object SettingsComposeScreen {
             Color(active), tween(if (motion) 220 else 0), label = "settings accent"
         )
         val scheme = remember(active) { appearanceColorScheme(active) }
-        MaterialTheme(colorScheme = scheme.copy(primary = accent)) {
+        val appFont = AppearanceFont.read(activity, AppearanceFont.KEY_APP)
+        val headingFont = AppearanceFont.read(activity, AppearanceFont.KEY_HEADING)
+        MaterialTheme(colorScheme = scheme.copy(primary = accent),
+            typography = appearanceTypography(appFont, headingFont)) {
             val available = visibleSections(sections)
             val current = available.firstOrNull { it.title == navigation.page }
             val focus = LocalFocusManager.current
@@ -214,8 +218,8 @@ object SettingsComposeScreen {
                             Column(Modifier.fillMaxWidth().padding(vertical = 20.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally) {
                                 Row {
-                                    Text("ZERO", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                                    Text("CHILL", color = accent, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                                    Text("ZERO", color = Ink, fontFamily = FontFamily.Default, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                                    Text("CHILL", color = accent, fontFamily = FontFamily.Default, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                                 }
                                 Text(BuildConfig.VERSION_NAME, color = Muted, fontSize = 13.sp)
                                 Text("NO LIMITS. ALL CONTENT.", color = Muted, fontSize = 11.sp)
@@ -242,7 +246,7 @@ object SettingsComposeScreen {
                             Icon(painterResource(R.drawable.ic_player_back), null,
                                 tint = Ink, modifier = Modifier.size(24.dp))
                         }
-                        Text("Settings", color = Ink,
+                        Text("Settings", color = Ink, fontFamily = MaterialTheme.typography.titleLarge.fontFamily,
                             fontSize = 24.sp, fontWeight = FontWeight.Bold)
                     }
                     key(navigation.target) {
@@ -276,8 +280,8 @@ object SettingsComposeScreen {
                                     Column(Modifier.fillMaxWidth().padding(top = 22.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally) {
                                         Row {
-                                            Text("ZERO", color = Ink, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                                            Text("CHILL", color = accent, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                                            Text("ZERO", color = Ink, fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                                            Text("CHILL", color = accent, fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                                         }
                                         Text(BuildConfig.VERSION_NAME, color = Muted, fontSize = 11.sp)
                                     }
@@ -341,7 +345,7 @@ object SettingsComposeScreen {
                     // Always reserve title space to avoid moving controls when the bar collapses.
                     val showTitle = compact || scroll.value >= collapseThreshold
                     Box(Modifier.weight(1f)) {
-                        Text(title, color = Ink, fontSize = 21.sp, fontWeight = FontWeight.Bold,
+                        Text(title, color = Ink, fontFamily = MaterialTheme.typography.titleLarge.fontFamily, fontSize = 21.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.alpha(if (showTitle) 1f else 0f)
                                 .then(if (showTitle) Modifier else Modifier.clearAndSetSemantics {}))
                     }
@@ -357,7 +361,7 @@ object SettingsComposeScreen {
                                 Icon(painterResource(icon), null, tint = accent, modifier = Modifier.size(24.dp))
                             }
                             Spacer(Modifier.height(10.dp))
-                            Text(title, color = Ink, fontSize = 32.sp, fontWeight = FontWeight.Bold,
+                            Text(title, color = Ink, fontFamily = MaterialTheme.typography.titleLarge.fontFamily, fontSize = 32.sp, fontWeight = FontWeight.Bold,
                                 lineHeight = 37.sp)
                             Spacer(Modifier.height(5.dp))
                             Text(summary, color = Secondary, fontSize = 14.sp, lineHeight = 19.sp)
@@ -437,7 +441,7 @@ object SettingsComposeScreen {
                 }
                 Icon(painterResource(R.drawable.ic_more_chevron), null, tint = Muted, modifier = Modifier.size(17.dp))
             }
-            Text(section.title, color = Ink, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold)
+            Text(section.title, color = Ink, fontFamily = MaterialTheme.typography.titleMedium.fontFamily, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold)
             Text(section.summary, color = Secondary, fontSize = 13.sp, lineHeight = 17.sp)
         }
     }

@@ -88,7 +88,7 @@ final class SocialInboxHeader extends LinearLayout {
         title.setTypeface(Typeface.create("sans-serif-black", Typeface.NORMAL));
         title.setLetterSpacing(-.045f);
         title.setIncludeFontPadding(false);
-        ViewCompat.setAccessibilityHeading(title, true);
+        ZeroChillTypography.heading(title);
         copy.addView(title);
         status.setSingleLine(false);
         status.setMaxLines(2);

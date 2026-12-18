@@ -385,7 +385,7 @@ public final class ZeroChillPublicProfileActivity extends Activity {
     private void addCollectionSection(ArrayList<ZeroChillSocialRepository.SharedCollection> collections) {
         LinearLayout panel = sectionPanel();
         TextView heading = text("Shared collections", 18, AppearanceTheme.primaryText(this), true);
-        androidx.core.view.ViewCompat.setAccessibilityHeading(heading, true);
+        ZeroChillTypography.heading(heading);
         ProfilePresentation.add(panel, heading, 9);
         for (ZeroChillSocialRepository.SharedCollection collection : collections) {
             if (collection.videos.isEmpty()) continue;

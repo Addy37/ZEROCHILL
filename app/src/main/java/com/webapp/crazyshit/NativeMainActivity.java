@@ -119,7 +119,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
     private String feedBaseUrl = CrazyShitRepository.HOME;
     private String feedTitle = "Home";
     private int currentPage;
-    private String appliedAppearanceColors;
+    private String appliedNativeAppearance;
     private InterfaceStyle appliedInterfaceStyle;
     private boolean appliedBrandedTitles;
     private boolean loading;
@@ -139,7 +139,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         SourceConfig activeConfig = RemoteSourceConfigManager.snapshotOrNull();
         if (activeConfig != null) ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.CONFIG, ZeroChillDiagnostics.Event.CONFIG_VERSION, (int) Math.min(Integer.MAX_VALUE, activeConfig.configVersion));
         whatsNewPending = WhatsNewPolicy.pending(this);
-        appliedAppearanceColors = AppearanceTheme.colorSignature(this);
+        appliedNativeAppearance = AppearanceTheme.nativeSignature(this);
         appliedInterfaceStyle = AppearanceTheme.interfaceStyle(this);
         appliedBrandedTitles = AppearanceTheme.brandedTitles(this);
         long activityStartedAt = android.os.SystemClock.elapsedRealtime();
@@ -1650,7 +1650,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         if (tabReveal != null) tabReveal.cancel();
         super.onConfigurationChanged(newConfig);
         // NativeMain owns uiMode changes; Android does not recreate it automatically.
-        if (!AppearanceTheme.colorSignature(this).equals(appliedAppearanceColors)) {
+        if (!AppearanceTheme.nativeSignature(this).equals(appliedNativeAppearance)) {
             recreate();
             return;
         }
@@ -1736,7 +1736,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
 
     @Override public Object onRetainNonConfigurationInstance() {
         if (miniPlayer == null || isFinishing()
-                || AppearanceTheme.colorSignature(this).equals(appliedAppearanceColors)) return null;
+                || AppearanceTheme.nativeSignature(this).equals(appliedNativeAppearance)) return null;
         return miniPlayer.retainPlayback();
     }
 
@@ -1777,9 +1777,9 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.LIFECYCLE, ZeroChillDiagnostics.Event.APP_RESUMED, 1);
         setShitTokSourceSelectorVisible(shitTokSourceSelectorVisible);
         if (shitTokCategoryStrip != null) shitTokCategoryStrip.refresh(false);
-        // Rebuild native colors once after returning from Appearance, never per glass slider tick.
+        // Rebuild native views once after applying a palette or font change.
         // The existing adapter saves the selected page when the Activity is recreated.
-        if (!AppearanceTheme.colorSignature(this).equals(appliedAppearanceColors)) {
+        if (!AppearanceTheme.nativeSignature(this).equals(appliedNativeAppearance)) {
             recreate();
             return;
         }

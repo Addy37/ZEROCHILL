@@ -73,6 +73,10 @@ final class ColdTabSnapshot implements ViewTreeObserver.OnPreDrawListener,
         String cacheKey = cacheKey(tab, AppearanceTheme.interfaceStyle(context));
         if (AppearanceTheme.brandedTitles(context))
             cacheKey += "-titles-" + Integer.toHexString(AppearanceTheme.accent(context));
+        AppearanceFont heading = AppearanceFont.read(context, AppearanceFont.KEY_HEADING);
+        AppearanceFont app = AppearanceFont.read(context, AppearanceFont.KEY_APP);
+        if (heading != AppearanceFont.MATCH_LAYOUT || app != AppearanceFont.MATCH_LAYOUT)
+            cacheKey += "-" + heading.name() + "-" + app.name();
         return STARTED.add(cacheKey)
                 ? new ColdTabSnapshot(root, live, hero, cacheKey, loaded, usable, quickShows)
                 : null;

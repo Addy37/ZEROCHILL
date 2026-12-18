@@ -38,6 +38,7 @@ final class BrowseUi {
         text.setText(label);
         text.setTextSize(size);
         text.setTextColor(color);
+        AppearanceFont.body(text);
         return text;
     }
 

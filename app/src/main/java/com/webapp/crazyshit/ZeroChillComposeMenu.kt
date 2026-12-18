@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -188,7 +189,9 @@ internal object ZeroChillComposeMenu {
         val shape = remember { RoundedCornerShape(22.dp) }
         val surfaceOpacity = (.68f + menuTint * .16f).coerceIn(0f, 1f)
 
-        MaterialTheme(colorScheme = remember(accent) { appearanceColorScheme(accent.toArgb()) }) {
+        val context = LocalContext.current
+        MaterialTheme(colorScheme = remember(accent) { appearanceColorScheme(accent.toArgb()) },
+            typography = appearanceTypography(AppearanceFont.read(context, AppearanceFont.KEY_APP))) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

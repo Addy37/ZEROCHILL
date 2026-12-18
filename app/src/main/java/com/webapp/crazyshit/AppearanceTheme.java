@@ -235,6 +235,7 @@ final class AppearanceTheme {
                 .putString(KEY_MODE, Mode.OLED.name()).putBoolean("oled_black_enabled", true)
                 .remove(KEY_ACCENT).remove(KEY_GLASS).remove(KEY_MENU_TINT)
                 .remove(KEY_INTERFACE_STYLE).remove(KEY_BRANDED_TITLES)
+                .remove(AppearanceFont.KEY_HEADING).remove(AppearanceFont.KEY_APP)
                 .remove(DockTheme.STYLE).remove(DockTheme.GLOW)
                 .remove(DockTheme.CORNER).remove(DockTheme.ANIMATION);
         removeAdvancedGlass(edit);
@@ -257,6 +258,11 @@ final class AppearanceTheme {
         return palette(context).key;
     }
 
+    static String nativeSignature(Context context) {
+        return colorSignature(context) + "/" + AppearanceFont.read(context, AppearanceFont.KEY_HEADING)
+                + "/" + AppearanceFont.read(context, AppearanceFont.KEY_APP);
+    }
+
     /** Apply accent overlays before inflation, while keeping OG's OLED theme. */
     static void applyRuntimeTheme(Activity activity) {
         // Older previews could save Light or Dark. Convert those preferences to OLED
@@ -268,6 +274,7 @@ final class AppearanceTheme {
         // Every app Activity, including native viewers, uses the same accent overlay.
         // These styles contain colors only; translucent media windows keep their theme.
         applyAccentOverlay(activity);
+        AppearanceFont.applyOverlay(activity);
     }
 
     static void applyAccentOverlay(Context context) {

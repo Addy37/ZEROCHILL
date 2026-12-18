@@ -120,7 +120,7 @@ public final class FeedbackActivity extends Activity {
         hero.addView(mark, new LinearLayout.LayoutParams(dp(44), dp(44)));
         TextView title = text("Feedback", 32, Color.WHITE, true);
         title.setPadding(0, dp(8), 0, dp(4));
-        androidx.core.view.ViewCompat.setAccessibilityHeading(title, true);
+        ZeroChillTypography.heading(title);
         hero.addView(title);
         hero.addView(text("Help shape ZEROCHILL. Share an idea or report a problem.", 14, MUTED, false));
         root.addView(hero);

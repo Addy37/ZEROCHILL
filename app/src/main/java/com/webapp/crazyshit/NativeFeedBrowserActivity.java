@@ -902,7 +902,7 @@ public class NativeFeedBrowserActivity extends Activity {
             TextView section = text("EPISODES", 12, AppearanceTheme.accent(this));
             section.setTypeface(null, android.graphics.Typeface.BOLD);
             section.setLetterSpacing(0.10f);
-            ViewCompat.setAccessibilityHeading(section, true);
+            ZeroChillTypography.heading(section);
             section.setGravity(Gravity.CENTER_VERTICAL);
             episodeBar.addView(section, new LinearLayout.LayoutParams(0, -1, 1f));
 

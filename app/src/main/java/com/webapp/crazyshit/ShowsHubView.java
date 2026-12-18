@@ -557,6 +557,7 @@ final class ShowsHubView extends FrameLayout {
         }
         heroBrand.setTextColor(brandedTitles ? ShowsWordmark.titleInk(accent) : AppearanceTheme.primaryText(getContext()));
         heroTitleLogo.setColorFilter(brandedTitles ? ShowsWordmark.titleFilter(accent) : null);
+        AppearanceFont.heading(heroBrand);
         heroBrand.setLetterSpacing(material && !brandedTitles ? 0f : -.015f);
         heroBrand.setShadowLayer(material ? 0 : dp(8), 0f, dp(2), Color.argb(150, 0, 0, 0));
         heroCopy.setGravity(Gravity.BOTTOM | (classic || material ? Gravity.START : Gravity.CENTER_HORIZONTAL));
@@ -646,6 +647,7 @@ final class ShowsHubView extends FrameLayout {
         heroTitle.setTextSize(material ? 22f : 24f);
         heroTitle.setTypeface(material ? android.graphics.Typeface.create("sans-serif-medium", 0)
                 : android.graphics.Typeface.DEFAULT_BOLD);
+        AppearanceFont.heading(heroTitle);
         heroTitle.setGravity(Gravity.START);
         heroTitle.setIncludeFontPadding(true);
         heroTitle.setMaxLines(2);
@@ -1554,6 +1556,7 @@ final class ShowsHubView extends FrameLayout {
             label.setTextSize(19f);
             label.setTypeface(null, android.graphics.Typeface.BOLD);
         }
+        AppearanceFont.heading(label);
         label.setMinHeight((classic || material) && !brandedTitles ? 0 : Math.round(label.getTextSize() * 34f / 19f));
         label.designHeading((brandedTitles || (!classic && !material))
                 && getResources().getConfiguration().fontScale <= 1.3f ? name.artwork : 0);

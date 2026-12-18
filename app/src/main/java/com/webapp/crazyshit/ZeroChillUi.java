@@ -221,6 +221,7 @@ final class ZeroChillUi {
     static void styleAction(TextView action, boolean primary) {
         ZeroChillTypography.apply(action, ZeroChillTypography.Role.BODY);
         action.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        AppearanceFont.body(action);
         action.setTextColor(new ColorStateList(new int[][] { new int[] {-android.R.attr.state_enabled}, new int[] {} },
                 new int[] { color(action.getContext(), R.color.zc_disabled), primary ? AppearanceTheme.onAccent(action.getContext()) : AppearanceTheme.primaryText(action.getContext()) }));
         Context context = action.getContext();

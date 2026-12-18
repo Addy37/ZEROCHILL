@@ -78,7 +78,8 @@ internal class SquareNavigationBridge(private val nav: ZeroChillBottomNavigation
                     surface = Color(AppearanceTheme.surface(activity)),
                     onSurface = Color(AppearanceTheme.primaryText(activity)),
                 )
-                MaterialTheme(colorScheme = scheme) { Navigation() }
+                val font = AppearanceFont.read(activity, AppearanceFont.KEY_APP)
+                MaterialTheme(colorScheme = scheme, typography = appearanceTypography(font)) { Navigation() }
             }
             nav.addView(compose, FrameLayout.LayoutParams(-1, -1))
         }

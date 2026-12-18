@@ -173,7 +173,7 @@ final class ProfilePresentation {
             name.setMaxLines(2);
             name.setEllipsize(TextUtils.TruncateAt.END);
             name.setShadowLayer(dp(context, 4), 0, dp(context, 1), Color.BLACK);
-            androidx.core.view.ViewCompat.setAccessibilityHeading(name, true);
+            ZeroChillTypography.heading(name);
             identity.addView(name);
             handle = text(context, "", 14, AppearanceTheme.secondaryText(context), false);
             handle.setShadowLayer(dp(context, 3), 0, dp(context, 1), Color.BLACK);
