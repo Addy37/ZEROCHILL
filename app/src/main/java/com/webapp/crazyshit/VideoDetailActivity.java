@@ -1560,7 +1560,7 @@ public class VideoDetailActivity extends Activity {
     }
 
     private void updateVideoViewMetadata() {
-        String count = ZeroChillSocialRepository.videoViewsLabel(pageUrl);
+        String count = ZeroChillSocialRepository.videoViewsLabel(pageUrl, videoLikeCount);
         if (metaView != null) {
             ArrayList<String> parts = new ArrayList<>();
             if (!count.isEmpty()) parts.add(count);
@@ -2916,7 +2916,6 @@ public class VideoDetailActivity extends Activity {
                     if (error != null || state == null) return;
                     videoLiked = state.liked;
                     if (state.countKnown) videoLikeCount = state.count;
-                    updateVideoViewMetadata();
                     updateVideoLikeButton();
                 })
         );
@@ -2951,6 +2950,7 @@ public class VideoDetailActivity extends Activity {
             showsLandscapeLike.setEnabled(!pageUrl.equals(pendingVideoLikeUrl));
         }
         if (fullscreenControls != null) fullscreenControls.syncLiked(videoLiked, !pageUrl.equals(pendingVideoLikeUrl));
+        updateVideoViewMetadata();
     }
 
     private void setVideoLikeEnabled(boolean enabled) {
@@ -3395,7 +3395,7 @@ public class VideoDetailActivity extends Activity {
         if (showingShowsNext()) syncShowsEndScreen();
         if (!fullscreen) fullscreenOverlay.setVisibility(View.GONE);
         if (fullscreen) {
-            updateFullscreenViewTitle(ZeroChillSocialRepository.videoViewsLabel(pageUrl));
+            updateFullscreenViewTitle(ZeroChillSocialRepository.videoViewsLabel(pageUrl, videoLikeCount));
             fullscreenControls.syncSaved(FavoriteStore.contains(this, pageUrl), showsOrigin);
             View toggle = fullscreenOverlay.findViewById(R.id.shows_fullscreen_toggle);
             toggle.setVisibility(showsOrigin || (!landscape && !portraitVideo) ? View.VISIBLE : View.GONE);
