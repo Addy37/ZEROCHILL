@@ -13,6 +13,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
 
 import java.util.List;
 import java.util.Set;
@@ -68,8 +69,8 @@ public class CollectionOriginTest {
         NativeContentItem item = new NativeContentItem(NativeContentItem.KIND_MEDIA, "Fixture Creator",
                 "https://fapello.com/video/12345", "", "", "Fixture Creator", "", "", "Fixture Creator");
         assertFalse(CollectionOrigin.inspect(item).creator().present());
-        NativeContentItem conflicting = item.withCreatorIdentity(List.of("Fixture Creator"),
-                List.of(PROFILE, "https://fapello.com/other-creator/"));
+        NativeContentItem conflicting = new NativeContentItem(NativeContentItem.KIND_MEDIA, item.title, item.url,
+                "", "", "https://fapello.com/other-creator/", "", "", PROFILE);
         assertEquals(CollectionOrigin.Association.AMBIGUOUS, CollectionOrigin.inspect(conflicting).association());
         String page = "<a href='/fixture-creator/'>View all content of Fixture Creator</a>"
                 + "<a href='/other-creator/'>See content from Other Creator</a>";
@@ -136,18 +137,21 @@ public class CollectionOriginTest {
         assertTrue(CollectionOrigin.inspect(video("Unknown", "https://example.invalid/fixture")).source().isEmpty());
     }
 
-    @Test public void bothGridDensitiesKeepTheBadgeInsideTheThumbnail() {
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void bothGridDensitiesKeepTheBadgeInsideTheThumbnail() {
         Activity host = Robolectric.buildActivity(Activity.class).setup().get();
         for (int columns : new int[]{2, 5}) {
             FrameLayout tile = new FrameLayout(host);
             TextView badge = CollectionOriginActions.addBadge(tile, CollectionOrigin.Provider.BUNKR, columns);
             CollectionOriginActions.updateBadge(badge, true);
-            int width = columns == 2 ? 166 : 65;
-            tile.measure(android.view.View.MeasureSpec.makeMeasureSpec(width, 1073741824),
-                    android.view.View.MeasureSpec.makeMeasureSpec(90, 1073741824));
-            tile.layout(0, 0, width, 90);
+            int width = BrowseUi.dp(host, columns == 2 ? 166 : 65);
+            int height = BrowseUi.dp(host, 90);
+            tile.measure(android.view.View.MeasureSpec.makeMeasureSpec(width, android.view.View.MeasureSpec.EXACTLY),
+                    android.view.View.MeasureSpec.makeMeasureSpec(height, android.view.View.MeasureSpec.EXACTLY));
+            tile.layout(0, 0, width, height);
             assertTrue(badge.getLeft() >= 0 && badge.getRight() <= width);
-            assertTrue(badge.getTop() >= 60 && badge.getBottom() <= 90);
+            assertTrue(badge.getMeasuredHeight() > 0);
+            assertEquals(height - BrowseUi.dp(host, columns >= 4 ? 3 : 5), badge.getBottom());
             assertEquals("Bunkr, origin available", badge.getContentDescription());
         }
     }
