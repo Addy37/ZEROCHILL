@@ -963,6 +963,28 @@ final class OnlyHavenRepository {
         }
     }
 
+    private static final Pattern CREATOR_POST = Pattern.compile(
+            "^/(?:creators/([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)/posts"
+            + "|posts/([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)"
+            + "|([A-Za-z0-9_-]+)/user/([A-Za-z0-9_-]+)/post)/[A-Za-z0-9_-]+/?$");
+
+    /** Public post routes contain the provider's exact service and account IDs. */
+    static String creatorProfileForPost(String url) {
+        if (url == null || !isOnlyHavenUrl(url)) return "";
+        try {
+            URI uri = URI.create(url);
+            if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getRawUserInfo() != null
+                    || uri.getPort() != -1 || !OnlyHavenMedia.isSiteHost(uri.getHost(), OnlyHavenMedia.currentConfig()))
+                return "";
+            Matcher match = CREATOR_POST.matcher(uri.getRawPath());
+            if (!match.matches()) return "";
+            for (int i = 1; i <= 5; i += 2)
+                if (match.group(i) != null) return "https://" + uri.getHost()
+                        + "/creators/" + match.group(i) + "/" + match.group(i + 1);
+        } catch (IllegalArgumentException ignored) { }
+        return "";
+    }
+
     private String scriptMedia(Document document, SourceConfig.OnlyHaven config, boolean videoOnly) {
         for (Element script : document.select("script")) {
             String body = script.data();

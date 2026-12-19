@@ -22,6 +22,7 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.core.widget.NestedScrollView;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
+import java.util.List;
 
 /** Shared media and account actions. The sheet never owns the player. */
 final class ShitTokShareSheet extends BottomSheetDialog {
@@ -44,6 +45,8 @@ final class ShitTokShareSheet extends BottomSheetDialog {
     private final Actions actions;
     private SocialShareRecipientsView recipients;
     private boolean sendingToMembers;
+    private LinearLayout originActions;
+    private final int originActionPosition;
 
     ShitTokShareSheet(Activity activity, NativeContentItem item,
                      CrazyShitRepository.StreamInfo stream, Actions actions) {
@@ -267,6 +270,7 @@ final class ShitTokShareSheet extends BottomSheetDialog {
         shareContent.addView(linkFallback);
 
         if (actions != null) addVideoActions();
+        originActionPosition = shareContent.getChildCount();
         addContextActions(sections);
 
         // Re-measure after insets and font/width changes; a fixed pre-inset height clips labels.
@@ -279,6 +283,22 @@ final class ShitTokShareSheet extends BottomSheetDialog {
             panel.setPadding(dp(12) + safe.left, dp(6), dp(12) + safe.right, dp(8) + bottom);
             return insets;
         });
+    }
+
+    void setOriginActions(List<VideoActionSheet.Action> actions) {
+        if (originActions == null) {
+            if (actions.isEmpty()) return;
+            originActions = column();
+            shareContent.addView(originActions, originActionPosition);
+        }
+        originActions.removeAllViews();
+        for (VideoActionSheet.Action action : actions) {
+            String label = action.subtitle.isEmpty() ? action.title : action.title + "\n" + action.subtitle;
+            addExternal(originActions, action.iconRes, label, () -> {
+                dismiss();
+                action.run.run();
+            });
+        }
     }
 
     private void addVideoActions() {

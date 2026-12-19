@@ -888,12 +888,22 @@ final class FapelloRepository {
     }
 
     NativeContentItem recoverVideoMetadata(Context context, NativeContentItem item) throws IOException {
-        requireEnabled();
-        if (!isPostUrl(item.url)) return item;
-        return parseVideoMetadata(fetchDocument(context, item.url, baseUrl()), item);
+        return recoverCollectionMetadata(context, item).item();
     }
 
     NativeContentItem parseVideoMetadata(Document document, NativeContentItem item) {
+        return videoMetadata(document, item).item();
+    }
+
+    record VideoMetadata(NativeContentItem item, boolean ambiguous) { }
+
+    VideoMetadata recoverCollectionMetadata(Context context, NativeContentItem item) throws IOException {
+        requireEnabled();
+        if (!isPostUrl(item.url)) return new VideoMetadata(item, false);
+        return videoMetadata(fetchDocument(context, item.url, baseUrl()), item);
+    }
+
+    private VideoMetadata videoMetadata(Document document, NativeContentItem item) {
         LinkedHashMap<String, Model> creators = new LinkedHashMap<>();
         for (Element link : document.select("a[href]")) {
             Matcher label = CREATOR_LINK_TEXT.matcher(clean(link.text()));
@@ -902,11 +912,11 @@ final class FapelloRepository {
             if (isModelUrl(profile)) creators.put(profile, new Model(label.group(1), profile, ""));
         }
         // Related creators and ads cannot establish the watched video's creator.
-        if (creators.size() != 1) return item;
+        if (creators.size() != 1) return new VideoMetadata(item, creators.size() > 1);
         Model creator = creators.values().iterator().next();
-        return new NativeContentItem(item.kind, item.title, item.url, item.imageUrl,
+        return new VideoMetadata(new NativeContentItem(item.kind, item.title, item.url, item.imageUrl,
                 item.views, creator.name, item.comments, "OnlyFap", creator.url,
-                item.publishedAtMillis, item.aspectRatioHint);
+                item.publishedAtMillis, item.aspectRatioHint), false);
     }
 
     CrazyShitRepository.StreamInfo resolvePlayable(Context context, String pageUrl)

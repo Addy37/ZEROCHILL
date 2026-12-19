@@ -266,6 +266,11 @@ final class MediaCollectionStore {
         return context.getSharedPreferences("watch_later", Context.MODE_PRIVATE);
     }
 
+    // Disposable local evidence, outside the backed-up and synced library document.
+    static SharedPreferences originCache(Context context) {
+        return context.getSharedPreferences("collection_origin_v1", Context.MODE_PRIVATE);
+    }
+
     static boolean pinned(Context context, String id) {
         return preferences(context).getBoolean(PIN + id, false);
     }

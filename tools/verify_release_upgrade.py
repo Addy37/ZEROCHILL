@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
 """Offline emulator-only upgrade/data check. Requires a disposable rooted emulator."""
 import argparse
+import base64
 import concurrent.futures
 import hashlib
 import json
+import os
 import pathlib
 import re
+import statistics
 import subprocess
 import time
 import xml.etree.ElementTree as ET
 
 PKG = 'com.addy37.crazyshitunofficial'
 DATA = '/data/user/0/' + PKG
+COLLECTION_ID = '090a7831-c13c-4512-b716-c105c596d052'
 
 
 def adb(*args):
@@ -275,7 +279,11 @@ def assert_interface_tabs(label):
 def trace_interface_tabs(output, style, label):
     # Use the toolkit's bounded frame/scheduling configuration on the offline signed APK.
     name = style.lower().replace('_', '-')
-    trace_path = f'/data/misc/perfetto-traces/zc-interface-{name}.pftrace'
+    return toolkit_trace(output, f'interface-{name}', lambda: assert_interface_tabs(label))
+
+
+def toolkit_trace(output, name, journey):
+    trace_path = f'/data/misc/perfetto-traces/zc-{name}.pftrace'
     config = pathlib.Path('tools/developer-toolkit/perfetto/shows.pbtxt').read_text()
     config = config.replace(PKG + '.dev.toolkit', PKG).replace('duration_ms: 90000', 'duration_ms: 45000')
     try:
@@ -284,11 +292,10 @@ def trace_interface_tabs(output, style, label):
             input=config, text=True, capture_output=True, timeout=15, check=False)
     except subprocess.TimeoutExpired:
         print(f'Perfetto startup timed out for {name}', flush=True)
-        assert_interface_tabs(label)
-        return
+        return journey()
     pid = trace_process.stdout.strip()
     try:
-        assert_interface_tabs(label)
+        return journey()
     finally:
         if trace_process.returncode == 0 and pid.isdigit():
             try:
@@ -305,6 +312,74 @@ def trace_interface_tabs(output, style, label):
             print(f'Perfetto did not start for {name}: {trace_process.stderr}', flush=True)
 
 
+def collection_fixture(prefs_map):
+    # Older clients saved Erome media with only an album URL and media fragment.
+    legacy = 'https://www.erome.com/a/Offline123#clip'
+    cover = 'https://s1.erome.com/12/Offline123/clip.jpg'
+    items = json.loads(prefs_map['items'])
+    now = int(time.time() * 1000)
+    items.insert(0, {'title': 'Offline Erome clip', 'url': legacy, 'savedAt': now + 1000,
+                     'mediaFavorite': True, 'watchLater': False})
+    items += [{'title': f'Offline item {index}', 'url': f'https://example.invalid/media/{index}',
+               'savedAt': now - index - 1, 'mediaFavorite': True, 'watchLater': False}
+              for index in range(998)]
+    album = {'url': 'https://www.erome.com/a/Offline123', 'title': 'Offline sample album',
+             'image': cover, 'savedAt': now - 2000}
+    prefs_map.update(items=json.dumps(items), collections_v1=json.dumps([
+        {'id': COLLECTION_ID, 'name': 'Release fixture collection',
+         'urls': [item['url'] for item in items], 'albums': [album]}
+    ]))
+    prefs_map['collection_cover_' + COLLECTION_ID] = base64.b64encode(
+        hashlib.sha256(album['url'].encode()).digest()).decode()
+
+
+def collection_open_samples():
+    elapsed = []
+    for _ in range(3):
+        shell('am', 'force-stop', PKG)
+        launch = shell('am', 'start', '-W', '-n', PKG + '/com.webapp.crazyshit.FavoritesActivity',
+                       '--es', 'collection_id', COLLECTION_ID)
+        assert 'Status: ok' in launch, launch
+        elapsed.append(int(re.search(r'TotalTime:\s*(\d+)', launch)[1]))
+        assert 'FavoritesActivity' in resumed_activity(), launch
+    return elapsed
+
+
+def collection_candidate(output, before):
+    after = toolkit_trace(output, 'collection-9-2', collection_open_samples)
+    visible_node('Release fixture collection section')
+    visible_node('Erome')
+    tap_node(visible_node('Options for Offline Erome clip'))
+    # The existing sheet keeps sharing and library actions and adds the exact origin.
+    for _ in range(3):
+        dump = ET.fromstring(ui_dump())
+        if any((node.get('text') or '').startswith('View Original Album')
+               for node in dump.iter('node')):
+            break
+        shell('input', 'swipe', '220', '710', '220', '400', '400')
+    else:
+        raise AssertionError('The upgraded legacy Erome clip has no original album action')
+    (output / 'collection-menu.xml').write_text(ET.tostring(dump, encoding='unicode'))
+    (output / 'collection-menu.png').write_bytes(subprocess.check_output(['adb', 'exec-out', 'screencap', '-p']))
+    maestro = os.environ.get('MAESTRO', '')
+    if maestro and pathlib.Path(maestro).is_file():
+        flow = output / 'collection-maestro.yaml'
+        flow.write_text(f'appId: {PKG}\n---\n- assertVisible: "View Original Album.*"\n')
+        try:
+            result = subprocess.run([maestro, 'test', '--format', 'junit', '--output',
+                                     str(output / 'collection-maestro.xml'), str(flow)], text=True,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=90, check=False)
+            (output / 'collection-maestro.txt').write_text(result.stdout)
+        except subprocess.TimeoutExpired:
+            (output / 'collection-maestro.txt').write_text('Maestro timed out. UIAutomator evidence was captured.')
+    shell('input', 'keyevent', 'KEYCODE_BACK')
+    (output / 'collection-opening.json').write_text(json.dumps({
+        'measurement': 'ActivityManager TotalTime in ms, includes process start, synthetic offline emulator',
+        'members': 1001, 'stable_9_1_ms': before, 'candidate_9_2_ms': after,
+        'stable_median_ms': statistics.median(before), 'candidate_median_ms': statistics.median(after),
+    }, indent=2))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--previous', required=True)
@@ -318,6 +393,7 @@ def main():
     parser.add_argument('--smart-cache-fixture', action='store_true')
     parser.add_argument('--shittok-beta-fixture', action='store_true')
     parser.add_argument('--interface-styles', action='store_true')
+    parser.add_argument('--collection-origins', action='store_true')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     try:
@@ -350,8 +426,10 @@ def verify(args):
     saved_prefs = {'items': json.dumps([{'title':'Release gate saved video',
         'url':saved_url, 'savedAt':int(time.time()*1000), 'mediaFavorite':True,'watchLater':True}])}
     if args.earlier_code is not None and args.earlier_code >= 7005085:
-        saved_prefs['collections_v1'] = json.dumps([{'id':'090a7831-c13c-4512-b716-c105c596d052',
+        saved_prefs['collections_v1'] = json.dumps([{'id':COLLECTION_ID,
             'name':'Release fixture collection', 'urls':[saved_url]}])
+    if args.collection_origins:
+        collection_fixture(saved_prefs)
     fixtures = {
         'files/release-gate-existing.mp4': media,
         'shared_prefs/native_video_downloads.xml': prefs(ids={'-446'}, **{'entry_-446': json.dumps({
@@ -423,6 +501,9 @@ def verify(args):
     temporary.write_bytes(b'ZEROCHILL existing download verification\n')
     adb('push', temporary, download)
     expected_download = hashlib.sha256(temporary.read_bytes()).hexdigest()
+    if args.collection_origins:
+        collection_before = toolkit_trace(args.output, 'collection-9-1', collection_open_samples)
+        shell('am', 'force-stop', PKG)
     adb('install', '-r', args.candidate)
     after = shell('dumpsys', 'package', PKG)
     assert re.search(r'firstInstallTime=(.*)', after)[1].strip() == first_install
@@ -438,6 +519,8 @@ def verify(args):
         'installed_update': True, 'first_install_preserved': True, 'uid_preserved': True,
         'seeded_bytes_preserved_before_launch': True,
     }, indent=2))
+    if args.collection_origins:
+        collection_candidate(args.output, collection_before)
     adb('logcat', '-c')
     shell('input', 'keyevent', 'KEYCODE_WAKEUP')
     shell('wm', 'dismiss-keyguard')
@@ -563,6 +646,7 @@ def verify(args):
         'seeded_smart_cache_preserved':args.smart_cache_fixture,
         'seeded_shittok_preferences_preserved':args.shittok_beta_fixture,
         'interface_styles_applied_and_restarted':args.interface_styles,
+        'collection_origins_checked':args.collection_origins,
         'launcher_upgrade_popup_acknowledged':args.check_launcher,
         'offline_startup_and_navigation':True, 'android':shell('getprop','ro.build.version.release').strip(),
         'limitations':'Synthetic emulator data; no live playback/login or OEM crash reproduction.'}, indent=2))

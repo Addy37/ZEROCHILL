@@ -320,6 +320,41 @@ final class BunkrGallerySessionStore {
         return session == null ? null : new Snapshot(session, false);
     }
 
+    static synchronized NativeContentItem cachedCollectionItem(String id, String url) {
+        Session session = SESSIONS.get(id);
+        if (session == null) return null;
+        return collectionItem(session, url);
+    }
+
+    static synchronized CollectionOrigin.Result knownCollectionOrigin(String url) {
+        CollectionOrigin.Link album = CollectionOrigin.Link.NONE;
+        boolean ambiguous = false;
+        for (Session session : SESSIONS.values()) {
+            if (!session.creatorQuery.isEmpty()) continue;
+            String parent = AlbumBookmarks.canonical(session.albumUrl);
+            if (parent.isEmpty() || EromeRepository.isAlbumUrl(parent) || collectionItem(session, url) == null) continue;
+            if (album.present() && !album.url().equals(parent)) {
+                album = CollectionOrigin.Link.NONE;
+                ambiguous = true;
+                break;
+            }
+            album = new CollectionOrigin.Link(parent, CollectionOrigin.cleanTitle(session.title));
+        }
+        return new CollectionOrigin.Result(CollectionOrigin.Link.NONE, album, "", ambiguous, false);
+    }
+
+    private static NativeContentItem collectionItem(Session session, String url) {
+        Integer index = session.mediaPositions.get(url);
+        if (index != null && index < session.committedCount && url.equals(session.items.get(index).url))
+            return session.items.get(index);
+        // Ordinary album sessions have no incremental index. This remains a bounded local lookup.
+        for (int i = 0; i < Math.min(2048, session.committedCount); i++) {
+            NativeContentItem item = session.items.get(i);
+            if (url.equals(item.url)) return item;
+        }
+        return null;
+    }
+
     static synchronized int committedItemCount(String id) {
         Session session = SESSIONS.get(id);
         return session == null ? 0 : session.committedCount;
