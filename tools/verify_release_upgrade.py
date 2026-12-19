@@ -348,12 +348,13 @@ def collection_open_samples():
 def collection_candidate(output, before):
     after = toolkit_trace(output, 'collection-9-2', collection_open_samples)
     visible_node('Release fixture collection section')
-    visible_node('Erome')
+    assert any((node.get('text') or '') == 'Erome' or (node.get('content-desc') or '').startswith('Erome')
+               for node in ET.fromstring(ui_dump()).iter('node')), 'Erome provider badge is missing'
     tap_node(visible_node('Options for Offline Erome clip'))
     # The existing sheet keeps sharing and library actions and adds the exact origin.
     for _ in range(3):
         dump = ET.fromstring(ui_dump())
-        if any((node.get('text') or '').startswith('View Original Album')
+        if any((node.get('text') or node.get('content-desc') or '').startswith('View Original Album')
                for node in dump.iter('node')):
             break
         shell('input', 'swipe', '220', '710', '220', '400', '400')

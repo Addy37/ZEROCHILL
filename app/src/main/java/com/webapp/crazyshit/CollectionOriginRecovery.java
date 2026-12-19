@@ -54,7 +54,7 @@ final class CollectionOriginRecovery {
     }
 
     CollectionOrigin.Result current(FavoriteStore.Item item) {
-        CollectionOrigin.Result cached = results.get(item);
+        CollectionOrigin.Result cached = isCurrentOwner() ? results.get(item) : null;
         return cached == null ? CollectionOrigin.saved(item) : cached;
     }
 
@@ -74,7 +74,7 @@ final class CollectionOriginRecovery {
             LOCAL.execute(() -> {
                 CollectionOrigin.Result result = local(item, base, key(item)).result();
                 MAIN.post(() -> {
-                    if (isCurrentOwner()) callback.accept(remember(item, result));
+                    callback.accept(isCurrentOwner() ? remember(item, result) : base);
                 });
             });
             return true;
@@ -254,13 +254,15 @@ final class CollectionOriginRecovery {
         ConnectivityManager connection = context.getSystemService(ConnectivityManager.class);
         PowerManager power = context.getSystemService(PowerManager.class);
         if (connection == null || power != null && power.isPowerSaveMode()) return false;
-        NetworkCapabilities caps = connection.getNetworkCapabilities(connection.getActiveNetwork());
-        return caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                && (!connection.isActiveNetworkMetered() || connection.getRestrictBackgroundStatus()
-                != ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED);
+        try {
+            NetworkCapabilities caps = connection.getNetworkCapabilities(connection.getActiveNetwork());
+            return caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                    && (!connection.isActiveNetworkMetered() || connection.getRestrictBackgroundStatus()
+                    != ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED);
+        } catch (SecurityException unavailable) { return false; }
     }
 
-    private boolean isCurrentOwner() {
+    boolean isCurrentOwner() {
         return owner.equals(ZeroChillSessionStore.currentUserId(app));
     }
 

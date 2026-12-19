@@ -248,6 +248,25 @@ jobs:
       - name: Record validation level
         run: |
           echo 'FAST BETA: focused Collection and Library Release tests, production package and signing checks, and Android 35 offline upgrade from stable 9.1.0 passed. Collection launch timing is emulator-only. Live provider and physical phone acceptance remain open.' > candidate/VALIDATION_LEVEL.txt
+          if [[ -f candidate/upgrade/stable/collection-opening.json ]]; then
+            jq -r '"Offline collection opening, stable median \(.stable_median_ms) ms and beta median \(.candidate_median_ms) ms over three cold starts."' \
+              candidate/upgrade/stable/collection-opening.json >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload compact validation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zerochill-9-2-collection-validation
+          path: |
+            candidate/VALIDATION.json
+            candidate/BUILD_LINEAGE.txt
+            candidate/upgrade/stable/collection-opening.json
+            candidate/upgrade/stable/collection-menu.png
+            candidate/upgrade/stable/collection-maestro.txt
+            candidate/upgrade/stable/result.json
+            app/build/test-results/testReleaseUnitTest/TEST-*.xml
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Upload verified signed beta APK
         uses: actions/upload-artifact@v4
         with:

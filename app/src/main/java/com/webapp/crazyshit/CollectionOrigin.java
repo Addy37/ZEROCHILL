@@ -92,6 +92,8 @@ final class CollectionOrigin {
         Map<String, String> candidates = new LinkedHashMap<>();
         addProfile(candidates, profile);
         addProfile(candidates, media.uploader);
+        if (PawchiveRepository.isPostLink(media.url))
+            addProfile(candidates, media.url.substring(0, media.url.indexOf("/post/")));
         if (PawchiveRepository.isPostLink(media.sourcePageUrl))
             addProfile(candidates, media.sourcePageUrl.substring(0, media.sourcePageUrl.indexOf("/post/")));
         addProfile(candidates, OnlyHavenRepository.creatorProfileForPost(media.url));
@@ -137,7 +139,9 @@ final class CollectionOrigin {
         }
         if (url.isEmpty()) return Link.NONE;
         boolean titleIsAlbum = media.isSeries() || provider == Provider.EROME
-                && EromeRepository.isAlbumUrl(media.url) && !media.title.equals("Video") && !media.title.equals("Picture");
+                && url.equals(EromeRepository.canonicalAlbum(media.sourcePageUrl))
+                && EromeRepository.isMediaUrl(media.sourceMediaUrl)
+                && !media.title.equals("Video") && !media.title.equals("Picture");
         return new Link(url, titleIsAlbum ? cleanTitle(media.title) : "");
     }
 
@@ -146,7 +150,7 @@ final class CollectionOrigin {
         if (uri == null || uri.getRawPath().isEmpty()) return "";
         String path = uri.getRawPath();
         return switch (provider(url)) {
-            case BUNKR -> BunkrMaintenance.isFilePage(url) || albumAllowed && BunkrRepository.isAlbumUrl(url)
+            case BUNKR -> BunkrMaintenance.isFilePage(url) || albumAllowed && !AlbumBookmarks.canonical(url).isEmpty()
                     ? url : "";
             case EROME -> EromeRepository.isAlbumUrl(url) && (albumAllowed || uri.getRawFragment() != null)
                     ? url : "";
