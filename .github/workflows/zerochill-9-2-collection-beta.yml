@@ -236,18 +236,18 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swangle -noaudio -no-boot-anim -no-snapshot
-          script: |
-            python3 tools/verify_release_upgrade.py \
-              --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK" \
-              --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$PREVIOUS_CODE" \
-              --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture \
-              --collection-origins --output candidate/upgrade/stable
-            adb uninstall com.addy37.crazyshitunofficial
-            python3 tools/verify_release_upgrade.py \
-              --previous "$BETA_1_APK" --candidate "$CANDIDATE_APK" \
-              --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$BETA_1_CODE" \
-              --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture \
-              --output candidate/upgrade/beta1
+          script: >-
+            python3 tools/verify_release_upgrade.py
+            --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK"
+            --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$PREVIOUS_CODE"
+            --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture
+            --collection-origins --output candidate/upgrade/stable
+            && adb uninstall com.addy37.crazyshitunofficial
+            && python3 tools/verify_release_upgrade.py
+            --previous "$BETA_1_APK" --candidate "$CANDIDATE_APK"
+            --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$BETA_1_CODE"
+            --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture
+            --output candidate/upgrade/beta1
       - name: Preserve upgrade diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@v4
