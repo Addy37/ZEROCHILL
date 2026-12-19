@@ -90,7 +90,7 @@ final class ShitTokCreatorMetadata {
         if (media != null) {
             // Popular Fapello media keeps the display name in uploader and the exact
             // creator lookup URL in searchQuery; creator identities still search by name.
-            if (FapelloRepository.isFapelloUrl(media.url)
+            if ((FapelloRepository.isFapelloUrl(media.url) || FapelloRepository.isPostUrl(media.sourcePageUrl))
                     && FapelloRepository.isModelUrl(media.searchQuery)) {
                 profileUrl = media.searchQuery;
             } else if (isOnlyHavenProfile(media.uploader)) {

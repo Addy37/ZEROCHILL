@@ -46,6 +46,7 @@ final class CollectionOriginRecovery {
     private Map<String, String> albumTitles;
     private Map<String, String> creatorNames;
     private Map<String, CreatorGallerySpec> galleryKeys;
+    private boolean indexedCatalogGalleries;
 
     CollectionOriginRecovery(Context context) {
         app = context.getApplicationContext();
@@ -72,7 +73,7 @@ final class CollectionOriginRecovery {
         }
         try {
             LOCAL.execute(() -> {
-                CollectionOrigin.Result result = local(item, base, key(item)).result();
+                CollectionOrigin.Result result = local(item, base, key(item), false).result();
                 MAIN.post(() -> {
                     callback.accept(isCurrentOwner() ? remember(item, result) : base);
                 });
@@ -90,17 +91,19 @@ final class CollectionOriginRecovery {
         if (waiters != null) {
             // A second sheet supersedes the first for the same activity.
             if (waiters.size() < 8) waiters.add(delivery);
+            else delivery.accept(current(item));
             return;
         }
         REQUESTS.put(key, new ArrayList<>(List.of(delivery)));
         try {
             LOCAL.execute(() -> {
-                Local result = local(item, CollectionOrigin.saved(item), key);
+                Local result = local(item, CollectionOrigin.saved(item), key, true);
                 MAIN.post(() -> {
                     if (!isCurrentOwner()) finish(key, result.result);
                     else if (!needsProvider(item, result)) finish(key, result.result);
                     else {
-                        delivery.accept(result.result);
+                        if (result.result.creator().present() || result.result.album().present())
+                            delivery.accept(result.result);
                         resolveProvider(item, key, result.result);
                     }
                 });
@@ -110,7 +113,7 @@ final class CollectionOriginRecovery {
 
     private record Local(CollectionOrigin.Result result, long retryAt) { }
 
-    private Local local(FavoriteStore.Item item, CollectionOrigin.Result saved, String key) {
+    private Local local(FavoriteStore.Item item, CollectionOrigin.Result saved, String key, boolean requested) {
         long start = SystemClock.elapsedRealtime();
         log(item, COLLECTION_ORIGIN_ATTEMPT, 0);
         Local cached = read(key);
@@ -126,8 +129,18 @@ final class CollectionOriginRecovery {
                 NativeContentItem learned = knownMedia().get(item.url);
                 if (learned != null) result = result.fill(CollectionOrigin.inspect(learned));
             }
+            if (!result.ambiguous() && !result.creator().present()
+                    && CollectionOrigin.provider(item) == CollectionOrigin.Provider.FAPELLO) {
+                String post = FapelloRepository.originPost(CollectionOrigin.content(item));
+                if (!post.isEmpty()) {
+                    String profile = FapelloRepository.creatorProfileFromAsset(
+                            RenderedThumbnailResolver.cachedArtwork(app, item.url), post);
+                    result = result.fill(new CollectionOrigin.Result(
+                            new CollectionOrigin.Link(profile, ""), CollectionOrigin.Link.NONE, "", false, false));
+                }
+            }
             if (!result.ambiguous() && !result.creator().present() && !item.galleryKey.isBlank()) {
-                CollectionOrigin.Link creator = savedGallery(item);
+                CollectionOrigin.Link creator = savedGallery(item, requested);
                 result = result.fill(new CollectionOrigin.Result(creator, CollectionOrigin.Link.NONE, "", false, false));
             }
             if (!result.album().present() && CollectionOrigin.provider(item) == CollectionOrigin.Provider.BUNKR)
@@ -173,7 +186,7 @@ final class CollectionOriginRecovery {
                 }
             }
             String name = creatorNames.getOrDefault(OnlyFapCreatorResults.profileKey(creator.url()), "");
-            creator = new CollectionOrigin.Link(creator.url(), name);
+            if (!name.isEmpty()) creator = new CollectionOrigin.Link(creator.url(), name, creator.gallery());
         }
         return new CollectionOrigin.Result(creator, album, result.source(), result.ambiguous(), result.standalone());
     }
@@ -184,35 +197,64 @@ final class CollectionOriginRecovery {
                 (first, next) -> first.equalsIgnoreCase(next) ? first : "");
     }
 
-    private CollectionOrigin.Link savedGallery(FavoriteStore.Item item) {
+    private CollectionOrigin.Link savedGallery(FavoriteStore.Item item, boolean requested) {
         if (galleryKeys == null) {
             galleryKeys = new HashMap<>();
             for (CreatorCatalog.FavoriteGroup group : CreatorCatalog.favoriteGroups(app)) {
                 CreatorGallerySpec spec = CreatorGallerySpec.from(group);
-                if (galleryKeys.containsKey(spec.cacheKey)) galleryKeys.put(spec.cacheKey, null);
-                else galleryKeys.put(spec.cacheKey, spec);
+                if (galleryKeys.containsKey(spec.cacheKey)) {
+                    CreatorGallerySpec previous = galleryKeys.get(spec.cacheKey);
+                    if (previous != null && !previous.sessionKey.equals(spec.sessionKey))
+                        galleryKeys.put(spec.cacheKey, null);
+                } else galleryKeys.put(spec.cacheKey, spec);
+                galleryKeys.putIfAbsent(spec.sessionKey, spec);
             }
         }
-        CreatorGallerySpec spec = galleryKeys.get(item.galleryKey);
+        String key = item.galleryKey.trim();
+        boolean sessionKey = key.matches("creator-gallery:[a-z0-9-]+:[a-f0-9]{24}");
+        CreatorGallerySpec spec = galleryKeys.get(key);
+        if (spec == null && sessionKey && requested) {
+            org.json.JSONObject prepared = GalleryIndexWorker.record(app, key);
+            spec = CreatorGallerySpec.fromPrepared(prepared);
+            if (spec == null && !indexedCatalogGalleries) {
+                for (NativeContentItem candidate : CreatorCatalog.all(app)) {
+                    CreatorGallerySpec known = CreatorGallerySpec.from(candidate);
+                    galleryKeys.putIfAbsent(known.sessionKey, known);
+                }
+                indexedCatalogGalleries = true;
+            }
+            if (spec == null) spec = galleryKeys.get(key);
+            if (spec == null) {
+                String id = CreatorGalleryPreloader.sessionId(app, key);
+                if (id.isEmpty() && prepared != null) id = prepared.optString("session");
+                String query = BunkrGallerySessionStore.collectionGalleryQuery(app, key, id, item.url);
+                if (!query.isBlank()) {
+                    CreatorGallerySpec historical = CreatorGallerySpec.from(new NativeContentItem(
+                            NativeContentItem.KIND_CREATOR, query, "", "", "", "", "", "", query));
+                    if (key.equals(historical.sessionKey)) spec = historical;
+                }
+            }
+        }
         if (spec == null) return CollectionOrigin.Link.NONE;
-        if (spec.grouped && spec.cacheKey.startsWith("merged:v2:")
-                && (!spec.profileHint.isEmpty() || !spec.seedUrls.isEmpty()))
-            return new CollectionOrigin.Link(spec.cacheKey, CollectionOrigin.cleanTitle(spec.item.title));
-        // Old plain keys are search queries. Require exact membership and a matching profile.
+        if (sessionKey || spec.grouped && spec.cacheKey.startsWith("merged:v2:"))
+            return galleryLink(spec);
+        // Plain keys are search queries. A matching name alone cannot prove the saved gallery.
         String session = CreatorGalleryPreloader.sessionId(app, spec.sessionKey);
         NativeContentItem cached = BunkrGallerySessionStore.cachedCollectionItem(session, item.url);
-        if (cached == null) return CollectionOrigin.Link.NONE;
-        CollectionOrigin.Link creator = CollectionOrigin.inspect(cached).creator();
-        String profile = CollectionOrigin.profile(spec.profileHint);
-        if (!creator.present() || profile.isEmpty() || !OnlyFapCreatorResults.profileKey(profile)
-                .equals(OnlyFapCreatorResults.profileKey(creator.url()))) return CollectionOrigin.Link.NONE;
-        return new CollectionOrigin.Link(profile, CollectionOrigin.cleanTitle(spec.item.title));
+        if (cached != null || requested && !BunkrGallerySessionStore.collectionGalleryQuery(
+                app, spec.sessionKey, session, item.url).isEmpty()) return galleryLink(spec);
+        return CollectionOrigin.Link.NONE;
+    }
+
+    private static CollectionOrigin.Link galleryLink(CreatorGallerySpec spec) {
+        return new CollectionOrigin.Link(spec.sessionKey, CollectionOrigin.cleanTitle(spec.item.title), spec);
     }
 
     private static boolean needsProvider(FavoriteStore.Item item, Local local) {
         if (local.retryAt > System.currentTimeMillis()) return false;
         return switch (CollectionOrigin.provider(item)) {
-            case FAPELLO -> !local.result.creator().present() && FapelloRepository.isPostUrl(item.url);
+            case FAPELLO -> !local.result.creator().present()
+                    && !FapelloRepository.originPost(CollectionOrigin.content(item)).isEmpty();
             case BUNKR -> !local.result.album().present() && BunkrMaintenance.isFilePage(item.url)
                     && !BunkrMaintenance.isKnown(item.url);
             default -> false;
@@ -283,6 +325,8 @@ final class CollectionOriginRecovery {
         NativeContentItem media = CollectionOrigin.content(item);
         String input = owner + "\n" + item.url + "\n" + item.galleryKey + "\n" + media.kind + "\n"
                 + media.sourcePageUrl + "\n" + media.uploader + "\n" + media.searchQuery + "\n" + media.creatorProfileUrls;
+        if (CollectionOrigin.provider(item) == CollectionOrigin.Provider.FAPELLO)
+            input += "\nfapello-origin-v2\n" + media.imageUrl + "\n" + media.sourceMediaUrl;
         try {
             byte[] bytes = MessageDigest.getInstance("SHA-256").digest(input.getBytes(StandardCharsets.UTF_8));
             return android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP);
@@ -311,8 +355,11 @@ final class CollectionOriginRecovery {
                 result = result.fill(existing.result);
                 retryAt = Math.max(retryAt, existing.retryAt);
             }
-            CollectionOrigin.Link creator = result.creator().url().startsWith("merged:v2:")
-                    ? CollectionOrigin.Link.NONE : result.creator();
+            CollectionOrigin.Link creator = result.creator();
+            if (creator.gallery() != null) {
+                String profile = CollectionOrigin.profile(creator.gallery().profileHint);
+                creator = profile.isEmpty() ? CollectionOrigin.Link.NONE : new CollectionOrigin.Link(profile, creator.title());
+            }
             try {
                 JSONObject entry = new JSONObject().put("key", key).put("saved", System.currentTimeMillis())
                         .put("creator", creator.url()).put("creatorName", creator.title())

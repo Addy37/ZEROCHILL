@@ -326,6 +326,23 @@ final class BunkrGallerySessionStore {
         return collectionItem(session, url);
     }
 
+    /** Inspect an exact saved session without restoring it into the active gallery or Smart Cache. */
+    static String collectionGalleryQuery(android.content.Context context, String key, String id, String url) {
+        if (id.isEmpty()) return "";
+        org.json.JSONObject snapshot = ScreenSnapshotStore.read(context, id);
+        if (snapshot == null || !key.equals(snapshot.optString("query"))) return "";
+        org.json.JSONArray items = snapshot.optJSONArray("items");
+        if (items == null) return "";
+        for (int i = 0; i < Math.min(10000, items.length()); i++) {
+            org.json.JSONObject item = items.optJSONObject(i);
+            if (item != null && url.equals(item.optString("url"))) {
+                org.json.JSONObject cursor = snapshot.optJSONObject("cursor");
+                return cursor == null ? "" : cursor.optString("query");
+            }
+        }
+        return "";
+    }
+
     static synchronized CollectionOrigin.Result knownCollectionOrigin(String url) {
         CollectionOrigin.Link album = CollectionOrigin.Link.NONE;
         boolean ambiguous = false;

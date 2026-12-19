@@ -285,13 +285,19 @@ final class ShitTokShareSheet extends BottomSheetDialog {
         });
     }
 
-    void setOriginActions(List<VideoActionSheet.Action> actions) {
+    void setOriginActions(List<VideoActionSheet.Action> actions, boolean checkingOrigin) {
         if (originActions == null) {
-            if (actions.isEmpty()) return;
+            if (actions.isEmpty() && !checkingOrigin) return;
             originActions = column();
             shareContent.addView(originActions, originActionPosition);
         }
         originActions.removeAllViews();
+        if (checkingOrigin) {
+            TextView status = text("Finding original destination…", 14, AppearanceTheme.secondaryText(activity));
+            status.setPadding(dp(12), dp(8), dp(12), dp(8));
+            status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            originActions.addView(status);
+        }
         for (VideoActionSheet.Action action : actions) {
             String label = action.subtitle.isEmpty() ? action.title : action.title + "\n" + action.subtitle;
             addExternal(originActions, action.iconRes, label, () -> {

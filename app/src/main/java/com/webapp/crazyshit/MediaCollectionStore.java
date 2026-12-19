@@ -231,10 +231,15 @@ final class MediaCollectionStore {
             // Validate before modifying either saved list.
             encode(groups);
             if (any) {
-                boolean already = false;
+                FavoriteStore.Item existing = null;
                 for (FavoriteStore.Item saved : FavoriteStore.mediaFavorites(context))
-                    if (saved.url.equals(item.url)) { already = true; break; }
-                if (!already) FavoriteStore.setMediaFavorite(context, item, true, galleryKey);
+                    if (saved.url.equals(item.url)) { existing = saved; break; }
+                if (existing == null) FavoriteStore.setMediaFavorite(context, item, true, galleryKey);
+                else if (!item.creatorProfileUrls.isEmpty()) {
+                    NativeContentItem saved = CollectionOrigin.content(existing);
+                    NativeContentItem enriched = saved.withOriginCreatorProfile(item.creatorProfileUrls.get(0));
+                    if (enriched != saved) FavoriteStore.enrich(context, enriched);
+                }
             }
             save(context, groups);
         }

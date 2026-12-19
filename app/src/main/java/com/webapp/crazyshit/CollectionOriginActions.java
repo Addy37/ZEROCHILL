@@ -52,13 +52,20 @@ final class CollectionOriginActions {
                                                CollectionOrigin.Result origin) {
         List<VideoActionSheet.Action> actions = new ArrayList<>();
         CollectionOrigin.Link creator = origin.creator(), album = origin.album();
-        if (creator.present() && (creator.url().startsWith("merged:v2:")
-                || !CollectionOrigin.profile(creator.url()).isEmpty() && enabled(creator.url()))) {
+        boolean viewCreator = creator.gallery() != null || creator.present()
+                && !CollectionOrigin.profile(creator.url()).isEmpty() && enabled(creator.url());
+        if (viewCreator) {
+            String name = creator.title();
+            if (name.isEmpty() && FapelloRepository.isModelUrl(creator.url())) {
+                String handle = Uri.parse(creator.url()).getLastPathSegment();
+                if (handle != null) name = handle;
+            }
             actions.add(VideoActionSheet.action(android.R.drawable.ic_menu_gallery, "View Creator Gallery",
-                    creator.title(), () -> navigate(host, item, 1, () -> openCreator(host, anchor, creator))));
+                    name, () -> navigate(host, item, 1, () -> openCreator(host, anchor, creator))));
         }
         String canonicalAlbum = AlbumBookmarks.canonical(album.url());
-        if (!canonicalAlbum.isEmpty() && enabled(canonicalAlbum)) {
+        boolean viewAlbum = !canonicalAlbum.isEmpty() && enabled(canonicalAlbum);
+        if (viewAlbum) {
             actions.add(VideoActionSheet.action(R.drawable.ic_more_library, "View Original Album", album.title(),
                     () -> navigate(host, item, 2, () -> {
                         String fallback = EromeRepository.isAlbumUrl(canonicalAlbum) ? "Erome album" : "Bunkr album";
@@ -68,7 +75,8 @@ final class CollectionOriginActions {
                         LibraryPlayback.open(host, link, -1L);
                     })));
         }
-        if (!CollectionOrigin.sourcePage(origin.source(), true).isEmpty() && enabled(origin.source())) {
+        if (!viewCreator && !viewAlbum && !CollectionOrigin.sourcePage(origin.source(), true).isEmpty()
+                && enabled(origin.source())) {
             actions.add(VideoActionSheet.action(android.R.drawable.ic_menu_view, "Open Original Source", "",
                     () -> navigate(host, item, 3, () -> {
                         Intent browser = new Intent(Intent.ACTION_VIEW, Uri.parse(origin.source()));
@@ -79,16 +87,8 @@ final class CollectionOriginActions {
     }
 
     private static void openCreator(Activity host, View anchor, CollectionOrigin.Link creator) {
-        CreatorGallerySpec spec = null;
-        if (creator.url().startsWith("merged:v2:")) {
-            for (CreatorCatalog.FavoriteGroup group : CreatorCatalog.favoriteGroups(host)) {
-                CreatorGallerySpec candidate = CreatorGallerySpec.from(group);
-                if (candidate.cacheKey.equals(creator.url())) {
-                    spec = candidate;
-                    break;
-                }
-            }
-        } else {
+        CreatorGallerySpec spec = creator.gallery();
+        if (spec == null) {
             String label = creator.title();
             if (label.isEmpty()) {
                 String path = Uri.parse(creator.url()).getLastPathSegment();
@@ -97,8 +97,6 @@ final class CollectionOriginActions {
             spec = CreatorGallerySpec.from(new NativeContentItem(NativeContentItem.KIND_CREATOR,
                     label, creator.url(), "", "", "", "", "", label));
         }
-        if (spec == null || spec.profileHint.isEmpty() && spec.seedUrls.isEmpty())
-            throw new IllegalStateException("Creator destination unavailable");
         CreatorGalleryTransition.start(host, SavedGalleryMedia.galleryIntent(host, spec), anchor);
     }
 

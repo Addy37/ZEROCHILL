@@ -321,9 +321,20 @@ def collection_fixture(prefs_map):
     now = int(time.time() * 1000)
     items.insert(0, {'title': 'Offline Erome clip', 'url': legacy, 'savedAt': now + 1000,
                      'mediaFavorite': True, 'watchLater': False})
+    fapello = 'https://fapello.com/video/week/12345/'
+    bunkr = 'https://bunkr.cr/f/fictional-collection-video.mp4'
+    profile = 'https://fapello.com/fixture-creator-2/'
+    for title, url, offset, metadata in [
+            ('Offline Fapello clip', fapello, 900,
+             {'image': 'https://cdn.fapello.com/content/f/c/fixture-creator-2/100000/fixture-creator-2_12345_300px.jpg'}),
+            ('Offline Bunkr clip', bunkr, 800,
+             {'creatorProfiles': [profile], 'sourcePageUrl': 'https://bunkr.cr/a/FixtureBunkr001'})]:
+        items.append({'title': title, 'url': url, 'savedAt': now + offset,
+                      'mediaFavorite': True, 'watchLater': False,
+                      'content': {'kind': 'media', 'name': title, 'url': url, **metadata}})
     items += [{'title': f'Offline item {index}', 'url': f'https://example.invalid/media/{index}',
                'savedAt': now - index - 1, 'mediaFavorite': True, 'watchLater': False}
-              for index in range(998)]
+              for index in range(996)]
     album = {'url': 'https://www.erome.com/a/Offline123', 'title': 'Offline sample album',
              'image': cover, 'savedAt': now - 2000}
     prefs_map.update(items=json.dumps(items), collections_v1=json.dumps([
@@ -381,6 +392,26 @@ def collection_candidate(output, before):
             (output / 'collection-maestro.txt').write_text(result.stdout)
         except subprocess.TimeoutExpired:
             (output / 'collection-maestro.txt').write_text('Maestro timed out. UIAutomator evidence was captured.')
+    shell('input', 'keyevent', 'KEYCODE_BACK')
+    tap_node(visible_node('Options for Offline Fapello clip'))
+    fapello_action = visible_node('View Creator Gallery\nfixture-creator-2')
+    assert not nodes_matching(ET.fromstring(ui_dump()), 'Open Original Source')
+    (output / 'collection-fapello-menu.png').write_bytes(
+        subprocess.check_output(['adb', 'exec-out', 'screencap', '-p']))
+    tap_node(fapello_action)
+    for _ in range(5):
+        if 'OnlyFapGalleryActivity' in resumed_activity():
+            break
+        time.sleep(.4)
+    else:
+        raise AssertionError('Fapello origin did not open the native creator gallery')
+    shell('input', 'keyevent', 'KEYCODE_BACK')
+    tap_node(visible_node('Options for Offline Bunkr clip'))
+    visible_node('View Creator Gallery\nfixture-creator-2')
+    visible_node('View Original Album')
+    assert not nodes_matching(ET.fromstring(ui_dump()), 'Open Original Source')
+    (output / 'collection-bunkr-menu.png').write_bytes(
+        subprocess.check_output(['adb', 'exec-out', 'screencap', '-p']))
     shell('input', 'keyevent', 'KEYCODE_BACK')
 
 

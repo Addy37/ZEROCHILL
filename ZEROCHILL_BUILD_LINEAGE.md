@@ -10,6 +10,11 @@ recovered on-device and stored in a disposable private cache. Collection
 memberships, custom covers, backup data and synchronization retain their
 existing formats. This workflow prepares a signed phone-test artifact.
 
+Beta 2 (code `9002002`) follows the signed Beta 1 from run `50429315194`,
+artifact `17285579123`, and prioritizes the verified gallery or album for
+each saved provider. The candidate tests in-place upgrades from both
+stable 9.1.0 and the distributed Beta 1.
+
 ## ZEROCHILL 9.1.0 release candidate
 
 `release/zerochill-9-1-0` continues signed `9.1.0-beta.9` from PR #575,

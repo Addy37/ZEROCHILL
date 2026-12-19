@@ -56,6 +56,21 @@ final class CreatorGallerySpec {
                 Collections.emptySet(), false));
     }
 
+    static CreatorGallerySpec fromPrepared(org.json.JSONObject record) {
+        if (record == null || record.optString("query").isBlank()) return null;
+        String title = record.optString("title"), query = record.optString("query");
+        String profile = CollectionOrigin.profile(record.optString("profile"));
+        NativeContentItem creator = new NativeContentItem(NativeContentItem.KIND_CREATOR,
+                title.isEmpty() ? query : title, profile, "", "", "", "", "", query);
+        ArrayList<String> names = ContentItemCodec.strings(record.optJSONArray("names"));
+        ArrayList<String> urls = ContentItemCodec.strings(record.optJSONArray("urls"));
+        String key = record.optString("favorite", query);
+        CreatorGallerySpec spec = new CreatorGallerySpec(creator, query, profile, key, key.startsWith("merged:"),
+                names, urls, ContentItemCodec.strings(record.optJSONArray("images")),
+                ContentItemCodec.strings(record.optJSONArray("aliases")), new ArrayList<>());
+        return spec.sessionKey.equals(record.optString("key")) ? spec : null;
+    }
+
     static CreatorGallerySpec from(CreatorCatalog.FavoriteGroup group) {
         NativeContentItem item = group == null || group.item == null
                 ? new NativeContentItem(

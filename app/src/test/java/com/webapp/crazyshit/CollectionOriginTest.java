@@ -43,10 +43,13 @@ public class CollectionOriginTest {
         assertFalse(CollectionOrigin.inspect(video("Saved", "https://v1.erome.com/uploads/clip.mp4")).album().present());
     }
 
-    @Test public void actualCreatorAlbumAndSourceCanAllBeOpened() {
+    @Test public void bunkrKeepsItsCreatorAndAlbumAndUsesTheFilePageAsFallback() {
         Activity host = Robolectric.buildActivity(Activity.class).setup().get();
         NativeContentItem item = new NativeContentItem(NativeContentItem.KIND_MEDIA, "Clip", FILE, "",
-                "", PROFILE, "", "", "").withSourceMedia("", ALBUM);
+                "", "Bunkr", "", "", "").withSourceMedia("", ALBUM).withOriginCreatorProfile(PROFILE);
+        try {
+            item = ContentItemCodec.decode(ContentItemCodec.encode(item));
+        } catch (org.json.JSONException failure) { throw new AssertionError(failure); }
         FavoriteStore.Item saved = saved(item);
         CollectionOrigin.Result origin = CollectionOrigin.saved(saved);
         assertEquals(PROFILE, origin.creator().url());
@@ -55,14 +58,78 @@ public class CollectionOriginTest {
         FrameLayout anchor = new FrameLayout(host);
         host.setContentView(anchor);
         List<VideoActionSheet.Action> actions = CollectionOriginActions.actions(host, anchor, saved, origin);
-        assertEquals(List.of("View Creator Gallery", "View Original Album", "Open Original Source"),
+        assertEquals(List.of("View Creator Gallery", "View Original Album"),
                 actions.stream().map(value -> value.title).collect(java.util.stream.Collectors.toList()));
         actions.get(1).run.run();
         Intent openedAlbum = shadowOf(host).getNextStartedActivity();
         assertNotNull(openedAlbum);
         assertEquals(ALBUM, openedAlbum.getStringExtra(NativeFeedBrowserActivity.EXTRA_BASE_URL));
-        actions.get(2).run.run();
+        actions.get(0).run.run();
+        assertEquals(PROFILE, shadowOf(host).getNextStartedActivity()
+                .getStringExtra(NativeFeedBrowserActivity.EXTRA_FAPELLO_PROFILE_URL));
+        FavoriteStore.Item fileOnly = saved(video("Saved Bunkr file", FILE));
+        VideoActionSheet.Action source = CollectionOriginActions.actions(host, anchor, fileOnly,
+                CollectionOrigin.saved(fileOnly)).get(0);
+        assertEquals("Open Original Source", source.title);
+        source.run.run();
         assertEquals(FILE, shadowOf(host).getNextStartedActivity().getDataString());
+    }
+
+    @Test public void legacyFapelloPosterOpensTheExactCreatorInsteadOfThePost() {
+        Activity host = Robolectric.buildActivity(Activity.class).setup().get();
+        String post = "https://fapello.com/video/week/12345/";
+        String poster = "https://cdn.fapello.com/content/f/c/fixture-creator/100000/fixture-creator_12345_300px.jpg";
+        FavoriteStore.Item item = saved(OnlyFapVideoMetadata.basic("Legacy clip", post, poster));
+        CollectionOrigin.Result origin = CollectionOrigin.saved(item);
+        assertEquals(PROFILE, origin.creator().url());
+        List<VideoActionSheet.Action> actions = CollectionOriginActions.actions(host, null, item, origin);
+        assertEquals(1, actions.size());
+        assertEquals("View Creator Gallery", actions.get(0).title);
+        actions.get(0).run.run();
+        Intent destination = shadowOf(host).getNextStartedActivity();
+        assertEquals(OnlyFapGalleryActivity.class.getName(), destination.getComponent().getClassName());
+        assertEquals(PROFILE, destination.getStringExtra(NativeFeedBrowserActivity.EXTRA_FAPELLO_PROFILE_URL));
+
+        assertFalse(CollectionOrigin.inspect(OnlyFapVideoMetadata.basic("Wrong post", post,
+                poster.replace("12345", "54321"))).creator().present());
+        assertFalse(CollectionOrigin.inspect(OnlyFapVideoMetadata.basic("Wrong host", post,
+                poster.replace("cdn.fapello.com", "example.invalid"))).creator().present());
+        assertFalse(CollectionOrigin.inspect(OnlyFapVideoMetadata.basic("Wrong owner directory", post,
+                poster.replace("/fixture-creator/", "/unrelated/"))).creator().present());
+        assertEquals(PROFILE, CollectionOrigin.inspect(video("Direct save",
+                "https://video.fapello.com/content/f/c/fixture-creator/fixture-creator_12345.mp4")).creator().url());
+    }
+
+    @Test public void fapelloPageRecoveryUsesNumberedPrimaryMetadataAndRejectsOtherPosts() {
+        String post = "https://fapello.com/video/week/12345/";
+        NativeContentItem item = video("Legacy clip", post);
+        String page = "<head><meta property='og:image' content='/content/f/c/fixture-creator_12345_300px.jpg'></head>"
+                + "<a href='/recommended-creator/'>Recommended creator</a>";
+        FapelloRepository repository = new FapelloRepository();
+        assertEquals(PROFILE, CollectionOrigin.inspect(
+                repository.parseVideoMetadata(Jsoup.parse(page, post), item)).creator().url());
+        assertFalse(CollectionOrigin.inspect(repository.parseVideoMetadata(
+                Jsoup.parse(page, post.replace("12345", "54321")), item)).creator().present());
+    }
+
+    @Test public void savedBunkrViewerKeyReopensTheExactHistoricalGallery() throws Exception {
+        Activity host = Robolectric.buildActivity(Activity.class).setup().get();
+        String query = "Unlisted Fixture Gallery";
+        CreatorGallerySpec spec = CreatorGallerySpec.from(new NativeContentItem(
+                NativeContentItem.KIND_CREATOR, query, "", "", "", "", "", "", query));
+        NativeContentItem clip = video("Saved Bunkr clip", FILE).withSourceMedia("", ALBUM);
+        String session = BunkrGallerySessionStore.createCreator(query, BunkrRepository.searchUrl(query), spec.sessionKey);
+        BunkrGallerySessionStore.recordCreatorBatch(host, session, List.of(clip), true,
+                new org.json.JSONObject().put("query", query));
+        assertTrue(BunkrGallerySessionStore.persistForIndex(host, session));
+        FavoriteStore.Item saved = new FavoriteStore.Item(clip.title, clip.url, 1, clip, true, false, spec.sessionKey);
+        AtomicReference<CollectionOrigin.Result> result = new AtomicReference<>();
+        new CollectionOriginRecovery(host).requested(saved, result::set);
+        waitForOrigin(result);
+        assertEquals(ALBUM, result.get().album().url());
+        assertNotNull(result.get().creator().gallery());
+        assertEquals(spec.sessionKey, result.get().creator().gallery().sessionKey);
+        assertEquals(query, result.get().creator().gallery().query);
     }
 
     @Test public void similarNamesAndConflictingProfilesDoNotAuthorizeAGallery() {
@@ -110,12 +177,7 @@ public class CollectionOriginTest {
                 .filter(saved -> saved.url.equals(FILE)).findFirst().orElseThrow();
         AtomicReference<CollectionOrigin.Result> found = new AtomicReference<>();
         assertTrue(new CollectionOriginRecovery(host).visible(existing, found::set));
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
-        while (found.get() == null && System.nanoTime() < deadline) {
-            Thread.sleep(10);
-            shadowOf(Looper.getMainLooper()).idle();
-        }
-        assertNotNull(found.get());
+        waitForOrigin(found);
         assertEquals(ALBUM, found.get().album().url());
         assertFalse(found.get().creator().present());
         assertEquals("Fixture Album", found.get().album().title());
@@ -158,6 +220,15 @@ public class CollectionOriginTest {
 
     private static NativeContentItem video(String title, String url) {
         return OnlyFapVideoMetadata.basic(title, url, "");
+    }
+
+    private static void waitForOrigin(AtomicReference<CollectionOrigin.Result> result) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
+        while (result.get() == null && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+            shadowOf(Looper.getMainLooper()).idle();
+        }
+        assertNotNull(result.get());
     }
 
     private static FavoriteStore.Item saved(NativeContentItem item) {

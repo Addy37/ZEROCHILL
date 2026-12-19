@@ -17,8 +17,9 @@ final class CollectionOrigin {
 
     enum Association { CONFIRMED, STANDALONE, UNRESOLVED, AMBIGUOUS }
 
-    record Link(String url, String title) {
+    record Link(String url, String title, CreatorGallerySpec gallery) {
         static final Link NONE = new Link("", "");
+        Link(String url, String title) { this(url, title, null); }
         boolean present() { return !url.isEmpty(); }
     }
 
@@ -98,12 +99,15 @@ final class CollectionOrigin {
             addProfile(candidates, media.sourcePageUrl.substring(0, media.sourcePageUrl.indexOf("/post/")));
         addProfile(candidates, OnlyHavenRepository.creatorProfileForPost(media.url));
         addProfile(candidates, OnlyHavenRepository.creatorProfileForPost(media.sourcePageUrl));
-        if (candidates.isEmpty() && FapelloRepository.isPostUrl(media.url)) {
-            URI uri = webUri(media.url);
-            if (uri != null && uri.getRawPath().matches("/[A-Za-z0-9_-]+/[0-9]+/?")
-                    && !uri.getRawPath().startsWith("/video/")) {
-                String handle = uri.getRawPath().split("/")[1];
-                addProfile(candidates, FapelloRepository.canonicalModelUrl("https://" + uri.getHost() + "/" + handle + "/"));
+        if (candidates.isEmpty()) {
+            String post = FapelloRepository.originPost(media);
+            addProfile(candidates, FapelloRepository.creatorProfileFromPost(post));
+            if (candidates.isEmpty()) {
+                addProfile(candidates, FapelloRepository.creatorProfileFromAsset(media.url, post));
+                if (!post.isEmpty()) {
+                    addProfile(candidates, FapelloRepository.creatorProfileFromAsset(media.sourceMediaUrl, post));
+                    addProfile(candidates, FapelloRepository.creatorProfileFromAsset(media.imageUrl, post));
+                }
             }
         }
         if (candidates.isEmpty()) {

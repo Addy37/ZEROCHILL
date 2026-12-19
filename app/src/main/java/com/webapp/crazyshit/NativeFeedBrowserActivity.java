@@ -2722,6 +2722,8 @@ public class NativeFeedBrowserActivity extends Activity {
     private void showGalleryContextMenu(NativeContentItem item, View anchor) {
         if (galleryContextMenu != null) galleryContextMenu.dismissFromHost();
         boolean favorite = mediaFavoriteUrls.contains(item.url);
+        NativeContentItem origin = creatorGalleryCacheKey.startsWith("merged:") ? item
+                : item.withOriginCreatorProfile(CollectionOrigin.profile(fapelloProfileUrl));
         if (getSharedPreferences("app_prefs", MODE_PRIVATE).getBoolean("haptics_enabled", true))
             anchor.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP,
                     android.view.HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
@@ -2738,13 +2740,13 @@ public class NativeFeedBrowserActivity extends Activity {
                         }),
                         VideoActionSheet.action(favorite ? R.drawable.ic_action_heart_filled
                                 : R.drawable.ic_action_heart_outline, favorite ? "Unfavorite" : "Favorite", "", () -> io.execute(() -> {
-                            LibrarySaveActions.changeMediaFavorite(this, item, !favorite, creatorGalleryCacheKey,
+                            LibrarySaveActions.changeMediaFavorite(this, origin, !favorite, creatorGalleryCacheKey,
                                     this::refreshMediaFavorites);
                         })),
                         VideoActionSheet.action(R.drawable.ic_action_download, "Download", "",
                                 () -> GalleryMediaDownloader.download(this, io, item, "", "", null)),
                         VideoActionSheet.action(R.drawable.ic_nav_saved, "Save to collections", "",
-                                () -> MediaCollectionPicker.show(this, item, creatorGalleryCacheKey, this::refreshMediaFavorites))));
+                                () -> MediaCollectionPicker.show(this, origin, creatorGalleryCacheKey, this::refreshMediaFavorites))));
         ShitTokShareSheet sheet = galleryContextMenu;
         if (sheet != null) sheet.setOnDismissListener(dialog -> {
             if (galleryContextMenu == sheet) galleryContextMenu = null;

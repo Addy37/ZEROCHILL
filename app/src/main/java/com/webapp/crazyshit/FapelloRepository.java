@@ -50,6 +50,10 @@ final class FapelloRepository {
             "(?i)^/(?:video/(?:[^/]+/)?[0-9]+|[^/]+/[0-9]+)/?$"
     );
     private static final Pattern POST_ID = Pattern.compile("(?i)/(?:new/)?([0-9]+)/?$");
+    private static final Pattern CREATOR_POST_PATH = Pattern.compile("^/([A-Za-z0-9_-]+)/[0-9]+/?$");
+    private static final Pattern CREATOR_ASSET_PATH = Pattern.compile(
+            "^/content/[A-Za-z0-9]/[A-Za-z0-9]/(?:([A-Za-z0-9_-]+)/(?:[0-9]+/)?)?"
+            + "([A-Za-z0-9_-]+)_([0-9]+)(?:_[0-9]+p(?:x)?)?[.](?i:jpe?g|png|webp|avif|gif|mp4|webm|m4v)$");
     private static final Pattern CONTENT_URL = Pattern.compile(
             "(?is)[\\\"']contentUrl[\\\"']\\s*:\\s*[\\\"'](https?://[^\\\"']+)[\\\"']"
     );
@@ -892,31 +896,81 @@ final class FapelloRepository {
     }
 
     NativeContentItem parseVideoMetadata(Document document, NativeContentItem item) {
-        return videoMetadata(document, item).item();
+        return videoMetadata(document, item, originPost(item)).item();
     }
 
     record VideoMetadata(NativeContentItem item, boolean ambiguous) { }
 
     VideoMetadata recoverCollectionMetadata(Context context, NativeContentItem item) throws IOException {
         requireEnabled();
-        if (!isPostUrl(item.url)) return new VideoMetadata(item, false);
-        return videoMetadata(fetchDocument(context, item.url, baseUrl()), item);
+        String post = originPost(item);
+        if (post.isEmpty()) return new VideoMetadata(item, false);
+        return videoMetadata(fetchDocument(context, post, baseUrl()), item, post);
     }
 
-    private VideoMetadata videoMetadata(Document document, NativeContentItem item) {
+    private VideoMetadata videoMetadata(Document document, NativeContentItem item, String post) {
         LinkedHashMap<String, Model> creators = new LinkedHashMap<>();
+        if (post.isEmpty() || !samePost(document.location(), post)) return new VideoMetadata(item, false);
         for (Element link : document.select("a[href]")) {
             Matcher label = CREATOR_LINK_TEXT.matcher(clean(link.text()));
             if (!label.matches()) continue;
-            String profile = canonicalModelUrl(normalizeUrl(link.attr("href"), item.url));
+            String profile = canonicalModelUrl(normalizeUrl(link.attr("href"), document.location()));
             if (isModelUrl(profile)) creators.put(profile, new Model(label.group(1), profile, ""));
+        }
+        String canonical = normalizeUrl(attribute(document, "link[rel=canonical][href]", "href"), document.location());
+        if (samePost(canonical, post)) putCreatorEvidence(creators, creatorProfileFromPost(canonical));
+        putCreatorEvidence(creators, creatorProfileFromPost(document.location()));
+        for (Element asset : document.select("head meta[property=og:image][content],"
+                + "head meta[property=og:video][content],head meta[property=og:video:url][content],"
+                + "head meta[property=og:video:secure_url][content],head meta[name=twitter:player:stream][content]")) {
+            putCreatorEvidence(creators, creatorProfileFromAsset(
+                    normalizeUrl(asset.attr("content"), document.location()), post));
         }
         // Related creators and ads cannot establish the watched video's creator.
         if (creators.size() != 1) return new VideoMetadata(item, creators.size() > 1);
         Model creator = creators.values().iterator().next();
         return new VideoMetadata(new NativeContentItem(item.kind, item.title, item.url, item.imageUrl,
                 item.views, creator.name, item.comments, "OnlyFap", creator.url,
-                item.publishedAtMillis, item.aspectRatioHint), false);
+                item.publishedAtMillis, item.aspectRatioHint).withSourceMedia(item.sourceMediaUrl, item.sourcePageUrl), false);
+    }
+
+    static String originPost(NativeContentItem item) {
+        if (isPostUrl(item.url)) return item.url;
+        return isPostUrl(item.sourcePageUrl) ? item.sourcePageUrl : "";
+    }
+
+    static String creatorProfileFromPost(String post) {
+        if (!isPostUrl(post)) return "";
+        Matcher path = CREATOR_POST_PATH.matcher(URI.create(post).getRawPath());
+        return path.matches() ? canonicalModelUrl("/" + path.group(1) + "/") : "";
+    }
+
+    /** A numbered Fapello asset embeds its owner. A poster must also match the saved post ID. */
+    static String creatorProfileFromAsset(String asset, String post) {
+        if (!isFapelloUrl(asset)) return "";
+        try {
+            URI uri = URI.create(asset);
+            if (uri.getRawUserInfo() != null || uri.getPort() != -1
+                    || !("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme())))
+                return "";
+            Matcher path = CREATOR_ASSET_PATH.matcher(uri.getRawPath());
+            if (!path.matches()) return "";
+            String handle = path.group(2);
+            if (path.group(1) != null && !path.group(1).equalsIgnoreCase(handle)) return "";
+            if (!post.isEmpty() && (!isPostUrl(post) || !path.group(3).equals(postId(post)))) return "";
+            return canonicalModelUrl("/" + handle + "/");
+        } catch (IllegalArgumentException invalid) {
+            return "";
+        }
+    }
+
+    private static boolean samePost(String first, String second) {
+        return isPostUrl(first) && isPostUrl(second) && !postId(second).isEmpty()
+                && postId(first).equals(postId(second));
+    }
+
+    private void putCreatorEvidence(Map<String, Model> creators, String profile) {
+        if (!profile.isEmpty()) creators.putIfAbsent(profile, new Model("", profile, ""));
     }
 
     CrazyShitRepository.StreamInfo resolvePlayable(Context context, String pageUrl)
@@ -1569,7 +1623,7 @@ final class FapelloRepository {
         }
     }
 
-    private String postId(String url) {
+    private static String postId(String url) {
         try {
             Matcher matcher = POST_ID.matcher(new URI(url).getPath());
             return matcher.find() ? matcher.group(1) : "";

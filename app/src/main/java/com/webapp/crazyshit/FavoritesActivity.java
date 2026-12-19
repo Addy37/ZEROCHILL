@@ -846,12 +846,17 @@ public class FavoritesActivity extends Activity {
                 VideoActionSheet.section("LIBRARY", actions.toArray(new VideoActionSheet.Action[0])));
         if (sheet != null && collectionOrigins != null) {
             CollectionOrigin.Result initial = collectionOrigins.current(item);
-            sheet.setOriginActions(CollectionOriginActions.actions(this, anchor, item, initial));
+            CollectionOrigin.Provider provider = CollectionOrigin.provider(item);
+            boolean checkingOrigin = !initial.creator().present() && !initial.album().present()
+                    && (provider == CollectionOrigin.Provider.FAPELLO || provider == CollectionOrigin.Provider.BUNKR
+                    || !item.galleryKey.isBlank());
+            sheet.setOriginActions(checkingOrigin ? java.util.Collections.emptyList()
+                    : CollectionOriginActions.actions(this, anchor, item, initial), checkingOrigin);
             CollectionOrigin.Result[] shown = {initial};
             collectionOrigins.requested(item, result -> {
-                if (!sheet.isShowing() || result.equals(shown[0])) return;
+                if (!sheet.isShowing() || !checkingOrigin && result.equals(shown[0])) return;
                 shown[0] = result;
-                sheet.setOriginActions(CollectionOriginActions.actions(this, anchor, item, result));
+                sheet.setOriginActions(CollectionOriginActions.actions(this, anchor, item, result), false);
             });
         }
     }
