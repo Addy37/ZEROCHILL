@@ -504,6 +504,13 @@ final class ShitTokFilteredInventory {
         }
     }
 
+    static NativeContentItem bunkrClip(NativeContentItem item, OnlyHavenRepository.Creator creator) {
+        return new NativeContentItem(item.kind, item.title, item.url, item.imageUrl,
+                item.views, creator.url, item.comments, item.description,
+                creator.name, item.publishedAtMillis, item.aspectRatioHint)
+                .withSourceMedia(item.sourceMediaUrl, item.sourcePageUrl);
+    }
+
     static Backend backend(Context context, ShitShowTapSource show) {
         return backend(context, show, Collections::emptyList);
     }
@@ -592,9 +599,7 @@ final class ShitTokFilteredInventory {
                 for (NativeContentItem item : bunkr.fetchAlbum(app, cursor.album.url, cursor.page)) {
                     // Preserve the Bunkr URL/resolver and attach the verified creator profile
                     // for existing block, gallery navigation and canonical diversity behavior.
-                    result.add(new NativeContentItem(item.kind, item.title, item.url, item.imageUrl,
-                            item.views, cursor.creator.url, item.comments, item.description,
-                            cursor.creator.name, item.publishedAtMillis, item.aspectRatioHint));
+                    result.add(bunkrClip(item, cursor.creator));
                 }
                 return result;
             }

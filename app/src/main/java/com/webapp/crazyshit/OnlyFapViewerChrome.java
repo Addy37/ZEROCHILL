@@ -267,7 +267,7 @@ final class OnlyFapViewerChrome extends FrameLayout {
                 collapseFilmstrip();
                 if (index != position - 1) jump.accept(index);
             }, previewIo);
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(74));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(OnlyFapFilmstrip.HEIGHT_DP));
             params.bottomMargin = dp(6);
             stack.addView(filmstrip, 0, params);
         }

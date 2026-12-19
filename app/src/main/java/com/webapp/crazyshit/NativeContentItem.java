@@ -144,7 +144,7 @@ public final class NativeContentItem {
     }
 
     NativeContentItem withCreatorIdentity(List<String> aliases, List<String> profileUrls) {
-        if (!isCreator() || (creatorAliases.isEmpty() && creatorProfileUrls.isEmpty()
+        if (!(isCreator() || isVideo() || isImage()) || (creatorAliases.isEmpty() && creatorProfileUrls.isEmpty()
                 && (aliases == null || aliases.isEmpty()) && (profileUrls == null || profileUrls.isEmpty()))) {
             return this;
         }
@@ -152,6 +152,11 @@ public final class NativeContentItem {
                 description, searchQuery, publishedAtMillis, aspectRatioHint,
                 boundedIdentityValues(aliases), boundedIdentityValues(profileUrls),
                 sourceMediaUrl, sourcePageUrl, galleryDetail, seriesArtwork);
+    }
+
+    NativeContentItem withOriginCreatorProfile(String profile) {
+        if (profile.isEmpty() || !creatorProfileUrls.isEmpty()) return this;
+        return withCreatorIdentity(creatorAliases, Collections.singletonList(profile));
     }
 
     NativeContentItem withSourceMedia(String mediaUrl, String pageUrl) {
@@ -259,7 +264,7 @@ public final class NativeContentItem {
                 choose(searchQuery, other.searchQuery),
                 publishedAtMillis > 0L ? publishedAtMillis : other.publishedAtMillis,
                 aspectRatioHint > 0f ? aspectRatioHint : other.aspectRatioHint,
-                creatorAliases, creatorProfileUrls,
+                creatorAliases, !isCreator() && creatorProfileUrls.isEmpty() ? other.creatorProfileUrls : creatorProfileUrls,
                 choose(sourceMediaUrl, other.sourceMediaUrl), choose(sourcePageUrl, other.sourcePageUrl),
                 choose(galleryDetail, other.galleryDetail), metadata
         );

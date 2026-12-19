@@ -1870,12 +1870,26 @@ final class ZeroChillSocialRepository {
         return videoViewsLabelForKey(videoViewKey(pageUrl));
     }
 
+    static String videoViewsLabel(String pageUrl, int visibleLikeCount) {
+        return videoViewsLabelForKey(videoViewKey(pageUrl), visibleLikeCount);
+    }
+
     static String videoViewsLabelForKey(String key) {
+        return videoViewsLabelForKey(key, 0);
+    }
+
+    private static String videoViewsLabelForKey(String key, int visibleLikeCount) {
+        if (key == null || key.isEmpty()) return "";
         synchronized (SUMMARY_LOCK) {
             ViewCount views = VIEW_COUNTS.get(key);
-            if (views == null || SystemClock.elapsedRealtime() - views.recordedAt >= SUMMARY_TTL_MS) return "";
-            return java.text.NumberFormat.getIntegerInstance().format(views.count)
-                    + (views.count == 1L ? " view" : " views");
+            long count = views != null && SystemClock.elapsedRealtime() - views.recordedAt < SUMMARY_TTL_MS
+                    ? views.count : -1L;
+            // A visible heart implies a view, including while its write or count refresh is pending.
+            // Keep this presentation floor local to the surface; never add it to playback accounting.
+            if (visibleLikeCount > 0) count = Math.max(count, visibleLikeCount);
+            if (count < 0L) return "";
+            return java.text.NumberFormat.getIntegerInstance().format(count)
+                    + (count == 1L ? " view" : " views");
         }
     }
 

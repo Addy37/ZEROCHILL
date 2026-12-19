@@ -302,7 +302,7 @@ final class ShitShowTapSource {
                 }
                 if (seenStoryUrls.size() > 8192) seenStoryUrls.clear();
                 while (ready.size() >= MAX_CACHE) ready.removeLast();
-                ready.addLast(new NativeContentItem(
+                NativeContentItem item = new NativeContentItem(
                         NativeContentItem.KIND_MEDIA,
                         title,
                         itemUrl,
@@ -314,7 +314,12 @@ final class ShitShowTapSource {
                         "",
                         0L,
                         aspectRatioHint
-                ));
+                );
+                // The same harvested record supplies both fields. Keep playback keyed
+                // by the original stream and retain only an individual story permalink.
+                if (!itemUrl.equals(pageUrl) && SocialVideoReference.isShitShowStory(pageUrl))
+                    item = item.withSourceMedia("", pageUrl);
+                ready.addLast(item);
                 ShitTokPoolDiagnostics.modeEvent(harvestDiagnosticToken, "showStoryAccepted", 1);
                 lock.notifyAll();
             }

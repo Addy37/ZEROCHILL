@@ -50,6 +50,9 @@ public final class ZeroChillAccountActivity extends Activity {
     private Bundle memberState;
     private ProgressBar progress;
     private boolean createMode;
+    private int accountRequest;
+    private PasswordRecovery recovery;
+    private static final String RECOVERING = "recovering";
     private ZeroChillAccountRepository.AccountState account;
     private TextView screenTitle;
     private ImageView profileSettings;
@@ -130,7 +133,20 @@ public final class ZeroChillAccountActivity extends Activity {
         }
         buildShell();
         ResponsiveFitmentController.applySoon(this);
-        if (!handleAuthRedirect(getIntent())) loadAccount();
+        if (getLastNonConfigurationInstance() instanceof PasswordRecovery retained) {
+            getIntent().setData(null);
+            startRecovery(retained);
+        } else if (state != null && state.getBoolean(RECOVERING)) {
+            // Never put a bearer or a password into saved instance state. Fail closed after process loss.
+            getIntent().setData(null);
+            PasswordRecovery expired = new PasswordRecovery(this, "");
+            expired.open(java.util.Collections.emptyMap());
+            startRecovery(expired);
+        } else if (!handleAuthRedirect(getIntent())) loadAccount();
+    }
+
+    @Override public Object onRetainNonConfigurationInstance() {
+        return recovery;
     }
 
     @Override
@@ -144,6 +160,7 @@ public final class ZeroChillAccountActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle out) {
         captureDraft();
+        out.putBoolean(RECOVERING, recovery != null);
         out.putBoolean("editing_profile", editingProfile);
         if (sharingEditor != null) out.putBundle("profile_editor", sharingEditor.saveDraft());
         if (memberPanel != null) memberState = memberPanel.saveState();
@@ -195,6 +212,7 @@ public final class ZeroChillAccountActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (recovery != null) recovery.observe(null);
         closeSocialHub();
         closeSharingEditor();
         ResponsiveFitmentController.release(this);
@@ -203,18 +221,31 @@ public final class ZeroChillAccountActivity extends Activity {
 
     private boolean handleAuthRedirect(Intent intent) {
         Uri uri = intent == null ? null : intent.getData();
-        if (uri == null
-                || !"com.addy37.zerochill".equalsIgnoreCase(uri.getScheme())
-                || !"auth".equalsIgnoreCase(uri.getHost())
-                || !"/confirmed".equals(uri.getPath())) {
-            return false;
+        if (!ZeroChillAccountRepository.authRedirect(uri)) return false;
+        intent.setData(null);
+        java.util.Map<String, String> values = ZeroChillAccountRepository.redirectValues(uri);
+        if (PasswordRecovery.handles(values)) {
+            if (recovery != null && recovery.alreadyHandling(values)) return true;
+            PasswordRecovery flow = new PasswordRecovery(this, "");
+            flow.open(values);
+            startRecovery(flow);
+            return true;
         }
-
+        if (recovery != null) {
+            // An unrelated confirmation cannot replace an active password challenge.
+            switch (recovery.step) {
+                case CHECKING, RETRY, CHOOSE, SAVING -> { return true; }
+                default -> recovery.observe(null);
+            }
+            recovery = null;
+        }
+        int request = ++accountRequest;
         showBusy(true);
         ZeroChillAccountRepository.completeAuthRedirect(
                 this,
                 uri,
                 (state, error) -> runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || request != accountRequest) return;
                     showBusy(false);
                     if (error != null) {
                         ZeroChillToast.makeText(
@@ -234,6 +265,98 @@ public final class ZeroChillAccountActivity extends Activity {
                 })
         );
         return true;
+    }
+
+    private void startRecovery(PasswordRecovery next) {
+        if (recovery != null) recovery.observe(null);
+        recovery = next;
+        ++accountRequest;
+        closeSocialHub();
+        closeSharingEditor();
+        clearDraft();
+        memberState = editorDraft = null;
+        account = null;
+        avatarOwner = renderedUserId = "";
+        createMode = false;
+        profileSettings.setVisibility(View.GONE);
+        screenTitle.setText("Account recovery");
+        content.setEnabled(true);
+        recovery.observe(this::renderRecovery);
+    }
+
+    private void leaveRecovery() {
+        recovery.observe(null);
+        recovery = null;
+        loadAccount();
+    }
+
+    private void renderRecovery() {
+        if (isFinishing() || isDestroyed()) return;
+        PasswordRecovery flow = recovery;
+        content.removeAllViews();
+        profileScroll.scrollTo(0, 0);
+        showBusy(false);
+        switch (flow.step) {
+            case SENDING, CHECKING, SAVING -> showBusy(true);
+            case SENT -> {
+                showStatusCard("Check your email", "PASSWORD RESET", flow.message,
+                        "RESEND LINK", () -> flow.send(flow.email));
+                recoveryBack();
+            }
+            case DONE -> showStatusCard("Password updated", "SUCCESS", flow.message,
+                    ZeroChillAccountRepository.hasStoredSession(this) ? "DONE" : "SIGN IN", this::leaveRecovery);
+            case LINK_ERROR -> showStatusCard("Link unavailable", "ACCOUNT LINK", flow.message,
+                    "BACK TO ACCOUNT", this::leaveRecovery);
+            case INVALID -> showStatusCard("Link unavailable", "ACCOUNT LINK", flow.message,
+                    "REQUEST A NEW LINK", () -> startRecovery(new PasswordRecovery(this, "")));
+            case RETRY -> showStatusCard("Couldn’t check link", "ACCOUNT LINK", flow.message,
+                    "TRY AGAIN", flow::verify);
+            case REQUEST, CHOOSE -> {
+                boolean choose = flow.step == PasswordRecovery.Step.CHOOSE;
+                addEyebrow(content, "PASSWORD RESET");
+                content.addView(text(choose ? "Choose a new password" : "Forgot password?",
+                        26, AppearanceTheme.primaryText(this), true));
+                content.addView(text(choose ? "Use at least 8 characters."
+                        : "Enter your email to request a reset link.", 14, AppearanceTheme.mutedText(this), false));
+                int password = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD;
+                EditText first = field(choose ? "New password" : "Email", choose ? password
+                        : InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+                first.setSaveEnabled(false);
+                first.setAutofillHints(choose ? "newPassword" : View.AUTOFILL_HINT_EMAIL_ADDRESS);
+                if (!choose) first.setText(flow.email);
+                content.addView(first, fieldParams());
+                TextView submit = primaryButton(choose ? "UPDATE PASSWORD" : "SEND RESET LINK");
+                if (choose) {
+                    EditText repeat = field("Confirm new password", password);
+                    repeat.setSaveEnabled(false);
+                    repeat.setAutofillHints("newPassword");
+                    content.addView(repeat, fieldParams());
+                    submit.setOnClickListener(v -> {
+                        String value = first.getText().toString();
+                        String confirmation = repeat.getText().toString();
+                        String error = ZeroChillAccountValidation.passwordChange(value, confirmation);
+                        if (!error.isEmpty()) {
+                            (ZeroChillAccountValidation.password(value).isEmpty() ? repeat : first).setError(error);
+                            return;
+                        }
+                        flow.save(value, confirmation);
+                    });
+                } else submit.setOnClickListener(v -> flow.send(first.getText().toString()));
+                if (!flow.message.isEmpty()) {
+                    TextView message = text(flow.message, 14, AppearanceTheme.primaryText(this), false);
+                    message.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+                    content.addView(message);
+                }
+                content.addView(submit, fieldParams());
+                recoveryBack();
+            }
+        }
+    }
+
+    private void recoveryBack() {
+        TextView cancel = secondaryButton("CANCEL");
+        content.addView(cancel, fieldParams());
+        cancel.setOnClickListener(v -> leaveRecovery());
     }
 
     private void buildShell() {
@@ -313,6 +436,8 @@ public final class ZeroChillAccountActivity extends Activity {
     }
 
     private void loadAccount() {
+        if (recovery != null) return;
+        int request = ++accountRequest;
         showBusy(true);
         if (!ZeroChillAccountRepository.isConfigured()) {
             showBusy(false);
@@ -320,8 +445,8 @@ public final class ZeroChillAccountActivity extends Activity {
             return;
         }
         ZeroChillAccountRepository.current(this, (value, error) -> runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed() || request != accountRequest) return;
             showBusy(false);
-            if (isFinishing() || isDestroyed()) return;
             if (error != null) {
                 ZeroChillToast.makeText(this, error.getMessage() == null ? "Couldn't load your account." : error.getMessage(), ZeroChillToast.LENGTH_LONG).show();
                 if (account != null && account.signedIn) return;
@@ -416,6 +541,12 @@ public final class ZeroChillAccountActivity extends Activity {
                 ? "newPassword"
                 : View.AUTOFILL_HINT_PASSWORD);
         panel.addView(password, fieldParams());
+        if (!createMode) {
+            TextView forgot = text("Forgot password?", 14, AppearanceTheme.accent(this), true);
+            forgot.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+            forgot.setOnClickListener(v -> startRecovery(new PasswordRecovery(this, email.getText().toString())));
+            panel.addView(forgot, new LinearLayout.LayoutParams(-1, dp(48)));
+        }
 
         ZeroChillCheckBox adult = null;
         ZeroChillCheckBox terms = null;
@@ -436,6 +567,7 @@ public final class ZeroChillAccountActivity extends Activity {
         panel.addView(submit, submitParams);
 
         submit.setOnClickListener(v -> {
+            int request = ++accountRequest;
             String emailValue = email.getText().toString();
             String passwordValue = password.getText().toString();
             if (createMode) {
@@ -456,6 +588,7 @@ public final class ZeroChillAccountActivity extends Activity {
                         adultCheck != null && adultCheck.isChecked(),
                         termsCheck != null && termsCheck.isChecked(),
                         (state, error) -> runOnUiThread(() -> {
+                            if (isFinishing() || isDestroyed() || request != accountRequest) return;
                             setFormEnabled(true);
                             if (error != null) {
                                 ZeroChillToast.makeText(this, error.getMessage(), ZeroChillToast.LENGTH_LONG).show();
@@ -476,6 +609,7 @@ public final class ZeroChillAccountActivity extends Activity {
                         emailValue,
                         passwordValue,
                         (state, error) -> runOnUiThread(() -> {
+                            if (isFinishing() || isDestroyed() || request != accountRequest) return;
                             setFormEnabled(true);
                             if (error != null) {
                                 ZeroChillToast.makeText(this, error.getMessage(), ZeroChillToast.LENGTH_LONG).show();

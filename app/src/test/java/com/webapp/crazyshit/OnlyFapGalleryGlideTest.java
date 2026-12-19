@@ -54,11 +54,12 @@ public class OnlyFapGalleryGlideTest {
                             public LoadData<InputStream> buildLoadData(GlideUrl url, int w, int h, com.bumptech.glide.load.Options options) {
                                 return new LoadData<>(new ObjectKey(url.toStringUrl()), new DataFetcher<InputStream>() {
                                     public void loadData(Priority priority, DataCallback<? super InputStream> callback) {
+                                        priorities.put(url.toStringUrl(), priority);
                                         fetches.merge(url.toStringUrl(), 1, Integer::sum);
                                         pending.put(url.toStringUrl(), callback);
                                     }
                                     public void cleanup() { }
-                                    public void cancel() { } // Deliberately allow a late source result.
+                                    public void cancel() { cancelled.add(url.toStringUrl()); } // Still allow late results.
                                     public Class<InputStream> getDataClass() { return InputStream.class; }
                                     public DataSource getDataSource() { return DataSource.REMOTE; }
                                 });
@@ -86,7 +87,7 @@ public class OnlyFapGalleryGlideTest {
     }
     private void layout() {
         list.measure(View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY));
+                View.MeasureSpec.makeMeasureSpec(list instanceof OnlyFapFilmstrip ? 92 : 800, View.MeasureSpec.EXACTLY));
         list.layout(0, 0, 400, 800); list.getViewTreeObserver().dispatchOnPreDraw();
     }
     private void setScrollState(int state) {
@@ -114,6 +115,110 @@ public class OnlyFapGalleryGlideTest {
         await(() -> pending.containsKey(item.imageUrl));
         pending.remove(item.imageUrl).onDataReady(new ByteArrayInputStream(png(w, h)));
     }
+    private final Map<String, Priority> priorities = new ConcurrentHashMap<>();
+    private final Set<String> cancelled = ConcurrentHashMap.newKeySet();
+
+    private NativeContentItem video(int index) {
+        String base = "https://gallery.fixture/" + index;
+        String poster = switch (index) {
+            case 1 -> base + ".mp4";
+            case 2 -> base + ".webm?signature=expired";
+            case 3 -> "";
+            default -> base + ".jpg";
+        };
+        return new NativeContentItem(NativeContentItem.KIND_MEDIA, "Clip", base + ".mp4", poster, "", "", "");
+    }
+
+    private OnlyFapFilmstrip strip(int count, java.util.concurrent.Executor worker) {
+        list.setAdapter(null);
+        android.widget.FrameLayout root = new android.widget.FrameLayout(activity);
+        OnlyFapFilmstrip strip = new OnlyFapFilmstrip(activity, this::video, index -> {}, worker);
+        root.addView(strip, new android.widget.FrameLayout.LayoutParams(400, 92));
+        activity.setContentView(root);
+        list = strip;
+        strip.show(0, count);
+        return strip;
+    }
+
+    private View cell(int position) {
+        return list.findViewHolderForAdapterPosition(position).itemView;
+    }
+
+    private ImageView image(int position) {
+        return (ImageView) ((android.view.ViewGroup) cell(position)).getChildAt(0);
+    }
+
+    @Test public void filmstripReusesGridThenLoadsOnlyVisibleStillsAndAcceptsPlaybackFrame() throws Exception {
+        NativeContentItem warm = video(0);
+        adapter.replace(Collections.singletonList(warm), false);
+        complete(warm, 192, 96);
+        await(() -> first() != null && first().artworkReady);
+        OnlyFapFilmstrip strip = strip(10000, Runnable::run);
+        await(() -> image(0).getDrawable() != null && pending.containsKey(video(4).imageUrl));
+        assertEquals(1, (int) fetches.get(warm.imageUrl));
+        assertEquals(Priority.LOW, priorities.get(video(4).imageUrl));
+        assertEquals(62, image(0).getWidth());
+        assertEquals(ImageView.ScaleType.FIT_CENTER, image(0).getScaleType());
+        assertEquals(View.GONE, ((android.view.ViewGroup) cell(0)).getChildAt(2).getVisibility());
+        assertTrue(cell(0).isSelected());
+        for (String url : fetches.keySet()) {
+            assertTrue(url, url.endsWith(".jpg"));
+            assertTrue(url, java.util.stream.IntStream.range(0, strip.getChildCount())
+                    .anyMatch(i -> url.equals(video(i).imageUrl)));
+        }
+        pending.remove(video(4).imageUrl).onLoadFailed(new com.bumptech.glide.load.HttpException(403));
+        complete(video(5), 100, 140);
+        await(() -> image(5).getDrawable() != null);
+        assertNull(image(4).getDrawable());
+        assertEquals(View.VISIBLE, ((android.view.ViewGroup) cell(4)).getChildAt(2).getVisibility());
+        Bitmap frame = Bitmap.createBitmap(100, 80, Bitmap.Config.ARGB_8888);
+        frame.eraseColor(Color.GREEN);
+        BunkrMediaPreview.rememberPlaybackFrame(activity, video(4), frame);
+        await(() -> image(4).getDrawable() != null);
+        strip.show(4, 10000);
+        await(() -> cell(4).isSelected());
+        assertEquals(1, (int) fetches.get(video(4).imageUrl));
+        strip.clear();
+        strip.show(0, 10000);
+        await(() -> image(4).getDrawable() != null && image(5).getDrawable() != null);
+        assertEquals(1, (int) fetches.get(video(4).imageUrl));
+        assertEquals(1, (int) fetches.get(video(5).imageUrl));
+        strip.clear();
+    }
+
+    @Test public void filmstripCancelsFlingRequestsAndIgnoresLateResults() throws Exception {
+        OnlyFapFilmstrip strip = strip(10000, Runnable::run);
+        await(() -> pending.containsKey(video(0).imageUrl));
+        strip.scrollBy(2000, 0);
+        await(() -> cancelled.contains(video(0).imageUrl));
+        pending.remove(video(0).imageUrl).onDataReady(new ByteArrayInputStream(png(96, 96)));
+        for (int i = 0; i < 12; i++) strip.scrollBy(440, 0);
+        strip.show(9999, 10000);
+        await(() -> strip.findViewHolderForAdapterPosition(9999) != null
+                && pending.containsKey(video(9999).imageUrl));
+        assertTrue(cell(9999).isSelected());
+        assertEquals("Video 10000 of 10000", cell(9999).getContentDescription());
+        assertNull(image(9999).getDrawable());
+        complete(video(9999), 80, 160);
+        await(() -> image(9999).getDrawable() != null);
+        assertEquals(2 * image(9999).getDrawable().getIntrinsicWidth(),
+                image(9999).getDrawable().getIntrinsicHeight());
+        assertTrue(strip.getChildCount() <= 7);
+        strip.clear();
+        assertNull(strip.getAdapter());
+    }
+
+    @Test public void closedFilmstripCancelsQueuedFileLookups() {
+        List<Runnable> tasks = new ArrayList<>();
+        OnlyFapFilmstrip strip = strip(10000, tasks::add);
+        layout();
+        assertTrue(tasks.size() > 0 && tasks.size() <= 7);
+        strip.clear();
+        tasks.forEach(Runnable::run);
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        assertTrue(fetches.isEmpty());
+    }
+
     @Test public void realGlideDimensionsReplaceSquareAndDoNotLeakAfterReplacement() throws Exception {
         NativeContentItem portrait = item("portrait"), wide = item("wide");
         adapter.replace(Collections.singletonList(portrait), false); layout();

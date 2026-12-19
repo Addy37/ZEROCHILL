@@ -79,7 +79,7 @@ final class BunkrMaintenance {
         if (EXPIRY.size() > MAX_ENTRIES) EXPIRY.remove(EXPIRY.keySet().iterator().next());
     }
 
-    private static String fileKey(String url) {
+    static String fileKey(String url) {
         if (url == null) return null;
         try {
             URI uri = URI.create(url);

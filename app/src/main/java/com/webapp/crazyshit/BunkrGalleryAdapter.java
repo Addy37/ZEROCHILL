@@ -206,18 +206,21 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
     private void enqueueViewportArtwork(NativeContentItem item) {
         if (!thumbnailPipeline.hasSpeculativeRoom() || GalleryThumbnailPipeline.supports(item))
             return; // Checked artwork uses the validated batch.
-        String url = EromeRepository.gridArtwork(item);
-        if (url.isEmpty()) url = item.imageUrl == null ? "" : item.imageUrl.trim();
-        if (url.isEmpty() || url.equals(item.url)
-                || (BunkrRepository.isBunkrUrl(item.url) && !BunkrRepository.isUsableArtwork(item.imageUrl))) return;
-        String artwork = url;
-        thumbnailPipeline.enqueueArtwork(item, artwork + "\n" + imageReferer(item), () -> {
-            RequestBuilder<Drawable> request = Glide.with(context).load(withHeaders(artwork, imageReferer(item)))
-                    .override(GalleryThumbnailPipeline.SIZE, GalleryThumbnailPipeline.SIZE)
-                    .diskCacheStrategy(DiskCacheStrategy.ALL);
-            return formatThumbnail(request, item);
-        });
+        String artwork = PreparedGalleryThumbnails.artwork(item);
+        if (artwork.isEmpty() || artwork.equals(item.url)) return;
+        thumbnailPipeline.enqueueArtwork(item, artwork + "\n" + imageReferer(item), () ->
+                artworkRequest(Glide.with(context), item, withHeaders(artwork, imageReferer(item)), adaptiveAspectRatios));
     }
+
+    // Share the grid's request keys, headers and transformations with the viewer.
+    static RequestBuilder<Drawable> artworkRequest(com.bumptech.glide.RequestManager glide,
+            NativeContentItem item, GlideUrl artwork, boolean adaptive) {
+        RequestBuilder<Drawable> request = glide.load(artwork)
+                .override(GalleryThumbnailPipeline.SIZE, GalleryThumbnailPipeline.SIZE)
+                .diskCacheStrategy(DiskCacheStrategy.ALL);
+        return formatThumbnail(request, item, adaptive);
+    }
+
     private boolean batchFlushPosted;
     private static final long BATCH_PUBLISH_MS = 45L;
     private static final int SKELETON_TYPE = 1;
@@ -2108,6 +2111,11 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
     }
 
     private RequestBuilder<Drawable> formatThumbnail(RequestBuilder<Drawable> request, NativeContentItem item) {
+        return formatThumbnail(request, item, adaptiveAspectRatios);
+    }
+
+    static RequestBuilder<Drawable> formatThumbnail(RequestBuilder<Drawable> request,
+            NativeContentItem item, boolean adaptiveAspectRatios) {
         if (item.isImage() && BunkrRepository.isBunkrUrl(item.url)) {
             // GIF and other animated drawables keep their existing presentation.
             return request.disallowHardwareConfig()

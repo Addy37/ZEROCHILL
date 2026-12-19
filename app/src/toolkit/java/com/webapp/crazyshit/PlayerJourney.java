@@ -27,7 +27,8 @@ import java.io.IOException;
 import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
-import java.util.Collections;
+import java.util.ArrayList;
+import java.nio.file.Files;
 
 /** Inputs and observations only. Production activities own all controls and player state. */
 @UnstableApi
@@ -92,7 +93,21 @@ final class PlayerJourney implements Application.ActivityLifecycleCallbacks {
         String key = CreatorGallerySpec.sessionKey(CREATOR, "", CREATOR, null, null, null);
         session = BunkrGallerySessionStore.createCreator(CREATOR, "", key);
         NativeContentItem clip = item("Night crossing", 4);
-        BunkrGallerySessionStore.append(session, Collections.singletonList(clip), 1, true);
+        // A long gallery, with only the first few viewports prepared. No network permission.
+        ArrayList<NativeContentItem> gallery = new ArrayList<>();
+        byte[][] images = new byte[6][];
+        for (int i = 0; i < images.length; i++) images[i] = ShowsJourney.cover(i);
+        for (int i = 0; i < 1001; i++) {
+            NativeContentItem page = i == 0 ? clip : new NativeContentItem("media", "Trail " + i,
+                    "https://example.invalid/filmstrip/" + i, "", "", "", "");
+            gallery.add(page);
+            if (i < 64 && i != 3) {
+                File file = PreparedGalleryThumbnails.file(host, page);
+                Files.createDirectories(file.getParentFile().toPath());
+                Files.write(file.toPath(), images[i % images.length]);
+            }
+        }
+        BunkrGallerySessionStore.append(session, gallery, 1, true);
         BunkrGallerySessionStore.setResolvedVideo(session, clip.url, stream, clip.url);
     }
 
@@ -202,6 +217,27 @@ final class PlayerJourney implements Application.ActivityLifecycleCallbacks {
                             }, 550L);
                         }
                         if (name.equals("gallery") && stage.equals("reopened")) {
+                            // Observe actual tile movement and player time together.
+                            root.post(new Runnable() {
+                                int attempts;
+                                @Override public void run() {
+                                    if (activity.isDestroyed() || activity.isFinishing()) return;
+                                    ArrayList<View> views = new ArrayList<>();
+                                    root.findViewsWithText(views, "Gallery filmstrip",
+                                            View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+                                    if (!views.isEmpty() && views.get(0) instanceof OnlyFapFilmstrip strip
+                                            && strip.isShown() && player.isPlaying() && strip.getChildCount() > 0) {
+                                        int first = strip.getChildAdapterPosition(strip.getChildAt(0));
+                                        if (first > 0 && player.getCurrentPosition() > POSITION) {
+                                            Log.i(TAG, "PASS playing during strip scroll first=" + first
+                                                    + " children=" + strip.getChildCount()
+                                                    + " ms=" + player.getCurrentPosition());
+                                            return;
+                                        }
+                                    }
+                                    if (++attempts < 900) root.postDelayed(this, 120L);
+                                }
+                            });
                             player.addListener(new Player.Listener() {
                                 @Override public void onIsPlayingChanged(boolean playing) {
                                     if (playing) root.postDelayed(() -> {

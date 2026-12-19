@@ -710,11 +710,27 @@ final class VideoDownloadStore {
     }
 
     static List<NativeContentItem> savedContent(Context context) {
+        return savedContent(context, false);
+    }
+
+    // Inspect legacy "page"/"media" pairs without putting signed delivery URLs into a saved item or backup.
+    static List<NativeContentItem> collectionEvidence(Context context) {
+        return savedContent(context, true);
+    }
+
+    private static List<NativeContentItem> savedContent(Context context, boolean includeLegacy) {
         List<NativeContentItem> out = new ArrayList<>();
         for (Map.Entry<String, ?> row : context.getSharedPreferences(PREFS, 0).getAll().entrySet()) {
             if (!row.getKey().startsWith(KEY_PREFIX) || !(row.getValue() instanceof String)) continue;
             Entry item = metadata((String) row.getValue());
-            if (item != null && item.content != null) out.add(item.content);
+            if (item == null) continue;
+            NativeContentItem content = item.content;
+            if (includeLegacy && !item.pageUrl.isEmpty()) {
+                if (content == null) content = OnlyFapVideoMetadata.basic(item.title, item.pageUrl, item.imageUrl);
+                if (content.sourceMediaUrl.isEmpty() && !item.mediaUrl.isEmpty())
+                    content = content.withSourceMedia(item.mediaUrl, content.sourcePageUrl);
+            }
+            if (content != null) out.add(content);
         }
         return out;
     }

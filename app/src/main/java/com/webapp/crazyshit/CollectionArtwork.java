@@ -34,6 +34,7 @@ final class CollectionArtwork {
     private final ScrollView viewport;
     private final Map<String, String> successes;
     private final BiConsumer<String, Boolean> orientation;
+    private final CollectionOriginRecovery origins;
     private final Map<String, Tile> tiles = new LinkedHashMap<>();
     private final ExecutorService io = Executors.newFixedThreadPool(2);
     private final Runnable pump = this::showVisible;
@@ -41,20 +42,22 @@ final class CollectionArtwork {
     private final Rect rect = new Rect();
     private RenderedThumbnailResolver shows;
     private boolean closed, scheduled;
-    private int active, repairs;
+    private int active, repairs, originChecks;
 
     CollectionArtwork(Activity host, ScrollView viewport, Map<String, String> successes,
-                      BiConsumer<String, Boolean> orientation) {
+                      BiConsumer<String, Boolean> orientation, CollectionOriginRecovery origins) {
         this.host = host;
         this.viewport = viewport;
         this.successes = successes;
         this.orientation = orientation;
+        this.origins = origins;
         viewport.setOnScrollChangeListener((v,x,y,oldX,oldY) -> schedule());
         host.getWindow().getDecorView().getViewTreeObserver().addOnGlobalLayoutListener(layout);
     }
 
-    void bind(ImageView image, NativeContentItem item) {
-        tiles.put(item.url, new Tile(image, item));
+    void bind(ImageView image, NativeContentItem item, FavoriteStore.Item saved,
+              java.util.function.Consumer<CollectionOrigin.Result> originChanged) {
+        tiles.put(item.url, new Tile(image, item, saved, originChanged));
         schedule();
     }
 
@@ -68,6 +71,22 @@ final class CollectionArtwork {
         scheduled = false;
         if (closed || host.isFinishing() || host.isDestroyed()) return;
         for (Tile tile : tiles.values()) {
+            if (tile.originChanged != null && !tile.originChecked && !tile.originPending && originChecks < 3 && tile.visible()) {
+                originChecks++;
+                tile.originPending = true;
+                tile.originChecked = origins.visible(tile.saved, result -> {
+                    originChecks--;
+                    tile.originPending = false;
+                    if (closed) return;
+                    tile.originChanged.accept(result);
+                    schedule();
+                });
+                if (!tile.originChecked) {
+                    tile.originPending = false;
+                    originChecks--;
+                    viewport.postDelayed(layoutRetry, 250);
+                }
+            }
             if (tile.done) continue;
             if (tile.frame != null && !tile.visible()) {
                 tile.frame.cancel();
@@ -83,10 +102,24 @@ final class CollectionArtwork {
         }
     }
 
+    void refreshOrigins() {
+        if (closed) return;
+        for (Tile tile : tiles.values()) tile.originChecked = false;
+        schedule();
+    }
+
+    void showOrigin(FavoriteStore.Item saved, CollectionOrigin.Result origin) {
+        Tile tile = tiles.get(saved.url);
+        if (!closed && tile != null && tile.originChanged != null) tile.originChanged.accept(origin);
+    }
+
+    private final Runnable layoutRetry = this::schedule;
+
     void close() {
         if (closed) return;
         closed = true;
         viewport.removeCallbacks(pump);
+        viewport.removeCallbacks(layoutRetry);
         viewport.setOnScrollChangeListener(null);
         android.view.ViewTreeObserver tree = host.getWindow().getDecorView().getViewTreeObserver();
         if (tree.isAlive()) tree.removeOnGlobalLayoutListener(layout);
@@ -143,14 +176,19 @@ final class CollectionArtwork {
     private final class Tile {
         final ImageView image;
         final NativeContentItem item;
+        final FavoriteStore.Item saved;
+        final java.util.function.Consumer<CollectionOrigin.Result> originChanged;
         final ArrayDeque<String> candidates = new ArrayDeque<>();
         final Set<String> tried = new LinkedHashSet<>();
-        boolean running, checkedCache, repair, requested, extracted, done;
+        boolean running, checkedCache, repair, requested, extracted, done, originChecked, originPending;
         BunkrMediaPreview.Task frame;
 
-        Tile(ImageView image, NativeContentItem item) {
+        Tile(ImageView image, NativeContentItem item, FavoriteStore.Item saved,
+             java.util.function.Consumer<CollectionOrigin.Result> originChanged) {
             this.image = image;
             this.item = item;
+            this.saved = saved;
+            this.originChanged = originChanged;
             String lastGood = successes.get(item.url);
             if (lastGood != null) candidates.add(lastGood);
             if (!item.imageUrl.isEmpty()) candidates.add(item.imageUrl);

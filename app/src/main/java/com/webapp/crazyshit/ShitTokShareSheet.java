@@ -22,6 +22,7 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.core.widget.NestedScrollView;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
+import java.util.List;
 
 /** Shared media and account actions. The sheet never owns the player. */
 final class ShitTokShareSheet extends BottomSheetDialog {
@@ -44,6 +45,8 @@ final class ShitTokShareSheet extends BottomSheetDialog {
     private final Actions actions;
     private SocialShareRecipientsView recipients;
     private boolean sendingToMembers;
+    private LinearLayout originActions;
+    private final int originActionPosition;
 
     ShitTokShareSheet(Activity activity, NativeContentItem item,
                      CrazyShitRepository.StreamInfo stream, Actions actions) {
@@ -218,6 +221,7 @@ final class ShitTokShareSheet extends BottomSheetDialog {
             shareContent.addView(subject, new LinearLayout.LayoutParams(-1, -2));
         }
         root.addView(content, new LinearLayout.LayoutParams(-1, -2));
+        originActionPosition = shareContent.getChildCount();
         if (fileShare || reference != null) section(shareContent, "SHARE");
         LinearLayout external = split ? column() : row();
         external.setPadding(0, dp(3), 0, dp(2));
@@ -279,6 +283,27 @@ final class ShitTokShareSheet extends BottomSheetDialog {
             panel.setPadding(dp(12) + safe.left, dp(6), dp(12) + safe.right, dp(8) + bottom);
             return insets;
         });
+    }
+
+    void setOriginActions(List<VideoActionSheet.Action> actions, String summary) {
+        if (originActions == null) {
+            originActions = column();
+            shareContent.addView(originActions, originActionPosition);
+        }
+        originActions.removeAllViews();
+        if (!summary.isEmpty()) {
+            TextView status = text(summary, 14, AppearanceTheme.secondaryText(activity));
+            status.setPadding(dp(12), dp(8), dp(12), dp(8));
+            status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            originActions.addView(status);
+        }
+        for (VideoActionSheet.Action action : actions) {
+            String label = action.subtitle.isEmpty() ? action.title : action.title + "\n" + action.subtitle;
+            addExternal(originActions, action.iconRes, label, () -> {
+                dismiss();
+                action.run.run();
+            });
+        }
     }
 
     private void addVideoActions() {

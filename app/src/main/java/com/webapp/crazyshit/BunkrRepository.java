@@ -191,6 +191,10 @@ public final class BunkrRepository {
             all.addAll(parseAlbumFiles(advanced, advancedOrigin, advancedArtwork));
             if (all.isEmpty()) all.addAll(parseAlbumDom(advanced, advancedOrigin));
         }
+        String originAlbum = AlbumBookmarks.canonical(origin(doc.location()) + albumPath);
+        if (!originAlbum.isEmpty()) {
+            all.replaceAll(item -> item.withSourceMedia(item.sourceMediaUrl, originAlbum));
+        }
         return all;
     }
 
@@ -866,6 +870,38 @@ public final class BunkrRepository {
         requireEnabled();
         Document doc = fetchBunkrDocument(context, pageUrl, pathAndQuery(pageUrl));
         return fileArtwork(doc, rejectedUrl);
+    }
+
+    CollectionOrigin.Result recoverFileOrigin(Context context, String pageUrl) throws IOException {
+        requireEnabled();
+        Document doc = fetchBunkrDocument(context, pageUrl, pathAndQuery(pageUrl), true);
+        return fileOrigin(doc, pageUrl);
+    }
+
+    static CollectionOrigin.Result fileOrigin(Document doc, String pageUrl) throws IOException {
+        String file = BunkrMaintenance.fileKey(pageUrl);
+        String returned = BunkrMaintenance.fileKey(doc.location());
+        if (file == null || !file.equals(returned)
+                || doc.selectFirst("h1") == null) throw new IOException("Unexpected Bunkr file page");
+        Map<String, String> parents = new LinkedHashMap<>();
+        for (Element link : doc.select("a[href], link[rel=up][href]")) {
+            String text = link.text().trim();
+            boolean parent = "up".equalsIgnoreCase(link.attr("rel"))
+                    || text.matches("(?i)^(?:back|return) to (?:the )?album(?:\\s*[:·–-].*)?$");
+            if (!parent) continue;
+            String album = AlbumBookmarks.canonical(link.absUrl("href"));
+            if (album.isEmpty() || EromeRepository.isAlbumUrl(album)) continue;
+            String title = link.attr("title");
+            if (title.isEmpty() && text.matches(".*[:·–-].*"))
+                title = text.replaceFirst("^.*?[:·–-]\\s*", "");
+            parents.putIfAbsent(album, CollectionOrigin.cleanTitle(title));
+        }
+        CollectionOrigin.Link album = CollectionOrigin.Link.NONE;
+        if (parents.size() == 1) {
+            Map.Entry<String, String> parent = parents.entrySet().iterator().next();
+            album = new CollectionOrigin.Link(parent.getKey(), parent.getValue());
+        }
+        return new CollectionOrigin.Result(CollectionOrigin.Link.NONE, album, "", parents.size() > 1, false);
     }
 
     String fileArtwork(Document doc, String rejectedUrl) {

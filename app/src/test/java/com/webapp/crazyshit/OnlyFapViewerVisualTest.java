@@ -143,10 +143,20 @@ public class OnlyFapViewerVisualTest {
             do {
                 Shadows.shadowOf(Looper.getMainLooper()).idle();
                 render(root, 360, 780);
-                boolean ready = strip.getChildCount() > 0;
-                for (int i = 0; i < strip.getChildCount(); i++)
-                    ready &= ((ImageView) ((ViewGroup)strip.getChildAt(i)).getChildAt(0)).getDrawable() != null;
-                if (ready) break;
+                int visible = 0, ready = 0;
+                for (int i = 0; i < strip.getChildCount(); i++) {
+                    ViewGroup cell = (ViewGroup) strip.getChildAt(i);
+                    ImageView thumbnail = (ImageView) cell.getChildAt(0);
+                    // RecyclerView can attach an extra cell wholly inside the clipped gutter.
+                    if (cell.getLeft() >= strip.getWidth() - strip.getPaddingRight()
+                            || cell.getRight() <= strip.getPaddingLeft()) {
+                        assertNull(thumbnail.getDrawable());
+                        continue;
+                    }
+                    visible++;
+                    if (thumbnail.getDrawable() != null) ready++;
+                }
+                if (visible > 0 && ready == visible) break;
                 if (System.nanoTime() >= deadline) fail("Cached thumbnails did not render");
                 Thread.sleep(5);
             } while (true);
