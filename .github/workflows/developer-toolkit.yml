@@ -170,7 +170,7 @@ jobs:
           # Use SwiftShader GLES for player captures. Keep the other scenarios unchanged.
           emulator-options: >-
             ${{ env.SCENARIO == 'player'
-                && '-no-window -gpu swiftshader -feature -Vulkan -no-snapshot -noaudio -no-boot-anim'
+                && '-no-window -gpu swiftshader_indirect -feature -Vulkan -no-snapshot -noaudio -no-boot-anim'
                 || (env.SCENARIO == 'spotlight' || env.SCENARIO == 'dock' || env.SCENARIO == 'appearance' || env.SCENARIO == 'welcome' || env.SCENARIO == 'shelves')
                 && '-no-window -gpu swangle -no-snapshot -noaudio -no-boot-anim'
                 || '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim' }}

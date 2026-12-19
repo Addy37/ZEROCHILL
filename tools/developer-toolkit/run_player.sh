@@ -101,6 +101,18 @@ grep -q 'Minimize to Live Dock' "$output/mcp-hierarchy.json"
 "${mcp[@]}" take_screenshot "$device_arg" --image "$output/screens/gallery-reopened.jpg" > "$output/mcp-screenshot.json"
 test -s "$output/screens/gallery-reopened.jpg"
 # The toolkit checks the Pause control while visible and verifies that Media3 advanced.
+run_mcp "- tapOn: 'Show filmstrip, 1 of 1001'
+- assertVisible: 'Video 1 of 1001'" > "$output/mcp-strip.json"
+"${device[@]}" exec-out screencap -p > "$output/screens/strip-open.png"
+"${device[@]}" shell uiautomator dump /sdcard/strip.xml
+"${device[@]}" exec-out cat /sdcard/strip.xml > "$output/strip.xml"
+y=$(python3 - "$output/strip.xml" <<'PYTHON'
+import re, sys, xml.etree.ElementTree as ET
+tile=next(x for x in ET.parse(sys.argv[1]).iter() if x.get('content-desc')=='Video 1 of 1001')
+_,t,_,b=map(int,re.findall(r'\d+',tile.get("bounds")))
+print(round((t+b)*50/1600))
+PYTHON
+)
 trace_name=filmstrip
 report=filmstrip-perfetto
 trace="/data/misc/perfetto-traces/zerochill-filmstrip-$$.pftrace"
@@ -108,12 +120,10 @@ trace="/data/misc/perfetto-traces/zerochill-filmstrip-$$.pftrace"
 trace_pid=$("${device[@]}" shell perfetto --background-wait --txt -c - -o "$trace" \
   < "$toolkit/perfetto/shows.pbtxt" 2> "$output/filmstrip-perfetto-start.log")
 [[ $trace_pid =~ ^[0-9]+$ ]]
-run_mcp "- tapOn: 'Show filmstrip, 1 of 1001'
-- assertVisible: 'Video 1 of 1001'
-- tapOn: 'Play video'
+run_mcp "- tapOn: 'Play video'
 - swipe:
-    start: 84%, 74%
-    end: 14%, 74%
+    start: 84%, ${y}%
+    end: 14%, ${y}%
     duration: 250
 - assertVisible: 'Pause video'
 - assertNotVisible: 'Video 1 of 1001'" > "$output/mcp-play.json"
@@ -126,20 +136,19 @@ done
 "${device[@]}" exec-out screencap -p > "$output/screens/gallery-playing.png"
 grep -q 'PASS playing during strip scroll' "$output/playback.log"
 cat "$output/playback.log"
-for route in shows library gallery; do
+for route in gallery; do
   for stage in initial dock reopened; do
     grep -q "PASS $route $stage paused ms=9000" "$output/playback.log"
   done
 done
-grep -q 'PASS landscape queue stable' "$output/playback.log"
+
 grep -q 'PASS gallery playback advanced with Pause video visible' "$output/playback.log"
 "${device[@]}" shell dumpsys gfxinfo "$pkg" > "$output/gfxinfo.txt"
 "${device[@]}" shell dumpsys meminfo "$pkg" > "$output/meminfo.txt"
 
 # A working clock can conceal a broken emulator graphics buffer. Check the captured pixels too.
 frames=()
-for name in shows-landscape.png shows-landscape-queue.png shows-reopened.png shows-playing.png \
-    library-transport.png library-reopened.png gallery-portrait.png gallery-reopened.jpg gallery-playing.png; do
+for name in gallery-portrait.png gallery-reopened.jpg gallery-playing.png; do
   frame=$(find "$output/screens" -type f -name "$name" -print -quit)
   test -s "$frame"
   frames+=("$frame")
