@@ -10,7 +10,7 @@ final class CollectionOrigin {
         BUNKR("Bunkr"), EROME("Erome"), FAPELLO("Fapello"), PAWCHIVE("Pawchive"),
         ONLYHAVEN("OnlyHaven"), WIKIFEET_X("WikiFeet X"), WIKIFEET("WikiFeet"),
         BADDIEHUB("BaddieHub"), XMEGADRIVE("XMegaDrive"), CRAZYSHIT("CrazyShit"),
-        KAOTIC("Kaotic"), EFUKT("eFukt"), UNKNOWN("");
+        SHITSHOW("Shit Show"), KAOTIC("Kaotic"), EFUKT("eFukt"), UNKNOWN("");
         final String label;
         Provider(String label) { this.label = label; }
     }
@@ -48,8 +48,12 @@ final class CollectionOrigin {
 
     static Provider provider(FavoriteStore.Item saved) {
         Provider provider = provider(saved.url);
-        return provider == Provider.UNKNOWN && saved.content != null
-                ? provider(saved.content.sourcePageUrl) : provider;
+        if (saved.content == null) return provider;
+        if ((provider == Provider.UNKNOWN || provider == Provider.CRAZYSHIT)
+                && ("Shit Show".equalsIgnoreCase(saved.content.uploader)
+                || SocialVideoReference.isShitShowStory(saved.content.sourcePageUrl))) return Provider.SHITSHOW;
+        if (provider == Provider.UNKNOWN) provider = provider(saved.content.sourcePageUrl);
+        return provider == Provider.UNKNOWN ? provider(saved.content.sourceMediaUrl) : provider;
     }
 
     static Provider provider(String url) {
@@ -58,7 +62,8 @@ final class CollectionOrigin {
         if (BunkrRepository.isBunkrUrl(url) || SocialVideoReference.isPublishedBunkrHost(uri.getHost()))
             return Provider.BUNKR;
         if (EromeRepository.isEromeHttpUrl(url)) return Provider.EROME;
-        if (PawchiveRepository.isDirectMedia(url) || PawchiveRepository.isPostLink(url)) return Provider.PAWCHIVE;
+        if (PawchiveRepository.isDirectMedia(url) || PawchiveRepository.isPostLink(url)
+                || PawchiveRepository.isProfile(url)) return Provider.PAWCHIVE;
         if (WikiFeetRepository.isRetiredPageUrl(url)) return Provider.WIKIFEET;
         if (WikiFeetRepository.isXPageUrl(url) || WikiFeetRepository.isXMediaUrl(url)) return Provider.WIKIFEET_X;
         if (FapelloRepository.isFapelloUrl(url)) return Provider.FAPELLO;
@@ -67,9 +72,34 @@ final class CollectionOrigin {
         if (XMegaDriveRepository.isXMegaDriveUrl(url)) return Provider.XMEGADRIVE;
         if (WebVideoSourceRepository.isKaoticUrl(url)) return Provider.KAOTIC;
         if (EfuktRepository.isEfuktUrl(url)) return Provider.EFUKT;
+        if (SocialVideoReference.isShitShowStory(url)) return Provider.SHITSHOW;
         if (uri.getHost().equalsIgnoreCase("crazyshit.com")
                 || uri.getHost().equalsIgnoreCase("www.crazyshit.com")) return Provider.CRAZYSHIT;
         return Provider.UNKNOWN;
+    }
+
+    /** Exact aliases only. A filename, caption, or bare post number is not a global identity. */
+    static String mediaKey(String url) {
+        URI uri = webUri(url);
+        if (uri == null || uri.getRawPath().isEmpty()) return "";
+        String path = uri.getRawPath();
+        if (path.startsWith("/media/") || path.startsWith("/data/")) {
+            String key = OnlyHavenMedia.identity(url, OnlyHavenMedia.currentConfig());
+            if (key.startsWith("storage:") || key.startsWith("data:")) return "onlyhaven:" + key;
+        }
+        if (path.length() > 3 && path.charAt(2) == '/') {
+            String file = BunkrRepository.videoViewIdentity(url, path);
+            if (file != null && !file.isEmpty()) return file;
+        }
+        if (FapelloRepository.isFapelloUrl(url)) return FapelloRepository.collectionKey(url, path);
+        if (EromeRepository.isEromeHttpUrl(url)) {
+            String fragment = uri.getRawFragment();
+            if (fragment != null && fragment.matches("[A-Za-z0-9_-]{2,80}") && EromeRepository.isAlbumUrl(url))
+                return EromeRepository.canonicalAlbum(url) + "#" + fragment;
+            String page = EromePages.originalContentPage(url, !EromeRepository.isDirectVideo(url));
+            if (!page.isEmpty()) return page;
+        }
+        return url;
     }
 
     static NativeContentItem content(FavoriteStore.Item saved) {
@@ -93,22 +123,22 @@ final class CollectionOrigin {
         Map<String, String> candidates = new LinkedHashMap<>();
         addProfile(candidates, profile);
         addProfile(candidates, media.uploader);
+        addProfile(candidates, media.sourcePageUrl);
         if (PawchiveRepository.isPostLink(media.url))
             addProfile(candidates, media.url.substring(0, media.url.indexOf("/post/")));
         if (PawchiveRepository.isPostLink(media.sourcePageUrl))
             addProfile(candidates, media.sourcePageUrl.substring(0, media.sourcePageUrl.indexOf("/post/")));
         addProfile(candidates, OnlyHavenRepository.creatorProfileForPost(media.url));
         addProfile(candidates, OnlyHavenRepository.creatorProfileForPost(media.sourcePageUrl));
+        String post = FapelloRepository.originPost(media);
+        addProfile(candidates, FapelloRepository.creatorProfileFromPost(post));
         if (candidates.isEmpty()) {
-            String post = FapelloRepository.originPost(media);
-            addProfile(candidates, FapelloRepository.creatorProfileFromPost(post));
-            if (candidates.isEmpty()) {
-                addProfile(candidates, FapelloRepository.creatorProfileFromAsset(media.url, post));
-                if (!post.isEmpty()) {
-                    addProfile(candidates, FapelloRepository.creatorProfileFromAsset(media.sourceMediaUrl, post));
-                    addProfile(candidates, FapelloRepository.creatorProfileFromAsset(media.imageUrl, post));
-                }
+            addProfile(candidates, FapelloRepository.creatorProfileFromAsset(media.url, post));
+            if (!media.sourceMediaUrl.isEmpty() && (!post.isEmpty() || FapelloRepository.isFapelloUrl(media.url)
+                    || provider(media.url) == Provider.UNKNOWN)) {
+                addProfile(candidates, FapelloRepository.creatorProfileFromAsset(media.sourceMediaUrl, post));
             }
+            if (!post.isEmpty()) addProfile(candidates, FapelloRepository.creatorProfileFromAsset(media.imageUrl, post));
         }
         if (candidates.isEmpty()) {
             for (String linked : media.creatorProfileUrls) addProfile(candidates, linked);
@@ -117,22 +147,18 @@ final class CollectionOrigin {
         Link creator = Link.NONE;
         if (candidates.size() == 1) {
             String url = candidates.values().iterator().next();
-            NativeContentItem named = OnlyFapVideoMetadata.creator(media);
-            String name = named == null ? ShitTokCreatorMetadata.creatorName(media) : named.title;
-            if (name.isEmpty() && (PawchiveRepository.isProfile(media.uploader)
-                    || WikiFeetRepository.isXProfileUrl(url))) {
-                name = media.searchQuery.isEmpty() ? media.title.replaceFirst("\\s+#\\d+$", "") : media.searchQuery;
-            }
-            creator = new Link(url, cleanTitle(name));
+            creator = new Link(url, creatorName(media, url));
         }
-        boolean standalone = media.isVideo() && !source.isEmpty() && !album.present()
-                && (provider(source) == Provider.EFUKT || provider(source) == Provider.KAOTIC
-                || provider(source) == Provider.CRAZYSHIT);
+        boolean standalone = media.isVideo() && !album.present() && switch (provider(source)) {
+            case EFUKT, KAOTIC, CRAZYSHIT, SHITSHOW -> true;
+            default -> false;
+        };
         return new Result(creator, album, source, ambiguous, standalone);
     }
 
     private static Link album(NativeContentItem media) {
         Provider provider = provider(media.url);
+        if (provider == Provider.UNKNOWN) provider = provider(media.sourcePageUrl);
         String url = "";
         if (provider == Provider.EROME) {
             url = LibraryPlayback.albumOf(media);
@@ -152,7 +178,6 @@ final class CollectionOrigin {
     static String sourcePage(String url, boolean albumAllowed) {
         URI uri = webUri(url);
         if (uri == null || uri.getRawPath().isEmpty()) return "";
-        String path = uri.getRawPath();
         return switch (provider(url)) {
             case BUNKR -> BunkrMaintenance.isFilePage(url) || albumAllowed && !AlbumBookmarks.canonical(url).isEmpty()
                     ? url : "";
@@ -164,6 +189,7 @@ final class CollectionOrigin {
             case WIKIFEET_X -> WikiFeetRepository.isXPageUrl(url) && !WikiFeetRepository.isXProfileUrl(url)
                     ? url : "";
             case XMEGADRIVE -> XMegaDriveRepository.isPlayablePage(url) ? url : "";
+            case SHITSHOW -> SocialVideoReference.isShitShowStory(url) ? url : "";
             case BADDIEHUB, CRAZYSHIT, KAOTIC, EFUKT -> SocialVideoReference.fromItem(
                     OnlyFapVideoMetadata.basic("", url, "")) == null ? "" : url;
             default -> "";
@@ -173,6 +199,37 @@ final class CollectionOrigin {
     private static void addProfile(Map<String, String> output, String candidate) {
         String exact = profile(candidate);
         if (!exact.isEmpty()) output.putIfAbsent(OnlyFapCreatorResults.profileKey(exact), exact);
+    }
+
+    private static String creatorName(NativeContentItem media, String profile) {
+        String name = "";
+        if (OnlyHavenRepository.isOnlyHavenUrl(profile) || PawchiveRepository.isProfile(profile)) {
+            // Captions on these providers are post titles. Only the creator field names the owner.
+            if (profile.equals(media.uploader)) name = media.searchQuery;
+        } else if (WikiFeetRepository.isXProfileUrl(profile)) {
+            if (media.title.matches(".+\\s+#[0-9]+$")) name = media.title.replaceFirst("\\s+#[0-9]+$", "");
+        } else if (FapelloRepository.isModelUrl(profile)) {
+            name = ShitTokCreatorMetadata.creatorName(media);
+        }
+        return cleanCreatorName(name);
+    }
+
+    private static String cleanCreatorName(String value) {
+        if (value.isEmpty()) return "";
+        String name = cleanTitle(value);
+        if (name.matches("(?i)(?:(?:saved|liked|onlyfap|onlyhaven|fapello|bunkr) )?"
+                + "(?:video|media|image|photo)(?: #?[0-9]+)?|onlyfap|onlyhaven|fapello|bunkr")
+                || name.contains("://") || LibraryBrowseGroups.isRawIdentifier(name)) return "";
+        return name;
+    }
+
+    /** Keep the stored name empty for catalog enrichment, then fall back to the exact profile handle. */
+    static String creatorLabel(Link creator) {
+        String name = cleanCreatorName(creator.title());
+        if (!name.isEmpty()) return name;
+        if (profile(creator.url()).isEmpty()) return "";
+        String path = URI.create(creator.url()).getPath().replaceFirst("/+$", "");
+        return cleanTitle(path.substring(path.lastIndexOf('/') + 1));
     }
 
     static String profile(String value) {

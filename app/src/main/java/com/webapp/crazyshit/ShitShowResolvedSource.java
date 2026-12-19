@@ -105,7 +105,7 @@ final class ShitShowResolvedSource {
             if (stream.mediaUrl.contains("csdirect=.")) markedCount++;
         }
         refreshStatus();
-        return new NativeContentItem(
+        NativeContentItem resolved = new NativeContentItem(
                 NativeContentItem.KIND_MEDIA,
                 story.title,
                 stream.mediaUrl,
@@ -114,6 +114,8 @@ final class ShitShowResolvedSource {
                 "Shit Show",
                 story.comments
         );
+        return SocialVideoReference.isShitShowStory(story.url)
+                ? resolved.withSourceMedia("", story.url) : resolved;
     }
 
     private void attachStatus(Context context) {

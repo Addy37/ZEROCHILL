@@ -71,15 +71,18 @@ final class CollectionArtwork {
         scheduled = false;
         if (closed || host.isFinishing() || host.isDestroyed()) return;
         for (Tile tile : tiles.values()) {
-            if (tile.originChanged != null && !tile.originChecked && originChecks < 3 && tile.visible()) {
+            if (tile.originChanged != null && !tile.originChecked && !tile.originPending && originChecks < 3 && tile.visible()) {
                 originChecks++;
+                tile.originPending = true;
                 tile.originChecked = origins.visible(tile.saved, result -> {
                     originChecks--;
+                    tile.originPending = false;
                     if (closed) return;
                     tile.originChanged.accept(result);
                     schedule();
                 });
                 if (!tile.originChecked) {
+                    tile.originPending = false;
                     originChecks--;
                     viewport.postDelayed(layoutRetry, 250);
                 }
@@ -97,6 +100,17 @@ final class CollectionArtwork {
                 tile.next();
             }
         }
+    }
+
+    void refreshOrigins() {
+        if (closed) return;
+        for (Tile tile : tiles.values()) tile.originChecked = false;
+        schedule();
+    }
+
+    void showOrigin(FavoriteStore.Item saved, CollectionOrigin.Result origin) {
+        Tile tile = tiles.get(saved.url);
+        if (!closed && tile != null && tile.originChanged != null) tile.originChanged.accept(origin);
     }
 
     private final Runnable layoutRetry = this::schedule;
@@ -166,7 +180,7 @@ final class CollectionArtwork {
         final java.util.function.Consumer<CollectionOrigin.Result> originChanged;
         final ArrayDeque<String> candidates = new ArrayDeque<>();
         final Set<String> tried = new LinkedHashSet<>();
-        boolean running, checkedCache, repair, requested, extracted, done, originChecked;
+        boolean running, checkedCache, repair, requested, extracted, done, originChecked, originPending;
         BunkrMediaPreview.Task frame;
 
         Tile(ImageView image, NativeContentItem item, FavoriteStore.Item saved,

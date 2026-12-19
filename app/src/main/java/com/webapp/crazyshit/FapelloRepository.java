@@ -51,9 +51,11 @@ final class FapelloRepository {
     );
     private static final Pattern POST_ID = Pattern.compile("(?i)/(?:new/)?([0-9]+)/?$");
     private static final Pattern CREATOR_POST_PATH = Pattern.compile("^/([A-Za-z0-9_-]+)/[0-9]+/?$");
+    private static final Pattern VIDEO_POST_PATH = Pattern.compile("^/video/(?:(?:new|week|day|month|year)/)?([0-9]+)/?$");
     private static final Pattern CREATOR_ASSET_PATH = Pattern.compile(
             "^/content/[A-Za-z0-9]/[A-Za-z0-9]/(?:([A-Za-z0-9_-]+)/(?:[0-9]+/)?)?"
-            + "([A-Za-z0-9_-]+)_([0-9]+)(?:_[0-9]+p(?:x)?)?[.](?i:jpe?g|png|webp|avif|gif|mp4|webm|m4v)$");
+            + "([A-Za-z0-9_-]+)_([0-9]+)(?:_[0-9]+p(?:x)?)?[.](?:(?:md|th)[.])?"
+            + "(?i:jpe?g|png|webp|avif|gif|mp4|webm|m4v|mov|m3u8|mpd)$");
     private static final Pattern CONTENT_URL = Pattern.compile(
             "(?is)[\\\"']contentUrl[\\\"']\\s*:\\s*[\\\"'](https?://[^\\\"']+)[\\\"']"
     );
@@ -913,11 +915,12 @@ final class FapelloRepository {
         if (post.isEmpty() || !samePost(document.location(), post)) return new VideoMetadata(item, false);
         for (Element link : document.select("a[href]")) {
             Matcher label = CREATOR_LINK_TEXT.matcher(clean(link.text()));
-            if (!label.matches()) continue;
+            if (!label.matches() || link.closest("aside,nav,footer,.related,.recommended") != null) continue;
             String profile = canonicalModelUrl(normalizeUrl(link.attr("href"), document.location()));
             if (isModelUrl(profile)) creators.put(profile, new Model(label.group(1), profile, ""));
         }
         String canonical = normalizeUrl(attribute(document, "link[rel=canonical][href]", "href"), document.location());
+        if (isPostUrl(canonical) && !samePost(canonical, post)) return new VideoMetadata(item, false);
         if (samePost(canonical, post)) putCreatorEvidence(creators, creatorProfileFromPost(canonical));
         putCreatorEvidence(creators, creatorProfileFromPost(document.location()));
         for (Element asset : document.select("head meta[property=og:image][content],"
@@ -926,23 +929,51 @@ final class FapelloRepository {
             putCreatorEvidence(creators, creatorProfileFromAsset(
                     normalizeUrl(asset.attr("content"), document.location()), post));
         }
+        // Some legacy weekly pages have only the inline player. Its first-party source
+        // or poster must carry the requested post ID. Ignore neighbouring video cards.
+        for (Element player : document.select("video")) {
+            if (player.closest("aside,nav,footer,.related,.recommended,a[href]") != null) continue;
+            collectPlayerEvidence(creators, player, post);
+            for (Element source : player.select("source")) collectPlayerEvidence(creators, source, post);
+        }
         // Related creators and ads cannot establish the watched video's creator.
         if (creators.size() != 1) return new VideoMetadata(item, creators.size() > 1);
         Model creator = creators.values().iterator().next();
         return new VideoMetadata(new NativeContentItem(item.kind, item.title, item.url, item.imageUrl,
                 item.views, creator.name, item.comments, "OnlyFap", creator.url,
-                item.publishedAtMillis, item.aspectRatioHint).withSourceMedia(item.sourceMediaUrl, item.sourcePageUrl), false);
+                item.publishedAtMillis, item.aspectRatioHint).withSourceMedia(item.sourceMediaUrl, item.sourcePageUrl)
+                .withCreatorIdentity(item.creatorAliases, item.creatorProfileUrls), false);
+    }
+
+    private void collectPlayerEvidence(Map<String, Model> creators, Element element, String post) {
+        for (String attribute : new String[]{"src", "data-src", "poster", "data-poster"}) {
+            if (!element.hasAttr(attribute)) continue;
+            putCreatorEvidence(creators, creatorProfileFromAsset(normalizeUrl(element.attr(attribute), post), post));
+        }
     }
 
     static String originPost(NativeContentItem item) {
-        if (isPostUrl(item.url)) return item.url;
-        return isPostUrl(item.sourcePageUrl) ? item.sourcePageUrl : "";
+        if (isPostUrl(item.url) && CollectionOrigin.webUri(item.url) != null) return item.url;
+        return isPostUrl(item.sourcePageUrl) && CollectionOrigin.webUri(item.sourcePageUrl) != null
+                ? item.sourcePageUrl : "";
     }
 
     static String creatorProfileFromPost(String post) {
         if (!isPostUrl(post)) return "";
         Matcher path = CREATOR_POST_PATH.matcher(URI.create(post).getRawPath());
         return path.matches() ? canonicalModelUrl("/" + path.group(1) + "/") : "";
+    }
+
+    /** Caller has already checked the provider's host. Keep creator-scoped numbers distinct. */
+    static String collectionKey(String url, String path) {
+        Matcher video = VIDEO_POST_PATH.matcher(path);
+        if (video.matches() && isPostUrl(url)) return "fapello:post:" + video.group(1);
+        String profile = creatorProfileFromPost(url);
+        if (!profile.isEmpty()) return "fapello:owner:" + modelSlug(profile) + ":" + postId(url);
+        Matcher asset = CREATOR_ASSET_PATH.matcher(path);
+        if (asset.matches() && !creatorProfileFromAsset(url, "").isEmpty())
+            return "fapello:owner:" + asset.group(2) + ":" + asset.group(3);
+        return url;
     }
 
     /** A numbered Fapello asset embeds its owner. A poster must also match the saved post ID. */
@@ -965,8 +996,10 @@ final class FapelloRepository {
     }
 
     private static boolean samePost(String first, String second) {
-        return isPostUrl(first) && isPostUrl(second) && !postId(second).isEmpty()
-                && postId(first).equals(postId(second));
+        if (!isPostUrl(first) || !isPostUrl(second) || postId(second).isEmpty()
+                || !postId(first).equals(postId(second))) return false;
+        String firstOwner = creatorProfileFromPost(first), secondOwner = creatorProfileFromPost(second);
+        return firstOwner.isEmpty() || secondOwner.isEmpty() || firstOwner.equals(secondOwner);
     }
 
     private void putCreatorEvidence(Map<String, Model> creators, String profile) {

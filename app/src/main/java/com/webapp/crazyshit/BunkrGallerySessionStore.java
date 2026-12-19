@@ -377,6 +377,10 @@ final class BunkrGallerySessionStore {
         return session == null ? 0 : session.committedCount;
     }
 
+    static synchronized List<String> collectionSessionIds() {
+        return new ArrayList<>(SESSIONS.keySet());
+    }
+
     static synchronized Snapshot committedSnapshot(String id) {
         Session session = SESSIONS.get(id);
         return session == null ? null : new Snapshot(session, true);

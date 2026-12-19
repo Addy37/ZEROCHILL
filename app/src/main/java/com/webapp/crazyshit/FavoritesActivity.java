@@ -110,6 +110,7 @@ public class FavoritesActivity extends Activity {
     private LibraryMixedMediaGrid activeMixedGrid;
     private CollectionArtwork collectionArtwork;
     private CollectionOriginRecovery collectionOrigins;
+    private Runnable refreshOriginMenu;
     private final Set<String> requestedThumbnails = new HashSet<>();
     private RenderedThumbnailResolver[] thumbnailResolvers;
     private int resolverCursor;
@@ -196,6 +197,8 @@ public class FavoritesActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if (collectionOrigins != null) collectionOrigins.close();
+        refreshOriginMenu = null;
         clearCollectionArtwork();
         if (activeMixedGrid != null) activeMixedGrid.dispose();
         for (RenderedThumbnailResolver resolver : thumbnailResolvers) resolver.close();
@@ -622,8 +625,11 @@ public class FavoritesActivity extends Activity {
 
     private void renderWatchLater(LinearLayout target) {
         if (target == null) return;
-        if (collectionOrigins != null && !collectionOrigins.isCurrentOwner())
+        if (collectionOrigins != null && !collectionOrigins.isCurrentOwner()) {
+            collectionOrigins.close();
+            refreshOriginMenu = null;
             collectionOrigins = new CollectionOriginRecovery(this);
+        }
         List<FavoriteStore.Item> allItems = !collectionId.isEmpty() ? MediaCollectionStore.items(this, collectionId, true)
                 : mediaFavorites ? FavoriteStore.mediaFavorites(this) : FavoriteStore.watchLater(this);
         canChooseCover = !collectionId.isEmpty() && allItems.stream().anyMatch(MediaCollectionStore::canCover);
@@ -675,6 +681,10 @@ public class FavoritesActivity extends Activity {
         if (!collectionId.isEmpty()) {
             collectionArtwork = new CollectionArtwork(this, sectionScroll[tab],
                     resolvedThumbnails, this::updateThumbnailOrientation, collectionOrigins);
+            collectionOrigins.bind(allItems, () -> {
+                if (collectionArtwork != null) collectionArtwork.refreshOrigins();
+                if (refreshOriginMenu != null) refreshOriginMenu.run();
+            });
             List<View> cards = new ArrayList<>();
             List<String> keys = new ArrayList<>();
             for (FavoriteStore.Item item : items) {
@@ -738,12 +748,13 @@ public class FavoritesActivity extends Activity {
         FrameLayout thumbnail;
         android.widget.TextView providerBadge = collectionOrigins == null ? null
                 : CollectionOriginActions.addBadge(media, CollectionOrigin.provider(item), collectionColumns);
+        TextView originCaption = collectionOrigins == null || choosingCover || album || retired ? null
+                : text("", collectionColumns >= 4 ? 11 : 12, AppearanceTheme.secondaryText(this));
         if (collectionArtwork != null && !retired) {
             thumbnail = makeThumbnail("");
             collectionArtwork.bind((ImageView) thumbnail.getChildAt(0), CollectionOrigin.content(item), item,
-                    choosingCover || providerBadge == null ? null : origin ->
-                            CollectionOriginActions.updateBadge(providerBadge,
-                                    origin.association() == CollectionOrigin.Association.CONFIRMED));
+                    choosingCover ? null : origin ->
+                            CollectionOriginActions.showCardOrigin(item, origin, providerBadge, originCaption));
         } else {
             if (!retired && item.content != null && !item.content.imageUrl.isEmpty())
                 resolvedThumbnails.put(item.url, item.content.imageUrl);
@@ -770,6 +781,12 @@ public class FavoritesActivity extends Activity {
         int inset = collectionId.isEmpty() ? dp(9) : dp(2);
         caption.setPadding(inset, dp(8), inset, dp(10));
         caption.addView(title, new LinearLayout.LayoutParams(-1, -2));
+        if (originCaption != null) {
+            // Reserve one line so local recovery never moves the card or its touch targets.
+            originCaption.setLines(1);
+            originCaption.setEllipsize(TextUtils.TruncateAt.END);
+            caption.addView(originCaption, new LinearLayout.LayoutParams(-1, -2));
+        }
         wrapper.addView(caption, new LinearLayout.LayoutParams(-1, -2));
         if (collectionOrigins == null && !choosingCover && mediaFavorites && item.content != null && item.content.isImage()) {
             caption.setMinimumHeight(dp(48));
@@ -845,19 +862,26 @@ public class FavoritesActivity extends Activity {
         ShitTokShareSheet sheet = ShitTokShareSheet.open(this, content, null, SharedContentReference.fromItem(content),
                 VideoActionSheet.section("LIBRARY", actions.toArray(new VideoActionSheet.Action[0])));
         if (sheet != null && collectionOrigins != null) {
-            CollectionOrigin.Result initial = collectionOrigins.current(item);
-            CollectionOrigin.Provider provider = CollectionOrigin.provider(item);
-            boolean checkingOrigin = !initial.creator().present() && !initial.album().present()
-                    && (provider == CollectionOrigin.Provider.FAPELLO || provider == CollectionOrigin.Provider.BUNKR
-                    || !item.galleryKey.isBlank());
-            sheet.setOriginActions(checkingOrigin ? java.util.Collections.emptyList()
-                    : CollectionOriginActions.actions(this, anchor, item, initial), checkingOrigin);
-            CollectionOrigin.Result[] shown = {initial};
-            collectionOrigins.requested(item, result -> {
-                if (!sheet.isShowing() || !checkingOrigin && result.equals(shown[0])) return;
-                shown[0] = result;
-                sheet.setOriginActions(CollectionOriginActions.actions(this, anchor, item, result), false);
+            CollectionOriginRecovery recovery = collectionOrigins;
+            CollectionOrigin.Result initial = recovery.current(item);
+            boolean checking = !initial.creator().present() && !initial.album().present()
+                    && !initial.standalone() && !initial.ambiguous();
+            sheet.setOriginActions(checking ? java.util.Collections.emptyList()
+                            : CollectionOriginActions.actions(this, anchor, item, initial),
+                    CollectionOriginActions.status(item, initial, checking));
+            Runnable refresh = () -> recovery.requested(item, result -> {
+                if (!sheet.isShowing() || !recovery.isCurrentOwner()) return;
+                if (collectionArtwork != null) collectionArtwork.showOrigin(item, result);
+                boolean waiting = recovery.checkingGallery(item) && !result.album().present()
+                        && !result.creator().present();
+                sheet.setOriginActions(CollectionOriginActions.actions(this, anchor, item, result),
+                        CollectionOriginActions.status(item, result, waiting));
             });
+            refreshOriginMenu = refresh;
+            sheet.setOnDismissListener(ignored -> {
+                if (refreshOriginMenu == refresh) refreshOriginMenu = null;
+            });
+            refresh.run();
         }
     }
 

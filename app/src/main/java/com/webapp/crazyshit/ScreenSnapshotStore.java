@@ -40,6 +40,21 @@ final class ScreenSnapshotStore {
         return IO.submit(() -> writePrepared(app, id, bytes)).get();
     }
 
+    /** A collection lookup reads published metadata only, never previews or in-flight AtomicFiles. */
+    static java.util.List<File> originSnapshots(Context context) {
+        java.util.ArrayList<File> result = new java.util.ArrayList<>();
+        addSnapshots(result, new File(context.getNoBackupFilesDir(), "prepared_gallery_indexes"), 16 * 1024 * 1024);
+        addSnapshots(result, new File(context.getCacheDir(), "screen_snapshots"), 4 * 1024 * 1024);
+        result.sort(java.util.Comparator.comparingLong(File::lastModified).reversed());
+        return result;
+    }
+
+    private static void addSnapshots(java.util.List<File> result, File directory, int limit) {
+        File[] files = directory.listFiles((dir, name) -> name.endsWith(".json"));
+        if (files == null) return;
+        for (File file : files) if (file.isFile() && file.length() <= limit) result.add(file);
+    }
+
     private static File preparedFile(Context context, String id) {
         if (id == null || !id.matches("[a-zA-Z0-9_-]{1,100}")) return null;
         return new File(new File(context.getNoBackupFilesDir(), "prepared_gallery_indexes"), id + ".json");

@@ -22,9 +22,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
-      APP_VERSION_NAME: '9.2.0-beta.2'
-      APP_VERSION_CODE: '9002002'
-      BETA_1_CODE: '9002001'
+      APP_VERSION_NAME: '9.2.0-beta.3'
+      APP_VERSION_CODE: '9002003'
+      BETA_2_CODE: '9002002'
       PREVIOUS_VERSION: '9.1.0'
       PREVIOUS_CODE: '9001009'
       ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
@@ -125,7 +125,13 @@ jobs:
               tasks.withType(Test).matching { it.name == 'testReleaseUnitTest' }.configureEach {
                   // Select classes before Gradle starts per-class test workers.
                   include(
-                      '**/CollectionOriginTest.class',
+                      '**/CollectionOrigin*Test.class',
+                      '**/GalleryOriginIndexTest.class',
+                      '**/ShitTokBufferSourceHarvestTest.class',
+                      '**/ShitTokFilteredInventoryTest.class',
+                      '**/ShitTokOrientationTest.class',
+                      '**/ShitTokRefinementsTest.class',
+                      '**/ZeroChillDiagnosticsTest.class',
                       '**/CollectionArtworkTest.class',
                       '**/MediaCollectionStoreTest.class',
                       '**/LibraryCollectionTest.class',
@@ -154,7 +160,7 @@ jobs:
           suites = [ET.parse(p).getroot() for p in Path('app/build/test-results/testReleaseUnitTest').glob('TEST-*.xml')]
           totals = {key: sum(int(s.get(key, 0)) for s in suites) for key in ('tests', 'failures', 'errors', 'skipped')}
           print('Focused test totals', len(suites), totals)
-          if len(suites) < 13 or not totals['tests'] or totals['failures'] or totals['errors']:
+          if len(suites) < 21 or not totals['tests'] or totals['failures'] or totals['errors']:
               raise SystemExit('Missing or failed focused test results')
           PY
       - name: Preserve failed test reports
@@ -182,7 +188,7 @@ jobs:
             --source-sha "$ZEROCHILL_SOURCE_SHA" --source-branch "$ZEROCHILL_SOURCE_BRANCH" \
             --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" \
             --previous-version "$PREVIOUS_VERSION" --previous-code "$PREVIOUS_CODE" \
-            --approved-code "$BETA_1_CODE" \
+            --approved-code "$BETA_2_CODE" \
             --output candidate/VALIDATION.json
           cp "$RUNNER_TEMP/BUILD_LINEAGE.txt" candidate/
           (cd candidate && sha256sum *.apk > SHA256SUMS.txt)
@@ -190,18 +196,18 @@ jobs:
       - name: Remove runner-only signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/zerochill-9-2-collection-beta.jks"
-      - name: Fetch the exact distributed Beta 1 upgrade baseline
+      - name: Fetch the exact distributed Beta 2 upgrade baseline
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          archive="$RUNNER_TEMP/collection-beta-1.zip"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17285579123/zip" > "$archive"
-          printf '%s  %s\n' 0dccce01f65c1b7b9bf9eea6787c0ce6ca05e91ead404c9d15d774441dc94cc0 "$archive" | sha256sum -c -
-          baseline="$RUNNER_TEMP/collection-beta-1.apk"
+          archive="$RUNNER_TEMP/collection-beta-2.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17290644969/zip" > "$archive"
+          printf '%s  %s\n' f39ea51a33cac33a11ea9f798d53d8cfad79f96f27418290d3c75a53449dc260 "$archive" | sha256sum -c -
+          baseline="$RUNNER_TEMP/collection-beta-2.apk"
           unzip -p "$archive" '*.apk' > "$baseline"
-          printf '%s  %s\n' ae8303d52b49b6f2fac3c91d24f40fbe1edb55748c65c968b69b647a3e772234 "$baseline" | sha256sum -c -
-          printf 'BETA_1_APK=%s\n' "$baseline" >> "$GITHUB_ENV"
+          printf '%s  %s\n' 825453fc9359a3687b1cf277719245f6b80d87ed84d74278f3e08e231beae598 "$baseline" | sha256sum -c -
+          printf 'BETA_2_APK=%s\n' "$baseline" >> "$GITHUB_ENV"
       - name: Enable Android emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
@@ -244,10 +250,10 @@ jobs:
             --collection-origins --output candidate/upgrade/stable
             && adb uninstall com.addy37.crazyshitunofficial
             && python3 tools/verify_release_upgrade.py
-            --previous "$BETA_1_APK" --candidate "$CANDIDATE_APK"
-            --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$BETA_1_CODE"
+            --previous "$BETA_2_APK" --candidate "$CANDIDATE_APK"
+            --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$BETA_2_CODE"
             --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture
-            --output candidate/upgrade/beta1
+            --output candidate/upgrade/beta2
       - name: Preserve upgrade diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -269,7 +275,7 @@ jobs:
           done
       - name: Record validation level
         run: |
-          echo 'FAST BETA: focused Collection and Library Release tests, production package and signing checks, and Android 35 offline upgrades from stable 9.1.0 and 9.2.0-beta.1 passed. Collection launch timing is emulator-only. Live provider and physical phone acceptance remain open.' > candidate/VALIDATION_LEVEL.txt
+          echo 'FAST BETA: focused Collection and Library Release tests, production package and signing checks, and Android 35 offline upgrades from stable 9.1.0 and 9.2.0-beta.2 passed. Collection launch timing is emulator-only. Live provider and physical phone acceptance remain open.' > candidate/VALIDATION_LEVEL.txt
           if [[ -f candidate/upgrade/stable/collection-opening.json ]]; then
             jq -r '"Offline collection opening, stable median \(.stable_median_ms) ms and beta median \(.candidate_median_ms) ms over three cold starts."' \
               candidate/upgrade/stable/collection-opening.json >> "$GITHUB_STEP_SUMMARY"
@@ -284,11 +290,13 @@ jobs:
             candidate/BUILD_LINEAGE.txt
             candidate/upgrade/stable/collection-opening.json
             candidate/upgrade/stable/collection-menu.png
+            candidate/upgrade/stable/collection-grid.png
+            candidate/upgrade/stable/collection-unknown.png
             candidate/upgrade/stable/collection-fapello-menu.png
             candidate/upgrade/stable/collection-bunkr-menu.png
             candidate/upgrade/stable/collection-maestro.txt
             candidate/upgrade/stable/result.json
-            candidate/upgrade/beta1/result.json
+            candidate/upgrade/beta2/result.json
             app/build/test-results/testReleaseUnitTest/TEST-*.xml
           if-no-files-found: ignore
           retention-days: 14

@@ -36,8 +36,11 @@ final class ShitTokOrientation {
         NativeContentItem copied = new NativeContentItem(item.kind, item.title, item.url, item.imageUrl, item.views,
                 item.uploader, item.comments, item.description, item.searchQuery,
                 item.publishedAtMillis, aspect);
-        if (item.sourceMediaUrl != null && !item.sourceMediaUrl.isEmpty()) {
+        if (!item.sourceMediaUrl.isEmpty() || !item.sourcePageUrl.isEmpty()) {
             copied = copied.withSourceMedia(item.sourceMediaUrl, item.sourcePageUrl);
+        }
+        if (!item.creatorProfileUrls.isEmpty() || !item.creatorAliases.isEmpty()) {
+            copied = copied.withCreatorIdentity(item.creatorAliases, item.creatorProfileUrls);
         }
         if (item.galleryDetail != null && !item.galleryDetail.isEmpty()) {
             copied = copied.withGalleryDetail(item.galleryDetail);

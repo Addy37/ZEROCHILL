@@ -221,6 +221,7 @@ final class ShitTokShareSheet extends BottomSheetDialog {
             shareContent.addView(subject, new LinearLayout.LayoutParams(-1, -2));
         }
         root.addView(content, new LinearLayout.LayoutParams(-1, -2));
+        originActionPosition = shareContent.getChildCount();
         if (fileShare || reference != null) section(shareContent, "SHARE");
         LinearLayout external = split ? column() : row();
         external.setPadding(0, dp(3), 0, dp(2));
@@ -270,7 +271,6 @@ final class ShitTokShareSheet extends BottomSheetDialog {
         shareContent.addView(linkFallback);
 
         if (actions != null) addVideoActions();
-        originActionPosition = shareContent.getChildCount();
         addContextActions(sections);
 
         // Re-measure after insets and font/width changes; a fixed pre-inset height clips labels.
@@ -285,15 +285,14 @@ final class ShitTokShareSheet extends BottomSheetDialog {
         });
     }
 
-    void setOriginActions(List<VideoActionSheet.Action> actions, boolean checkingOrigin) {
+    void setOriginActions(List<VideoActionSheet.Action> actions, String summary) {
         if (originActions == null) {
-            if (actions.isEmpty() && !checkingOrigin) return;
             originActions = column();
             shareContent.addView(originActions, originActionPosition);
         }
         originActions.removeAllViews();
-        if (checkingOrigin) {
-            TextView status = text("Finding original destination…", 14, AppearanceTheme.secondaryText(activity));
+        if (!summary.isEmpty()) {
+            TextView status = text(summary, 14, AppearanceTheme.secondaryText(activity));
             status.setPadding(dp(12), dp(8), dp(12), dp(8));
             status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
             originActions.addView(status);

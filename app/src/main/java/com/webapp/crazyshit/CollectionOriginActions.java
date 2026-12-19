@@ -48,20 +48,84 @@ final class CollectionOriginActions {
         badge.setContentDescription(badge.getText() + (associated ? ", origin available" : ""));
     }
 
+    static String savedQuery(FavoriteStore.Item item) {
+        // The old gallery grid wrote its actual search query here. A session digest is never a name.
+        String key = item.galleryKey.trim();
+        if (key.isEmpty() || key.length() > 100 || key.contains(":") || key.contains("/")
+                || !key.equals(CollectionOrigin.cleanTitle(key)) || !key.codePoints().anyMatch(Character::isLetter)
+                || LibraryBrowseGroups.isRawIdentifier(key) || WikiFeetRepository.isRetiredItem(item.content)
+                || CollectionOrigin.provider(item) == CollectionOrigin.Provider.WIKIFEET) return "";
+        return key;
+    }
+
+    static String description(FavoriteStore.Item item, CollectionOrigin.Result result) {
+        if (result.creator().present()) {
+            String name = CollectionOrigin.creatorLabel(result.creator());
+            String kind = result.album().present() ? "Gallery + album" : "Creator gallery";
+            return name.isEmpty() ? kind : name + (result.album().present() ? " · Album" : " · Gallery");
+        }
+        if (result.album().present()) {
+            String name = result.album().title();
+            return name.isEmpty() ? "Original album" : "Album · " + name;
+        }
+        if (result.ambiguous()) return "Multiple possible origins";
+        if (result.standalone()) return "Standalone post";
+        if (CollectionOrigin.provider(item) == CollectionOrigin.Provider.WIKIFEET) return "Source retired";
+        String query = savedQuery(item);
+        if (!query.isEmpty()) return "Gallery search · " + query;
+        if (item.galleryKey.startsWith("creator-gallery:") || item.galleryKey.startsWith("merged:"))
+            return "Saved from a gallery";
+        return "Origin unknown";
+    }
+
+    static String status(FavoriteStore.Item item, CollectionOrigin.Result result, boolean checking) {
+        String provider = CollectionOrigin.provider(item).label;
+        String prefix = provider.isEmpty() ? "" : provider + " · ";
+        if (checking) return prefix + "Checking saved sources…";
+        if (result.creator().present() || result.album().present()) {
+            if (result.ambiguous()) return prefix + "Other matches are unclear";
+            if (result.creator().present() && result.album().present()) return prefix + "Creator gallery and album";
+            return prefix + (result.album().present() ? "Original album" : "Creator gallery");
+        }
+        if (result.ambiguous()) return prefix + "Multiple matches. No unique origin found.";
+        if (result.standalone() || CollectionOrigin.provider(item) == CollectionOrigin.Provider.WIKIFEET)
+            return prefix + description(item, result);
+        if (!item.galleryKey.isBlank()) return prefix + "Saved from a gallery · Creator unknown";
+        return prefix + "No verified creator or album";
+    }
+
+    static void showCardOrigin(FavoriteStore.Item item, CollectionOrigin.Result result,
+                               TextView badge, TextView caption) {
+        boolean verified = result.association() == CollectionOrigin.Association.CONFIRMED;
+        updateBadge(badge, verified);
+        if (caption == null) return;
+        String detail = description(item, result);
+        caption.setText(detail);
+        caption.setTextColor(verified ? AppearanceTheme.accent(caption.getContext())
+                : AppearanceTheme.secondaryText(caption.getContext()));
+        if (badge != null) badge.setContentDescription(badge.getText() + ", " + detail);
+    }
+
     static List<VideoActionSheet.Action> actions(Activity host, View anchor, FavoriteStore.Item item,
                                                CollectionOrigin.Result origin) {
         List<VideoActionSheet.Action> actions = new ArrayList<>();
         CollectionOrigin.Link creator = origin.creator(), album = origin.album();
-        boolean viewCreator = creator.gallery() != null || creator.present()
-                && !CollectionOrigin.profile(creator.url()).isEmpty() && enabled(creator.url());
+        boolean viewCreator = creator.gallery() != null ? enabled(creator.gallery().profileHint)
+                : creator.present() && !CollectionOrigin.profile(creator.url()).isEmpty() && enabled(creator.url());
         if (viewCreator) {
-            String name = creator.title();
-            if (name.isEmpty() && FapelloRepository.isModelUrl(creator.url())) {
-                String handle = Uri.parse(creator.url()).getLastPathSegment();
-                if (handle != null) name = handle;
-            }
+            String name = CollectionOrigin.creatorLabel(creator);
             actions.add(VideoActionSheet.action(android.R.drawable.ic_menu_gallery, "View Creator Gallery",
                     name, () -> navigate(host, item, 1, () -> openCreator(host, anchor, creator))));
+        }
+        if (!creator.present() && !origin.ambiguous()) {
+            String query = savedQuery(item);
+            if (!query.isEmpty()) actions.add(VideoActionSheet.action(android.R.drawable.ic_menu_search,
+                    "Reopen Gallery Search", query, () -> navigate(host, item, 4, () -> {
+                        NativeContentItem search = new NativeContentItem(NativeContentItem.KIND_CREATOR,
+                                query, "", "", "", "", "", "", query);
+                        CreatorGalleryTransition.start(host, SavedGalleryMedia.galleryIntent(host,
+                                CreatorGallerySpec.from(search)), anchor);
+                    })));
         }
         String canonicalAlbum = AlbumBookmarks.canonical(album.url());
         boolean viewAlbum = !canonicalAlbum.isEmpty() && enabled(canonicalAlbum);

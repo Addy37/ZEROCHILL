@@ -321,20 +321,16 @@ def collection_fixture(prefs_map):
     now = int(time.time() * 1000)
     items.insert(0, {'title': 'Offline Erome clip', 'url': legacy, 'savedAt': now + 1000,
                      'mediaFavorite': True, 'watchLater': False})
-    fapello = 'https://fapello.com/video/week/12345/'
-    bunkr = 'https://bunkr.cr/f/fictional-collection-video.mp4'
-    profile = 'https://fapello.com/fixture-creator-2/'
-    for title, url, offset, metadata in [
-            ('Offline Fapello clip', fapello, 900,
-             {'image': 'https://cdn.fapello.com/content/f/c/fixture-creator-2/100000/fixture-creator-2_12345_300px.jpg'}),
-            ('Offline Bunkr clip', bunkr, 800,
-             {'creatorProfiles': [profile], 'sourcePageUrl': 'https://bunkr.cr/a/FixtureBunkr001'})]:
+    # Only the provider URL survived the old save. Evidence must be found in other stores.
+    for title, url, offset in [
+            ('Saved video', 'https://fapello.com/video/week/12345/', 900),
+            ('Bunkr', 'https://bunkr.cr/f/fictional-collection-video.mp4', 800),
+            ('Unknown clip', 'https://bunkr.cr/f/fictional-separate-file.mp4', 700)]:
         items.append({'title': title, 'url': url, 'savedAt': now + offset,
-                      'mediaFavorite': True, 'watchLater': False,
-                      'content': {'kind': 'media', 'name': title, 'url': url, **metadata}})
+                      'mediaFavorite': True, 'watchLater': False})
     items += [{'title': f'Offline item {index}', 'url': f'https://example.invalid/media/{index}',
                'savedAt': now - index - 1, 'mediaFavorite': True, 'watchLater': False}
-              for index in range(996)]
+              for index in range(995)]
     album = {'url': 'https://www.erome.com/a/Offline123', 'title': 'Offline sample album',
              'image': cover, 'savedAt': now - 2000}
     prefs_map.update(items=json.dumps(items), collections_v1=json.dumps([
@@ -367,6 +363,17 @@ def collection_candidate(output, before):
     visible_node('Release fixture collection section')
     assert any((node.get('text') or '') == 'Erome' or (node.get('content-desc') or '').startswith('Erome')
                for node in ET.fromstring(ui_dump()).iter('node')), 'Erome provider badge is missing'
+    for label in ('fixture-creator-2 · Gallery', 'Fixture Gallery · Album', 'Origin unknown'):
+        for _ in range(8):
+            grid = ET.fromstring(ui_dump())
+            if any(node.get('text') == label or (node.get('content-desc') or '').endswith(', ' + label)
+                   for node in grid.iter('node')):
+                break
+            time.sleep(1)
+        else:
+            (output / 'collection-grid.xml').write_text(ET.tostring(grid, encoding='unicode'))
+            raise AssertionError(f'Missing legacy card detail: {label}')
+    (output / 'collection-grid.png').write_bytes(subprocess.check_output(['adb', 'exec-out', 'screencap', '-p']))
     tap_node(visible_node('Options for Offline Erome clip'))
     # The existing sheet keeps sharing and library actions and adds the exact origin.
     for _ in range(3):
@@ -393,7 +400,7 @@ def collection_candidate(output, before):
         except subprocess.TimeoutExpired:
             (output / 'collection-maestro.txt').write_text('Maestro timed out. UIAutomator evidence was captured.')
     shell('input', 'keyevent', 'KEYCODE_BACK')
-    tap_node(visible_node('Options for Offline Fapello clip'))
+    tap_node(visible_node('Options for Saved video'))
     fapello_action = visible_node('View Creator Gallery\nfixture-creator-2')
     assert not nodes_matching(ET.fromstring(ui_dump()), 'Open Original Source')
     (output / 'collection-fapello-menu.png').write_bytes(
@@ -406,12 +413,20 @@ def collection_candidate(output, before):
     else:
         raise AssertionError('Fapello origin did not open the native creator gallery')
     shell('input', 'keyevent', 'KEYCODE_BACK')
-    tap_node(visible_node('Options for Offline Bunkr clip'))
-    visible_node('View Creator Gallery\nfixture-creator-2')
+    tap_node(visible_node('Options for Bunkr'))
+    visible_node('View Creator Gallery\nFixture Gallery')
     visible_node('View Original Album')
     assert not nodes_matching(ET.fromstring(ui_dump()), 'Open Original Source')
     (output / 'collection-bunkr-menu.png').write_bytes(
         subprocess.check_output(['adb', 'exec-out', 'screencap', '-p']))
+    shell('input', 'keyevent', 'KEYCODE_BACK')
+
+    tap_node(visible_node('Options for Unknown clip'))
+    visible_node('Bunkr · No verified creator or album')
+    visible_node('Open Original Source')
+    assert not any((node.get('content-desc') or '').startswith(('View Creator Gallery', 'View Original Album'))
+                   for node in ET.fromstring(ui_dump()).iter('node'))
+    (output / 'collection-unknown.png').write_bytes(subprocess.check_output(['adb', 'exec-out', 'screencap', '-p']))
     shell('input', 'keyevent', 'KEYCODE_BACK')
 
 
@@ -505,6 +520,21 @@ def verify(args):
     if args.smart_cache_fixture:
         fixtures.update(smart_cache_fixtures())
         fixtures['shared_prefs/creator_favorites.xml'] = prefs(creators={'release fixture creator'})
+    if args.collection_origins:
+        fixtures['shared_prefs/playback_history.xml'] = prefs(items=json.dumps([
+            {'title':'Release gate history', 'pageUrl':'https://example.invalid/release-history',
+             'positionMs':34000, 'durationMs':90000, 'lastWatched':int(time.time()*1000)},
+            {'title':'Saved video', 'pageUrl':'https://fapello.com/video/week/12345/',
+             'posterUrl':'https://cdn.fapello.com/content/f/c/fixture-creator-2/100000/fixture-creator-2_12345_300px.jpg',
+             'positionMs':6000, 'durationMs':90000, 'lastWatched':int(time.time()*1000)}]))
+        query = 'Fixture Gallery'
+        identity = query.lower() + '\n\n' + query.lower() + '\n'
+        key = 'creator-gallery:v3:' + hashlib.sha256(identity.encode()).hexdigest()[:24]
+        fixtures['no_backup/prepared_gallery_indexes/collection-legacy.json'] = json.dumps({
+            'title': query, 'query': key, 'cursor': {'query': query}, 'page': 1, 'end': True,
+            'items': [{'kind': 'media', 'name': 'Saved video',
+                       'url': 'https://bunkr.cr/f/fictional-collection-video.mp4',
+                       'sourcePageUrl': 'https://bunkr.cr/a/FixtureBunkr001'}]}).encode()
     if args.check_launcher:
         dock_notes = args.code >= 8039039
         migration_seen = (args.version == '7.6.0' and args.earlier_code == 7005100

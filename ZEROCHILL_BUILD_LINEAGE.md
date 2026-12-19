@@ -15,6 +15,11 @@ artifact `17285579123`, and prioritizes the verified gallery or album for
 each saved provider. The candidate tests in-place upgrades from both
 stable 9.1.0 and the distributed Beta 1.
 
+Beta 3 (code `9002003`) continues Beta 2 (`f4071972`, run `50441691400`,
+artifact `17290644969`). It tests in-place upgrades from stable 9.1.0
+and that exact signed Beta 2. The legacy fixture keeps creator and album
+evidence separate from the saved videos, in history and gallery snapshots.
+
 ## ZEROCHILL 9.1.0 release candidate
 
 `release/zerochill-9-1-0` continues signed `9.1.0-beta.9` from PR #575,

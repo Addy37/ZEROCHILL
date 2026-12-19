@@ -56,6 +56,14 @@ final class CreatorGallerySpec {
                 Collections.emptySet(), false));
     }
 
+    // Use the same validated gallery shape for private recovery as for prepared sessions.
+    org.json.JSONObject originRecord() throws org.json.JSONException {
+        return new org.json.JSONObject().put("key", sessionKey).put("title", item.title)
+                .put("query", query).put("profile", profileHint).put("favorite", cacheKey)
+                .put("names", new org.json.JSONArray(seedNames)).put("urls", new org.json.JSONArray(seedUrls))
+                .put("aliases", new org.json.JSONArray(aliases));
+    }
+
     static CreatorGallerySpec fromPrepared(org.json.JSONObject record) {
         if (record == null || record.optString("query").isBlank()) return null;
         String title = record.optString("title"), query = record.optString("query");
