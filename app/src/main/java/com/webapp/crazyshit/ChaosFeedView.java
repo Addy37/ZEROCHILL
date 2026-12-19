@@ -6493,7 +6493,7 @@ public final class ChaosFeedView extends FrameLayout {
             if (item == null) return;
             String source = creatorIdentity == null ? item.uploader
                     : BaddieHubRepository.isBaddieHubUrl(item.url) ? BaddieHubRepository.LABEL : "";
-            String count = ZeroChillSocialRepository.videoViewsLabel(item.url);
+            String count = ZeroChillSocialRepository.videoViewsLabel(item.url, videoLikeCount);
             landscapeViews.setText(count);
             landscapeViews.setVisibility(count.isEmpty() ? View.GONE : View.VISIBLE);
             String line = source.isEmpty() ? count : count.isEmpty() ? source : source + "  •  " + count;
@@ -6940,7 +6940,6 @@ public final class ChaosFeedView extends FrameLayout {
                             seenStore.heart(target, likedStream == null ? null : likedStream.mediaUrl);
                         }
                         if (state.countKnown) videoLikeCount = state.count;
-                        updateViewMetadata();
                         updateVideoLikeButton();
                     }))
             );
@@ -7029,6 +7028,7 @@ public final class ChaosFeedView extends FrameLayout {
             landscapeLike.setContentDescription(description);
             like.setEnabled(!videoLikePending);
             landscapeLike.setEnabled(!videoLikePending);
+            updateViewMetadata();
         }
 
         void refreshCommentCount() {
