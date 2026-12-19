@@ -130,6 +130,14 @@ public class CollectionOriginTest {
         assertNotNull(result.get().creator().gallery());
         assertEquals(spec.sessionKey, result.get().creator().gallery().sessionKey);
         assertEquals(query, result.get().creator().gallery().query);
+
+        CreatorCatalog.remember(host, List.of(spec.item));
+        result.set(null);
+        FavoriteStore.Item gridSave = new FavoriteStore.Item(clip.title, clip.url, 1, clip, true, false, query);
+        new CollectionOriginRecovery(host).requested(gridSave, result::set);
+        waitForOrigin(result);
+        assertNotNull(result.get().creator().gallery());
+        assertEquals(spec.sessionKey, result.get().creator().gallery().sessionKey);
     }
 
     @Test public void similarNamesAndConflictingProfilesDoNotAuthorizeAGallery() {

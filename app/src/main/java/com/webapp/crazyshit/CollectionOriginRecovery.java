@@ -46,7 +46,7 @@ final class CollectionOriginRecovery {
     private Map<String, String> albumTitles;
     private Map<String, String> creatorNames;
     private Map<String, CreatorGallerySpec> galleryKeys;
-    private boolean indexedCatalogGalleries;
+    private Map<String, List<CreatorGallerySpec>> catalogGalleries;
 
     CollectionOriginRecovery(Context context) {
         app = context.getApplicationContext();
@@ -216,14 +216,8 @@ final class CollectionOriginRecovery {
         if (spec == null && sessionKey && requested) {
             org.json.JSONObject prepared = GalleryIndexWorker.record(app, key);
             spec = CreatorGallerySpec.fromPrepared(prepared);
-            if (spec == null && !indexedCatalogGalleries) {
-                for (NativeContentItem candidate : CreatorCatalog.all(app)) {
-                    CreatorGallerySpec known = CreatorGallerySpec.from(candidate);
-                    galleryKeys.putIfAbsent(known.sessionKey, known);
-                }
-                indexedCatalogGalleries = true;
-            }
-            if (spec == null) spec = galleryKeys.get(key);
+            List<CreatorGallerySpec> catalog = catalogGalleries(key);
+            if (spec == null && catalog.size() == 1) spec = catalog.get(0);
             if (spec == null) {
                 String id = CreatorGalleryPreloader.sessionId(app, key);
                 if (id.isEmpty() && prepared != null) id = prepared.optString("session");
@@ -235,15 +229,57 @@ final class CollectionOriginRecovery {
                 }
             }
         }
-        if (spec == null) return CollectionOrigin.Link.NONE;
-        if (sessionKey || spec.grouped && spec.cacheKey.startsWith("merged:v2:"))
+        if (spec != null && (sessionKey || spec.grouped && spec.cacheKey.startsWith("merged:v2:")))
             return galleryLink(spec);
         // Plain keys are search queries. A matching name alone cannot prove the saved gallery.
+        if (!requested) return spec != null && containsSavedMedia(spec, item.url, false)
+                ? galleryLink(spec) : CollectionOrigin.Link.NONE;
+        if (sessionKey || key.startsWith("merged:")) return CollectionOrigin.Link.NONE;
+        Map<String, CreatorGallerySpec> candidates = new LinkedHashMap<>();
+        if (spec != null) candidates.put(spec.sessionKey, spec);
+        for (CreatorGallerySpec candidate : catalogGalleries(key))
+            candidates.putIfAbsent(candidate.sessionKey, candidate);
+        // Do not walk every cached gallery for a shared name.
+        if (candidates.size() > 4) return CollectionOrigin.Link.NONE;
+        CreatorGallerySpec matched = null;
+        for (CreatorGallerySpec candidate : candidates.values()) {
+            if (!containsSavedMedia(candidate, item.url, true)) continue;
+            if (matched != null) return CollectionOrigin.Link.NONE;
+            matched = candidate;
+        }
+        return matched == null ? CollectionOrigin.Link.NONE : galleryLink(matched);
+    }
+
+    private List<CreatorGallerySpec> catalogGalleries(String key) {
+        if (catalogGalleries == null) {
+            catalogGalleries = new HashMap<>();
+            for (NativeContentItem candidate : CreatorCatalog.all(app)) indexGallery(CreatorGallerySpec.from(candidate));
+            for (org.json.JSONObject prepared : GalleryIndexWorker.records(app)) {
+                CreatorGallerySpec spec = CreatorGallerySpec.fromPrepared(prepared);
+                if (spec != null) indexGallery(spec);
+            }
+        }
+        return catalogGalleries.getOrDefault(key, List.of());
+    }
+
+    private void indexGallery(CreatorGallerySpec spec) {
+        indexGallery(spec.sessionKey, spec);
+        if (!spec.cacheKey.isBlank()) indexGallery(spec.cacheKey, spec);
+    }
+
+    private void indexGallery(String key, CreatorGallerySpec spec) {
+        List<CreatorGallerySpec> matches = catalogGalleries.computeIfAbsent(key, ignored -> new ArrayList<>());
+        if (matches.stream().noneMatch(previous -> previous.sessionKey.equals(spec.sessionKey))) matches.add(spec);
+    }
+
+    private boolean containsSavedMedia(CreatorGallerySpec spec, String url, boolean readDisk) {
         String session = CreatorGalleryPreloader.sessionId(app, spec.sessionKey);
-        NativeContentItem cached = BunkrGallerySessionStore.cachedCollectionItem(session, item.url);
-        if (cached != null || requested && !BunkrGallerySessionStore.collectionGalleryQuery(
-                app, spec.sessionKey, session, item.url).isEmpty()) return galleryLink(spec);
-        return CollectionOrigin.Link.NONE;
+        if (session.isEmpty() && readDisk) {
+            org.json.JSONObject prepared = GalleryIndexWorker.record(app, spec.sessionKey);
+            if (prepared != null) session = prepared.optString("session");
+        }
+        return BunkrGallerySessionStore.cachedCollectionItem(session, url) != null || readDisk
+                && !BunkrGallerySessionStore.collectionGalleryQuery(app, spec.sessionKey, session, url).isEmpty();
     }
 
     private static CollectionOrigin.Link galleryLink(CreatorGallerySpec spec) {
