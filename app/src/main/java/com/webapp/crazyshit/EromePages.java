@@ -17,6 +17,8 @@ final class EromePages {
     static final int MAX_SEARCH_RESULTS = 60;
     static final int MAX_ALBUM_MEDIA = 400;
     private static final Pattern ALBUM_PATH = Pattern.compile("^/a/([A-Za-z0-9_-]{4,32})/?$");
+    private static final Pattern ALBUM_ASSET = Pattern.compile(
+            "^/[0-9]+/([A-Za-z0-9_-]{4,32})/(?:thumbs/)?[A-Za-z0-9_-]+[.](?:mp4|jpg|jpeg|png|webp|gif)$");
     private static final Pattern DIGITS = Pattern.compile("(\\d+)");
     private static final Pattern VIEW_DECIMAL = Pattern.compile("(\\d+),(\\d)(?=\\s*[Kk])");
     private static final Pattern RESOLUTION = Pattern.compile("(?i)_(\\d{3,4})p(?:\\.[a-z0-9]+)?$");
@@ -55,6 +57,24 @@ final class EromePages {
     }
 
     private EromePages() {}
+
+    /** Old saved files can carry the album ID inside the canonical CDN layout. */
+    static String albumOfAsset(String url) {
+        if (!EromeRepository.isMediaUrl(url)) return "";
+        java.net.URI uri;
+        try { uri = java.net.URI.create(url); }
+        catch (IllegalArgumentException invalid) { return ""; }
+        if (uri.getHost() == null || !uri.getHost().matches("[sv][0-9]+[.]erome[.]com")
+                || uri.getUserInfo() != null || uri.getPort() != -1) return "";
+        Matcher match = ALBUM_ASSET.matcher(uri.getPath());
+        return match.matches() ? EromeRepository.ORIGIN + "/a/" + match.group(1) : "";
+    }
+
+    static String originalContentPage(String asset, boolean image) {
+        String album = albumOfAsset(asset);
+        String id = album.isEmpty() ? "" : token(asset);
+        return id.isEmpty() ? "" : album + "#" + (image ? "img-" : "") + id;
+    }
 
     static SearchPage parseSearch(String html) throws IOException {
         return parseSearch(Jsoup.parse(html == null ? "" : html, EromeRepository.ORIGIN + "/"));

@@ -111,7 +111,7 @@ final class SavedGalleryMedia {
                 ZeroChillToast.LENGTH_SHORT).show();
     }
 
-    private static Intent galleryIntent(Activity activity, CreatorGallerySpec spec) {
+    static Intent galleryIntent(Activity activity, CreatorGallerySpec spec) {
         String session = CreatorGalleryPreloader.sessionId(activity, spec.sessionKey);
         if (session.isEmpty() && spec.grouped)
             session = CreatorGalleryPreloader.composeInMemoryMergedSession(activity, spec);

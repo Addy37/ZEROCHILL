@@ -109,6 +109,7 @@ public class FavoritesActivity extends Activity {
     private final Map<String, Boolean> portraitThumbnails = new HashMap<>();
     private LibraryMixedMediaGrid activeMixedGrid;
     private CollectionArtwork collectionArtwork;
+    private CollectionOriginRecovery collectionOrigins;
     private final Set<String> requestedThumbnails = new HashSet<>();
     private RenderedThumbnailResolver[] thumbnailResolvers;
     private int resolverCursor;
@@ -130,6 +131,7 @@ public class FavoritesActivity extends Activity {
             restoredScroll = state.getInt("list_scroll", -1);
         }
         if (!collectionId.isEmpty()) {
+            collectionOrigins = new CollectionOriginRecovery(this);
             MediaCollectionStore.Group group = MediaCollectionStore.find(this, collectionId);
             collectionName = group == null ? "Collection" : group.name;
             choosingCover = state != null ? state.getBoolean("choosing_cover")
@@ -620,6 +622,8 @@ public class FavoritesActivity extends Activity {
 
     private void renderWatchLater(LinearLayout target) {
         if (target == null) return;
+        if (collectionOrigins != null && !collectionOrigins.isCurrentOwner())
+            collectionOrigins = new CollectionOriginRecovery(this);
         List<FavoriteStore.Item> allItems = !collectionId.isEmpty() ? MediaCollectionStore.items(this, collectionId, true)
                 : mediaFavorites ? FavoriteStore.mediaFavorites(this) : FavoriteStore.watchLater(this);
         canChooseCover = !collectionId.isEmpty() && allItems.stream().anyMatch(MediaCollectionStore::canCover);
@@ -670,7 +674,7 @@ public class FavoritesActivity extends Activity {
 
         if (!collectionId.isEmpty()) {
             collectionArtwork = new CollectionArtwork(this, sectionScroll[tab],
-                    resolvedThumbnails, this::updateThumbnailOrientation);
+                    resolvedThumbnails, this::updateThumbnailOrientation, collectionOrigins);
             List<View> cards = new ArrayList<>();
             List<String> keys = new ArrayList<>();
             for (FavoriteStore.Item item : items) {
@@ -732,11 +736,14 @@ public class FavoritesActivity extends Activity {
         boolean retired = WikiFeetRepository.isRetiredItem(item.content)
                 || WikiFeetRepository.isRetiredPageUrl(item.url);
         FrameLayout thumbnail;
+        android.widget.TextView providerBadge = collectionOrigins == null ? null
+                : CollectionOriginActions.addBadge(media, CollectionOrigin.provider(item), collectionColumns);
         if (collectionArtwork != null && !retired) {
             thumbnail = makeThumbnail("");
-            NativeContentItem content = item.content == null
-                    ? OnlyFapVideoMetadata.basic(item.title, item.url, "") : item.content;
-            collectionArtwork.bind((ImageView) thumbnail.getChildAt(0), content);
+            collectionArtwork.bind((ImageView) thumbnail.getChildAt(0), CollectionOrigin.content(item), item,
+                    choosingCover || providerBadge == null ? null : origin ->
+                            CollectionOriginActions.updateBadge(providerBadge,
+                                    origin.association() == CollectionOrigin.Association.CONFIRMED));
         } else {
             if (!retired && item.content != null && !item.content.imageUrl.isEmpty())
                 resolvedThumbnails.put(item.url, item.content.imageUrl);
@@ -744,8 +751,8 @@ public class FavoritesActivity extends Activity {
         }
         if ((album || item.content != null && item.content.isImage()) && thumbnail.getChildCount() > 1)
             thumbnail.getChildAt(1).setVisibility(View.GONE);
-        media.addView(thumbnail, new FrameLayout.LayoutParams(-1, -1));
-        if (album) {
+        media.addView(thumbnail, 0, new FrameLayout.LayoutParams(-1, -1));
+        if (album && collectionOrigins == null) {
             addBadge(media, AlbumBookmarks.label(item));
         } else if (collectionId.isEmpty() && collectionColumns <= 3) {
             thumbnail.getChildAt(1).setVisibility(View.GONE);
@@ -764,7 +771,7 @@ public class FavoritesActivity extends Activity {
         caption.setPadding(inset, dp(8), inset, dp(10));
         caption.addView(title, new LinearLayout.LayoutParams(-1, -2));
         wrapper.addView(caption, new LinearLayout.LayoutParams(-1, -2));
-        if (!choosingCover && mediaFavorites && item.content != null && item.content.isImage()) {
+        if (collectionOrigins == null && !choosingCover && mediaFavorites && item.content != null && item.content.isImage()) {
             caption.setMinimumHeight(dp(48));
             caption.setFocusable(true);
             caption.setContentDescription("Open gallery for " + title.getText());
@@ -792,7 +799,7 @@ public class FavoritesActivity extends Activity {
         NativeContentItem content = item.content == null
                 ? OnlyFapVideoMetadata.basic(item.title, item.url, resolvedThumbnails.get(item.url)) : item.content;
         List<VideoActionSheet.Action> actions = new ArrayList<>();
-        if (mediaFavorites && item.content != null && item.content.isImage()) {
+        if (collectionOrigins == null && mediaFavorites && item.content != null && item.content.isImage()) {
             Intent gallery = SavedGalleryMedia.creatorGallery(this, item);
             if (gallery != null)
                 actions.add(VideoActionSheet.action(android.R.drawable.ic_menu_gallery, "Open gallery", "",
@@ -822,9 +829,12 @@ public class FavoritesActivity extends Activity {
                     renderAllPages();
                 }));
         if (isAlbum(item)) {
+            if (collectionOrigins != null)
+                actions.addAll(0, CollectionOriginActions.actions(this, anchor, item, collectionOrigins.current(item)));
             ZeroChillMenu menu = new ZeroChillMenu(this, anchor);
             for (VideoActionSheet.Action action : actions) {
-                menu.getMenu().add(action.title).setOnMenuItemClickListener(entry -> {
+                String label = action.subtitle.isEmpty() ? action.title : action.title + " · " + action.subtitle;
+                menu.getMenu().add(label).setOnMenuItemClickListener(entry -> {
                     action.run.run();
                     return true;
                 });
@@ -832,8 +842,23 @@ public class FavoritesActivity extends Activity {
             menu.show();
             return;
         }
-        ShitTokShareSheet.share(this, content, null,
+        ShitTokShareSheet sheet = ShitTokShareSheet.open(this, content, null, SharedContentReference.fromItem(content),
                 VideoActionSheet.section("LIBRARY", actions.toArray(new VideoActionSheet.Action[0])));
+        if (sheet != null && collectionOrigins != null) {
+            CollectionOrigin.Result initial = collectionOrigins.current(item);
+            CollectionOrigin.Provider provider = CollectionOrigin.provider(item);
+            boolean checkingOrigin = !initial.creator().present() && !initial.album().present()
+                    && (provider == CollectionOrigin.Provider.FAPELLO || provider == CollectionOrigin.Provider.BUNKR
+                    || !item.galleryKey.isBlank());
+            sheet.setOriginActions(checkingOrigin ? java.util.Collections.emptyList()
+                    : CollectionOriginActions.actions(this, anchor, item, initial), checkingOrigin);
+            CollectionOrigin.Result[] shown = {initial};
+            collectionOrigins.requested(item, result -> {
+                if (!sheet.isShowing() || !checkingOrigin && result.equals(shown[0])) return;
+                shown[0] = result;
+                sheet.setOriginActions(CollectionOriginActions.actions(this, anchor, item, result), false);
+            });
+        }
     }
 
     private static boolean isAlbum(FavoriteStore.Item item) {

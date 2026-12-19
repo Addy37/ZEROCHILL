@@ -231,10 +231,15 @@ final class MediaCollectionStore {
             // Validate before modifying either saved list.
             encode(groups);
             if (any) {
-                boolean already = false;
+                FavoriteStore.Item existing = null;
                 for (FavoriteStore.Item saved : FavoriteStore.mediaFavorites(context))
-                    if (saved.url.equals(item.url)) { already = true; break; }
-                if (!already) FavoriteStore.setMediaFavorite(context, item, true, galleryKey);
+                    if (saved.url.equals(item.url)) { existing = saved; break; }
+                if (existing == null) FavoriteStore.setMediaFavorite(context, item, true, galleryKey);
+                else if (!item.creatorProfileUrls.isEmpty()) {
+                    NativeContentItem saved = CollectionOrigin.content(existing);
+                    NativeContentItem enriched = saved.withOriginCreatorProfile(item.creatorProfileUrls.get(0));
+                    if (enriched != saved) FavoriteStore.enrich(context, enriched);
+                }
             }
             save(context, groups);
         }
@@ -264,6 +269,11 @@ final class MediaCollectionStore {
 
     private static SharedPreferences preferences(Context context) {
         return context.getSharedPreferences("watch_later", Context.MODE_PRIVATE);
+    }
+
+    // Disposable local evidence, outside the backed-up and synced library document.
+    static SharedPreferences originCache(Context context) {
+        return context.getSharedPreferences("collection_origin_v1", Context.MODE_PRIVATE);
     }
 
     static boolean pinned(Context context, String id) {

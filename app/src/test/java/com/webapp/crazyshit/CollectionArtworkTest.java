@@ -98,7 +98,7 @@ public class CollectionArtworkTest {
         cards.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(cards);
         host.setContentView(scroll);
-        loader = new CollectionArtwork(host, scroll, successes, (page, vertical) -> {});
+        loader = new CollectionArtwork(host, scroll, successes, (page, vertical) -> {}, null);
     }
 
     @After public void close() {
@@ -111,7 +111,7 @@ public class CollectionArtworkTest {
     private ImageView bind(NativeContentItem content) {
         ImageView image = new ImageView(host);
         cards.addView(image, new LinearLayout.LayoutParams(250, 750));
-        loader.bind(image, content);
+        loader.bind(image, content, null, null);
         return image;
     }
 

@@ -48,10 +48,9 @@ final class ContentItemCodec {
                         item.optString("seriesDescription"), item.optString("seriesPoster")) : null);
     }
 
-    private static List<String> strings(JSONArray values) {
-        if (values == null) return java.util.Collections.emptyList();
-        List<String> result = new ArrayList<>();
-        for (int i = 0; i < Math.min(values.length(), 8); i++) result.add(values.optString(i));
+    static ArrayList<String> strings(JSONArray values) {
+        ArrayList<String> result = new ArrayList<>();
+        for (int i = 0; values != null && i < Math.min(values.length(), 8); i++) result.add(values.optString(i));
         return result;
     }
 

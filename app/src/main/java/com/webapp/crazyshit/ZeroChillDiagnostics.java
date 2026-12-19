@@ -40,7 +40,10 @@ final class ZeroChillDiagnostics {
         CREATOR_SWIPE_RELEASE, FOLLOWING_MOVES, DOCK_CYCLED, DOCK_CONTROLS,
         PROFILE_PREVIEW_REPAIR, GALLERY_PLAYER_BOUND, PROFILE_CREATOR_COVER,
         ALBUM_BOOKMARK, ALBUM_MATCHES, ALBUM_FILTER_RESULTS, ALBUM_MATCH_OPEN,
-        COLLECTION_ARTWORK_MISSING, COLLECTION_ARTWORK_FAILED, COLLECTION_ARTWORK_REPAIR;
+        COLLECTION_ARTWORK_MISSING, COLLECTION_ARTWORK_FAILED, COLLECTION_ARTWORK_REPAIR,
+        COLLECTION_ORIGIN_ATTEMPT, COLLECTION_ORIGIN_RECOVERED, COLLECTION_ORIGIN_UNRESOLVED,
+        COLLECTION_ORIGIN_AMBIGUOUS, COLLECTION_ORIGIN_CACHE_HIT, COLLECTION_ORIGIN_PROVIDER_FAILURE,
+        COLLECTION_ORIGIN_DURATION_MS, COLLECTION_ORIGIN_NAVIGATION_FAILURE;
 
         boolean checkpoint() { return ordinal() >= SEARCH_STARTED.ordinal(); }
     }
@@ -68,7 +71,8 @@ final class ZeroChillDiagnostics {
             if (stage != null) line.append(' ').append(stage);
             if (reason != null) line.append(' ').append(reason);
             if (http >= 100 && http <= 599) line.append(" HTTP ").append(http);
-            if (event == Event.GALLERY_FIRST_FRAME_MS) line.append(" ms=").append(value);
+            if (event == Event.GALLERY_FIRST_FRAME_MS || event == Event.COLLECTION_ORIGIN_DURATION_MS)
+                line.append(" ms=").append(value);
             else if (event.checkpoint()) line.append(" value=").append(value);
             else if (value != 0) line.append(area == Area.PERFORMANCE ? " ms=" :
                     area == Area.CACHE ? " retries=" : " code=").append(value);

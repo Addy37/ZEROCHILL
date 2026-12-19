@@ -1,5 +1,20 @@
 # ZEROCHILL build lineage
 
+## ZEROCHILL 9.2 Collection Origin beta
+
+`feature/9.2-collection-origin` starts from published 9.1 lineage on
+`main` at `861db88156345b85a134e5998a072954b0bb0ef4`. The Fast Beta
+uses `9.2.0-beta.1` (code `9002001`) and verifies an in-place upgrade
+from published `v9.1.0` (code `9001009`). Collection evidence is
+recovered on-device and stored in a disposable private cache. Collection
+memberships, custom covers, backup data and synchronization retain their
+existing formats. This workflow prepares a signed phone-test artifact.
+
+Beta 2 (code `9002002`) follows the signed Beta 1 from run `50429315194`,
+artifact `17285579123`, and prioritizes the verified gallery or album for
+each saved provider. The candidate tests in-place upgrades from both
+stable 9.1.0 and the distributed Beta 1.
+
 ## ZEROCHILL 9.1.0 release candidate
 
 `release/zerochill-9-1-0` continues signed `9.1.0-beta.9` from PR #575,

@@ -1,0 +1,359 @@
+name: ZEROCHILL 9.2 Collection Origin Fast Beta
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: zerochill-9-2-collection-beta-${{ github.head_ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    if: >-
+      github.repository == 'Addy37/ZEROCHILL' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'feature/9.2-collection-origin'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      APP_VERSION_NAME: '9.2.0-beta.2'
+      APP_VERSION_CODE: '9002002'
+      BETA_1_CODE: '9002001'
+      PREVIOUS_VERSION: '9.1.0'
+      PREVIOUS_CODE: '9001009'
+      ZEROCHILL_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+      ZEROCHILL_SOURCE_BRANCH: ${{ github.head_ref }}
+      ZEROCHILL_V7_TRAFFIC: 'true'
+      SUPABASE_URL: https://aavjpykssueavbseqdlf.supabase.co
+      SUPABASE_PUBLISHABLE_KEY: sb_publishable_oSQALszxzeeHxDwEeclucA_5dGEpOLs
+      FEEDBACK_ANON_KEY: sb_publishable_oSQALszxzeeHxDwEeclucA_5dGEpOLs
+      FEEDBACK_ENDPOINT: https://aavjpykssueavbseqdlf.supabase.co/functions/v1/dynamic-api
+      SOURCE_CONFIG_ENDPOINT: https://aavjpykssueavbseqdlf.supabase.co/functions/v1/app-config
+      ANALYTICS_ENDPOINT: ''
+      ANALYTICS_V2_ENDPOINT: ''
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.ZEROCHILL_SOURCE_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify source includes current main and stable 9.1
+        run: |
+          set -euo pipefail
+          bash tools/verify-android-build-lineage.sh "$RUNNER_TEMP/BUILD_LINEAGE.txt"
+          git merge-base --is-ancestor v9.1.0 "$ZEROCHILL_SOURCE_SHA"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            21
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Install Android build tools
+        run: sdkmanager 'platforms;android-35' 'platforms;android-36' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.11.1'
+          cache-provider: basic
+      - name: Use the toolkit Maven Central mirror after rate limiting
+        run: bash tools/developer-toolkit/central.sh --mirror
+      - name: Cache Robolectric runtimes
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: robolectric-4.16-i7-api28-29-30-35-36-v1
+      - name: Preload focused test runtimes
+        run: |
+          set -euo pipefail
+          for revision in 9-robolectric-4913185-2-i7 10-robolectric-5803371-i7 11-robolectric-6757853-i7 15-robolectric-13954326-i7 16-robolectric-13921718-i7; do
+            coordinate="org/robolectric/android-all-instrumented/$revision"
+            jar="android-all-instrumented-$revision.jar"
+            dir="$HOME/.m2/repository/$coordinate"
+            url="$SHOWS_CENTRAL/$coordinate/$jar"
+            mkdir -p "$dir"
+            case "$revision" in
+              9-robolectric-4913185-2-i7) digest=24687b9ea919eb20f5e27e47274f2aa711e98eb332d4769d34044a3b4952a71393831d0a3f61ba726dc8fe220673a76138c11a0716f304999e5b029146fe88eb ;;
+              10-robolectric-5803371-i7) digest=d8907eec0646ae1b71ec306cc61449c76c61a7a08eaca44eb4aa30937cfcf5dcaf7d0938cbea76b3bd85a83646b012ff499faa11cea45e32df7aff62e791951f ;;
+              11-robolectric-6757853-i7) digest=686c3d5faf7772795fc28f356baf9a92dcd89dedc2f7a16720ce4eb8d7b5ee5932500c623c3028355cc13a14c855210bcba796180681a01b0a7f2a276eb5303d ;;
+              15-robolectric-13954326-i7) digest=5fc64ffccf4788154162686b3966ddd63abea8326542c465e2a7f0129fc92770d0e1e8ddcfabd7f1500e491ec02e3b4104b9e51b61fccd9cf08006c9dc02987c ;;
+              16-robolectric-13921718-i7) digest=0576318b89abb0a1c9a760a61bb68ccd2d509b33164b8265d6b1fb587a4b7629e1e805b6c7f8fbefab94fc03c8db8100b1d4856a32728803c242d2677aa7ec76 ;;
+            esac
+            if printf '%s  %s\n' "$digest" "$dir/$jar" | sha512sum --status -c -; then continue; fi
+            curl -fsSL --retry 5 --retry-all-errors --max-time 180 "$url" -o "$dir/$jar.part"
+            printf '%s  %s\n' "$digest" "$dir/$jar.part" | sha512sum -c -
+            mv "$dir/$jar.part" "$dir/$jar"
+          done
+      - name: Restore existing production signing identity
+        env:
+          SIGNING_BUNDLE: ${{ secrets.ANDROID_SIGNING_BUNDLE }}
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, pathlib
+          raw = os.environ.get('SIGNING_BUNDLE', '')
+          if not raw:
+              raise SystemExit('Missing existing ANDROID_SIGNING_BUNDLE')
+          data = json.loads(raw.replace('\r', '').replace('\n', ''))
+          for key in ('keystore_base64', 'store_password', 'key_alias', 'key_password'):
+              if not data.get(key):
+                  raise SystemExit('Missing signing item: ' + key)
+          for key in ('store_password', 'key_alias', 'key_password'):
+              print('::add-mask::' + data[key])
+          path = pathlib.Path(os.environ['RUNNER_TEMP']) / 'zerochill-9-2-collection-beta.jks'
+          path.write_bytes(base64.b64decode(data['keystore_base64']))
+          path.chmod(0o600)
+          with open(os.environ['GITHUB_ENV'], 'a') as output:
+              for key, value in {
+                  'ANDROID_KEYSTORE_PATH': str(path),
+                  'ANDROID_KEYSTORE_PASSWORD': data['store_password'],
+                  'ANDROID_KEY_ALIAS': data['key_alias'],
+                  'ANDROID_KEY_PASSWORD': data['key_password'],
+              }.items():
+                  output.write(key + '=' + value + '\n')
+          PY
+      - name: Run focused Collection and Library tests and assemble signed APK
+        run: |
+          cat > "$RUNNER_TEMP/collection-tests.gradle" <<'GRADLE'
+          allprojects {
+              tasks.withType(Test).matching { it.name == 'testReleaseUnitTest' }.configureEach {
+                  // Select classes before Gradle starts per-class test workers.
+                  include(
+                      '**/CollectionOriginTest.class',
+                      '**/CollectionArtworkTest.class',
+                      '**/MediaCollectionStoreTest.class',
+                      '**/LibraryCollectionTest.class',
+                      '**/LibraryPlaybackTest.class',
+                      '**/OnlyFapLibraryPlaybackTest.class',
+                      '**/OnlyFapLibraryMetadataTest.class',
+                      '**/FapelloRepositoryTest.class',
+                      '**/CreatorBackupTest.class',
+                      '**/ShitTokShareSheetTest.class',
+                      '**/EromeRepositoryTest.class',
+                      '**/BunkrRepositoryTest.class',
+                      '**/ReleaseVersionOrderTest.class'
+                  )
+              }
+          }
+          GRADLE
+          gradle --no-daemon --console=plain --max-workers=3 \
+            -I "$RUNNER_TEMP/collection-tests.gradle" \
+            -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64 \
+            :app:testReleaseUnitTest :app:assembleRelease
+      - name: Report focused test totals
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          suites = [ET.parse(p).getroot() for p in Path('app/build/test-results/testReleaseUnitTest').glob('TEST-*.xml')]
+          totals = {key: sum(int(s.get(key, 0)) for s in suites) for key in ('tests', 'failures', 'errors', 'skipped')}
+          print('Focused test totals', len(suites), totals)
+          if len(suites) < 13 or not totals['tests'] or totals['failures'] or totals['errors']:
+              raise SystemExit('Missing or failed focused test results')
+          PY
+      - name: Preserve failed test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zerochill-9-2-collection-beta-test-failures
+          path: app/build/test-results/testReleaseUnitTest/TEST-*.xml
+          retention-days: 3
+      - name: Verify package, signer, version and lineage against stable 9.1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash tools/verify-android-build-lineage.sh "$RUNNER_TEMP/BUILD_LINEAGE.txt"
+          gh release download "v$PREVIOUS_VERSION" --pattern ZeroChill.apk --pattern SHA256SUMS.txt --dir "$RUNNER_TEMP/previous"
+          (cd "$RUNNER_TEMP/previous" && sha256sum -c SHA256SUMS.txt)
+          mkdir -p candidate
+          safe_ref="${ZEROCHILL_SOURCE_BRANCH//\//-}"
+          apk="candidate/ZeroChill-${APP_VERSION_NAME}-${safe_ref}-${ZEROCHILL_SOURCE_SHA:0:8}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          python3 tools/verify_release_candidate.py \
+            --apk "$apk" --previous "$RUNNER_TEMP/previous/ZeroChill.apk" \
+            --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
+            --source-sha "$ZEROCHILL_SOURCE_SHA" --source-branch "$ZEROCHILL_SOURCE_BRANCH" \
+            --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" \
+            --previous-version "$PREVIOUS_VERSION" --previous-code "$PREVIOUS_CODE" \
+            --approved-code "$BETA_1_CODE" \
+            --output candidate/VALIDATION.json
+          cp "$RUNNER_TEMP/BUILD_LINEAGE.txt" candidate/
+          (cd candidate && sha256sum *.apk > SHA256SUMS.txt)
+          printf 'CANDIDATE_APK=%s/%s\n' "$GITHUB_WORKSPACE" "$apk" >> "$GITHUB_ENV"
+      - name: Remove runner-only signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/zerochill-9-2-collection-beta.jks"
+      - name: Fetch the exact distributed Beta 1 upgrade baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/collection-beta-1.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17285579123/zip" > "$archive"
+          printf '%s  %s\n' 0dccce01f65c1b7b9bf9eea6787c0ce6ca05e91ead404c9d15d774441dc94cc0 "$archive" | sha256sum -c -
+          baseline="$RUNNER_TEMP/collection-beta-1.apk"
+          unzip -p "$archive" '*.apk' > "$baseline"
+          printf '%s  %s\n' ae8303d52b49b6f2fac3c91d24f40fbe1edb55748c65c968b69b647a3e772234 "$baseline" | sha256sum -c -
+          printf 'BETA_1_APK=%s\n' "$baseline" >> "$GITHUB_ENV"
+      - name: Enable Android emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Provision and check Android 35 emulator image
+        run: |
+          set -euo pipefail
+          image="system-images;android-35;google_apis;x86_64"
+          path="$ANDROID_HOME/system-images/android-35/google_apis/x86_64"
+          for attempt in 1 2 3; do
+            if sdkmanager --install "$image" && test -s "$path/system.img" && test -s "$path/package.xml"; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 5))"; fi
+          done
+          exit 1
+      - name: Install pinned Android toolkit clients
+        continue-on-error: true
+        run: |
+          maestro=$(bash tools/developer-toolkit/install.sh maestro "$RUNNER_TEMP/collection-validation")
+          printf 'MAESTRO=%s\n' "$maestro" >> "$GITHUB_ENV"
+          trace_processor=$(bash tools/developer-toolkit/install.sh perfetto "$RUNNER_TEMP/collection-validation")
+          printf 'TRACE_PROCESSOR=%s\n' "$trace_processor" >> "$GITHUB_ENV"
+      - name: Compare offline Collections and verify in-place upgrade from stable 9.1
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swangle -noaudio -no-boot-anim -no-snapshot
+          script: >-
+            python3 tools/verify_release_upgrade.py
+            --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK"
+            --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$PREVIOUS_CODE"
+            --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture
+            --collection-origins --output candidate/upgrade/stable
+            && adb uninstall com.addy37.crazyshitunofficial
+            && python3 tools/verify_release_upgrade.py
+            --previous "$BETA_1_APK" --candidate "$CANDIDATE_APK"
+            --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$BETA_1_CODE"
+            --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture
+            --output candidate/upgrade/beta1
+      - name: Preserve upgrade diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zerochill-9-2-collection-upgrade-diagnostics
+          path: candidate/upgrade/
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: Summarize offline collection frame timing
+        continue-on-error: true
+        run: |
+          if [[ ! -x ${TRACE_PROCESSOR:-} ]]; then exit 0; fi
+          sed 's/com.addy37.crazyshitunofficial.dev.toolkit/com.addy37.crazyshitunofficial/' \
+            tools/developer-toolkit/perfetto/frames.sql > "$RUNNER_TEMP/collection-frames.sql"
+          for trace in candidate/upgrade/stable/collection-*.pftrace; do
+            [[ -s "$trace" ]] || continue
+            "$TRACE_PROCESSOR" query --format csv --no-progress \
+              --query-file "$RUNNER_TEMP/collection-frames.sql" "$trace" | tee "${trace%.pftrace}-frames.csv"
+          done
+      - name: Record validation level
+        run: |
+          echo 'FAST BETA: focused Collection and Library Release tests, production package and signing checks, and Android 35 offline upgrades from stable 9.1.0 and 9.2.0-beta.1 passed. Collection launch timing is emulator-only. Live provider and physical phone acceptance remain open.' > candidate/VALIDATION_LEVEL.txt
+          if [[ -f candidate/upgrade/stable/collection-opening.json ]]; then
+            jq -r '"Offline collection opening, stable median \(.stable_median_ms) ms and beta median \(.candidate_median_ms) ms over three cold starts."' \
+              candidate/upgrade/stable/collection-opening.json >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload compact validation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zerochill-9-2-collection-validation
+          path: |
+            candidate/VALIDATION.json
+            candidate/BUILD_LINEAGE.txt
+            candidate/upgrade/stable/collection-opening.json
+            candidate/upgrade/stable/collection-menu.png
+            candidate/upgrade/stable/collection-fapello-menu.png
+            candidate/upgrade/stable/collection-bunkr-menu.png
+            candidate/upgrade/stable/collection-maestro.txt
+            candidate/upgrade/stable/result.json
+            candidate/upgrade/beta1/result.json
+            app/build/test-results/testReleaseUnitTest/TEST-*.xml
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Upload verified signed beta APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZeroChill-${{ env.APP_VERSION_NAME }}-fast-signed-${{ env.ZEROCHILL_SOURCE_SHA }}
+          path: candidate/
+          if-no-files-found: error
+          retention-days: 14
+
+  visual:
+    if: >-
+      github.repository == 'Addy37/ZEROCHILL' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'feature/9.2-collection-origin'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            17
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - run: sdkmanager 'platforms;android-36'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.11.1'
+          cache-provider: basic
+      - run: bash tools/developer-toolkit/central.sh --mirror
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: robolectric-4.16-i7-api35-v1
+      - name: Preload the offline fixture Android runtime
+        run: |
+          set -euo pipefail
+          version=15-robolectric-13954326-i7
+          coordinate="org/robolectric/android-all-instrumented/$version"
+          dir="$HOME/.m2/repository/$coordinate"
+          jar="android-all-instrumented-$version.jar"
+          checksum=5fc64ffccf4788154162686b3966ddd63abea8326542c465e2a7f0129fc92770d0e1e8ddcfabd7f1500e491ec02e3b4104b9e51b61fccd9cf08006c9dc02987c
+          mkdir -p "$dir"
+          if ! printf '%s  %s\n' "$checksum" "$dir/$jar" | sha512sum --status -c -; then
+            curl -fsSL --retry 5 --retry-all-errors --max-time 180 "$SHOWS_CENTRAL/$coordinate/$jar" -o "$dir/$jar.part"
+            printf '%s  %s\n' "$checksum" "$dir/$jar.part" | sha512sum --status -c -
+            mv "$dir/$jar.part" "$dir/$jar"
+          fi
+      - name: Capture Collection provider badges with Roborazzi
+        run: >-
+          gradle --no-daemon --console=plain --max-workers=2
+          -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64
+          -PzerochillDeveloperToolkit=true -PzerochillVisualMode=record
+          :app:testDebugUnitTest --tests '*.CollectionOriginScreenshotTest'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zerochill-9-2-collection-visual-review
+          path: app/src/toolkitTest/screenshots/collection-origin-*.png
+          if-no-files-found: error
+          retention-days: 14

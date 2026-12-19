@@ -383,7 +383,7 @@ public final class BunkrGalleryActivity extends Activity {
             @Override public void collections() {
                 NativeContentItem current = adapter.itemAt(pager.getCurrentItem());
                 BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.snapshot(sessionId);
-                MediaCollectionPicker.show(BunkrGalleryActivity.this, current,
+                MediaCollectionPicker.show(BunkrGalleryActivity.this, collectionMedia(current),
                         snapshot == null ? value(creatorQuery) : snapshot.creatorQuery,
                         BunkrGalleryActivity.this::refreshCurrentFavorite);
             }
@@ -1783,7 +1783,7 @@ public final class BunkrGalleryActivity extends Activity {
         mediaIo.execute(() -> {
             synchronized (favoriteWriteLock) {
                 BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.snapshot(sessionId);
-                LibrarySaveActions.changeMediaFavorite(this, current, null,
+                LibrarySaveActions.changeMediaFavorite(this, collectionMedia(current), null,
                         snapshot == null ? value(creatorQuery) : snapshot.creatorQuery,
                         () -> { if (!isFinishing() && !isDestroyed()) refreshCurrentFavorite(); });
             }
@@ -1899,8 +1899,14 @@ public final class BunkrGalleryActivity extends Activity {
 
     private void saveToCollections(NativeContentItem item) {
         BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.snapshot(sessionId);
-        MediaCollectionPicker.show(this, item, snapshot == null ? value(creatorQuery) : snapshot.creatorQuery,
+        MediaCollectionPicker.show(this, collectionMedia(item), snapshot == null ? value(creatorQuery) : snapshot.creatorQuery,
                 this::refreshCurrentFavorite);
+    }
+
+    private NativeContentItem collectionMedia(NativeContentItem item) {
+        String key = value(getIntent().getStringExtra(NativeFeedBrowserActivity.EXTRA_CREATOR_GALLERY_CACHE_KEY));
+        return item != null && isCreatorGallery() && !key.startsWith("merged:")
+                ? item.withOriginCreatorProfile(CollectionOrigin.profile(fapelloProfileUrl)) : item;
     }
 
     private void showMediaActions(int position, NativeContentItem item, VideoActionSheet.Action... actions) {
@@ -1978,7 +1984,7 @@ public final class BunkrGalleryActivity extends Activity {
                         VideoActionSheet.action(selected ? R.drawable.ic_action_heart_filled : R.drawable.ic_action_heart_outline,
                                 selected ? "Unfavorite" : "Favorite", "", () -> mediaIo.execute(() -> {
                                     BunkrGallerySessionStore.Snapshot snapshot = BunkrGallerySessionStore.snapshot(sessionId);
-                                    LibrarySaveActions.changeMediaFavorite(this, item, !selected,
+                                    LibrarySaveActions.changeMediaFavorite(this, collectionMedia(item), !selected,
                                             snapshot == null ? value(creatorQuery) : snapshot.creatorQuery,
                                             this::refreshCurrentFavorite);
                                 })),

@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
 """Offline emulator-only upgrade/data check. Requires a disposable rooted emulator."""
 import argparse
+import base64
 import concurrent.futures
 import hashlib
 import json
+import os
 import pathlib
 import re
+import statistics
 import subprocess
 import time
+import traceback
 import xml.etree.ElementTree as ET
 
 PKG = 'com.addy37.crazyshitunofficial'
 DATA = '/data/user/0/' + PKG
+COLLECTION_ID = '090a7831-c13c-4512-b716-c105c596d052'
 
 
 def adb(*args):
@@ -275,7 +280,11 @@ def assert_interface_tabs(label):
 def trace_interface_tabs(output, style, label):
     # Use the toolkit's bounded frame/scheduling configuration on the offline signed APK.
     name = style.lower().replace('_', '-')
-    trace_path = f'/data/misc/perfetto-traces/zc-interface-{name}.pftrace'
+    return toolkit_trace(output, f'interface-{name}', lambda: assert_interface_tabs(label))
+
+
+def toolkit_trace(output, name, journey):
+    trace_path = f'/data/misc/perfetto-traces/zc-{name}.pftrace'
     config = pathlib.Path('tools/developer-toolkit/perfetto/shows.pbtxt').read_text()
     config = config.replace(PKG + '.dev.toolkit', PKG).replace('duration_ms: 90000', 'duration_ms: 45000')
     try:
@@ -284,11 +293,10 @@ def trace_interface_tabs(output, style, label):
             input=config, text=True, capture_output=True, timeout=15, check=False)
     except subprocess.TimeoutExpired:
         print(f'Perfetto startup timed out for {name}', flush=True)
-        assert_interface_tabs(label)
-        return
+        return journey()
     pid = trace_process.stdout.strip()
     try:
-        assert_interface_tabs(label)
+        return journey()
     finally:
         if trace_process.returncode == 0 and pid.isdigit():
             try:
@@ -305,6 +313,128 @@ def trace_interface_tabs(output, style, label):
             print(f'Perfetto did not start for {name}: {trace_process.stderr}', flush=True)
 
 
+def collection_fixture(prefs_map):
+    # Older clients saved Erome media with only an album URL and media fragment.
+    legacy = 'https://www.erome.com/a/Offline123#clip'
+    cover = 'https://s1.erome.com/12/Offline123/clip.jpg'
+    items = json.loads(prefs_map['items'])
+    now = int(time.time() * 1000)
+    items.insert(0, {'title': 'Offline Erome clip', 'url': legacy, 'savedAt': now + 1000,
+                     'mediaFavorite': True, 'watchLater': False})
+    fapello = 'https://fapello.com/video/week/12345/'
+    bunkr = 'https://bunkr.cr/f/fictional-collection-video.mp4'
+    profile = 'https://fapello.com/fixture-creator-2/'
+    for title, url, offset, metadata in [
+            ('Offline Fapello clip', fapello, 900,
+             {'image': 'https://cdn.fapello.com/content/f/c/fixture-creator-2/100000/fixture-creator-2_12345_300px.jpg'}),
+            ('Offline Bunkr clip', bunkr, 800,
+             {'creatorProfiles': [profile], 'sourcePageUrl': 'https://bunkr.cr/a/FixtureBunkr001'})]:
+        items.append({'title': title, 'url': url, 'savedAt': now + offset,
+                      'mediaFavorite': True, 'watchLater': False,
+                      'content': {'kind': 'media', 'name': title, 'url': url, **metadata}})
+    items += [{'title': f'Offline item {index}', 'url': f'https://example.invalid/media/{index}',
+               'savedAt': now - index - 1, 'mediaFavorite': True, 'watchLater': False}
+              for index in range(996)]
+    album = {'url': 'https://www.erome.com/a/Offline123', 'title': 'Offline sample album',
+             'image': cover, 'savedAt': now - 2000}
+    prefs_map.update(items=json.dumps(items), collections_v1=json.dumps([
+        {'id': COLLECTION_ID, 'name': 'Release fixture collection',
+         'urls': [item['url'] for item in items], 'albums': [album]}
+    ]))
+    prefs_map['collection_cover_' + COLLECTION_ID] = base64.b64encode(
+        hashlib.sha256(album['url'].encode()).digest()).decode()
+
+
+def collection_open_samples():
+    elapsed = []
+    for _ in range(3):
+        shell('am', 'force-stop', PKG)
+        launch = shell('am', 'start', '-W', '-n', PKG + '/com.webapp.crazyshit.FavoritesActivity',
+                       '--es', 'collection_id', COLLECTION_ID)
+        assert 'Status: ok' in launch, launch
+        elapsed.append(int(re.search(r'TotalTime:\s*(\d+)', launch)[1]))
+        assert 'FavoritesActivity' in resumed_activity(), launch
+    return elapsed
+
+
+def collection_candidate(output, before):
+    after = toolkit_trace(output, 'collection-9-2', collection_open_samples)
+    (output / 'collection-opening.json').write_text(json.dumps({
+        'measurement': 'ActivityManager TotalTime in ms, includes process start, synthetic offline emulator',
+        'members': 1001, 'stable_9_1_ms': before, 'candidate_9_2_ms': after,
+        'stable_median_ms': statistics.median(before), 'candidate_median_ms': statistics.median(after),
+    }, indent=2))
+    visible_node('Release fixture collection section')
+    assert any((node.get('text') or '') == 'Erome' or (node.get('content-desc') or '').startswith('Erome')
+               for node in ET.fromstring(ui_dump()).iter('node')), 'Erome provider badge is missing'
+    tap_node(visible_node('Options for Offline Erome clip'))
+    # The existing sheet keeps sharing and library actions and adds the exact origin.
+    for _ in range(3):
+        dump = ET.fromstring(ui_dump())
+        if any((node.get('text') or node.get('content-desc') or '').startswith('View Original Album')
+               for node in dump.iter('node')):
+            break
+        width, height = map(int, re.search(r'(\d+)x(\d+)', shell('wm', 'size').splitlines()[-1]).groups())
+        shell('input', 'swipe', str(width // 2), str(height * 4 // 5),
+              str(width // 2), str(height // 2), '400')
+    else:
+        raise AssertionError('The upgraded legacy Erome clip has no original album action')
+    (output / 'collection-menu.xml').write_text(ET.tostring(dump, encoding='unicode'))
+    (output / 'collection-menu.png').write_bytes(subprocess.check_output(['adb', 'exec-out', 'screencap', '-p']))
+    maestro = os.environ.get('MAESTRO', '')
+    if maestro and pathlib.Path(maestro).is_file():
+        flow = output / 'collection-maestro.yaml'
+        flow.write_text(f'appId: {PKG}\n---\n- assertVisible: "View Original Album.*"\n')
+        try:
+            result = subprocess.run([maestro, 'test', '--format', 'junit', '--output',
+                                     str(output / 'collection-maestro.xml'), str(flow)], text=True,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=90, check=False)
+            (output / 'collection-maestro.txt').write_text(result.stdout)
+        except subprocess.TimeoutExpired:
+            (output / 'collection-maestro.txt').write_text('Maestro timed out. UIAutomator evidence was captured.')
+    shell('input', 'keyevent', 'KEYCODE_BACK')
+    tap_node(visible_node('Options for Offline Fapello clip'))
+    fapello_action = visible_node('View Creator Gallery\nfixture-creator-2')
+    assert not nodes_matching(ET.fromstring(ui_dump()), 'Open Original Source')
+    (output / 'collection-fapello-menu.png').write_bytes(
+        subprocess.check_output(['adb', 'exec-out', 'screencap', '-p']))
+    tap_node(fapello_action)
+    for _ in range(5):
+        if 'OnlyFapGalleryActivity' in resumed_activity():
+            break
+        time.sleep(.4)
+    else:
+        raise AssertionError('Fapello origin did not open the native creator gallery')
+    shell('input', 'keyevent', 'KEYCODE_BACK')
+    tap_node(visible_node('Options for Offline Bunkr clip'))
+    visible_node('View Creator Gallery\nfixture-creator-2')
+    visible_node('View Original Album')
+    assert not nodes_matching(ET.fromstring(ui_dump()), 'Open Original Source')
+    (output / 'collection-bunkr-menu.png').write_bytes(
+        subprocess.check_output(['adb', 'exec-out', 'screencap', '-p']))
+    shell('input', 'keyevent', 'KEYCODE_BACK')
+
+
+def seed_upgrade_files(fixtures, temporary, uid, include_smart_cache):
+    for relative, data in fixtures.items():
+        temporary.write_bytes(data)
+        destination = DATA + '/' + relative
+        shell('mkdir', '-p', str(pathlib.PurePosixPath(destination).parent))
+        adb('push', temporary, destination)
+        shell('chown', uid + ':' + uid, destination)
+        shell('chmod', '600', destination)
+    shell('chown', '-R', uid + ':' + uid, DATA + '/shared_prefs', DATA + '/files')
+    shell('restorecon', '-RF', DATA)
+    # A second install can have a new SELinux category. Use this install's label.
+    app_label = shell('ls', '-dZ', DATA).split()[0]
+    assert app_label.startswith('u:object_r:app_data_file:'), app_label
+    shell('chcon', '-R', app_label, DATA + '/shared_prefs', DATA + '/files')
+    if include_smart_cache:
+        shell('chown', '-R', uid + ':' + uid, DATA + '/no_backup')
+        shell('chcon', '-R', app_label, DATA + '/no_backup')
+    return app_label
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--previous', required=True)
@@ -318,11 +448,13 @@ def main():
     parser.add_argument('--smart-cache-fixture', action='store_true')
     parser.add_argument('--shittok-beta-fixture', action='store_true')
     parser.add_argument('--interface-styles', action='store_true')
+    parser.add_argument('--collection-origins', action='store_true')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     try:
         verify(args)
     except Exception:
+        (args.output / 'failure.txt').write_text(traceback.format_exc())
         capture_failure(args.output)
         raise
 
@@ -350,8 +482,10 @@ def verify(args):
     saved_prefs = {'items': json.dumps([{'title':'Release gate saved video',
         'url':saved_url, 'savedAt':int(time.time()*1000), 'mediaFavorite':True,'watchLater':True}])}
     if args.earlier_code is not None and args.earlier_code >= 7005085:
-        saved_prefs['collections_v1'] = json.dumps([{'id':'090a7831-c13c-4512-b716-c105c596d052',
+        saved_prefs['collections_v1'] = json.dumps([{'id':COLLECTION_ID,
             'name':'Release fixture collection', 'urls':[saved_url]}])
+    if args.collection_origins:
+        collection_fixture(saved_prefs)
     fixtures = {
         'files/release-gate-existing.mp4': media,
         'shared_prefs/native_video_downloads.xml': prefs(ids={'-446'}, **{'entry_-446': json.dumps({
@@ -401,28 +535,19 @@ def verify(args):
             ET.SubElement(app_preferences, 'boolean', name='immersive_motion_enabled', value='false')
         fixtures['shared_prefs/app_prefs.xml'] = ET.tostring(app_preferences, encoding='utf-8', xml_declaration=True)
     temporary = args.output / 'fixture'
-    for relative, data in fixtures.items():
-        temporary.write_bytes(data)
-        destination = DATA + '/' + relative
-        shell('mkdir', '-p', str(pathlib.PurePosixPath(destination).parent))
-        adb('push', temporary, destination)
-        shell('chown', uid + ':' + uid, destination)
-        shell('chmod', '600', destination)
-    shell('chown', '-R', uid + ':' + uid, DATA + '/shared_prefs', DATA + '/files')
-    shell('restorecon', '-RF', DATA)
-    # A second install on the same emulator can receive a new SELinux category
-    # even though restorecon remembers the previous path. Seed with this app's label.
-    app_label = shell('ls', '-dZ', DATA).split()[0]
-    assert app_label.startswith('u:object_r:app_data_file:'), app_label
-    shell('chcon', '-R', app_label, DATA + '/shared_prefs', DATA + '/files')
-    if args.smart_cache_fixture:
-        shell('chown', '-R', uid + ':' + uid, DATA + '/no_backup')
-        shell('chcon', '-R', app_label, DATA + '/no_backup')
+    app_label = seed_upgrade_files(fixtures, temporary, uid, args.smart_cache_fixture)
     # Representative existing download bytes in public storage, never a real user file.
     download = '/sdcard/Download/ZEROCHILL-release-gate-existing.bin'
     temporary.write_bytes(b'ZEROCHILL existing download verification\n')
     adb('push', temporary, download)
     expected_download = hashlib.sha256(temporary.read_bytes()).hexdigest()
+    if args.collection_origins:
+        collection_before = toolkit_trace(args.output, 'collection-9-1', collection_open_samples)
+        shell('am', 'force-stop', PKG)
+        (args.output / 'collection-baseline.json').write_text(json.dumps(collection_before))
+        # Launching stable updates preferences and caches. Give the upgrade check
+        # the same pre-launch fixture used for the timing run.
+        assert app_label == seed_upgrade_files(fixtures, temporary, uid, args.smart_cache_fixture)
     adb('install', '-r', args.candidate)
     after = shell('dumpsys', 'package', PKG)
     assert re.search(r'firstInstallTime=(.*)', after)[1].strip() == first_install
@@ -438,6 +563,8 @@ def verify(args):
         'installed_update': True, 'first_install_preserved': True, 'uid_preserved': True,
         'seeded_bytes_preserved_before_launch': True,
     }, indent=2))
+    if args.collection_origins:
+        collection_candidate(args.output, collection_before)
     adb('logcat', '-c')
     shell('input', 'keyevent', 'KEYCODE_WAKEUP')
     shell('wm', 'dismiss-keyguard')
@@ -563,6 +690,7 @@ def verify(args):
         'seeded_smart_cache_preserved':args.smart_cache_fixture,
         'seeded_shittok_preferences_preserved':args.shittok_beta_fixture,
         'interface_styles_applied_and_restarted':args.interface_styles,
+        'collection_origins_checked':args.collection_origins,
         'launcher_upgrade_popup_acknowledged':args.check_launcher,
         'offline_startup_and_navigation':True, 'android':shell('getprop','ro.build.version.release').strip(),
         'limitations':'Synthetic emulator data; no live playback/login or OEM crash reproduction.'}, indent=2))
