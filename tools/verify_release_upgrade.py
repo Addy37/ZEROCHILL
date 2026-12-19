@@ -363,6 +363,9 @@ def collection_candidate(output, before):
     visible_node('Release fixture collection section')
     assert any((node.get('text') or '') == 'Erome' or (node.get('content-desc') or '').startswith('Erome')
                for node in ET.fromstring(ui_dump()).iter('node')), 'Erome provider badge is missing'
+    # In the default two-column layout UIAutomator sees the second row's buttons but
+    # crops its captions. Use the normal grid control to fit both rows on this phone.
+    tap_node(visible_node('Change grid columns'))
     for label in ('fixture-creator-2 · Gallery', 'Fixture Gallery · Album', 'Origin unknown'):
         for _ in range(8):
             grid = ET.fromstring(ui_dump())
