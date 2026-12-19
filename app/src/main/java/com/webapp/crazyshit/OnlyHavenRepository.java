@@ -23,6 +23,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Creator search and mixed-media extraction for OnlyHaven (cum.st). */
 final class OnlyHavenRepository {
