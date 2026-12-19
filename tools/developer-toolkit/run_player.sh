@@ -17,6 +17,8 @@ mkdir -p "$output/screens" "$output/maestro-debug"
 output=$(cd "$output" && pwd)
 export MAESTRO_CLI_NO_ANALYTICS=true MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true
 trace="/data/misc/perfetto-traces/zerochill-player-$$.pftrace"
+trace_name=player
+report=perfetto
 trace_pid=
 app_pid=
 stop_trace() {
@@ -27,10 +29,10 @@ stop_trace() {
     sleep 1
   done
   trace_pid=
-  "${device[@]}" pull "$trace" "$output/player.pftrace" || return 1
+  "${device[@]}" pull "$trace" "$output/$trace_name.pftrace" || return 1
   "${device[@]}" shell rm -f "$trace" || true
   if [[ -n ${TRACE_PROCESSOR:-} ]]; then
-    bash "$toolkit/trace_report.sh" "$output/player.pftrace" "$output/perfetto"
+    bash "$toolkit/trace_report.sh" "$output/$trace_name.pftrace" "$output/$report"
   fi
 }
 finish() {
@@ -99,13 +101,30 @@ grep -q 'Minimize to Live Dock' "$output/mcp-hierarchy.json"
 "${mcp[@]}" take_screenshot "$device_arg" --image "$output/screens/gallery-reopened.jpg" > "$output/mcp-screenshot.json"
 test -s "$output/screens/gallery-reopened.jpg"
 # The toolkit checks the Pause control while visible and verifies that Media3 advanced.
-run_mcp "- tapOn: 'Play video'" > "$output/mcp-play.json"
+trace_name=filmstrip
+report=filmstrip-perfetto
+trace="/data/misc/perfetto-traces/zerochill-filmstrip-$$.pftrace"
+"${device[@]}" shell dumpsys meminfo "$pkg" > "$output/before-strip-meminfo.txt"
+trace_pid=$("${device[@]}" shell perfetto --background-wait --txt -c - -o "$trace" \
+  < "$toolkit/perfetto/shows.pbtxt" 2> "$output/filmstrip-perfetto-start.log")
+[[ $trace_pid =~ ^[0-9]+$ ]]
+run_mcp "- tapOn: 'Show filmstrip, 1 of 1001'
+- assertVisible: 'Video 1 of 1001'
+- tapOn: 'Play video'
+- swipe:
+    start: 84%, 74%
+    end: 14%, 74%
+    duration: 250
+- assertVisible: 'Pause video'
+- assertNotVisible: 'Video 1 of 1001'" > "$output/mcp-play.json"
+stop_trace
 for attempt in {1..10}; do
   player_log
   grep -q 'PASS gallery playback advanced with Pause video visible' "$output/playback.log" && break
   sleep 1
 done
 "${device[@]}" exec-out screencap -p > "$output/screens/gallery-playing.png"
+grep -q 'PASS playing during strip scroll' "$output/playback.log"
 cat "$output/playback.log"
 for route in shows library gallery; do
   for stage in initial dock reopened; do

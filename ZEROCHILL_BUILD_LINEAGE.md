@@ -26,6 +26,14 @@ upgrades from that signed APK and stable 9.1.0. Focused checks cover
 Smart Cache worker turnover, isolated password recovery and existing
 collection origins. Phone acceptance remains pending.
 
+Beta 5 (`9.2.0-beta.5`, code `9002005`) continues [Beta 4](https://github.com/Addy37/ZEROCHILL/actions/runs/50526293275/artifacts/17326015094)
+at `741c4d022812efdb1d7f6c8df890cc5cc144f7b4`. Fast Beta verifies the
+archive and APK digests before upgrading the distributed Beta 4, and
+also checks stable 9.1.0. This candidate addresses #576 and carries only
+the Android changes and tests from #583 (`11fb6d6a`). Signing, storage,
+updater and backend configuration remain unchanged. [PR #584](https://github.com/Addy37/ZEROCHILL/pull/584)
+tracks the exact candidate, evidence and pending phone decision.
+
 ## ZEROCHILL 9.1.0 release candidate
 
 `release/zerochill-9-1-0` continues signed `9.1.0-beta.9` from PR #575,
