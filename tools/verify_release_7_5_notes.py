@@ -52,9 +52,9 @@ elif version in ("7.7.1", "7.7.2"):
     bullets = [line for line in release.splitlines() if line.startswith("- ")]
     assert len(bullets) == bullet_count and all(len(line) <= 90 for line in bullets)
     assert bundled.splitlines() == [title, "", summary, "", *bullets]
-elif version == "9.1.0":
-    assert code == "9001009"
-    title = "# ZEROCHILL 9.1"
+elif version in ("9.1.0", "9.2.0"):
+    assert code == {"9.1.0": "9001009", "9.2.0": "9002006"}[version]
+    title = "# ZEROCHILL " + version.removesuffix(".0")
     strings = {node.attrib["name"]: node.text for node in ET.parse(
         "app/src/main/res/values/release_7_5_1.xml").getroot()}
     assert summary == strings["whats_new_summary"]

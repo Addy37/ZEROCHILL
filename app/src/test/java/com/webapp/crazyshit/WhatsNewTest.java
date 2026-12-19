@@ -169,10 +169,10 @@ public class WhatsNewTest {
         WhatsNewDialog fragment = (WhatsNewDialog) activity.getFragmentManager().findFragmentByTag(WhatsNewDialog.TAG);
         java.util.List<String> notes = WhatsNewDialog.notes(activity, "7.0-test");
         assertEquals(5, notes.size());
-        assertTrue(notes.get(0).contains("Preview themes"));
-        assertTrue(notes.get(1).contains("ZEROCHILL titles"));
-        assertTrue(notes.get(notes.size() - 1).contains("XMegaDrive"));
-        assertEquals("Make ZEROCHILL yours with new themes, customizable layouts and fonts, and live Appearance previews.",
+        assertTrue(notes.get(0).contains("larger gallery thumbnails"));
+        assertTrue(notes.get(1).contains("original gallery"));
+        assertTrue(notes.get(notes.size() - 1).contains("hearts and view counts"));
+        assertEquals("Larger gallery previews, links to original galleries, steadier Smart Cache notifications, and fixes for password recovery and video counts.",
                 WhatsNewDialog.summary(activity, BuildConfig.VERSION_NAME));
         assertNotNull(find(fragment.getDialog().getWindow().getDecorView(),
                 WhatsNewDialog.summary(activity, BuildConfig.VERSION_NAME)));

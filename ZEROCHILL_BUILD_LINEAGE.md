@@ -1,5 +1,13 @@
 # ZEROCHILL build lineage
 
+## ZEROCHILL 9.2.0 stable
+
+Owner approved Beta 5 at `77945653c40ee2a10dd3ea49be89a56f52039a18`
+from PR #584, merged at `b75649c3`. Stable code `9002006` follows
+Beta 5 code `9002005` from run `50536394633`, artifact `17330045964`.
+Validate both complete suites and upgrades from that APK and published
+9.1.0 before promoting the signed stable artifact unchanged.
+
 ## ZEROCHILL 9.2 Collection Origin beta
 
 `feature/9.2-collection-origin` starts from published 9.1 lineage on
@@ -32,7 +40,7 @@ archive and APK digests before upgrading the distributed Beta 4, and
 also checks stable 9.1.0. This candidate addresses #576 and carries only
 the Android changes and tests from #583 (`11fb6d6a`). Signing, storage,
 updater and backend configuration remain unchanged. [PR #584](https://github.com/Addy37/ZEROCHILL/pull/584)
-tracks the exact candidate, evidence and pending phone decision.
+tracks the exact candidate, evidence and original phone checklist.
 
 ## ZEROCHILL 9.1.0 release candidate
 
