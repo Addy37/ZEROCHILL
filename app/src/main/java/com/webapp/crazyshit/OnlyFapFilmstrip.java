@@ -3,6 +3,7 @@ package com.webapp.crazyshit;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
@@ -18,16 +19,30 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.Priority;
+import com.bumptech.glide.RequestBuilder;
 import com.bumptech.glide.RequestManager;
+import com.bumptech.glide.load.DataSource;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
+import com.bumptech.glide.load.engine.GlideException;
+import com.bumptech.glide.load.model.GlideUrl;
+import com.bumptech.glide.request.RequestListener;
+import com.bumptech.glide.request.target.Target;
 
 import java.io.File;
 import java.util.concurrent.Executor;
+import java.util.concurrent.FutureTask;
+import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.IntFunction;
+import java.util.function.Predicate;
 
 /** On-demand viewer navigation. Missing previews remain numbered, tappable stops. */
 final class OnlyFapFilmstrip extends RecyclerView {
+    // 62 x 82 dp inside the existing 4 dp gutter and 5 dp outer padding.
+    static final int HEIGHT_DP = 92;
+    private static final int CELL_DP = 66;
+    private final Consumer<String> playbackReady = url -> refreshVisible(url::equals);
+    private final PreparedGalleryThumbnails.Listener prepared = files -> refreshVisible(files::containsKey);
     private final Handler main = new Handler(Looper.getMainLooper());
     private final IntFunction<NativeContentItem> itemAt;
     private final IntConsumer jump;
@@ -60,18 +75,67 @@ final class OnlyFapFilmstrip extends RecyclerView {
         boolean resized = count != size;
         current = selected;
         count = size;
-        if (getAdapter() == null) setAdapter(new StripAdapter());
-        else if (resized) getAdapter().notifyDataSetChanged();
-        else {
-            if (current == old) return;
-            getAdapter().notifyItemChanged(old);
-            getAdapter().notifyItemChanged(current);
+        boolean opening = getAdapter() == null;
+        if (opening) {
+            setAdapter(new StripAdapter());
+            BunkrMediaPreview.addPlaybackPreviewListener(playbackReady);
+            PreparedGalleryThumbnails.addListener(prepared);
+        } else if (resized) {
+            getAdapter().notifyDataSetChanged();
+        } else {
+            // A session can replace artwork or reorder items without changing its size.
+            for (int i = 0; i < getChildCount(); i++) {
+                Frame frame = (Frame) getChildViewHolder(getChildAt(i));
+                int index = frame.getBindingAdapterPosition();
+                if (index == NO_POSITION) continue;
+                if (frame.item != itemAt.apply(index)) getAdapter().notifyItemChanged(index);
+                else frame.select(index == current);
+            }
         }
-        int width = ((View) getParent()).getWidth();
-        layout.scrollToPositionWithOffset(current, Math.max(0, (width - dp(52)) / 2 - dp(5)));
+        if (opening || current != old) center(((View) getParent()).getWidth());
+    }
+
+    private void center(int width) {
+        layout.scrollToPositionWithOffset(current, Math.max(0, (width - dp(CELL_DP)) / 2 - dp(5)));
+    }
+
+    @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        if (w != oldw && count > 0 && getAdapter() != null) center(w);
+    }
+
+    private void refreshVisible(Predicate<String> matches) {
+        for (int i = 0; i < getChildCount(); i++) {
+            Frame frame = (Frame) getChildViewHolder(getChildAt(i));
+            if (frame.item != null && matches.test(frame.item.url) && frame.visible()) {
+                frame.cancel();
+                frame.preview();
+            }
+        }
+    }
+
+    // LayoutManager may attach extra children during a fling. Only the viewport owns work.
+    @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        super.onLayout(changed, l, t, r, b);
+        updateViewport();
+    }
+
+    @Override public void onScrolled(int dx, int dy) {
+        super.onScrolled(dx, dy);
+        updateViewport();
+    }
+
+    private void updateViewport() {
+        for (int i = 0; i < getChildCount(); i++) {
+            Frame frame = (Frame) getChildViewHolder(getChildAt(i));
+            if (frame.visible()) frame.preview();
+            else if (frame.lookup != null) frame.cancel();
+        }
     }
 
     void clear() {
+        BunkrMediaPreview.removePlaybackPreviewListener(playbackReady);
+        PreparedGalleryThumbnails.removeListener(prepared);
         stopScroll();
         setAdapter(null);
         main.removeCallbacksAndMessages(null);
@@ -80,21 +144,19 @@ final class OnlyFapFilmstrip extends RecyclerView {
     private final class StripAdapter extends Adapter<Frame> {
         @Override public int getItemCount() { return count; }
         @Override public Frame onCreateViewHolder(ViewGroup parent, int type) { return new Frame(); }
-        @Override public void onViewRecycled(Frame frame) { frame.clear(); }
+        @Override public void onViewDetachedFromWindow(Frame frame) { frame.cancel(); }
+        @Override public void onViewRecycled(Frame frame) {
+            frame.cancel();
+            frame.item = null;
+        }
         @Override public void onBindViewHolder(Frame frame, int index) {
-            frame.clear();
-            NativeContentItem item = itemAt.apply(index);
-            if (item == null) return;
-            boolean video = item.isVideo();
-            boolean active = index == current;
-            frame.itemView.setSelected(active);
+            frame.cancel();
+            frame.item = itemAt.apply(index);
+            boolean video = frame.item != null && frame.item.isVideo();
             frame.itemView.setContentDescription((video ? "Video " : "Photo ") + (index + 1) + " of " + count);
             frame.number.setText(Integer.toString(index + 1));
-            frame.chip.setColor(active ? accent : 0xd4070710);
-            frame.number.setTextColor(active ? AppearanceTheme.onAccent(getContext()) : Color.WHITE);
-            frame.rim.setStroke(dp(2), active ? accent : Color.TRANSPARENT);
+            frame.select(index == current);
             frame.video.setVisibility(video ? VISIBLE : GONE);
-            frame.preview(item);
         }
     }
 
@@ -102,18 +164,20 @@ final class OnlyFapFilmstrip extends RecyclerView {
         final ImageView image, video;
         final TextView number;
         final GradientDrawable rim, chip;
-        volatile int binding;
+        NativeContentItem item;
+        FutureTask<Void> lookup;
+        int binding;
 
         Frame() {
             super(new FrameLayout(OnlyFapFilmstrip.this.getContext()));
             FrameLayout cell = (FrameLayout) itemView;
             Context context = cell.getContext();
-            cell.setLayoutParams(new LayoutParams(dp(52), -1));
+            cell.setLayoutParams(new LayoutParams(dp(CELL_DP), -1));
             cell.setPadding(dp(2), 0, dp(2), 0);
             image = new ImageView(context);
             image.setBackground(BrowseUi.rounded(context, 0xff262634, 12));
             image.setClipToOutline(true);
-            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            image.setScaleType(ImageView.ScaleType.FIT_CENTER);
             rim = BrowseUi.rounded(context, Color.TRANSPARENT, 12);
             image.setForeground(rim);
             cell.addView(image, new FrameLayout.LayoutParams(-1, -1));
@@ -141,30 +205,92 @@ final class OnlyFapFilmstrip extends RecyclerView {
             ZeroChillMotion.installPressFeedback(cell);
         }
 
-        void clear() {
-            binding++;
-            glide.clear(image);
-            image.setImageDrawable(null);
+        void select(boolean active) {
+            itemView.setSelected(active);
+            chip.setColor(active ? accent : 0xd4070710);
+            number.setTextColor(active ? AppearanceTheme.onAccent(getContext()) : Color.WHITE);
+            rim.setStroke(dp(2), active ? accent : Color.TRANSPARENT);
         }
 
-        void preview(NativeContentItem item) {
+        boolean visible() {
+            return itemView.getRight() > getPaddingLeft() && itemView.getLeft() < getWidth() - getPaddingRight()
+                    && getBindingAdapterPosition() != NO_POSITION;
+        }
+
+        void cancel() {
+            binding++;
+            if (lookup != null) lookup.cancel(false);
+            lookup = null;
+            glide.clear(image);
+            image.setImageDrawable(null);
+            number.setVisibility(VISIBLE);
+        }
+
+        void preview() {
+            if (lookup != null || item == null) return;
             int token = binding;
+            NativeContentItem media = item;
             Context context = image.getContext().getApplicationContext();
-            io.execute(() -> {
-                if (token != binding) return;
-                File file = PreparedGalleryThumbnails.cached(context, item);
-                if (file == null) file = BunkrMediaPreview.cached(context, item);
-                String artwork = file == null ? PreparedGalleryThumbnails.artwork(item) : "";
-                if (file == null && artwork.isEmpty()) return;
-                Object model = file != null ? file
-                        : BunkrGalleryAdapter.withHeaders(artwork, BunkrGalleryAdapter.imageReferer(item));
+            lookup = new FutureTask<>(() -> {
+                File local = PreparedGalleryThumbnails.cached(context, media);
+                File frame = media.isVideo() || local == null ? BunkrMediaPreview.cached(context, media) : null;
+                // Header resolution can consult CookieManager. Keep it with the file lookups.
+                String artwork = PreparedGalleryThumbnails.artwork(media);
+                GlideUrl poster = posterModel(media, artwork);
+                GlideUrl alternate = poster == null ? null
+                        : posterModel(media, EromeRepository.alternateArtwork(media, artwork));
                 main.post(() -> {
-                    if (token != binding || getBindingAdapterPosition() == NO_POSITION || !isAttachedToWindow()) return;
-                    glide.asBitmap().load(model).onlyRetrieveFromCache(!(model instanceof File))
-                            .diskCacheStrategy(model instanceof File ? DiskCacheStrategy.NONE : DiskCacheStrategy.ALL)
-                            .priority(Priority.LOW).override(Math.min(dp(52), 156), Math.min(dp(64), 192))
-                            .dontAnimate().into(image);
+                    if (token != binding || !visible() || !isAttachedToWindow()) return;
+                    RequestBuilder<Drawable> request = poster == null ? null : poster(media, poster, token);
+                    if (request != null && alternate != null) request = request.error(poster(media, alternate, token));
+                    if (frame != null) request = cached(frame, token).error(request);
+                    if (local != null) request = cached(local, token).error(request);
+                    if (request != null) request.into(image);
                 });
+                return null;
+            });
+            io.execute(lookup);
+        }
+
+        private RequestBuilder<Drawable> cached(File file, int token) {
+            RequestBuilder<Drawable> request = glide.load(file)
+                    .override(GalleryThumbnailPipeline.SIZE, GalleryThumbnailPipeline.SIZE)
+                    .diskCacheStrategy(DiskCacheStrategy.NONE);
+            return display(BunkrGalleryAdapter.formatThumbnail(request, item, true), token, "");
+        }
+
+        private GlideUrl posterModel(NativeContentItem media, String url) {
+            if (!BunkrRepository.isUsableArtwork(url)) return null;
+            // Some records put the stream itself in the artwork field.
+            if (media.isVideo() && (url.equals(media.url) || url.equals(media.sourceMediaUrl)
+                    || !SocialContentNavigator.isImageMedia(url))) return null;
+            return BunkrGalleryAdapter.withHeaders(url, BunkrGalleryAdapter.imageReferer(media));
+        }
+
+        private RequestBuilder<Drawable> poster(NativeContentItem media, GlideUrl model, int token) {
+            String url = model.toStringUrl();
+            boolean original = url.equals(media.url) || url.equals(media.sourceMediaUrl);
+            RequestBuilder<Drawable> request = GalleryThumbnailPipeline.supports(media)
+                    ? GalleryThumbnailPipeline.request(glide, model, "")
+                    : BunkrGalleryAdapter.artworkRequest(glide, media, model, true);
+            return display(request.onlyRetrieveFromCache(original), token, original ? "" : url);
+        }
+
+        private RequestBuilder<Drawable> display(RequestBuilder<Drawable> request, int token, String artwork) {
+            return request.priority(Priority.LOW).dontAnimate().listener(new RequestListener<Drawable>() {
+                @Override public boolean onLoadFailed(GlideException error, Object model,
+                        Target<Drawable> target, boolean first) {
+                    if (token != binding) return true;
+                    if (!artwork.isEmpty()) GalleryDiagnostics.imageFailure("filmstrip", item, artwork,
+                            BunkrGalleryAdapter.imageReferer(item), model, error);
+                    return false;
+                }
+                @Override public boolean onResourceReady(Drawable resource, Object model,
+                        Target<Drawable> target, DataSource source, boolean first) {
+                    if (token != binding) return true;
+                    number.setVisibility(GONE);
+                    return false;
+                }
             });
         }
     }

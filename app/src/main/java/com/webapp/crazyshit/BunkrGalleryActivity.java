@@ -397,7 +397,7 @@ public final class BunkrGalleryActivity extends Activity {
         viewerChrome.setFilmstrip(adapter::itemAt, index -> {
             if (index >= 0 && index < adapter.getItemCount() && pager.isUserInputEnabled()
                     && !returningToGallery && !isFinishing()) pager.setCurrentItem(index, false);
-        }, warmIo);
+        }, mediaIo); // File lookups must not wait behind network video warm-ups.
         if (enrichEromeAlbum || savedCreatorGallery() != null) viewerChrome.reserveContextLine();
         root.addView(viewerChrome, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
         creatorTitleView = itemTitleView = viewerChrome.creatorLabel();
