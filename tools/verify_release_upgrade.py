@@ -11,6 +11,7 @@ import re
 import statistics
 import subprocess
 import time
+import traceback
 import xml.etree.ElementTree as ET
 
 PKG = 'com.addy37.crazyshitunofficial'
@@ -347,6 +348,11 @@ def collection_open_samples():
 
 def collection_candidate(output, before):
     after = toolkit_trace(output, 'collection-9-2', collection_open_samples)
+    (output / 'collection-opening.json').write_text(json.dumps({
+        'measurement': 'ActivityManager TotalTime in ms, includes process start, synthetic offline emulator',
+        'members': 1001, 'stable_9_1_ms': before, 'candidate_9_2_ms': after,
+        'stable_median_ms': statistics.median(before), 'candidate_median_ms': statistics.median(after),
+    }, indent=2))
     visible_node('Release fixture collection section')
     assert any((node.get('text') or '') == 'Erome' or (node.get('content-desc') or '').startswith('Erome')
                for node in ET.fromstring(ui_dump()).iter('node')), 'Erome provider badge is missing'
@@ -357,7 +363,9 @@ def collection_candidate(output, before):
         if any((node.get('text') or node.get('content-desc') or '').startswith('View Original Album')
                for node in dump.iter('node')):
             break
-        shell('input', 'swipe', '220', '710', '220', '400', '400')
+        width, height = map(int, re.search(r'(\d+)x(\d+)', shell('wm', 'size').splitlines()[-1]).groups())
+        shell('input', 'swipe', str(width // 2), str(height * 4 // 5),
+              str(width // 2), str(height // 2), '400')
     else:
         raise AssertionError('The upgraded legacy Erome clip has no original album action')
     (output / 'collection-menu.xml').write_text(ET.tostring(dump, encoding='unicode'))
@@ -374,11 +382,26 @@ def collection_candidate(output, before):
         except subprocess.TimeoutExpired:
             (output / 'collection-maestro.txt').write_text('Maestro timed out. UIAutomator evidence was captured.')
     shell('input', 'keyevent', 'KEYCODE_BACK')
-    (output / 'collection-opening.json').write_text(json.dumps({
-        'measurement': 'ActivityManager TotalTime in ms, includes process start, synthetic offline emulator',
-        'members': 1001, 'stable_9_1_ms': before, 'candidate_9_2_ms': after,
-        'stable_median_ms': statistics.median(before), 'candidate_median_ms': statistics.median(after),
-    }, indent=2))
+
+
+def seed_upgrade_files(fixtures, temporary, uid, include_smart_cache):
+    for relative, data in fixtures.items():
+        temporary.write_bytes(data)
+        destination = DATA + '/' + relative
+        shell('mkdir', '-p', str(pathlib.PurePosixPath(destination).parent))
+        adb('push', temporary, destination)
+        shell('chown', uid + ':' + uid, destination)
+        shell('chmod', '600', destination)
+    shell('chown', '-R', uid + ':' + uid, DATA + '/shared_prefs', DATA + '/files')
+    shell('restorecon', '-RF', DATA)
+    # A second install can have a new SELinux category. Use this install's label.
+    app_label = shell('ls', '-dZ', DATA).split()[0]
+    assert app_label.startswith('u:object_r:app_data_file:'), app_label
+    shell('chcon', '-R', app_label, DATA + '/shared_prefs', DATA + '/files')
+    if include_smart_cache:
+        shell('chown', '-R', uid + ':' + uid, DATA + '/no_backup')
+        shell('chcon', '-R', app_label, DATA + '/no_backup')
+    return app_label
 
 
 def main():
@@ -400,6 +423,7 @@ def main():
     try:
         verify(args)
     except Exception:
+        (args.output / 'failure.txt').write_text(traceback.format_exc())
         capture_failure(args.output)
         raise
 
@@ -480,23 +504,7 @@ def verify(args):
             ET.SubElement(app_preferences, 'boolean', name='immersive_motion_enabled', value='false')
         fixtures['shared_prefs/app_prefs.xml'] = ET.tostring(app_preferences, encoding='utf-8', xml_declaration=True)
     temporary = args.output / 'fixture'
-    for relative, data in fixtures.items():
-        temporary.write_bytes(data)
-        destination = DATA + '/' + relative
-        shell('mkdir', '-p', str(pathlib.PurePosixPath(destination).parent))
-        adb('push', temporary, destination)
-        shell('chown', uid + ':' + uid, destination)
-        shell('chmod', '600', destination)
-    shell('chown', '-R', uid + ':' + uid, DATA + '/shared_prefs', DATA + '/files')
-    shell('restorecon', '-RF', DATA)
-    # A second install on the same emulator can receive a new SELinux category
-    # even though restorecon remembers the previous path. Seed with this app's label.
-    app_label = shell('ls', '-dZ', DATA).split()[0]
-    assert app_label.startswith('u:object_r:app_data_file:'), app_label
-    shell('chcon', '-R', app_label, DATA + '/shared_prefs', DATA + '/files')
-    if args.smart_cache_fixture:
-        shell('chown', '-R', uid + ':' + uid, DATA + '/no_backup')
-        shell('chcon', '-R', app_label, DATA + '/no_backup')
+    app_label = seed_upgrade_files(fixtures, temporary, uid, args.smart_cache_fixture)
     # Representative existing download bytes in public storage, never a real user file.
     download = '/sdcard/Download/ZEROCHILL-release-gate-existing.bin'
     temporary.write_bytes(b'ZEROCHILL existing download verification\n')
@@ -505,6 +513,10 @@ def verify(args):
     if args.collection_origins:
         collection_before = toolkit_trace(args.output, 'collection-9-1', collection_open_samples)
         shell('am', 'force-stop', PKG)
+        (args.output / 'collection-baseline.json').write_text(json.dumps(collection_before))
+        # Launching stable updates preferences and caches. Give the upgrade check
+        # the same pre-launch fixture used for the timing run.
+        assert app_label == seed_upgrade_files(fixtures, temporary, uid, args.smart_cache_fixture)
     adb('install', '-r', args.candidate)
     after = shell('dumpsys', 'package', PKG)
     assert re.search(r'firstInstallTime=(.*)', after)[1].strip() == first_install
