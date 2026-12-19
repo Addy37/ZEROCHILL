@@ -20,6 +20,12 @@ artifact `17290644969`). It tests in-place upgrades from stable 9.1.0
 and that exact signed Beta 2. The legacy fixture keeps creator and album
 evidence separate from the saved videos, in history and gallery snapshots.
 
+Beta 4 (code `9002004`) continues the distributed Beta 3 (`61147de1`,
+run `50507302580`, artifact `17318131335`). Fast Beta checks in-place
+upgrades from that signed APK and stable 9.1.0. Focused checks cover
+Smart Cache worker turnover, isolated password recovery and existing
+collection origins. Phone acceptance remains pending.
+
 ## ZEROCHILL 9.1.0 release candidate
 
 `release/zerochill-9-1-0` continues signed `9.1.0-beta.9` from PR #575,

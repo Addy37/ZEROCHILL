@@ -242,8 +242,8 @@ public class SmartCacheReliabilityTest {
                 GalleryIndexWorker.class, "LIVE_TOKENS");
         claims.put("working", working);
         try {
-            manager.notify(abandoned, GalleryIndexNotifications.foreground(app, abandoned, "Orphan", "Fetching", 0, 0, 0).getNotification());
-            manager.notify(working, GalleryIndexNotifications.foreground(app, working, "Worker", "Fetching", 0, 0, 0).getNotification());
+            manager.notify(abandoned, GalleryIndexNotifications.foreground(app, abandoned).getNotification());
+            manager.notify(working, GalleryIndexNotifications.foreground(app, working).getNotification());
             GalleryIndexNotifications.removeOrphans(app);
             java.util.concurrent.ExecutorService notifications = org.robolectric.util.ReflectionHelpers.getStaticField(
                     GalleryIndexNotifications.class, "IO");

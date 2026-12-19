@@ -628,7 +628,10 @@ public final class GalleryIndexWorker extends Worker {
     }
 
     static void reconcileNotifications(Context context) {
-        GalleryIndexNotifications.update(context, null, records(context));
+        // Keep the snapshot and its enqueue ordered with terminal and cancellation writes.
+        synchronized (LOCK) {
+            GalleryIndexNotifications.update(context, null, records(context));
+        }
     }
 
     static boolean paused(Context context) {
@@ -776,6 +779,7 @@ public final class GalleryIndexWorker extends Worker {
         synchronized(LOCK){
             task=read(app,key);
             if(!active(task)||!token.equals(task.optString("token")))return Result.success();
+            if (LIVE_TOKENS.containsKey(token)) return Result.success();
             if (SmartCacheBatch.cancelled(app, task)) {
                 cancelBatch(app, task);
                 return Result.success();
@@ -794,10 +798,11 @@ public final class GalleryIndexWorker extends Worker {
                 GalleryIndexScheduler.kick(app);
                 return Result.success();
             }
-            if (LIVE_TOKENS.containsKey(token)) return Result.success();
             lane = GalleryIndexNotifications.foregroundId(getId());
             while (LIVE_TOKENS.containsValue(lane)) lane = GalleryIndexNotifications.nextForegroundId(lane);
             LIVE_TOKENS.put(token, lane);
+            ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.CACHE,
+                    ZeroChillDiagnostics.Event.JOB_STARTED, getRunAttemptCount());
             SmartCacheFeedback.begin(token);
             runningWorkers = LIVE_TOKENS.size();
         }
@@ -854,8 +859,7 @@ public final class GalleryIndexWorker extends Worker {
                     ? "DEEP".equals(task.optString("rescanMode")) ? "Deep rescan: checking source pages" : "Checking for new content"
                     : "VERIFY".equals(task.optString("rescanMode")) ? "Verifying and repairing local previews" : "";
             try {
-                setForegroundAsync(GalleryIndexNotifications.foreground(app, lane,
-                        task.optString("title"), phase, count, task.optInt("ready"), task.optInt("total"))).get(10, TimeUnit.SECONDS);
+                setForegroundAsync(GalleryIndexNotifications.foreground(app, lane)).get(10, TimeUnit.SECONDS);
             } catch (InterruptedException interrupted) { throw interrupted; }
             catch (Exception denied) {
                 SmartCacheFeedback.diagnose(token, Provider.LOCAL, Stage.FOREGROUND, denied);
@@ -980,6 +984,8 @@ public final class GalleryIndexWorker extends Worker {
             BunkrGallerySessionStore.unpin(session);
             synchronized(LOCK){
                 LIVE_TOKENS.remove(token);
+                ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.CACHE,
+                        ZeroChillDiagnostics.Event.JOB_RELEASED, LIVE_TOKENS.size());
                 PAUSING_TOKENS.remove(token);
                 SmartCacheFeedback.end(token);
                 runningWorkers = LIVE_TOKENS.size();
@@ -1008,7 +1014,24 @@ public final class GalleryIndexWorker extends Worker {
                 knownMedia.add(item.url);
         }
         int pages = 0;
-        while (pages < 12 && SystemClock.elapsedRealtime() < deadline) {
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (pages == 12) {
+                // A completed page window used to tear down foreground ownership even with
+                // nobody waiting. Keep the same rest interval, without holding a page permit.
+                JSONObject current = read(app, key);
+                if (!canRestInPlace(app, current, progressBefore, deadline - SystemClock.elapsedRealtime()))
+                    break;
+                progressBefore = current.optLong("progressVersion");
+                Thread.sleep(YIELD_MS);
+                if (shouldStop(app, key, token) || SystemClock.elapsedRealtime() >= deadline) {
+                    return waitForPolicy(app, key, token, count, "Source check will resume");
+                }
+                long cooldown = sourceCooldown(app, current);
+                if (cooldown > 0) return deferRetry(app, key, token, count, "Waiting for provider cooldown", cooldown, false);
+                if (SmartCacheStorage.belowDeviceReserve(app))
+                    return waitForPolicy(app, key, token, count, "Waiting for free device storage");
+                pages = 0;
+            }
             if (shouldStop(app, key, token)) return waitForPolicy(app, key, token, count, "Source check interrupted");
             String blocker = blocked(app, token);
             if (!blocker.isEmpty()) return waitForPolicy(app, key, token, count, blocker);
@@ -1083,6 +1106,9 @@ public final class GalleryIndexWorker extends Worker {
                         if (capped || batch.limitReached) current.put("coverageLimited", true);
                         if (merge.added > 0) current.put("thumbnailsComplete", false);
                         if (!prefs(app).edit().putString(key, current.toString()).commit()) return Result.success();
+                        if (count != previousCount || batch.endReached || capped) notifyProgress(app, current);
+                        ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.CACHE,
+                                ZeroChillDiagnostics.Event.JOB_RESCAN_PAGE, Provider.UNKNOWN, merge.added);
                     }
                 } finally {
                     access.release();
@@ -1100,6 +1126,16 @@ public final class GalleryIndexWorker extends Worker {
             pages++;
         }
         return yieldSlice(app, key, token, count, progressBefore, "Source check will resume");
+    }
+
+    static boolean canRestInPlace(Context app, JSONObject current, long previous, long remainingMs) {
+        if (remainingMs <= YIELD_MS || current == null || !running(current) || current.optLong("progressVersion") == previous
+                || paused(app) || sourceCooldown(app, current) > 0) return false;
+        long now = System.currentTimeMillis();
+        for (JSONObject other : records(app)) {
+            if (active(other) && !claimed(other) && deferredReason(app, other, now).isEmpty()) return false;
+        }
+        return true;
     }
 
     private boolean recordPage(Context app, String key, String token, int oldCount, int count,

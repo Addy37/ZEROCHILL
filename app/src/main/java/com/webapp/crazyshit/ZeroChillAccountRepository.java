@@ -155,6 +155,27 @@ final class ZeroChillAccountRepository {
         });
     }
 
+    static boolean authRedirect(android.net.Uri uri) {
+        return uri != null && uri.isHierarchical()
+                && "com.addy37.zerochill".equalsIgnoreCase(uri.getScheme())
+                && "auth".equalsIgnoreCase(uri.getEncodedAuthority())
+                && "/confirmed".equals(uri.getEncodedPath());
+    }
+
+    static void runRecovery(Runnable operation) {
+        NETWORK.execute(operation);
+    }
+
+    static Response recoveryRequest(String method, String path, String token, JSONObject body) throws Exception {
+        return request(method, path, token, body == null ? null : body.toString().getBytes(StandardCharsets.UTF_8),
+                "application/json", null);
+    }
+
+    static Response sendRecoveryEmail(String email) throws Exception {
+        return recoveryRequest("POST", "/auth/v1/recover?redirect_to=" + encode(AUTH_REDIRECT_URI),
+                "", new JSONObject().put("email", email));
+    }
+
     static void completeAuthRedirect(
             Context context,
             android.net.Uri uri,
@@ -163,18 +184,11 @@ final class ZeroChillAccountRepository {
         NETWORK.execute(() -> {
             Session session = null;
             try {
-                if (uri == null
-                        || !"com.addy37.zerochill".equalsIgnoreCase(clean(uri.getScheme()))
-                        || !"auth".equalsIgnoreCase(clean(uri.getHost()))
-                        || !"/confirmed".equals(clean(uri.getPath()))) {
-                    throw new IllegalArgumentException("Invalid account confirmation link.");
-                }
-
+                if (!authRedirect(uri)) throw new IllegalArgumentException("Invalid account confirmation link.");
                 java.util.Map<String, String> values = redirectValues(uri);
-                String redirectError = clean(values.get("error_description"));
-                if (redirectError.isEmpty()) redirectError = clean(values.get("error"));
-                if (!redirectError.isEmpty()) {
-                    throw new IllegalStateException(redirectError.replace('+', ' '));
+                // A recovery bearer must never enter normal sign-in, profile or sync paths.
+                if (PasswordRecovery.handles(values)) {
+                    throw new IllegalArgumentException("This link is invalid or has expired.");
                 }
 
                 String accessToken = clean(values.get("access_token"));
@@ -909,7 +923,7 @@ final class ZeroChillAccountRepository {
                 : new IllegalStateException(message);
     }
 
-    private static java.util.Map<String, String> redirectValues(android.net.Uri uri) {
+    static java.util.Map<String, String> redirectValues(android.net.Uri uri) {
         java.util.Map<String, String> values = new java.util.HashMap<>();
         String query = uri.getEncodedQuery();
         String fragment = uri.getEncodedFragment();
@@ -928,9 +942,12 @@ final class ZeroChillAccountRepository {
             try {
                 key = java.net.URLDecoder.decode(key, StandardCharsets.UTF_8.name());
                 value = java.net.URLDecoder.decode(value, StandardCharsets.UTF_8.name());
-            } catch (Exception ignored) {
+            } catch (Exception malformed) {
+                values.put("error", "invalid");
+                continue;
             }
-            if (!key.isEmpty()) values.put(key, value);
+            if (!key.isEmpty() && values.put(key, value) != null)
+                values.put("error", "invalid");
         }
     }
 

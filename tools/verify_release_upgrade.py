@@ -453,6 +453,32 @@ def seed_upgrade_files(fixtures, temporary, uid, include_smart_cache):
     return app_label
 
 
+def recovery_entry(output):
+    """Exercise the production entry points offline, without sending a reset request."""
+    visible_node('Forgot password?')
+    maestro = os.environ.get('MAESTRO', '')
+    if maestro and pathlib.Path(maestro).is_file():
+        flow = output / 'recovery-maestro.yaml'
+        flow.write_text(f'appId: {PKG}\n---\n- tapOn: "Forgot password.*"\n- assertVisible: "SEND RESET LINK"\n')
+        try:
+            result = subprocess.run([maestro, 'test', '--format', 'junit', '--output',
+                                     str(output / 'recovery-maestro.xml'), str(flow)], text=True,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=90, check=False)
+            (output / 'recovery-maestro.txt').write_text(result.stdout)
+        except subprocess.TimeoutExpired:
+            (output / 'recovery-maestro.txt').write_text('Maestro timed out.')
+    if not nodes_matching(ET.fromstring(ui_dump()), 'SEND RESET LINK'):
+        tap_node(visible_node('Forgot password?'))
+    visible_node('SEND RESET LINK')
+    (output / 'recovery-request.png').write_bytes(subprocess.check_output(['adb', 'exec-out', 'screencap', '-p']))
+    # A warm callback without credentials must fail closed, even on the real signed APK.
+    shell('am', 'start', '-W', '-a', 'android.intent.action.VIEW', '-d',
+          'com.addy37.zerochill://auth/confirmed?type=recovery', '-p', PKG)
+    visible_node('Link unavailable')
+    visible_node('REQUEST A NEW LINK')
+    (output / 'recovery-invalid.png').write_bytes(subprocess.check_output(['adb', 'exec-out', 'screencap', '-p']))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--previous', required=True)
@@ -467,6 +493,7 @@ def main():
     parser.add_argument('--shittok-beta-fixture', action='store_true')
     parser.add_argument('--interface-styles', action='store_true')
     parser.add_argument('--collection-origins', action='store_true')
+    parser.add_argument('--recovery-entry', action='store_true')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     try:
@@ -691,6 +718,8 @@ def verify(args):
     shell('input', 'keyevent', '4')
     for screen in ('FavoritesActivity', 'ZeroChillAccountActivity', 'ZeroChillInboxActivity', 'SettingsActivity'):
         shell('am', 'start', '-W', '-n', PKG + '/com.webapp.crazyshit.' + screen)
+        if args.recovery_entry and screen == 'ZeroChillAccountActivity':
+            recovery_entry(args.output)
         shell('input', 'keyevent', '4')
     # Repeated offline secondary navigation and recreation exposes common teardown regressions.
     for rotation in range(6):
@@ -724,6 +753,7 @@ def verify(args):
         'seeded_shittok_preferences_preserved':args.shittok_beta_fixture,
         'interface_styles_applied_and_restarted':args.interface_styles,
         'collection_origins_checked':args.collection_origins,
+        'recovery_entry_checked':args.recovery_entry,
         'launcher_upgrade_popup_acknowledged':args.check_launcher,
         'offline_startup_and_navigation':True, 'android':shell('getprop','ro.build.version.release').strip(),
         'limitations':'Synthetic emulator data; no live playback/login or OEM crash reproduction.'}, indent=2))

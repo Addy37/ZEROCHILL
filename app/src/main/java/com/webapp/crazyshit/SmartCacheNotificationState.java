@@ -23,6 +23,7 @@ final class SmartCacheNotificationState {
     }
     static boolean running(String status){return "Fetching".equals(status)||"Preparing thumbnails".equals(status);}
     static String completionHeading(String status,int items){
+        if("Failed".equals(status))return "Gallery preparation failed";
         if("Ready".equals(status))return "Gallery ready to browse";
         return SmartCachePresentation.browsable(status,items)?"Gallery available to browse":"Gallery preparation finished";
     }
