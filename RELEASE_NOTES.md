@@ -1,11 +1,11 @@
-# ZEROCHILL 9.1
+# ZEROCHILL 9.2
 
-Make ZEROCHILL yours with new themes, customizable layouts and fonts, and live Appearance previews.
+Larger gallery previews, links to original galleries, steadier Smart Cache notifications, and fixes for password recovery and video counts.
 
-- Preview themes, custom accents, dock styles, and glass finishes before applying.
-- Mix ZEROCHILL titles with Classic or Material 3 and color them with your theme.
-- Choose separate heading and app fonts, including for ShitTok feed text.
-- See clearer selected states and matching dock selection shapes.
-- Get a video thumbnail from the same XMegaDrive category when its cover fails.
+- Browse larger gallery thumbnails that reuse cached previews as you scroll.
+- Return to the original gallery or album from saved items when a link is available.
+- Follow Smart Cache progress as the queue moves between jobs.
+- Reset a forgotten password from the sign-in screen.
+- See more consistent video hearts and view counts.
 
-Android version code `9001009`.
+Android version code `9002006`.
