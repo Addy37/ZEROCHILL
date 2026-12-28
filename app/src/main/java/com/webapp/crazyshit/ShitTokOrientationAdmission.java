@@ -29,6 +29,21 @@ final class ShitTokOrientationAdmission {
     }
     static final class Deferred extends Exception {}
     static final class Filtered extends Exception {}
+    static final class History {
+        final Set<String> known = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        private final java.util.function.BiPredicate<NativeContentItem, CrazyShitRepository.StreamInfo> watched;
+        History(java.util.function.BiPredicate<NativeContentItem, CrazyShitRepository.StreamInfo> watched) {
+            this.watched = watched;
+        }
+        boolean defer(Result result) {
+            if (result.items.isEmpty()) return false;
+            NativeContentItem item = result.items.get(0); // Each lane verifies one clip.
+            if (known.contains(item.url)) return true;
+            if (!watched.test(item, result.streams.get(item.url))) return false;
+            known.add(item.url);
+            return true;
+        }
+    }
     static final class Result {
         final List<NativeContentItem> items;
         final Map<String, CrazyShitRepository.StreamInfo> streams;
@@ -274,37 +289,75 @@ final class ShitTokOrientationAdmission {
             BooleanSupplier productionDone, Resolver resolver, BooleanSupplier allowedWork,
             BooleanSupplier demand, java.util.function.IntSupplier maxItems,
             Consumer<Result> onVerified, java.util.function.IntConsumer activeCount) {
+        return admitConcurrent(candidates, productionDone, resolver, allowedWork, demand, maxItems,
+                onVerified, activeCount, null);
+    }
+
+    Result admitConcurrent(java.util.concurrent.BlockingQueue<NativeContentItem> candidates,
+            BooleanSupplier productionDone, Resolver resolver, BooleanSupplier allowedWork,
+            BooleanSupplier demand, java.util.function.IntSupplier maxItems,
+            Consumer<Result> onVerified, java.util.function.IntConsumer activeCount, History history) {
         ArrayList<NativeContentItem> admitted = new ArrayList<>(), remaining = new ArrayList<>();
         Map<String, CrazyShitRepository.StreamInfo> streams = new LinkedHashMap<>();
+        Set<String> watched = history == null ? Collections.emptySet() : history.known;
+        Result fallback = null;
         long started = clock.getAsLong();
         int attempts = 0;
+        int waitingSize = -1;
+        boolean waitingDone = false;
+        long retrySelectionAt = 0;
         try {
             while (allowedWork.getAsBoolean() && !Thread.currentThread().isInterrupted()
                     && admitted.size() < maxItems.getAsInt() && clock.getAsLong() - started < BATCH_MILLIS) {
                 synchronized (pending) {
                     if (!allowedWork.getAsBoolean()) break;
                     if (!demand.getAsBoolean()) { demandPauses.incrementAndGet(); break; }
-                    java.util.Iterator<Pending> iterator = pending.values().iterator();
-                    while (iterator.hasNext() && admitted.size() < maxItems.getAsInt() && demand.getAsBoolean()) {
-                        Pending task = iterator.next();
-                        if (!task.future.isDone()) continue;
-                        iterator.remove();
+                    for (int i = 0; i < pending.size() && admitted.size() < maxItems.getAsInt()
+                            && demand.getAsBoolean();) {
+                        Pending task = pending.get(i);
+                        if (!task.future.isDone()) { i++; continue; }
+                        pending.remove(i);
+                        waitingSize = -1;
                         Result result;
                         try { result = task.future.get(); }
-                        catch (java.util.concurrent.ExecutionException | java.util.concurrent.CancellationException failed) { continue; }
+                        catch (java.util.concurrent.ExecutionException failed) {
+                            if (failed.getCause() instanceof OutOfMemoryError)
+                                throw (OutOfMemoryError) failed.getCause();
+                            continue;
+                        } catch (java.util.concurrent.CancellationException cancelled) { continue; }
                         if (!allowedWork.getAsBoolean()) { remaining.add(task.item); break; }
                         if (result.items.isEmpty() && result.remaining.isEmpty()) rejectedCount.incrementAndGet();
+                        // The media identity may only become known after resolution. Never spend
+                        // the fresh clip budget on a fast, previously watched result.
+                        if (history != null && history.defer(result)) {
+                            if (fallback == null) fallback = result;
+                            continue;
+                        }
                         admitted.addAll(result.items); streams.putAll(result.streams); remaining.addAll(result.remaining);
                         if (onVerified != null && !result.items.isEmpty()) onVerified.accept(result);
                     }
                     boolean waitingForHealth = false;
                     while (pending.size() < 3 && attempts < 24 && admitted.size() < maxItems.getAsInt()
                             && demand.getAsBoolean()) {
-                        ArrayList<NativeContentItem> busy = new ArrayList<>();
-                        for (Pending task : pending.values()) busy.add(task.item);
-                        NativeContentItem item = nextCandidate(candidates, busy, productionDone.getAsBoolean(), remaining, attempts);
-                        if (item == null) { waitingForHealth = true; break; }
-                        if (pending.containsKey(item.url)) continue;
+                        boolean done = productionDone.getAsBoolean();
+                        if (candidates.isEmpty()) break;
+                        if (waitingSize == candidates.size() && waitingDone == done
+                                && clock.getAsLong() < retrySelectionAt) {
+                            waitingForHealth = true;
+                            break;
+                        }
+                        NativeContentItem item = nextCandidate(candidates, done, attempts, watched,
+                                fallback != null || !admitted.isEmpty());
+                        if (item == null) {
+                            waitingForHealth = true;
+                            waitingSize = candidates.size();
+                            waitingDone = done;
+                            retrySelectionAt = clock.getAsLong() + 250L;
+                            break;
+                        }
+                        waitingSize = -1;
+                        String source = sourceOf(item);
+                        if (alreadyPending(item.url)) continue;
                         attempts++;
                         final long token = admissionGeneration;
                         final long diagnosticToken = ShitTokPoolDiagnostics.modeToken();
@@ -324,17 +377,35 @@ final class ShitTokOrientationAdmission {
                                             new Random(0), 1, true, null, diagnosticToken, allowLandscape, false);
                                 } finally { verificationActive.decrementAndGet(); }
                             });
-                            pending.put(item.url, new Pending(item, future));
+                            pending.add(new Pending(item, source, future));
                         } catch (java.util.concurrent.RejectedExecutionException full) { remaining.add(item); break; }
                     }
                     activeCount.accept(pending.size());
-                    if (pending.isEmpty() && ((productionDone.getAsBoolean() && (candidates.isEmpty() || waitingForHealth)) || attempts >= 24)) break;
+                    if (pending.isEmpty() && ((productionDone.getAsBoolean()
+                            && (candidates.isEmpty() || waitingForHealth && waitingDone && waitingSize == candidates.size()))
+                            || attempts >= 24)) break;
                 }
                 Thread.sleep(25L);
             }
         } catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+        catch (OutOfMemoryError pressure) {
+            // Reclaim speculative state without allocating a second snapshot under pressure.
+            // Keep current playback and let the normal deferred refill path resume later.
+            synchronized (cache) { cache.clear(); }
+            synchronized (sources) { sources.clear(); }
+            synchronized (pending) { stopPending(); }
+            memoryDeferrals.incrementAndGet();
+            activeCount.accept(0);
+            return MEMORY_DEFERRED;
+        }
         // Normal runway completion does not cancel slow verification. Its bounded result is
         // collected by a later refill; only cancelPending() ends a lifecycle/category generation.
+        if (admitted.isEmpty() && fallback != null && allowedWork.getAsBoolean() && demand.getAsBoolean()
+                && !Thread.currentThread().isInterrupted()) {
+            admitted.addAll(fallback.items);
+            streams.putAll(fallback.streams);
+            if (onVerified != null) onVerified.accept(fallback);
+        }
         return new Result(admitted, streams, remaining,
                 !allowedWork.getAsBoolean() || !demand.getAsBoolean());
     }
@@ -343,31 +414,53 @@ final class ShitTokOrientationAdmission {
     private final java.util.concurrent.atomic.AtomicLong admissionStarts = new java.util.concurrent.atomic.AtomicLong();
     private final java.util.concurrent.atomic.AtomicLong demandPauses = new java.util.concurrent.atomic.AtomicLong();
     private final java.util.concurrent.atomic.AtomicLong startDeferrals = new java.util.concurrent.atomic.AtomicLong();
+    private final java.util.concurrent.atomic.AtomicLong memoryDeferrals = new java.util.concurrent.atomic.AtomicLong();
+    private static final Result MEMORY_DEFERRED = new Result(Collections.emptyList(), Collections.emptyMap(),
+            Collections.emptyList(), true);
     String schedulingSummary() {
         return "admissionStarts=" + admissionStarts.get() + " runwayPauses=" + demandPauses.get()
-                + " startDeferrals=" + startDeferrals.get() + " verificationActive=" + verificationActive.get()
+                + " startDeferrals=" + startDeferrals.get() + " memoryDeferrals=" + memoryDeferrals.get()
+                + " verificationActive=" + verificationActive.get()
                 + " " + health.summary();
     }
 
     private static final class Pending {
         final NativeContentItem item;
+        final String source;
         final java.util.concurrent.Future<Result> future;
-        Pending(NativeContentItem item, java.util.concurrent.Future<Result> future) { this.item = item; this.future = future; }
+        Pending(NativeContentItem item, String source, java.util.concurrent.Future<Result> future) {
+            this.item = item; this.source = source; this.future = future;
+        }
     }
-    private final Map<String, Pending> pending = new LinkedHashMap<>();
+    private final ArrayList<Pending> pending = new ArrayList<>(3);
+    private boolean alreadyPending(String url) {
+        for (int i = 0; i < pending.size(); i++) if (pending.get(i).item.url.equals(url)) return true;
+        return false;
+    }
     private volatile long admissionGeneration;
     boolean hasPending() { synchronized (pending) { return !pending.isEmpty(); } }
+    // canOffer and nextCandidate both revisit the same small queue. Avoid parsing every
+    // provider URL again for every offer and scheduler tick while a lane is busy.
+    private final LinkedHashMap<NativeContentItem, String> sources =
+            new LinkedHashMap<NativeContentItem, String>(64, .75f, true) {
+                @Override protected boolean removeEldestEntry(Map.Entry<NativeContentItem, String> eldest) {
+                    return size() > 64;
+                }
+            };
+    private String sourceOf(NativeContentItem item) {
+        synchronized (sources) { return sources.computeIfAbsent(item, ShitTokAspectPriority::sourceKey); }
+    }
     boolean canOffer(NativeContentItem item, java.util.Collection<NativeContentItem> candidates) {
-        String source = ShitTokAspectPriority.sourceKey(item);
+        String source = sourceOf(item);
         if (!health.allowed(source)) return false;
         int count = 0, maximum = source.equals("bunkr") ? 2 : 12;
         for (NativeContentItem queued : candidates)
-            if (source.equals(ShitTokAspectPriority.sourceKey(queued)) && ++count >= maximum) return false;
+            if (source.equals(sourceOf(queued)) && ++count >= maximum) return false;
         return true;
     }
 
     boolean rejectsKnown(NativeContentItem item) {
-        if (trustedHint(item) && isEligible(item.aspectRatioHint)) return false;
+        if (trustedHint(item, sourceOf(item)) && isEligible(item.aspectRatioHint)) return false;
         synchronized (cache) {
             Entry known = cached(item.url);
             return known != null && !isEligible(known.aspect)
@@ -378,103 +471,93 @@ final class ShitTokOrientationAdmission {
     List<NativeContentItem> cancelPending() {
         synchronized (pending) {
             ArrayList<NativeContentItem> abandoned = new ArrayList<>();
-            for (Pending task : pending.values()) abandoned.add(task.item);
-            admissionGeneration++;
+            for (Pending task : pending) abandoned.add(task.item);
             health.reset();
-            for (Pending task : pending.values()) task.future.cancel(true);
-            pending.clear(); inventoryIo.purge();
+            stopPending();
+            inventoryIo.purge();
             return abandoned;
         }
     }
 
-    private NativeContentItem nextCandidate(java.util.concurrent.BlockingQueue<NativeContentItem> candidates,
-            java.util.Collection<NativeContentItem> active, boolean productionDone,
-            List<NativeContentItem> remaining, int attempt) {
-        Map<String, Integer> counts = new java.util.HashMap<>();
-        for (NativeContentItem item : active) counts.merge(ShitTokAspectPriority.sourceKey(item), 1, Integer::sum);
-        synchronized (candidates) {
-            Set<String> availableSources = new HashSet<>(counts.keySet());
-            for (NativeContentItem item : candidates) availableSources.add(ShitTokAspectPriority.sourceKey(item));
-            int perSource = productionDone && availableSources.size() == 1 ? 3 : 2;
-            if (creatorScheduling) {
-                Set<String> productive = new HashSet<>();
-                for (NativeContentItem candidate : candidates) {
-                    String source = ShitTokAspectPriority.sourceKey(candidate);
-                    if (!source.equals("bunkr") && health.allowed(source)) productive.add(source);
-                }
-                // Do not hold a third lane idle merely because a producer is still
-                // running or supplemental candidates are waiting behind backoff.
-                if (productive.size() == 1) perSource = 3;
-            }
-            ArrayList<NativeContentItem> deferred = new ArrayList<>();
-            ArrayList<NativeContentItem> eligible = new ArrayList<>();
-            int available = candidates.size();
-            for (int i = 0; i < available; i++) {
-                NativeContentItem item = candidates.poll();
-                if (item == null) break;
-                ShitTokSmartRanker.register(item);
-                String source = ShitTokAspectPriority.sourceKey(item);
-                int limit = creatorScheduling && source.equals("bunkr") ? 1 : perSource;
-                if ((!creatorScheduling || health.allowed(source)) && counts.getOrDefault(source, 0) < limit) {
-                    eligible.add(item);
-                } else {
-                    deferred.add(item);
-                }
-            }
+    private void stopPending() {
+        admissionGeneration++;
+        for (int i = 0; i < pending.size(); i++) pending.get(i).future.cancel(true);
+        pending.clear();
+    }
 
-            NativeContentItem selected = null;
-            if (!eligible.isEmpty()) {
-                int prepared = -1;
-                synchronized (cache) {
-                    for (int i = 0; i < eligible.size(); i++) {
-                        Entry entry = cached(eligible.get(i).url);
-                        if (entry != null && entry.starterExpiresAt > 0 && entry.stream != null
-                                && isEligible(entry.aspect)) {
-                            prepared = i;
-                            break;
-                        }
-                    }
+    // Caller holds pending. Producers synchronize on candidates, so remove only the winner.
+    // Rebuilding and re-offering the entire queue every 25 ms used to amplify heap pressure
+    // while one slow provider occupied a lane.
+    private NativeContentItem nextCandidate(java.util.concurrent.BlockingQueue<NativeContentItem> candidates,
+            boolean productionDone, int attempt, Set<String> history, boolean skipHistory) {
+        synchronized (candidates) {
+            boolean creators = creatorScheduling;
+            String fullSource = null;
+            boolean bunkrBusy = false;
+            for (int i = 0; i < pending.size(); i++) {
+                String source = pending.get(i).source;
+                if (source.equals("bunkr")) bunkrBusy = true;
+                if (i == 1 && source.equals(pending.get(0).source)) fullSource = source;
+            }
+            if (fullSource != null && (productionDone || creators)) {
+                // A sole productive primary can use all three lanes, even if supplemental
+                // Bunkr is cooling down. Otherwise reserve a turn for an alternative.
+                boolean alternative = false;
+                for (NativeContentItem item : candidates) {
+                    String source = sourceOf(item);
+                    if (!source.equals(fullSource) && (!creators || !source.equals("bunkr")
+                            && health.allowed(source))) { alternative = true; break; }
                 }
-                boolean fastPortrait = creatorScheduling && eligible.stream().anyMatch(i -> trustedHint(i)
-                        && isEligible(i.aspectRatioHint));
-                if (prepared >= 0) {
-                    selected = eligible.remove(prepared);
-                } else if (fastPortrait) {
-                    int index = -1;
-                    for (int i = 0; i < eligible.size(); i++) {
-                        NativeContentItem item = eligible.get(i);
-                        if (trustedHint(item) && isEligible(item.aspectRatioHint)
-                                && (index < 0 || opportunity(item) > opportunity(eligible.get(index)))) index = i;
-                    }
-                    selected = eligible.remove(index);
-                } else if (attempt % 4 == 3) {
-                    selected = eligible.remove(0);
-                } else {
-                    int bestIndex = 0;
-                    for (int i = 1; i < eligible.size(); i++) {
-                        NativeContentItem current = eligible.get(i);
-                        NativeContentItem best = eligible.get(bestIndex);
-                        if (opportunity(current) > opportunity(best)) bestIndex = i;
-                    }
-                    selected = eligible.remove(bestIndex);
+                if (!alternative) fullSource = null;
+            }
+            NativeContentItem selected = null;
+            int bestTier = -1;
+            double bestScore = Double.NEGATIVE_INFINITY;
+            for (NativeContentItem item : candidates) {
+                if (skipHistory && history.contains(item.url)) continue;
+                String source = sourceOf(item);
+                if (source.equals(fullSource) || creators && (source.equals("bunkr") && bunkrBusy
+                        || !health.allowed(source))) continue;
+                boolean hint = trustedHint(item, source);
+                boolean prepared;
+                synchronized (cache) {
+                    Entry entry = cached(item.url);
+                    prepared = entry != null && entry.starterExpiresAt > 0 && entry.stream != null
+                            && isEligible(entry.aspect);
+                }
+                // Previously a popular watched clip with a known aspect could beat a fresh
+                // clip that needed probing. Fallback history stays available on a dry refill.
+                int tier = (history.contains(item.url) ? 0 : 3)
+                        + (prepared ? 2 : creators && hint && isEligible(item.aspectRatioHint) ? 1 : 0);
+                if (tier < bestTier) continue;
+                boolean explore = attempt % 4 == 3;
+                double score = prepared || explore ? 0 : opportunity(item, source, hint, creators);
+                if (tier > bestTier || score > bestScore) {
+                    bestTier = tier;
+                    bestScore = score;
+                    selected = item;
                 }
             }
             if (selected != null) {
-                admissionTurns.put(ShitTokAspectPriority.sourceKey(selected), ++admissionTurn);
+                if (bestTier < 3) {
+                    for (int i = 0; i < pending.size(); i++)
+                        if (!history.contains(pending.get(i).item.url)) return null;
+                }
+                if (!candidates.remove(selected)) return null;
+                admissionTurns.put(sourceOf(selected), ++admissionTurn);
                 while (admissionTurns.size() > 32) admissionTurns.remove(admissionTurns.keySet().iterator().next());
+                ShitTokSmartRanker.register(selected);
             }
-            for (NativeContentItem item : eligible) if (!candidates.offer(item)) remaining.add(item);
-            for (NativeContentItem item : deferred) if (!candidates.offer(item)) remaining.add(item);
             return selected;
         }
     }
 
     private final Map<String, Long> admissionTurns = new LinkedHashMap<>();
     private long admissionTurn;
-    private double opportunity(NativeContentItem item) {
-        long age = admissionTurn - admissionTurns.getOrDefault(ShitTokAspectPriority.sourceKey(item), 0L);
+    private double opportunity(NativeContentItem item, String source, boolean hint, boolean creators) {
+        long age = admissionTurn - admissionTurns.getOrDefault(source, 0L);
         return Math.min(8, age) + Math.max(-2f, Math.min(2f, ShitTokSmartRanker.score(item)))
-                + (trustedHint(item) ? .5 : 0) - (creatorScheduling ? health.cost(ShitTokAspectPriority.sourceKey(item)) : 0);
+                + (hint ? .5 : 0) - (creators ? health.cost(source) : 0);
     }
     void close() { cancelPending(); inventoryIo.shutdownNow(); }
 
@@ -500,8 +583,12 @@ final class ShitTokOrientationAdmission {
 
     private static boolean trustedHint(NativeContentItem item) {
         if (!(item.aspectRatioHint > 0f) || !Float.isFinite(item.aspectRatioHint)) return false;
-        String source = ShitTokAspectPriority.sourceKey(item);
-        return source.equals("shit-show") || source.equals("baddiehub");
+        return trustedHint(item, ShitTokAspectPriority.sourceKey(item));
+    }
+
+    private static boolean trustedHint(NativeContentItem item, String source) {
+        return item.aspectRatioHint > 0f && Float.isFinite(item.aspectRatioHint)
+                && (source.equals("shit-show") || source.equals("baddiehub"));
     }
 
     private static boolean deferred(Throwable failure) {
@@ -525,6 +612,10 @@ final class ShitTokOrientationAdmission {
     }
 
     private static List<NativeContentItem> candidateOrder(List<NativeContentItem> candidates, Random random) {
+        if (candidates != null && candidates.size() == 1) {
+            NativeContentItem item = candidates.get(0);
+            return item != null && item.isVideo() && !item.url.isEmpty() ? candidates : Collections.emptyList();
+        }
         LinkedHashMap<String, ArrayList<NativeContentItem>> groups = new LinkedHashMap<>();
         Set<String> seen = new HashSet<>();
         if (candidates != null) for (NativeContentItem item : candidates) {

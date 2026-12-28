@@ -150,6 +150,44 @@ public class ColdTabSnapshotTest {
         ShadowSystemClock.advanceBy(Duration.ofSeconds(16));
         controller.onPreDraw();
         assertEquals(1, failed.root.getChildCount());
+        assertTrue("A failed load must retire the frame observer",
+                ReflectionHelpers.getField(controller, "done"));
+    }
+
+    @org.robolectric.annotation.Implements(ColdTabSnapshot.class)
+    public static class SnapshotMemory {
+        static boolean enough;
+        @org.robolectric.annotation.Implementation
+        protected static boolean hasSnapshotHeadroom() { return enough; }
+    }
+
+    @Test @Config(shadows = SnapshotMemory.class)
+    public void heapPressureDropsDecorativeCoverAndKeepsPreviouslySavedImage() throws Exception {
+        SnapshotMemory.enough = true;
+        Fixture f = new Fixture("test-memory", false);
+        Bitmap seed = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888);
+        ColdTabSnapshot.write(f.file, seed);
+        seed.recycle();
+        byte[] previous = Files.readAllBytes(f.file.toPath());
+        f.install();
+        drainIo();
+        Bitmap cover = ReflectionHelpers.getField(f.controller, "pixels");
+        assertNotNull(cover);
+        SnapshotMemory.enough = false;
+        try {
+            f.ready = true;
+            ShadowSystemClock.advanceBy(Duration.ofMillis(200));
+            assertTrue(f.controller.onPreDraw());
+            assertTrue(cover.isRecycled());
+            assertTrue(ReflectionHelpers.getField(f.controller, "done"));
+            assertEquals(1, f.root.getChildCount());
+            assertSame(f.live, f.root.getChildAt(0));
+            ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS);
+            drainIo();
+            assertArrayEquals(previous, Files.readAllBytes(f.file.toPath()));
+        } finally {
+            SnapshotMemory.enough = true;
+        }
     }
 
     @Test public void leavingBeforeHeroReadinessStillCapturesAfterReturning() throws Exception {

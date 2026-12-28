@@ -177,6 +177,8 @@ public class SettingsActivity extends ComponentActivity {
         content.group("Content");
         addAction(content, "Content preference", ContentPreference.get(this).label, "",
                 () -> ContentPreferenceUi.chooseInSettings(this, this::recreate));
+        addAction(content, "Video quality", "Limit resolution on adaptive streams. Single-file videos keep their original quality.",
+                PlaybackQuality.label(this), () -> PlaybackQuality.choose(this, this::recreate));
 
         content.group("ShitTok");
         SettingsComposeScreen.Section playback = content;

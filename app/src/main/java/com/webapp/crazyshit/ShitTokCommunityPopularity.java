@@ -23,7 +23,12 @@ final class ShitTokCommunityPopularity {
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private static final AtomicBoolean REFRESHING = new AtomicBoolean();
 
-    private static volatile Map<String, Float> scores = Collections.emptyMap();
+    private static final class Popularity {
+        final float score;
+        final int likes;
+        Popularity(float score, int likes) { this.score = score; this.likes = likes; }
+    }
+    private static volatile Map<String, Popularity> scores = Collections.emptyMap();
     private static volatile long loadedAt;
     private static volatile long attemptedAt;
     private static volatile Map<String, Float> testScores;
@@ -39,7 +44,7 @@ final class ShitTokCommunityPopularity {
         attemptedAt = now;
         IO.execute(() -> {
             try {
-                Map<String, Float> fresh = fetch();
+                Map<String, Popularity> fresh = fetch();
                 if (!fresh.isEmpty()) {
                     scores = Collections.unmodifiableMap(fresh);
                     loadedAt = monotonicMillis();
@@ -55,11 +60,18 @@ final class ShitTokCommunityPopularity {
     static float score(String contentKey) {
         if (contentKey == null || contentKey.isEmpty()) return 0f;
         Map<String, Float> override = testScores;
-        Float value = (override == null ? scores : override).get(contentKey);
-        return value == null ? 0f : Math.max(0f, value);
+        if (override != null) return Math.max(0f, override.getOrDefault(contentKey, 0f));
+        Popularity value = scores.get(contentKey);
+        return value == null ? 0f : value.score;
     }
 
-    private static Map<String, Float> fetch() throws Exception {
+    /** Only the existing anonymous aggregate reports counts. Missing rows are unknown. */
+    static int likes(String contentKey) {
+        Popularity value = scores.get(contentKey);
+        return value == null ? -1 : value.likes;
+    }
+
+    private static Map<String, Popularity> fetch() throws Exception {
         String endpoint = BuildConfig.ACCOUNT_SUPABASE_URL
                 + "/rest/v1/shittok_video_popularity"
                 + "?select=content_key,likes,recent_24h,recent_7d"
@@ -81,22 +93,22 @@ final class ShitTokCommunityPopularity {
                 while ((line = reader.readLine()) != null && body.length() < 512_000) body.append(line);
             }
             JSONArray rows = new JSONArray(body.toString());
-            HashMap<String, Float> result = new HashMap<>();
+            HashMap<String, Popularity> result = new HashMap<>();
             for (int i = 0; i < rows.length(); i++) {
                 JSONObject row = rows.optJSONObject(i);
                 if (row == null) continue;
                 String key = row.optString("content_key", "");
                 if (!key.matches("[0-9a-f]{64}")) continue;
-                int total = Math.max(0, row.optInt("likes", 0));
+                int total = Math.max(-1, row.optInt("likes", -1));
                 int recent7d = Math.max(0, row.optInt("recent_7d", 0));
                 int recent24h = Math.max(0, row.optInt("recent_24h", 0));
                 // Recent momentum matters most; log scaling prevents a long-running hit from dominating forever.
                 float score = (float) (
-                        0.25d * Math.log1p(total)
+                        0.25d * Math.log1p(Math.max(0, total))
                                 + 0.55d * Math.log1p(recent7d)
                                 + 0.75d * Math.log1p(recent24h)
                 );
-                if (score > 0f) result.put(key, Math.min(5f, score));
+                if (score > 0f || total >= 0) result.put(key, new Popularity(Math.min(5f, score), total));
             }
             return result;
         } finally {
@@ -117,6 +129,12 @@ final class ShitTokCommunityPopularity {
 
     static void setScoresForTest(Map<String, Float> values) {
         testScores = values == null ? Collections.emptyMap() : new HashMap<>(values);
+    }
+
+    static void setLikesForTest(Map<String, Integer> values) {
+        Map<String, Popularity> rows = new HashMap<>();
+        values.forEach((key, count) -> rows.put(key, new Popularity(0, count)));
+        scores = rows;
     }
 
     static void resetForTest() {

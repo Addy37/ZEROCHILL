@@ -17,6 +17,7 @@ final class EromePages {
     static final int MAX_SEARCH_RESULTS = 60;
     static final int MAX_ALBUM_MEDIA = 400;
     private static final Pattern ALBUM_PATH = Pattern.compile("^/a/([A-Za-z0-9_-]{4,32})/?$");
+    private static final String ALBUM_CARDS = ".album, #albums .album-card, #albums > a.album-link[href]";
     private static final Pattern ALBUM_ASSET = Pattern.compile(
             "^/[0-9]+/([A-Za-z0-9_-]{4,32})/(?:thumbs/)?[A-Za-z0-9_-]+[.](?:mp4|jpg|jpeg|png|webp|gif)$");
     private static final Pattern DIGITS = Pattern.compile("(\\d+)");
@@ -84,7 +85,7 @@ final class EromePages {
         if (doc == null) throw new IOException("Erome search response was empty");
         if (isAccessRestricted(doc)) throw new AccessException("Erome requested verification");
         LinkedHashMap<String, NativeContentItem> albums = new LinkedHashMap<>();
-        for (Element album : doc.select("div.album")) {
+        for (Element album : doc.select(ALBUM_CARDS)) {
             if (albums.size() >= MAX_SEARCH_RESULTS) break;
             NativeContentItem item = albumCard(doc, album);
             if (item != null) albums.putIfAbsent(item.url, item);
@@ -138,7 +139,7 @@ final class EromePages {
     }
 
     static boolean isAccessRestricted(Document doc) {
-        if (doc == null || !doc.select("div.album").isEmpty() || !doc.select("div.media-group").isEmpty()) {
+        if (doc == null || doc.selectFirst(ALBUM_CARDS) != null || doc.selectFirst("div.media-group") != null) {
             return false;
         }
         if (isEmptySearch(doc)) return false;
@@ -157,22 +158,33 @@ final class EromePages {
     static boolean isEmptySearch(Document doc) {
         if (doc == null || doc.selectFirst("input[name=q]") == null) return false;
         String text = doc.body() == null ? "" : doc.body().text();
-        return text.contains("No results");
+        String lower = text.toLowerCase(Locale.US);
+        return lower.contains("no results") || lower.contains("no albums found");
     }
 
     private static NativeContentItem albumCard(Document doc, Element album) {
         Element link = album.selectFirst("a.album-link[href]");
+        if (link == null) link = album.selectFirst("a.album-title[href]");
         if (link == null) return null;
         String url = EromeRepository.canonicalAlbum(absolute(doc, link));
         if (url.isEmpty()) return null;
         Element titleLink = album.selectFirst("a.album-title");
         String title = text(titleLink);
-        if (title.isEmpty()) title = clean(link.selectFirst("img.album-thumbnail") == null
-                ? "" : link.selectFirst("img.album-thumbnail").attr("alt"));
+        Element thumb = album.selectFirst("img.album-thumbnail");
+        if (title.isEmpty() && thumb != null) title = clean(thumb.attr("alt"));
         if (title.isEmpty()) title = "Erome album";
         if (title.length() > 300) title = title.substring(0, 300).trim();
-        Element thumb = album.selectFirst("img.album-thumbnail");
-        String image = thumb == null ? "" : EromeRepository.mediaUrl(absolute(doc, thumb));
+        String image = "";
+        if (thumb != null) {
+            for (String attr : new String[]{"data-src", "data-lazy-src", "src"}) {
+                if (!thumb.hasAttr(attr)) continue;
+                String candidate = EromeRepository.mediaUrl(thumb.absUrl(attr));
+                if (!candidate.isEmpty() && !EromeRepository.isDirectVideo(candidate)) {
+                    image = candidate;
+                    break;
+                }
+            }
+        }
         int pictures = count(album.selectFirst("span.album-images"));
         int videos = count(album.selectFirst("span.album-videos"));
         return new NativeContentItem(
@@ -275,10 +287,12 @@ final class EromePages {
     }
 
     private static boolean hasNext(Document doc) {
-        Element next = doc.selectFirst("link[rel=next][href]");
-        if (next == null) return false;
-        String href = absolute(doc, next);
-        return EromeRepository.isEromeHttpUrl(href) && href.contains("page=");
+        for (Element next : doc.select("link[rel=next][href], a[rel=next][href], .pagination .next a[href]")) {
+            String href = absolute(doc, next);
+            if (EromeRepository.isEromeHttpUrl(href)
+                    && positive(android.net.Uri.parse(href).getQueryParameter("page")) > 1) return true;
+        }
+        return false;
     }
 
     private static String nextAlbumUrl(Document doc, String albumUrl) {

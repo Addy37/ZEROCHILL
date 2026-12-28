@@ -1,6 +1,7 @@
 package com.webapp.crazyshit;
 
 import android.app.Activity;
+import android.content.Context;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
@@ -9,6 +10,7 @@ import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.datasource.HttpDataSource;
+import java.io.IOException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
@@ -87,13 +89,14 @@ final class PlaybackRecovery {
         pending = true;
         int token = generation;
         String requestedPage = page;
+        String failedMedia = currentMediaUrl(player);
         long position = Math.max(0, player.getCurrentPosition());
         boolean play = player.getPlayWhenReady();
         PlaybackException playbackError = error;
         main.postDelayed(() -> IO.execute(() -> {
             CrazyShitRepository.StreamInfo stream = null;
             Throwable refreshError = null;
-            try { stream = PlayableSourceRouter.resolve(activity.getApplicationContext(), requestedPage); }
+            try { stream = refresh(activity.getApplicationContext(), requestedPage, failedMedia, playbackError); }
             catch (Exception failureError) { refreshError = failureError; }
             CrazyShitRepository.StreamInfo resolved = stream;
             Throwable resolvedRefreshError = refreshError;
@@ -121,12 +124,49 @@ final class PlaybackRecovery {
         return true;
     }
 
+    static CrazyShitRepository.StreamInfo refresh(Context context, String pageUrl, String mediaUrl,
+            PlaybackException error) throws IOException {
+        if (!malformedTlsPacket(error) || !BunkrRepository.isBunkrUrl(pageUrl)) {
+            return PlayableSourceRouter.resolve(context, pageUrl);
+        }
+        // The player already retried this connection internally. Resolve one provider-selected
+        // alternative instead of spending both refreshes re-signing the same unavailable host.
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.PLAYBACK,
+                ZeroChillDiagnostics.Event.BUNKR_TLS_REFRESH, SmartCacheDiagnostics.Provider.BUNKR, 1);
+        try {
+            CrazyShitRepository.StreamInfo alternate = new BunkrRepository().resolvePlayable(
+                    context, PlayableSourceRouter.bunkrResolverInput(pageUrl), mediaUrl == null ? "" : mediaUrl);
+            ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.PLAYBACK,
+                    ZeroChillDiagnostics.Event.BUNKR_TLS_ALTERNATE, SmartCacheDiagnostics.Provider.BUNKR, 1);
+            return alternate;
+        } catch (IOException failure) {
+            ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.PLAYBACK,
+                    ZeroChillDiagnostics.Event.BUNKR_TLS_ALTERNATE, SmartCacheDiagnostics.Provider.BUNKR, 0);
+            ZeroChillDiagnostics.provider(pageUrl, failure);
+            throw failure;
+        }
+    }
+
+    static boolean malformedTlsPacket(PlaybackException error) {
+        if (error == null || error.errorCode != PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED)
+            return false;
+        Throwable cause = error;
+        for (int depth = 0; cause != null && depth < 8; depth++, cause = cause.getCause()) {
+            if (cause instanceof javax.net.ssl.SSLException
+                    && "Unable to parse TLS packet header".equals(cause.getMessage())) return true;
+        }
+        return false;
+    }
+
     /** CDN denials should not trigger repeated verification requests. An expired signed link gets one refresh. */
     static boolean permitsRefresh(String pageUrl, String mediaUrl, PlaybackException error,
             long nowSeconds, int previousAttempts) {
         if (!BunkrRepository.isBunkrUrl(pageUrl) || error == null) return true;
         Throwable cause = error;
         for (int depth = 0; cause != null && depth < 8; depth++, cause = cause.getCause()) {
+            if (cause instanceof javax.net.ssl.SSLHandshakeException
+                    || cause instanceof javax.net.ssl.SSLPeerUnverifiedException
+                    || cause instanceof java.security.cert.CertificateException) return false;
             if (!(cause instanceof HttpDataSource.InvalidResponseCodeException)) continue;
             int status = ((HttpDataSource.InvalidResponseCodeException) cause).responseCode;
             if (status == 401 || status == 429) return false;
@@ -141,7 +181,7 @@ final class PlaybackRecovery {
                         && expiresAt > 0L && expiresAt <= nowSeconds;
             } catch (Exception ignored) { return false; }
         }
-        return true;
+        return !malformedTlsPacket(error) || previousAttempts == 0;
     }
 
     private void showBunkrDiagnostics(

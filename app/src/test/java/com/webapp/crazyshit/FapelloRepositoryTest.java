@@ -18,6 +18,22 @@ import static org.junit.Assert.fail;
 public final class FapelloRepositoryTest {
     private final FapelloRepository repository = new FapelloRepository();
 
+    @Test public void truncatedCreatorPageStaysOnCheckedFallbackPath() throws IOException {
+        java.net.SocketTimeoutException timeout = new java.net.SocketTimeoutException("read interrupted");
+        org.jsoup.Connection.Response response = (org.jsoup.Connection.Response) java.lang.reflect.Proxy.newProxyInstance(
+                org.jsoup.Connection.Response.class.getClassLoader(),
+                new Class<?>[]{org.jsoup.Connection.Response.class}, (proxy, method, args) -> {
+                    if ("readBody".equals(method.getName())) throw timeout;
+                    throw new AssertionError(method.getName());
+                });
+        try {
+            FapelloRepository.readResponseBody(response, FapelloRepository.BASE);
+            fail("Expected a checked timeout");
+        } catch (java.net.SocketTimeoutException expected) {
+            assertEquals(timeout, expected);
+        }
+    }
+
     @Test public void duplicateWeeklyClipKeepsCreatorEvenWhenFirstEntryHasThumbnail() {
         String video = "https://fapello.com/video/week/31142429/";
         String html = "<div><a href='" + video + "'><img src='/preview.jpg'></a></div>"

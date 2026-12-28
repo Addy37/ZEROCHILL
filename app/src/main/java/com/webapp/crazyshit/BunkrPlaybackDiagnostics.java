@@ -32,8 +32,11 @@ final class BunkrPlaybackDiagnostics {
                 .append("\nAndroid ").append(android.os.Build.VERSION.RELEASE)
                 .append(" / ").append(android.os.Build.MODEL)
                 .append("\nCaptured: ").append(Instant.now())
-                .append("\n\nBunkr playback failure")
-                .append("\nPhase: ").append(value(phase))
+                .append("\n\nBunkr playback failure");
+        if (PlaybackRecovery.malformedTlsPacket(playbackError)) {
+            report.append("\nA secure connection to the video server failed. Try again later or open the Bunkr page.");
+        }
+        report.append("\nPhase: ").append(value(phase))
                 .append("\nItem page: ").append(safeUrl(pageUrl));
 
         if (!value(mediaUrl).isEmpty()) {

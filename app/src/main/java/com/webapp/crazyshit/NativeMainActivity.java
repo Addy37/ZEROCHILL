@@ -814,7 +814,7 @@ public class NativeMainActivity extends Activity implements NativeMiniPlayer.Hos
         searchClosing = true;
         SearchPanel closing = searchPanel;
         closing.morph(searchOrigin, false, () -> {
-            overlayRoot.removeView(closing.view);
+            WindowLayerRemoval.remove(closing.view, false);
             closing.close();
             searchPanel = null;
             searchClosing = false;

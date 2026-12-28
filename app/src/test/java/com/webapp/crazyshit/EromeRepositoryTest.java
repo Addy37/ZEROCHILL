@@ -79,6 +79,26 @@ public final class EromeRepositoryTest {
         assertTrue(new EromeRepository().search(null, "a", 1).items.isEmpty());
     }
 
+    @Test public void searchAcceptsTitleLinksLazyPostersAndPaginationAnchorsWithoutOffsiteCards() throws Exception {
+        String html = "<div id='albums'><article class='album'>"
+                + "<img class='album-thumbnail' src='/blank.gif' data-src='//s1.erome.com/1/Abcd1234/thumbs/pic.jpg'>"
+                + "<a class='album-title' href='/a/Abcd1234'>Coastal landscape</a></article>"
+                + "<a class='album-link' href='/a/Second12'><img class='album-thumbnail' alt='Second' "
+                + "data-lazy-src='https://other.example/p.jpg' src='https://s1.erome.com/fallback.jpg'></a>"
+                + "<div class='album-card'><a class='album-link' href='https://invalid.example/a/Offsite1'>"
+                + "Offsite</a></div></div>"
+                + "<a rel='next' href='https://outside.example/search?q=nature&amp;page=2'>Other</a>";
+        EromePages.SearchPage page = EromePages.parseSearch(html + "<a rel='next' href='/search?q=nature&amp;page=2'>Next</a>");
+        assertEquals(2, page.items.size());
+        assertEquals("https://www.erome.com/a/Abcd1234", page.items.get(0).url);
+        assertEquals("https://s1.erome.com/1/Abcd1234/thumbs/pic.jpg", page.items.get(0).imageUrl);
+        assertEquals("Second", page.items.get(1).title);
+        assertEquals("https://s1.erome.com/fallback.jpg", page.items.get(1).imageUrl);
+        assertTrue(page.hasNext);
+        assertFalse(EromePages.parseSearch(html).hasNext);
+        assertTrue(EromePages.parseSearch("<input name=q>No albums found").items.isEmpty());
+    }
+
     @Test public void albumKeepsPhotosVideosAndTheHighestProviderVideo() throws Exception {
         EromePages.AlbumPage page = EromePages.parseAlbum(ALBUM, "https://www.erome.com/a/Abcd1234");
         assertEquals(2, page.items.size());

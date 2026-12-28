@@ -5,8 +5,13 @@ import android.content.Intent;
 import android.content.UriPermission;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Bundle;
+import android.os.Environment;
 import android.provider.DocumentsContract;
+import android.provider.MediaStore;
+import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 
 /** Device-local SAF selection. Retain previous grants so older downloads remain accessible. */
 final class DownloadDestination {
@@ -103,16 +108,60 @@ final class DownloadDestination {
         try {
             if (DocumentsContract.deleteDocument(context.getContentResolver(), uri)) return true;
         } catch (Exception unavailable) { }
-        // A concurrent cancellation may already have deleted the file. Only treat
-        // a missing document as removed if the original parent is still accessible.
+        return definitelyMissing(context, tree, uri);
+    }
+
+    /** Worker only. Lack of access, a loading provider or a detached volume is not deletion. */
+    static boolean definitelyMissing(Context context, String tree, Uri uri) {
+        if (uri == null) return false;
         try {
-            writableParent(context, tree);
-            try (Cursor cursor = context.getContentResolver().query(uri,
-                    new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID}, null, null, null)) {
-                return cursor != null && !cursor.moveToFirst();
+            if (tree.isEmpty()) {
+                if (!Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState())) return false;
+                if ("file".equals(uri.getScheme()) && uri.getPath() != null) {
+                    File file = new File(uri.getPath());
+                    File parent = file.getParentFile();
+                    return parent != null && parent.canRead() && Files.notExists(file.toPath());
+                }
+                if (!"content".equals(uri.getScheme()) || !MediaStore.AUTHORITY.equals(uri.getAuthority()))
+                    return false;
+                try (Cursor cursor = context.getContentResolver().query(uri,
+                        new String[]{MediaStore.MediaColumns._ID}, null, null, null)) {
+                    return complete(cursor) && !cursor.moveToFirst();
+                }
+            }
+            Uri folder = Uri.parse(tree);
+            if (!"content".equals(uri.getScheme()) || !DocumentsContract.isTreeUri(uri)
+                    || !uri.getAuthority().equals(folder.getAuthority())
+                    || !DocumentsContract.getTreeDocumentId(uri).equals(DocumentsContract.getTreeDocumentId(folder))
+                    || !hasGrant(context, tree)) return false;
+            String id = DocumentsContract.getDocumentId(uri);
+            String[] columns = {DocumentsContract.Document.COLUMN_DOCUMENT_ID};
+            // ExternalStorageProvider can return a null cursor for a deleted file.
+            // A complete listing of the original folder distinguishes it from an outage.
+            try (Cursor file = context.getContentResolver().query(uri, columns, null, null, null)) {
+                if (file != null && (!complete(file) || file.moveToFirst())) return false;
+            }
+            Uri parent = writableParent(context, tree);
+            Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(parent,
+                    DocumentsContract.getDocumentId(parent));
+            try (Cursor files = context.getContentResolver().query(children, columns, null, null, null)) {
+                if (!complete(files)) return false;
+                int column = files.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID);
+                while (files.moveToNext()) {
+                    if (files.isNull(column) || id.equals(files.getString(column))) return false;
+                }
+                return complete(files);
             }
         } catch (Exception unavailable) {
             return false;
         }
+    }
+
+    private static boolean complete(Cursor cursor) {
+        if (cursor == null) return false;
+        Bundle extras = cursor.getExtras();
+        return extras == null || (!extras.getBoolean(DocumentsContract.EXTRA_LOADING)
+                && !extras.containsKey(DocumentsContract.EXTRA_ERROR)
+                && extras.getInt(android.content.ContentResolver.EXTRA_TOTAL_COUNT, cursor.getCount()) <= cursor.getCount());
     }
 }

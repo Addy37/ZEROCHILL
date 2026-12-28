@@ -399,8 +399,12 @@ final class ShitShowTapSource {
         WebView old = webView;
         webView = null;
         if (old == null) return;
+        main.removeCallbacksAndMessages(old);
+        WindowLayerRemoval.runWhenSafe(old, false, () -> releaseWebView(old));
+    }
+
+    private static void releaseWebView(WebView old) {
         try {
-            main.removeCallbacksAndMessages(old);
             old.stopLoading();
             old.removeJavascriptInterface("CSShitBridge");
             old.setWebViewClient(null);

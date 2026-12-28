@@ -12,7 +12,6 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /** Lightweight local taste signal for ShitTok. Fast skips stay on-device and decay over time. */
 final class ShitTokSmartRanker {
@@ -48,12 +47,13 @@ final class ShitTokSmartRanker {
     private static String activeUrl = "";
     private static long activeSinceElapsed;
     private static boolean dirty;
-    enum Action { FAVORITE, CREATOR_FAVORITE, GALLERY, LIKE }
+    enum Action { FAVORITE, CREATOR_FAVORITE, GALLERY, LIKE, NOT_INTERESTED }
     private static final LinkedHashMap<String, Signal> SOURCE_REWARDS = new LinkedHashMap<>();
     private static final LinkedHashMap<String, Signal> CREATOR_REWARDS = new LinkedHashMap<>();
     private static final java.util.LinkedHashSet<String> actions = new java.util.LinkedHashSet<>();
     private static long playedSince, watchedMs;
-    private static boolean hasPlayed, completed, replayed, failed;
+    private static boolean hasPlayed, completed, replayed, failed, endorsed;
+    private static ShitTokMixPreferences mix = ShitTokMixPreferences.DEFAULT;
     private static final String KEY_SOURCE_REWARDS = "source_rewards_v2", KEY_CREATOR_REWARDS = "creator_rewards_v2";
     // Central tuning: observed viewing outweighs taps; each selected clip earns at most once.
     private static final float WATCH_REWARD = 1.2f, COMPLETE_REWARD = 1.8f, REPLAY_REWARD = .3f;
@@ -87,12 +87,15 @@ final class ShitTokSmartRanker {
         accountPlayback(elapsed);
         Feature feature = FEATURES.get(activeUrl);
         // Buffering, failed streams and paused/background time are never disinterest.
-        if (hasPlayed && !failed && !completed && watchedMs > 0 && watchedMs <= FAST_SKIP_MS
+        if (hasPlayed && !failed && !completed && !endorsed && watchedMs > 0 && watchedMs <= FAST_SKIP_MS
                 && elapsed - activeSinceElapsed <= FAST_SKIP_MS + 500L)
             recordSkipLocked(feature, wall);
         else if (!completed && watchedMs >= 8_000L) reward(feature, WATCH_REWARD, wall);
         playedSince = watchedMs = 0;
-        hasPlayed = completed = replayed = failed = false;
+        hasPlayed = completed = replayed = failed = endorsed = false;
+    }
+    static synchronized void alreadyLiked(String url) {
+        if (clean(url).equals(activeUrl)) endorsed = true;
     }
     static synchronized void failed(String url) {
         if (clean(url).equals(activeUrl)) failed = true;
@@ -105,7 +108,9 @@ final class ShitTokSmartRanker {
         boolean playing = playedSince > 0;
         accountPlayback(elapsed);
         if (playing) playedSince = elapsed;
-        if (duration <= 0 || watchedMs < Math.max(1_000L, Math.min(8_000L, duration * 8 / 10))) return;
+        // Short loops can complete before the viewer has had time to swipe away.
+        if (duration <= 0 || watchedMs <= FAST_SKIP_MS
+                || watchedMs < Math.min(8_000L, duration * 8 / 10)) return;
         if (!completed) { reward(FEATURES.get(url), COMPLETE_REWARD, wall); completed = true; }
         else if (!replayed && watchedMs >= duration * 18 / 10) {
             reward(FEATURES.get(url), REPLAY_REWARD, wall); replayed = true;
@@ -117,28 +122,37 @@ final class ShitTokSmartRanker {
     static synchronized void actionAt(NativeContentItem item, Action action, long wall) {
         if (item == null || clean(item.url).isEmpty()) return;
         register(item);
+        if (action == Action.NOT_INTERESTED && item.url.equals(activeUrl)) {
+            // The hide is the only signal for this exit, even after a long pause.
+            activeUrl = "";
+            playedSince = watchedMs = 0;
+            hasPlayed = completed = replayed = failed = endorsed = false;
+        } else if (action != Action.GALLERY && item.url.equals(activeUrl)) endorsed = true;
         String key = item.url + "|" + action;
         if (!actions.add(key)) return;
         while (actions.size() > 512) actions.remove(actions.iterator().next());
+        if (action == Action.NOT_INTERESTED) {
+            recordSkipLocked(FEATURES.get(item.url), wall);
+            return;
+        }
         float weight = action == Action.FAVORITE ? 2f : action == Action.CREATOR_FAVORITE ? 2.5f
-                : action == Action.LIKE ? .5f : .25f;
+                : action == Action.LIKE ? 1.6f : .25f;
         reward(FEATURES.get(item.url), weight, wall);
     }
     private static void reward(Feature feature, float weight, long wall) {
         if (feature == null) return;
         putSignal(SOURCE_REWARDS, feature.source, weight * .25f, 4f, MAX_SOURCE_SIGNALS, wall);
-        putSignal(CREATOR_REWARDS, rewardKey(feature), weight, 6f, MAX_CREATOR_SIGNALS, wall);
+        putSignal(CREATOR_REWARDS, feature.creatorKey, weight, 6f, MAX_CREATOR_SIGNALS, wall);
         dirty = true;
-    }
-    private static String rewardKey(Feature feature) {
-        return feature.rewardKey;
     }
     static synchronized float localScoreAt(NativeContentItem item, long wall) {
         if (item == null || clean(item.url).isEmpty()) return 0f;
         register(item);
         Feature feature = FEATURES.get(item.url);
-        return Math.min(4f, decayed(SOURCE_REWARDS.get(feature.source), wall) * .55f
-                + decayed(CREATOR_REWARDS.get(rewardKey(feature)), wall) * .9f) - penaltyLocked(feature, wall);
+        float creator = decayed(CREATOR_REWARDS.get(feature.creatorKey), wall)
+                + decayed(CREATOR_REWARDS.get(feature.legacyRewardKey), wall);
+        return Math.min(4f, Math.min(.65f, decayed(SOURCE_REWARDS.get(feature.source), wall) * .55f)
+                + creator * .9f) - penaltyLocked(feature, wall);
     }
 
     private ShitTokSmartRanker() {}
@@ -150,6 +164,7 @@ final class ShitTokSmartRanker {
         ShitTokRecommendationReset.run(next);
         app = next;
         prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        mix = ShitTokMixPreferences.load(next);
         FEATURES.clear();
         SOURCE_SIGNALS.clear();
         CREATOR_SIGNALS.clear();
@@ -160,14 +175,19 @@ final class ShitTokSmartRanker {
         readSignals(KEY_CREATORS, CREATOR_SIGNALS, MAX_CREATOR_SIGNALS);
         SOURCE_REWARDS.clear(); CREATOR_REWARDS.clear(); actions.clear();
         playedSince = watchedMs = 0;
-        hasPlayed = completed = replayed = failed = false;
+        hasPlayed = completed = replayed = failed = endorsed = false;
         readSignals(KEY_SOURCE_REWARDS, SOURCE_REWARDS, MAX_SOURCE_SIGNALS);
         readSignals(KEY_CREATOR_REWARDS, CREATOR_REWARDS, MAX_CREATOR_SIGNALS);
     }
 
     static synchronized void register(NativeContentItem item) {
         if (item == null || clean(item.url).isEmpty()) return;
-        FEATURES.computeIfAbsent(item.url, ignored -> Feature.from(item));
+        if (FEATURES.get(item.url) == null) FEATURES.put(item.url, Feature.from(item));
+    }
+
+    static synchronized void setMix(ShitTokMixPreferences next) {
+        mix = next;
+        for (Feature feature : FEATURES.values()) feature.interestChecked = false;
     }
 
     static synchronized void onViewed(String pageUrl) {
@@ -185,8 +205,27 @@ final class ShitTokSmartRanker {
         if (item == null || clean(item.url).isEmpty()) return 0f;
         ShitTokCommunityPopularity.refreshAsync();
         register(item);
-        String key = FEATURES.get(item.url).contentKey;
-        return ShitTokCommunityPopularity.score(key) + localScoreAt(item, System.currentTimeMillis());
+        Feature feature = FEATURES.get(item.url);
+        if (!feature.interestChecked) {
+            feature.interest = mix.matches(item.title, feature.creator);
+            feature.interestChecked = true;
+        }
+        float local = localScoreAt(item, System.currentTimeMillis());
+        float community = ShitTokCommunityPopularity.score(feature.contentKey);
+        // A popular upload from a frequently skipped creator shouldn't outrank a neutral peer.
+        float personal = local + Math.min(local < -.65f ? .25f : 2f, community);
+        if (mix.order == ShitTokMixPreferences.Order.RECOMMENDED)
+            return personal + (feature.interest ? 1.5f : 0f);
+        long count;
+        if (mix.order == ShitTokMixPreferences.Order.LIKES) {
+            count = ShitTokCommunityPopularity.likes(feature.contentKey);
+        } else {
+            if (feature.views == Long.MIN_VALUE) feature.views = ShitTokMixPreferences.views(item.views);
+            count = feature.views;
+        }
+        // Keep priorities inside the bounded [-2, 2] contribution used by admission.
+        return (count < 0 ? personal * .06f : .5f + .035f * (float) Math.log1p(count))
+                + (feature.interest ? .2f : 0f);
     }
 
     static synchronized float penalty(NativeContentItem item) {
@@ -214,8 +253,9 @@ final class ShitTokSmartRanker {
     private static float penaltyLocked(Feature feature, long nowWall) {
         if (feature == null) return 0f;
         float source = decayed(SOURCE_SIGNALS.get(feature.source), nowWall) * SOURCE_PENALTY_WEIGHT;
-        float creator = decayed(CREATOR_SIGNALS.get(feature.creator), nowWall) * CREATOR_PENALTY_WEIGHT;
-        return Math.min(6f, Math.max(0f, source + creator));
+        float creator = (decayed(CREATOR_SIGNALS.get(feature.creatorKey), nowWall)
+                + decayed(CREATOR_SIGNALS.get(feature.creator), nowWall)) * CREATOR_PENALTY_WEIGHT;
+        return Math.min(6f, Math.min(.65f, source) + creator);
     }
 
     private static void recordSkipLocked(Feature feature, long nowWall) {
@@ -224,8 +264,8 @@ final class ShitTokSmartRanker {
             putSignal(SOURCE_SIGNALS, feature.source, SOURCE_SKIP_WEIGHT, MAX_SOURCE_SIGNAL,
                     MAX_SOURCE_SIGNALS, nowWall);
         }
-        if (!feature.creator.isEmpty()) {
-            putSignal(CREATOR_SIGNALS, feature.creator, CREATOR_SKIP_WEIGHT, MAX_CREATOR_SIGNAL,
+        if (!feature.creatorKey.isEmpty()) {
+            putSignal(CREATOR_SIGNALS, feature.creatorKey, CREATOR_SKIP_WEIGHT, MAX_CREATOR_SIGNAL,
                     MAX_CREATOR_SIGNALS, nowWall);
         }
         dirty = true;
@@ -308,7 +348,8 @@ final class ShitTokSmartRanker {
         FEATURES.clear(); SOURCE_SIGNALS.clear(); CREATOR_SIGNALS.clear();
         SOURCE_REWARDS.clear(); CREATOR_REWARDS.clear(); actions.clear();
         activeUrl = ""; playedSince = watchedMs = activeSinceElapsed = 0L;
-        hasPlayed = completed = replayed = failed = dirty = false;
+        hasPlayed = completed = replayed = failed = endorsed = dirty = false;
+        mix = ShitTokMixPreferences.DEFAULT;
     }
 
     private static String clean(String value) {
@@ -318,12 +359,16 @@ final class ShitTokSmartRanker {
     private static final class Feature {
         final String source;
         final String creator;
-        final String contentKey, rewardKey;
+        final String contentKey, creatorKey, legacyRewardKey;
+        boolean interestChecked, interest;
+        long views = Long.MIN_VALUE;
 
         Feature(String source, String creator, String url) {
             this.source = source; this.creator = creator;
             this.contentKey = ZeroChillSocialRepository.contentKey(url);
-            this.rewardKey = creator.isEmpty() ? "" : ZeroChillSocialRepository.contentKey(source + "|" + creator);
+            String identity = creator.isEmpty() ? "" : CreatorIdentity.key(creator);
+            this.creatorKey = identity.isEmpty() ? "" : ZeroChillSocialRepository.contentKey("creator|" + identity);
+            this.legacyRewardKey = creator.isEmpty() ? "" : ZeroChillSocialRepository.contentKey(source + "|" + creator);
         }
 
         static Feature from(NativeContentItem item) {

@@ -32,11 +32,15 @@ final class ColdTabSnapshot implements ViewTreeObserver.OnPreDrawListener,
     private static final Set<String> STARTED = new HashSet<>();
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private static final int MAX_EDGE = 512;
+    // Old cover, capture and the two int[] blur buffers at their largest size.
+    private static final long SNAPSHOT_WORKING_BYTES = 4L * MAX_EDGE * MAX_EDGE * Integer.BYTES;
     private static final long FADE_MS = 450;
     private static final long MAX_WAIT_MS = 15_000;
     private final FrameLayout root;
     private final ScrollView live;
-    private ImageView hero;
+    private final Rect viewport = new Rect();
+    private final Rect visible = new Rect();
+    private DrawableImageViewTarget heroTarget;
     private final BooleanSupplier loaded;
     private final BooleanSupplier usable;
     private final boolean quickShows;
@@ -103,13 +107,13 @@ final class ColdTabSnapshot implements ViewTreeObserver.OnPreDrawListener,
         this.root = root;
         this.quickShows = quickShows;
         this.live = live;
-        this.hero = hero;
+        setHero(hero);
         this.loaded = loaded;
         this.usable = usable;
         file = new File(root.getContext().getNoBackupFilesDir(), "cold-tab-" + tab + ".jpg");
         root.addOnAttachStateChangeListener(this);
         IO.execute(() -> {
-            Bitmap saved = read(file);
+            Bitmap saved = hasSnapshotHeadroom() ? read(file) : null;
             root.post(() -> {
                 if (done || released || saved == null) {
                     if (saved != null) saved.recycle();
@@ -135,28 +139,34 @@ final class ColdTabSnapshot implements ViewTreeObserver.OnPreDrawListener,
             root.getViewTreeObserver().removeOnPreDrawListener(this);
         }
         removeCover();
+        started = 0;
         readySince = 0;
         // Pager recycling must not cancel a future capture after returning to this tab.
     }
 
     @Override public boolean onPreDraw() {
         if (done || !root.isShown() || root.getWidth() == 0 || root.getHeight() == 0) return true;
-        if (!root.getGlobalVisibleRect(new Rect())) {
-            readySince = 0;
-            return true;
-        }
         long now = SystemClock.uptimeMillis();
         if (now < nextCheck) return true;
         nextCheck = now + (quickShows ? 50L : 100L);
+        if (!root.getGlobalVisibleRect(viewport)) {
+            started = readySince = 0;
+            return true;
+        }
         if (started == 0) started = now;
-        // A failure must expose the normal loader/error UI rather than cover it forever.
-        if (now - started >= MAX_WAIT_MS) { released = true; removeCover(); }
+        // Slow or failed loads must not leave a per-frame observer on the live tab forever.
+        if (now - started >= MAX_WAIT_MS || !hasSnapshotHeadroom()) {
+            finish(false);
+            ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.PERFORMANCE,
+                    ZeroChillDiagnostics.Event.ARTWORK_OMITTED, 1);
+            return true;
+        }
         if (live.getScrollY() != 0) {
             fadeCoverForInteraction();
             readySince = 0;
             return true;
         }
-        Request heroRequest = new DrawableImageViewTarget(hero).getRequest();
+        Request heroRequest = heroTarget == null ? null : heroTarget.getRequest();
         boolean heroReady = heroRequest != null && heroRequest.isComplete();
         if (!released && (quickShows
                 ? releaseShowsCover(usable != null && usable.getAsBoolean(),
@@ -165,8 +175,7 @@ final class ColdTabSnapshot implements ViewTreeObserver.OnPreDrawListener,
             released = true;
             fadeCoverForInteraction();
         }
-        boolean ready = loaded.getAsBoolean() && heroRequest != null
-                && heroRequest.isComplete() && visibleImagesSettled(live);
+        boolean ready = heroReady && loaded.getAsBoolean() && visibleImagesSettled(live);
         if (!ready) readySince = 0;
         else if (readySince == 0) readySince = now;
         // Let existing image transitions finish and the first visible rails bind.
@@ -176,12 +185,19 @@ final class ColdTabSnapshot implements ViewTreeObserver.OnPreDrawListener,
         return true;
     }
 
-    void setHero(ImageView hero) { this.hero = hero; }
+    void setHero(ImageView hero) {
+        if (!done) heroTarget = hero == null ? null : new DrawableImageViewTarget(hero);
+    }
+
+    private static boolean hasSnapshotHeadroom() {
+        Runtime runtime = Runtime.getRuntime();
+        return runtime.maxMemory() - runtime.totalMemory() + runtime.freeMemory() >= SNAPSHOT_WORKING_BYTES;
+    }
 
     boolean isCoverVisible() { return cover != null; }
 
     private boolean visibleArtworkReady(View view) {
-        if (!view.isShown() || !view.getGlobalVisibleRect(new Rect())) return false;
+        if (!view.isShown() || !view.getGlobalVisibleRect(visible)) return false;
         if (view instanceof ImageView) {
             ImageView image = (ImageView) view;
             Request request = new DrawableImageViewTarget(image).getRequest();
@@ -196,10 +212,9 @@ final class ColdTabSnapshot implements ViewTreeObserver.OnPreDrawListener,
     }
 
     private boolean visibleImagesSettled(View view) {
-        Rect bounds = new Rect();
-        Rect viewport = new Rect();
-        if (!root.getGlobalVisibleRect(viewport) || !view.isShown()
-                || !view.getGlobalVisibleRect(bounds) || !Rect.intersects(bounds, viewport)) return true;
+        // The parent bounds are no longer needed when descending into a child.
+        if (!view.isShown() || !view.getGlobalVisibleRect(visible)
+                || !Rect.intersects(visible, viewport)) return true;
         if (view instanceof ImageView) {
             Request request = new DrawableImageViewTarget((ImageView) view).getRequest();
             if (request != null && request.isRunning()) return false;
@@ -215,7 +230,8 @@ final class ColdTabSnapshot implements ViewTreeObserver.OnPreDrawListener,
     }
 
     private void capture() {
-        if (styleChanged || !root.isAttachedToWindow() || !root.isShown() || live.getScrollY() != 0) return;
+        if (styleChanged || !root.isAttachedToWindow() || !root.isShown()
+                || live.getScrollY() != 0 || !hasSnapshotHeadroom()) return;
         try {
             android.content.Context context = root.getContext();
             while (context instanceof android.content.ContextWrapper
@@ -262,6 +278,7 @@ final class ColdTabSnapshot implements ViewTreeObserver.OnPreDrawListener,
     private void saveSnapshot(Bitmap bitmap) {
         IO.execute(() -> {
             try {
+                if (!hasSnapshotHeadroom()) return;
                 GalleryPreviewBlur.soften(bitmap, 6);
                 new Canvas(bitmap).drawColor(Color.argb(45, 0, 0, 0));
                 write(file, bitmap);
@@ -278,12 +295,17 @@ final class ColdTabSnapshot implements ViewTreeObserver.OnPreDrawListener,
             root.getViewTreeObserver().removeOnPreDrawListener(this);
         }
         root.removeOnAttachStateChangeListener(this);
+        heroTarget = null;
+        if (!fade) {
+            removeCover();
+            return;
+        }
         Runnable revealed = () -> {
             removeCover();
             // PixelCopy must run after the decorative cover has left the next frame.
-            if (fade) live.postOnAnimation(() -> live.postOnAnimation(this::capture));
+            live.postOnAnimation(() -> live.postOnAnimation(this::capture));
         };
-        if (fade && cover != null) {
+        if (cover != null) {
             cover.animate().alpha(0f).setDuration(FADE_MS).withEndAction(revealed).start();
         } else revealed.run();
     }

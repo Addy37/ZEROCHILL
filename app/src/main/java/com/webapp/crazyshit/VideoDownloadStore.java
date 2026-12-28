@@ -156,7 +156,7 @@ final class VideoDownloadStore {
                 safe(requestReferer).isEmpty() ? content.url : requestReferer, content);
     }
 
-    private static synchronized void enqueue(
+    private static void enqueue(
             Context context,
             String title,
             String pageUrl,
@@ -170,7 +170,22 @@ final class VideoDownloadStore {
                 content, DownloadDestination.selected(context));
     }
 
-    private static synchronized void enqueue(
+    private static void enqueue(
+            Context context, String title, String pageUrl, String imageUrl, String mediaUrl,
+            String userAgent, String cookies, String requestReferer, NativeContentItem content,
+            String destinationTree
+    ) {
+        // A provider lookup may block. Do not hold the store lock or the UI while
+        // checking a completed file. Recheck duplicates under lock before starting.
+        RESOLVER.execute(() -> {
+            Entry previous = findExisting(context, pageUrl, mediaUrl);
+            if (previous != null) reconcileCompleted(context, previous);
+            enqueueChecked(context, title, pageUrl, imageUrl, mediaUrl, userAgent, cookies,
+                    requestReferer, content, destinationTree);
+        });
+    }
+
+    private static synchronized void enqueueChecked(
             Context context, String title, String pageUrl, String imageUrl, String mediaUrl,
             String userAgent, String cookies, String requestReferer, NativeContentItem content,
             String destinationTree
@@ -398,7 +413,11 @@ final class VideoDownloadStore {
         ArrayList<Entry> result = new ArrayList<>(custom);
         HashSet<Long> found = new HashSet<>();
         try (Cursor cursor = manager.query(new DownloadManager.Query().setFilterById(filter))) {
-            if (cursor != null) {
+            if (cursor == null) {
+                // No answer from DownloadManager is not an empty download history.
+                for (Long id : ids) result.add(metadata.get(id));
+                found.addAll(ids);
+            } else {
                 int idColumn = cursor.getColumnIndex(DownloadManager.COLUMN_ID);
                 int statusColumn = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS);
                 int downloadedColumn = cursor.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR);
@@ -421,7 +440,7 @@ final class VideoDownloadStore {
             }
         } catch (Exception ignored) {
             for (Entry entry : metadata.values()) {
-                if (entry.id >= 0L) result.add(entry);
+                if (entry.id >= 0L && !found.contains(entry.id)) result.add(entry);
             }
             for (Long id : metadata.keySet()) {
                 if (id >= 0L) found.add(id);
@@ -433,6 +452,33 @@ final class VideoDownloadStore {
         }
         result.sort(Comparator.comparingLong((Entry item) -> item.createdAt).reversed());
         return result;
+    }
+
+    /** Worker only. Drop stale metadata without ever deleting or opening a replacement file. */
+    static boolean reconcileCompleted(Context context, Entry observed) {
+        if (observed.status != DownloadManager.STATUS_SUCCESSFUL || observed.localUri.isEmpty()
+                || REMOVING.contains(observed.id) || RESTARTING.contains(observed.id)) return false;
+        if (!DownloadDestination.definitelyMissing(context, observed.destinationTree,
+                Uri.parse(observed.localUri))) return false;
+        return forgetCompleted(context, observed);
+    }
+
+    static synchronized boolean forgetCompleted(Context context, Entry observed) {
+        if (observed.status != DownloadManager.STATUS_SUCCESSFUL || REMOVING.contains(observed.id)
+                || RESTARTING.contains(observed.id)) return false;
+        Entry current = entry(context, observed.id);
+        if (current == null || current.createdAt != observed.createdAt
+                || !current.pageUrl.equals(observed.pageUrl) || !current.mediaUrl.equals(observed.mediaUrl)
+                || !current.destinationTree.equals(observed.destinationTree)) return false;
+        // System DownloadManager owns positive IDs. Those preferences only store
+        // the original enqueue metadata, not the final status or local URI.
+        if (current.id < 0L && (current.status != DownloadManager.STATUS_SUCCESSFUL
+                || !current.localUri.equals(observed.localUri) || AcceleratedDownloadService.isActive(current.id)))
+            return false;
+        removeMetadata(context, current.id);
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.DOWNLOAD,
+                ZeroChillDiagnostics.Event.DOWNLOAD_RECORD_REMOVED, 1);
+        return true;
     }
 
     static void open(android.app.Activity activity, Entry entry) {

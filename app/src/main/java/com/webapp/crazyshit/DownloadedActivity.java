@@ -83,7 +83,15 @@ public final class DownloadedActivity extends Activity {
         polling = true;
         renderedState = "";
         main.removeCallbacks(refresh);
-        main.post(refresh);
+        refresh.run();
+        // Check each completed file once on return from a file manager. The 750 ms
+        // progress poll must not keep opening documents or scanning folders.
+        loader.execute(() -> {
+            for (VideoDownloadStore.Entry entry : VideoDownloadStore.entries(this)) {
+                if (Thread.currentThread().isInterrupted()) break;
+                VideoDownloadStore.reconcileCompleted(this, entry);
+            }
+        });
     }
 
     @Override
@@ -412,6 +420,8 @@ public final class DownloadedActivity extends Activity {
                     ? OnlyFapVideoMetadata.basic(entry.title, entry.pageUrl, entry.imageUrl) : entry.content;
             ShitTokShareSheet.share(this, content, null, VideoActionSheet.section("DOWNLOADS",
                     VideoActionSheet.action(R.drawable.ic_player_play, "Play", "", () -> VideoDownloadStore.open(this, entry)),
+                    VideoActionSheet.action(R.drawable.ic_library_offline, "Remove from list", "Keep the file on this device",
+                            () -> confirmForget(entry)),
                     VideoActionSheet.action(android.R.drawable.ic_menu_delete, "Remove", "", () -> confirmRemove(entry))));
             return;
         }
@@ -491,6 +501,19 @@ public final class DownloadedActivity extends Activity {
         if (position < 0) return;
         galleryLayout.getSpanSizeLookup().invalidateSpanIndexCache();
         downloadsAdapter.notifyItemChanged(position);
+    }
+
+    private void confirmForget(VideoDownloadStore.Entry entry) {
+        new ZeroChillDialog.Builder(this)
+                .setTitle("Remove from Downloads?")
+                .setMessage("Only the Library entry will be removed. Any saved file will stay in its folder.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Remove from list", (dialog, which) -> {
+                    VideoDownloadStore.forgetCompleted(this, entry);
+                    renderedState = "";
+                    renderDownloads();
+                })
+                .show();
     }
 
     private void confirmRemove(VideoDownloadStore.Entry entry) {

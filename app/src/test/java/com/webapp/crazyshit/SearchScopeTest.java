@@ -189,7 +189,8 @@ public class SearchScopeTest {
             if (restricted) throw new EromePages.AccessException("verify");
             if (fail) throw new java.io.IOException("unavailable");
             return new EromeRepository.SearchPage(Collections.singletonList(new NativeContentItem(
-                    NativeContentItem.KIND_SERIES, "Coastal landscape", "https://www.erome.com/a/Abcd1234",
+                    NativeContentItem.KIND_SERIES, "Coastal landscape",
+                    page == 1 ? "https://www.erome.com/a/Abcd1234" : "https://www.erome.com/a/Second12",
                     "", "11.7K", "SampleStudio", "", "3 pictures · 1 video")), page == 1);
         }
     }
@@ -381,6 +382,43 @@ public class SearchScopeTest {
             assertTrue(status.hasOnClickListeners());
             chip(panel, "Bunkr").performClick();
             assertEquals(SearchPanel.Scope.BUNKR_ALBUMS, ReflectionHelpers.getField(panel, "scope"));
+        } finally { close(panel); }
+    }
+
+    @Test public void eromeKeepsShortPagesAcrossCacheAndSnapshotAndRetriesOnlyTheFailedPage() throws Exception {
+        SearchPanel panel = open();
+        try {
+            chip(panel, "Erome").performClick();
+            panel.field().setText("nature");
+            ReflectionHelpers.callInstanceMethod(panel, "runSearch");
+            await(() -> QuietErome.calls.get() == 1 && (int) ReflectionHelpers.getField(panel, "pendingSources") == 0);
+            ReflectionHelpers.callInstanceMethod(panel, "startEromeSearch",
+                    ReflectionHelpers.ClassParameter.from(String.class, "nature"));
+            assertEquals(1, QuietErome.calls.get());
+            assertTrue((boolean) ReflectionHelpers.getField(panel, "eromeHasNext"));
+
+            Activity host = ((Session) panel.view.getTag()).host.get();
+            String id = ReflectionHelpers.getField(panel, "snapshotId");
+            await(() -> ScreenSnapshotStore.read(host, id) != null);
+            org.json.JSONObject saved = ScreenSnapshotStore.read(host, id);
+            assertTrue(saved.getBoolean("eromeHasNext"));
+            ReflectionHelpers.setField(panel, "eromeHasNext", false);
+            assertTrue((boolean) ReflectionHelpers.callInstanceMethod(panel, "restoreSnapshot",
+                    ReflectionHelpers.ClassParameter.from(org.json.JSONObject.class, saved)));
+            assertTrue((boolean) ReflectionHelpers.getField(panel, "eromeHasNext"));
+
+            TextView footer = ReflectionHelpers.getField(panel, "searchState");
+            QuietErome.fail = true;
+            footer.performClick();
+            await(() -> QuietErome.calls.get() == 2 && (int) ReflectionHelpers.getField(panel, "pendingSources") == 0);
+            assertEquals(2, QuietErome.lastPage);
+            assertEquals(1, ReflectionHelpers.<List<NativeContentItem>>getField(panel, "eromeResults").size());
+            QuietErome.fail = false;
+            footer.performClick();
+            await(() -> QuietErome.calls.get() == 3 && (int) ReflectionHelpers.getField(panel, "pendingSources") == 0);
+            assertEquals(2, QuietErome.lastPage);
+            assertEquals(2, ReflectionHelpers.<List<NativeContentItem>>getField(panel, "eromeResults").size());
+            assertFalse((boolean) ReflectionHelpers.getField(panel, "eromeHasNext"));
         } finally { close(panel); }
     }
 

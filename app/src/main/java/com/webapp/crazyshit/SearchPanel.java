@@ -393,7 +393,7 @@ final class SearchPanel {
         searchState.setVisibility(View.GONE);
         searchState.setOnClickListener(v -> {
             if (activeQuery.isEmpty() || destroyed) return;
-            if (scope == Scope.EROME && eromeHasNext && pendingSources == 0 && errors.isEmpty()) {
+            if (scope == Scope.EROME && eromeHasNext && pendingSources == 0) {
                 fetchEromePage(generation, activeQuery, eromePage + 1, true);
                 return;
             }
@@ -1673,11 +1673,11 @@ final class SearchPanel {
     private void fetchEromePage(int token, String requested, int page, boolean append) {
         if (page < 1 || destroyed || !requested.equals(activeQuery) || scope != Scope.EROME) return;
         if (!append) {
-            List<NativeContentItem> cached = resultCache.get(eromeCacheKey(), requested);
+            SearchResultCache.Page cached = resultCache.getPage(eromeCacheKey(), requested);
             if (cached != null) {
-                eromeResults = cached;
+                eromeResults = cached.items();
                 eromePage = 1;
-                eromeHasNext = cached.size() >= EromeRepository.SEARCH_PAGE_SIZE;
+                eromeHasNext = cached.hasNext();
                 eromeNeedsVerification = false;
                 pendingSources = 0;
                 searchSourceTimings.put("Erome", 0L);
@@ -1712,7 +1712,9 @@ final class SearchPanel {
                 if (error != null || pageResult == null) {
                     eromeNeedsVerification = EromePages.AccessException.find(error) != null;
                     if (!append) eromeResults = new ArrayList<>();
-                    eromeHasNext = false;
+                    // Allow an explicit retry of the interrupted page. The scroll listener
+                    // still checks errors so it cannot repeatedly retry an unavailable source.
+                    eromeHasNext = append && !eromeResults.isEmpty();
                     errors.put(0, "Erome");
                 } else {
                     eromeNeedsVerification = false;
@@ -1734,7 +1736,7 @@ final class SearchPanel {
                     eromeHasNext = pageResult.hasNext && merged.size() > before
                             && eromeResults.size() < 180 && page < 5;
                     if (page == 1 && !eromeResults.isEmpty()) {
-                        resultCache.put(eromeCacheKey(), requested, eromeResults);
+                        resultCache.put(eromeCacheKey(), requested, eromeResults, eromeHasNext);
                     }
                 }
                 renderResults();
@@ -1874,6 +1876,7 @@ final class SearchPanel {
             data.put("eromeAlbums", ContentItemCodec.encodeList(eromeResults, 180));
             data.put("eromePreference", EromePreference.get(activity).slug);
             data.put("eromePage", eromePage);
+            data.put("eromeHasNext", eromeHasNext);
             data.put("bunkrPage", bunkrPage);
             data.put("bunkrHasNext", bunkrHasNext);
             data.put("baddie", ContentItemCodec.encodeList(baddieResults, 48));

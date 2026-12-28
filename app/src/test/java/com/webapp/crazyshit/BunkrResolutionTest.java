@@ -3,6 +3,8 @@ package com.webapp.crazyshit;
 import static org.junit.Assert.*;
 
 import android.app.Application;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
 import org.jsoup.Connection;
 import org.jsoup.Jsoup;
 import org.jsoup.HttpStatusException;
@@ -42,6 +44,9 @@ public class BunkrResolutionTest {
         static int legacyRequests;
         static boolean signerChallenge;
         static boolean legacyChallenge;
+        static boolean truncated;
+        static String legacyBody;
+        static String redirectedPage;
         static int signRequests;
         static String signRequest;
         static Map<String, String> signHeaders;
@@ -59,7 +64,7 @@ public class BunkrResolutionTest {
                             pageRequests++;
                             if (pageStatus != 0) throw new HttpStatusException("upstream", pageStatus, url);
                             if (transportFails) throw new IOException("connection timed out");
-                            return Jsoup.parse(html, url);
+                            return Jsoup.parse(html, redirectedPage == null ? url : redirectedPage);
                         }
                         if ("header".equals(method.getName()) && args.length == 2)
                             headers.put((String) args[0], (String) args[1]);
@@ -83,12 +88,19 @@ public class BunkrResolutionTest {
                                 legacyRequests++;
                                 if (!legacyWorks && !legacyChallenge) throw new IOException("legacy unavailable");
                                 response = legacyChallenge ? "<title>Checkpoint Sentinel</title>Verify you are human"
-                                        : "{\"url\":\"https://legacy.cdn.cr/old.mp4\"}";
+                                        : legacyBody;
                             } else throw new AssertionError("Unexpected request: " + url);
                             return Proxy.newProxyInstance(Connection.Response.class.getClassLoader(),
-                                    new Class<?>[]{Connection.Response.class}, (r, m, a) ->
-                                            "body".equals(m.getName()) || "readBody".equals(m.getName())
-                                                    ? response : "statusCode".equals(m.getName()) ? 200 : null);
+                                    new Class<?>[]{Connection.Response.class}, (r, m, a) -> {
+                                        if ("body".equals(m.getName()) || "readBody".equals(m.getName())) {
+                                            if (truncated) {
+                                                assertEquals("readBody", m.getName());
+                                                throw new java.io.EOFException("response interrupted");
+                                            }
+                                            return response;
+                                        }
+                                        return "statusCode".equals(m.getName()) ? 200 : null;
+                                    });
                         }
                         if (method.getReturnType().isInstance(proxy)) return proxy;
                         return null;
@@ -104,6 +116,9 @@ public class BunkrResolutionTest {
         Wire.signRequests = 0;
         Wire.signerChallenge = false;
         Wire.legacyChallenge = false;
+        Wire.truncated = false;
+        Wire.legacyBody = "{\"url\":\"https://legacy.cdn.cr/old.mp4\"}";
+        Wire.redirectedPage = null;
         Wire.pageRequests = 0;
         Wire.pageStatus = 0;
         Wire.transportFails = false;
@@ -133,6 +148,92 @@ public class BunkrResolutionTest {
         CrazyShitRepository.StreamInfo stream = new BunkrRepository().resolvePlayable(null, PAGE);
         assertEquals("https://legacy.cdn.cr/old.mp4", stream.mediaUrl);
         assertEquals("https://dl.bunkr.cr/file/123", stream.requestReferer);
+    }
+
+    @Test public void interruptedSigningAndDownloadResponsesRemainCheckedFailures() {
+        Wire.legacyWorks = true;
+        Wire.truncated = true;
+        assertThrows(java.io.EOFException.class, () -> new BunkrRepository().resolvePlayable(null, PAGE));
+        assertTrue(Wire.signRequests > 0);
+        assertTrue(Wire.legacyRequests > 0);
+    }
+
+    private static PlaybackException packetFailure() {
+        return new PlaybackException("Source error", new IOException("transport",
+                new javax.net.ssl.SSLException("Unable to parse TLS packet header")),
+                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED);
+    }
+
+    @Test public void malformedTlsPacketUsesANewSignedHostWhenTheProviderRotatesIt() throws Exception {
+        String other = CDN.replace("c3mb-b", "other");
+        Wire.html = Wire.html.replace(CDN, other);
+        CrazyShitRepository.StreamInfo recovered = PlaybackRecovery.refresh(null, PAGE, CDN, packetFailure());
+        assertEquals(other + "&token=a%2Bb%2F%3D&ex=2000000000", recovered.mediaUrl);
+        assertEquals(PAGE, recovered.requestReferer);
+        assertEquals(1, Wire.pageRequests);
+        assertEquals(1, Wire.signRequests);
+        assertEquals(0, Wire.legacyRequests);
+    }
+
+    @Test public void tlsRefreshSkipsFailedHostAndUsesTheSameFilesOfficialDownloadResponse() throws Exception {
+        Wire.legacyWorks = true;
+        Wire.legacyBody = "{\"mediafiles\":\"https://another.scdn.st\",\"path\":\"/storage/movie.mp4\"}";
+        String failed = CDN + "&token=secret&ex=2000000000";
+        ZeroChillDiagnostics.initialize(org.robolectric.RuntimeEnvironment.getApplication());
+        CrazyShitRepository.StreamInfo recovered = PlaybackRecovery.refresh(null, PAGE, failed, packetFailure());
+        assertEquals("https://another.scdn.st/storage/movie.mp4?token=a%2Bb%2F%3D&ex=2000000000",
+                recovered.mediaUrl);
+        assertEquals("https://dl.bunkr.cr/file/123", recovered.requestReferer);
+        assertEquals(1, Wire.pageRequests);
+        assertEquals(1, Wire.legacyRequests);
+        assertEquals(1, Wire.signRequests);
+        assertEquals("https://dl.bunkr.cr", Wire.signHeaders.get("Origin"));
+        String report = ZeroChillDiagnostics.report();
+        assertTrue(report.contains("BUNKR_TLS_REFRESH BUNKR value=1"));
+        assertTrue(report.contains("BUNKR_TLS_ALTERNATE BUNKR value=1"));
+        for (String forbidden : new String[]{"secret", "https://", "sample", "scdn.st", "movie.mp4"})
+            assertFalse(report.contains(forbidden));
+        String copied = BunkrPlaybackDiagnostics.report("refresh", PAGE, failed, packetFailure(),
+                null, Player.STATE_IDLE, 0);
+        assertTrue(copied.contains("secure connection"));
+        assertFalse(copied.contains("secret"));
+    }
+
+    @Test public void tlsRefreshRejectsSameOrUnsafeCdnAndNeverFallsBackToScriptUrls() {
+        Wire.legacyWorks = true;
+        Wire.html += "<video src='https://other.cdn.cr/wrong.mp4'></video>";
+        ZeroChillDiagnostics.initialize(org.robolectric.RuntimeEnvironment.getApplication());
+        for (String url : new String[]{"https://C3MB-B.cdn.cr/file.mp4?token=other",
+                "http://other.cdn.cr/file.mp4", "https://other.cdn.cr.invalid/file.mp4",
+                "https://wrong@other.cdn.cr/file.mp4", "https://other.cdn.cr:444/file.mp4",
+                "https://other.cdn.cr/maint.mp4", "https://other.cdn.cr/poster.jpg"}) {
+            Wire.legacyBody = "{\"url\":\"" + url + "\"}";
+            Wire.legacyRequests = 0;
+            assertThrows(IOException.class, () -> PlaybackRecovery.refresh(null, PAGE, CDN, packetFailure()));
+            assertEquals(1, Wire.legacyRequests);
+            assertEquals(0, Wire.signRequests);
+        }
+        assertTrue(ZeroChillDiagnostics.report().contains("BUNKR_TLS_ALTERNATE BUNKR value=0"));
+    }
+
+    @Test public void tlsRefreshStopsOnDenialsAndRejectsMisdirectedFilePages() {
+        Wire.legacyWorks = true;
+        Wire.redirectedPage = "https://bunkr.cr/f/different";
+        assertThrows(IOException.class, () -> PlaybackRecovery.refresh(null, PAGE, CDN, packetFailure()));
+        Wire.redirectedPage = null;
+        Wire.html = Wire.html.replace("c3mb-b", "different");
+        Wire.signStatus = 403;
+        assertThrows(HttpStatusException.class, () -> PlaybackRecovery.refresh(null, PAGE, CDN, packetFailure()));
+        assertEquals(1, Wire.signRequests);
+        assertEquals(0, Wire.legacyRequests);
+    }
+
+    @Test public void normalNetworkFailureStillRefreshesTheOriginalSignedHost() throws Exception {
+        PlaybackException error = new PlaybackException("Source error", new java.net.SocketTimeoutException(),
+                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT);
+        assertTrue(PlaybackRecovery.refresh(null, PAGE, CDN, error).mediaUrl.startsWith(CDN));
+        assertEquals(1, Wire.signRequests);
+        assertEquals(0, Wire.legacyRequests);
     }
 
     @Test public void signerFailureCannotTurnGridArtworkOrUnsignedCdnIntoPlayable() {

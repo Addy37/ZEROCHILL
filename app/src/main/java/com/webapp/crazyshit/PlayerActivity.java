@@ -57,6 +57,7 @@ public class PlayerActivity extends Activity {
     public static final String EXTRA_START_POSITION = "start_position";
 
     private ExoPlayer player;
+    private final PlaybackScreen playbackScreen = new PlaybackScreen();
     private PlayerView playerView;
     private PlayerEffects effects;
     private long openingAccount;
@@ -106,7 +107,6 @@ public class PlayerActivity extends Activity {
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         getWindow().setStatusBarColor(Color.BLACK);
         getWindow().setNavigationBarColor(Color.BLACK);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         PhoneOrientationPolicy.applyBrowsingOrientation(this);
         orientationListener = new SensorMediaOrientationListener(this, this::onPhysicalOrientation);
 
@@ -138,7 +138,6 @@ public class PlayerActivity extends Activity {
         playerView.setControllerHideOnTouch(false);
         playerView.setControllerShowTimeoutMs(0);
         playerView.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
-        playerView.setKeepScreenOn(true);
         playerView.setResizeMode(resizeMode);
         videoSurface.addView(playerView, new FrameLayout.LayoutParams(-1, -1));
 
@@ -230,6 +229,7 @@ public class PlayerActivity extends Activity {
                 .setMediaSourceFactory(mediaSourceFactory)
                 .build();
         playerView.setPlayer(player);
+        playbackScreen.bind(playerView, player);
         effects.bind(player, dataSourceFactory);
         player.setVolume(DockPlayback.volume(getIntent()));
         player.setPlaybackSpeed(DockPlayback.speed(getIntent()));
@@ -458,6 +458,7 @@ public class PlayerActivity extends Activity {
                                 qualityLabel(),
                                 this::showResizeMenu
                         ),
+                        PlaybackQuality.action(this),
                         VideoActionSheet.action(R.drawable.ic_more_view_style,
                                 effects.ambientEnabled() ? "Use OLED black" : "Use ambient edges",
                                 "Set the background around fitted video", effects::toggleAmbient)
@@ -901,12 +902,12 @@ public class PlayerActivity extends Activity {
         savePosition();
         recordHistory(false);
         if (fullscreenControls != null) fullscreenControls.release();
+        playbackScreen.clear();
         if (playerView != null) playerView.setPlayer(null);
         if (player != null) {
             player.release();
             player = null;
         }
-        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         super.onDestroy();
     }
 

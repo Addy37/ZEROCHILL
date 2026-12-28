@@ -122,7 +122,11 @@ final class ZeroChillPushRegistration {
                 FirebaseMessaging.getInstance().register();
                 // onRegistered() supplies the FID and performs the authenticated upload.
             }
-        } catch (IllegalStateException unavailable) {
+        } catch (IllegalStateException | NullPointerException unavailable) {
+            // FirebaseMessaging.getInstance() calls checkNotNull when its optional
+            // component is missing, even after FirebaseApp successfully initialized.
+            ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.BACKEND,
+                    ZeroChillDiagnostics.Event.PUSH_UNAVAILABLE, 1);
             android.util.Log.w("ZeroChillPush", "Firebase unavailable for push registration");
         }
     }
@@ -274,8 +278,10 @@ final class ZeroChillPushRegistration {
                         registerWithFirebase(app);
                     })
             );
-        } catch (IllegalStateException unavailable) {
+        } catch (IllegalStateException | NullPointerException unavailable) {
             prefs.edit().putBoolean(KEY_ROTATION_IN_PROGRESS, false).apply();
+            ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.BACKEND,
+                    ZeroChillDiagnostics.Event.PUSH_UNAVAILABLE, 2);
             android.util.Log.w("ZeroChillPush", "Firebase unavailable for installation rotation");
         }
     }

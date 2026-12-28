@@ -2620,7 +2620,7 @@ public final class ChaosFeedView extends FrameLayout {
         boolean[] produced = {false}, prepared = {false};
         long started = android.os.SystemClock.elapsedRealtime();
         try {
-            state = inventory.refill(allowed, warm, item -> seenStore.seen(item.url, null), candidates -> {
+            state = inventory.refill(allowed, warm, item -> seenStore.seen(item.url, item.sourceMediaUrl), candidates -> {
                 produced[0] = true;
                 ShitTokOrientationAdmission.Result starter = null;
                 if (warm.getAsBoolean() && !prepared[0] && allowed.getAsBoolean()) {
@@ -2823,6 +2823,12 @@ public final class ChaosFeedView extends FrameLayout {
                 new java.util.concurrent.ArrayBlockingQueue<>(MAX_ADMISSION_CANDIDATES);
         java.util.concurrent.BlockingQueue<NativeContentItem> historyFallback =
                 new java.util.concurrent.ArrayBlockingQueue<>(MAX_HISTORY_FALLBACK);
+        ShitTokOrientationAdmission.History history = followingBatch ? null :
+                new ShitTokOrientationAdmission.History((item, stream) -> {
+                    String media = stream == null ? item.sourceMediaUrl : stream.mediaUrl;
+                    return recentSnapshot.contains(item.url) || seenStore.seen(item.url, media)
+                            || seenStore.liked(item.url, media);
+                });
         Set<String> offered = java.util.concurrent.ConcurrentHashMap.newKeySet();
         Set<String> resolvedIdentities = java.util.concurrent.ConcurrentHashMap.newKeySet();
         resolvedIdentities.addAll(identitySnapshot);
@@ -2845,13 +2851,15 @@ public final class ChaosFeedView extends FrameLayout {
                     continue;
                 }
                 String identity = ShitTokContentIdentity.page(item.url);
-                if (sessionSnapshot.contains(item.url) || identitySnapshot.contains(identity)) {
+                if (sessionSnapshot.contains(item.url) || identitySnapshot.contains(identity)
+                        || item.sourceMediaUrl != null && !item.sourceMediaUrl.isEmpty()
+                        && identitySnapshot.contains(ShitTokContentIdentity.media(item.sourceMediaUrl))) {
                     duplicateRejected.incrementAndGet(); continue;
                 }
                 // Partial provider results appear again in the final mix. Do not count this
                 // internal replay as a new fetched duplicate or spend another lookup.
                 if (!offered.add(identity)) continue;
-                if (!followingBatch && shouldDeferHistory(item, recentSnapshot)) {
+                if (history != null && shouldDeferHistory(item, recentSnapshot)) {
                     if (!historyFallback.offer(item)) sourceMixer.abandon(item);
                 } else {
                     fresh.add(item);
@@ -2930,6 +2938,7 @@ public final class ChaosFeedView extends FrameLayout {
                     while ((item = historyFallback.poll()) != null) {
                         if (work.cancelled || !acceptingCandidates.get() || batchGeneration != feedGeneration
                                 || closed || !candidates.offer(item)) sourceMixer.abandon(item);
+                        else if (history != null) history.known.add(item.url);
                     }
                 }
                 productionDone.set(true);
@@ -2957,7 +2966,8 @@ public final class ChaosFeedView extends FrameLayout {
                         CrazyShitRepository.StreamInfo resolved = startup != null ? startup : resolvePlayable(item);
                         if (resolved != null) {
                             AppPerformance.startup("resolved");
-                            if (!resolvedIdentities.add(ShitTokContentIdentity.media(resolved.mediaUrl))) {
+                            String mediaIdentity = ShitTokContentIdentity.media(resolved.mediaUrl);
+                            if (!mediaIdentity.isEmpty() && !resolvedIdentities.add(mediaIdentity)) {
                                 duplicateRejected.incrementAndGet(); throw new ShitTokOrientationAdmission.Filtered();
                             }
                         }
@@ -3007,7 +3017,7 @@ public final class ChaosFeedView extends FrameLayout {
                     })));
                 }, count -> {
                     if (inventoryBatch == work) { activeAdmissions = count; inventoryCandidateCount = candidates.size(); }
-                });
+                }, history);
         ArrayList<NativeContentItem> leftovers = new ArrayList<>(verified.remaining);
         synchronized (candidates) {
             acceptingCandidates.set(false);
@@ -3015,6 +3025,16 @@ public final class ChaosFeedView extends FrameLayout {
         }
         if (inventoryBatch == work) inventoryCandidateCount = 0;
         harvest.cancel(true);
+        if (history != null && !history.known.isEmpty()) {
+            // Avoid repeatedly draining watched metadata ahead of newly fetched pages.
+            leftovers.removeIf(item -> {
+                if (!history.known.contains(item.url)) return false;
+                sourceMixer.abandon(item);
+                return true;
+            });
+            ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.SHITTOK,
+                    ZeroChillDiagnostics.Event.SHITTOK_HISTORY_DEFERRED, history.known.size());
+        }
         List<NativeContentItem> prioritizedFresh = followingBatch ? verified.items
                 : aspectPriority.order(verified.items, random, allowsLandscape(batchPreference));
 
@@ -3275,16 +3295,7 @@ public final class ChaosFeedView extends FrameLayout {
             frozen.animate().withEndAction(null);
             frozen.animate().cancel();
             frozen.setImageDrawable(null);
-            if (frozen.getParent() instanceof ViewGroup) {
-                ViewGroup parent = (ViewGroup) frozen.getParent();
-                if (detaching && getHandler() != null) {
-                    // The window can be iterating the same parent's children during detach.
-                    frozen.setVisibility(View.GONE);
-                    getHandler().post(() -> {
-                        if (frozen.getParent() == parent) parent.removeView(frozen);
-                    });
-                } else parent.removeView(frozen);
-            }
+            WindowLayerRemoval.remove(frozen, detaching);
         }
         if (restoreContent) {
             View content = creatorSwipeSourceView();
@@ -3470,7 +3481,8 @@ public final class ChaosFeedView extends FrameLayout {
             if (discoveryExcluded(item, streamCache.get(item.url))) continue;
             String identity = ShitTokContentIdentity.page(item.url);
             CrazyShitRepository.StreamInfo candidateStream = streamCache.get(item.url);
-            String mediaIdentity = candidateStream == null ? "" : ShitTokContentIdentity.media(candidateStream.mediaUrl);
+            String media = candidateStream == null ? item.sourceMediaUrl : candidateStream.mediaUrl;
+            String mediaIdentity = media == null || media.isEmpty() ? "" : ShitTokContentIdentity.media(media);
             if (sessionIdentities.contains(identity) || (!mediaIdentity.isEmpty() && sessionIdentities.contains(mediaIdentity))) continue;
             if (!acceptUnique(item, hiddenUrls, sessionUrls)) continue;
             items.add(item);
@@ -3564,7 +3576,7 @@ public final class ChaosFeedView extends FrameLayout {
         }
         ArrayList<NativeContentItem> ordered = new ArrayList<>();
         for (FollowingInventory.Candidate candidate : FollowingInventory.order(clips, preceding,
-                item -> seenStore.seen(item.url, null))) ordered.add(candidate.item);
+                item -> seenStore.seen(item.url, item.sourceMediaUrl))) ordered.add(candidate.item);
         return ordered;
     }
 
@@ -3607,7 +3619,8 @@ public final class ChaosFeedView extends FrameLayout {
     }
 
     boolean shouldDeferHistory(NativeContentItem item, Set<String> recent) {
-        return recent.contains(item.url) || seenStore.seen(item.url, null) || seenStore.liked(item.url, null);
+        return recent.contains(item.url) || seenStore.seen(item.url, item.sourceMediaUrl)
+                || seenStore.liked(item.url, item.sourceMediaUrl);
     }
 
     private boolean discoveryExcluded(NativeContentItem item, CrazyShitRepository.StreamInfo stream) {
@@ -4245,10 +4258,12 @@ public final class ChaosFeedView extends FrameLayout {
 
     private void markSeen(int position) {
         if (position < 0 || position >= items.size()) return;
-        String url = items.get(position).url;
+        NativeContentItem item = items.get(position);
+        String url = item.url;
         if (url == null || url.isEmpty()) return;
+        ShitTokSmartRanker.register(item);
         CrazyShitRepository.StreamInfo stream = streamCache.get(url);
-        seenStore.watch(url, stream == null ? null : stream.mediaUrl);
+        seenStore.watch(url, stream == null ? item.sourceMediaUrl : stream.mediaUrl);
         recentUrls.remove(url);
         recentUrls.addFirst(url);
         recentSet.add(url);
@@ -4341,6 +4356,7 @@ public final class ChaosFeedView extends FrameLayout {
         if (creator.isEmpty()) return;
         String key = ShitTokBlockedCreatorStore.blockName(activity, creator);
         if (key.isEmpty()) return;
+        ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.SHITTOK, ZeroChillDiagnostics.Event.SHITTOK_FEEDBACK);
         blockedCreatorKeys.add(key);
         ZeroChillToast.makeText(
                 activity,
@@ -4432,6 +4448,8 @@ public final class ChaosFeedView extends FrameLayout {
     private void hideFromChaos(NativeContentItem item) {
         if (isPaging()) { deferUiApply(() -> hideFromChaos(item)); return; }
         if (item == null || item.url == null || item.url.isEmpty()) return;
+        ShitTokSmartRanker.action(item, ShitTokSmartRanker.Action.NOT_INTERESTED);
+        ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.SHITTOK, ZeroChillDiagnostics.Event.SHITTOK_FEEDBACK);
         beginQueueUpdate();
         try {
         hiddenUrls.remove(item.url);
@@ -4674,7 +4692,7 @@ public final class ChaosFeedView extends FrameLayout {
         cancelPendingAutoAdvance();
         actionDialog = new ZeroChillDialog.Builder(activity)
                 .setTitle("Block " + creator + "?")
-                .setMessage("Hide this creator from ShitTok. You can unblock them in Settings. Favorites, downloads and history are kept.")
+                .setMessage("Hide this creator from ShitTok. Unblock in Settings → ShitTok → Blocked ShitTok creators. Favorites, downloads and history are kept.")
                 .setPositiveButton("Block Creator", (dialog, which) -> blockCreatorFromChaos(item))
                 .setNegativeButton("Cancel", null).create();
         actionDialog.setOnDismissListener(dialog -> {
@@ -6935,9 +6953,9 @@ public final class ChaosFeedView extends FrameLayout {
                         if (state.liked && !videoLiked && boundPosition == selectedPosition) lateLikedSelections++;
                         videoLiked = state.liked;
                         if (state.liked) {
-                            ShitTokSmartRanker.action(item, ShitTokSmartRanker.Action.LIKE);
+                            ShitTokSmartRanker.alreadyLiked(target);
                             CrazyShitRepository.StreamInfo likedStream = streamCache.get(target);
-                            seenStore.heart(target, likedStream == null ? null : likedStream.mediaUrl);
+                            seenStore.heart(target, likedStream == null ? item.sourceMediaUrl : likedStream.mediaUrl);
                         }
                         if (state.countKnown) videoLikeCount = state.count;
                         updateVideoLikeButton();
@@ -6957,7 +6975,10 @@ public final class ChaosFeedView extends FrameLayout {
                 return;
             }
 
-            String target = item.url;
+            NativeContentItem likedItem = item;
+            String target = likedItem.url;
+            CrazyShitRepository.StreamInfo likedStream = streamCache.get(target);
+            String likedMedia = likedStream == null ? likedItem.sourceMediaUrl : likedStream.mediaUrl;
             boolean wasLiked = videoLiked;
             int oldCount = videoLikeCount;
             int request = ++videoLikeRequestGeneration;
@@ -6973,6 +6994,14 @@ public final class ChaosFeedView extends FrameLayout {
             landscapeLike.setEnabled(false);
             ZeroChillSocialRepository.toggleVideoLike(activity, item, wasLiked, (state, error) ->
                     activity.runOnUiThread(() -> {
+                        // The request may finish after a swipe has recycled this holder. Attribute a
+                        // confirmed like to its original clip, and update only the still-bound controls.
+                        if (error == null && state != null && state.liked && !wasLiked
+                                && owner.equals(ZeroChillSessionStore.currentUserId(activity))) {
+                            ShitTokSmartRanker.action(likedItem, ShitTokSmartRanker.Action.LIKE);
+                            seenStore.heart(target, likedMedia);
+                            ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.SHITTOK, ZeroChillDiagnostics.Event.SHITTOK_FEEDBACK);
+                        }
                         if (request != videoLikeRequestGeneration || item == null || !target.equals(item.url)) return;
                         videoLikePending = false;
                         like.setEnabled(true);
@@ -6996,11 +7025,6 @@ public final class ChaosFeedView extends FrameLayout {
                             return;
                         }
                         videoLiked = state.liked;
-                        if (state.liked) {
-                            ShitTokSmartRanker.action(item, ShitTokSmartRanker.Action.LIKE);
-                            CrazyShitRepository.StreamInfo likedStream = streamCache.get(target);
-                            seenStore.heart(target, likedStream == null ? null : likedStream.mediaUrl);
-                        }
                         if (state.countKnown) videoLikeCount = state.count;
                         updateVideoLikeButton();
                     })
@@ -7279,7 +7303,12 @@ public final class ChaosFeedView extends FrameLayout {
                 @Override
                 public void onIsPlayingChanged(boolean isPlaying) {
                     if (listenerGeneration == feedGeneration && validUiCallback(createdPlayer, listenerUrl, listenerToken)) {
-                        if (isPlaying && ownsPlayback()) ShitTokSmartRanker.onViewed(listenerUrl);
+                        if (isPlaying && ownsPlayback()) {
+                            if (!listenerUrl.equals(recentUrls.peekFirst())) markSeen(selectedPosition);
+                            ShitTokSmartRanker.register(item);
+                            ShitTokSmartRanker.onViewed(listenerUrl);
+                            if (videoLiked) ShitTokSmartRanker.alreadyLiked(listenerUrl);
+                        }
                         ShitTokSmartRanker.playback(listenerUrl, isPlaying && ownsPlayback());
                     }
                     if (listenerGeneration != feedGeneration || !validUiCallback(createdPlayer, listenerUrl, listenerToken) || isPaging()) return;

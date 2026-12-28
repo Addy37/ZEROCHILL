@@ -85,6 +85,7 @@ final class PawchiveRepository {
 
     static final class Post {
         final String service, creatorId, id, title;
+        GalleryPost metadata = GalleryPost.EMPTY;
         List<Media> listingMedia = Collections.emptyList();
         boolean awaitingDetails;
 
@@ -104,13 +105,15 @@ final class PawchiveRepository {
     static final class Media {
         final String name, url, originalUrl, thumbnailUrl;
         final boolean video;
+        final GalleryPost metadata;
 
-        Media(String name, String path, String server, boolean video) {
+        Media(String name, String path, String server, boolean video, GalleryPost metadata) {
             this.name = name;
             this.url = IDENTITY_BASE + path;
             this.originalUrl = SHARD.matcher(server).matches() ? server + "/data" + path : "";
             this.thumbnailUrl = video ? "" : THUMBNAIL_BASE + path;
             this.video = video;
+            this.metadata = metadata;
         }
     }
 
@@ -125,6 +128,7 @@ final class PawchiveRepository {
             if (!post.service.equals(value(row, "service")) ||
                     !post.creatorId.equals(value(row, "user")) ||
                     !post.id.equals(value(row, "id"))) throw new IOException("Post identity mismatch");
+            post.metadata = GalleryPost.fromJson(row).withParent(post.metadata, true);
             return parseMedia(row);
         } catch (JSONException | NullPointerException error) {
             throw new IOException("Invalid Pawchive post detail", error);
@@ -153,7 +157,7 @@ final class PawchiveRepository {
         if (!video && !IMAGE.matcher(lower).matches()) return;
         if (video && !SHARD.matcher(server).matches()) return;
         Media media = new Media(name.isEmpty() ? path.substring(path.lastIndexOf('/') + 1) : name,
-                path, server, video);
+                path, server, video, GalleryPost.fromJson(file));
         Media previous = result.get(media.url);
         if (previous == null || previous.originalUrl.isEmpty()) result.put(media.url, media);
     }
@@ -428,7 +432,8 @@ final class PawchiveRepository {
                 NativeContentItem item = new NativeContentItem(
                         media.video ? NativeContentItem.KIND_MEDIA : NativeContentItem.KIND_IMAGE,
                         title, media.url, media.thumbnailUrl, "", creator.profileUrl(),
-                        "", "OnlyFap · Pawchive", creator.name).withSourceMedia(media.originalUrl, post.postUrl());
+                        "", "OnlyFap · Pawchive", creator.name).withSourceMedia(media.originalUrl, post.postUrl())
+                        .withGalleryPost(media.metadata.withParent(post.metadata, assets.size() == 1));
                 items.putIfAbsent(item.url, item);
             }
         }
@@ -575,6 +580,7 @@ final class PawchiveRepository {
             if (expectedService != null && !expectedService.equals(service)) continue;
             if (expectedCreator != null && !expectedCreator.equals(creator)) continue;
             Post post = new Post(service, creator, id, value(row, "title"));
+            post.metadata = GalleryPost.fromJson(row);
             post.listingMedia = parseMedia(row);
             post.awaitingDetails = row.optBoolean("has_full", false) && value(row, "preview_state").equals("pending");
             if (!unique.containsKey(post.key())) unique.put(post.key(), post);

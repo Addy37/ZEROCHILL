@@ -95,6 +95,7 @@ public final class NativeMiniPlayer {
                     .setMediaSourceFactory(sourceFactory(data))
                     .build();
             player = current;
+            PlaybackQuality.apply(activity, current, false);
             current.setPlaybackSpeed(DockPlayback.speed(data));
             current.setVolume(DockPlayback.volume(data));
 
@@ -124,6 +125,8 @@ public final class NativeMiniPlayer {
 
                 @Override
                 public void onEvents(Player source, Player.Events events) {
+                    if (player == source && events.contains(Player.EVENT_TRACKS_CHANGED))
+                        PlaybackQuality.apply(activity, source, false);
                     if (player == source) refreshDock();
                 }
             });
@@ -252,6 +255,7 @@ public final class NativeMiniPlayer {
         }
         if (discardStalePlayback()) return;
         lastPercent = UNPUBLISHED_PROGRESS; // The dock clears its snapshot when the host pauses.
+        PlaybackQuality.apply(activity, player, false);
         if (player.getPlaybackState() == Player.STATE_ENDED) playPendingShowsNext();
         else if (resumeAfterPause) player.play();
         resumeAfterPause = false;

@@ -438,8 +438,12 @@ final class RenderedThumbnailResolver {
     private static String sha256(String value) throws Exception {
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         byte[] bytes = digest.digest((value == null ? "" : value).getBytes("UTF-8"));
-        StringBuilder out = new StringBuilder();
-        for (byte b : bytes) out.append(String.format(Locale.US, "%02x", b));
-        return out.toString();
+        String hex = "0123456789abcdef";
+        char[] out = new char[bytes.length * 2];
+        for (int i = 0; i < bytes.length; i++) {
+            out[2 * i] = hex.charAt((bytes[i] & 0xff) >>> 4);
+            out[2 * i + 1] = hex.charAt(bytes[i] & 0xf);
+        }
+        return new String(out);
     }
 }

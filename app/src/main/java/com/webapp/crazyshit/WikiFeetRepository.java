@@ -225,7 +225,7 @@ final class WikiFeetRepository {
                     creator.url,
                     "",
                     dimensions.isEmpty() ? creator.site.label : creator.site.label + " · " + dimensions
-            ));
+            ).withGalleryPost(GalleryPost.fromJson(photo)));
         }
         return result;
     }

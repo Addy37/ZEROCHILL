@@ -124,6 +124,7 @@ public final class BunkrGalleryActivity extends Activity {
     private boolean returningToGallery;
     private boolean sharedMessageReturnInProgress;
     private ExoPlayer player;
+    private final PlaybackScreen playbackScreen = new PlaybackScreen();
     private ExoPlayer idlePlayer;
     private Player.Listener videoListener;
     private long videoSelectedAt;
@@ -1328,6 +1329,7 @@ public final class BunkrGalleryActivity extends Activity {
                 && getResources().getConfiguration().orientation != Configuration.ORIENTATION_LANDSCAPE)
             PhoneOrientationPolicy.enterPortraitFullscreen(this);
         adapter.activateVideo(position, player);
+        playbackScreen.bind(pager, player);
         communityViews.bind(item.url, player, () -> !returningToGallery && !contextNavigationOpen
                 && pager.getCurrentItem() == activeVideoPosition
                 && (viewerChrome == null || !viewerChrome.isScrubbing()),
@@ -1628,6 +1630,7 @@ public final class BunkrGalleryActivity extends Activity {
     }
 
     private void detachPlayer(boolean keepEngine) {
+        playbackScreen.clear();
         if (!keepEngine) releaseIdlePlayer();
         if (player == null) return;
         communityViews.unbind();
@@ -1867,6 +1870,7 @@ public final class BunkrGalleryActivity extends Activity {
             actions.add(VideoActionSheet.action(R.drawable.ic_action_download, "Download", "",
                     () -> downloadGalleryItem(position, current)));
             if (current.isVideo() && player != null) {
+                if (PlaybackQuality.offersChoice(player)) actions.add(PlaybackQuality.action(this));
                 actions.add(VideoActionSheet.action(R.drawable.ic_more_settings, "Playback options", "", () -> {
                     setChromeVisible(false);
                     adapter.showVideoControls(position);

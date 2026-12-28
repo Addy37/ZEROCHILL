@@ -1,0 +1,74 @@
+package com.webapp.crazyshit;
+
+import android.os.Bundle;
+import android.os.Parcelable;
+import android.view.View;
+
+import androidx.recyclerview.widget.RecyclerView;
+import androidx.recyclerview.widget.StaggeredGridLayoutManager;
+
+/**
+ * Album search keeps its scroll state while the same grid displays filtered results.
+ * AndroidX's saved state shares the grid's mutable span lookup. Pinching the filtered
+ * results can then put a five-column index into an otherwise two-column snapshot.
+ * Keep an independent visible item and pixel offset, and let each grid assign its own spans.
+ */
+final class GalleryGridLayoutManager extends StaggeredGridLayoutManager {
+    private static final String POSITION = "gallery_position";
+    private static final String OFFSET = "gallery_offset";
+    private Bundle pendingAnchor;
+
+    GalleryGridLayoutManager(int columns) {
+        super(columns, VERTICAL);
+    }
+
+    @Override public Parcelable onSaveInstanceState() {
+        if (pendingAnchor != null) return new Bundle(pendingAnchor);
+        int first = RecyclerView.NO_POSITION;
+        for (int position : findFirstVisibleItemPositions(null)) {
+            if (position >= 0 && (first == RecyclerView.NO_POSITION || position < first)) {
+                first = position;
+            }
+        }
+        Bundle state = new Bundle();
+        View anchor = first == RecyclerView.NO_POSITION ? null : findViewByPosition(first);
+        if (anchor != null) {
+            state.putInt(POSITION, first);
+            state.putInt(OFFSET, getDecoratedTop(anchor) - getPaddingTop());
+        }
+        return state;
+    }
+
+    @Override public void onRestoreInstanceState(Parcelable state) {
+        pendingAnchor = null;
+        if (!(state instanceof Bundle saved)) {
+            // Older installs used AndroidX's original parcel.
+            super.onRestoreInstanceState(state);
+            return;
+        }
+        if (saved.getInt(POSITION, RecyclerView.NO_POSITION) < 0) return;
+        pendingAnchor = new Bundle(saved);
+        invalidateSpanAssignments();
+    }
+
+    @Override public void onLayoutChildren(RecyclerView.Recycler recycler, RecyclerView.State state) {
+        if (pendingAnchor == null || state.isPreLayout() || state.getItemCount() == 0) {
+            super.onLayoutChildren(recycler, state);
+            return;
+        }
+        int position = Math.min(pendingAnchor.getInt(POSITION), state.getItemCount() - 1);
+        int offset = pendingAnchor.getInt(OFFSET);
+        pendingAnchor = null;
+        super.scrollToPositionWithOffset(position, offset);
+        super.onLayoutChildren(recycler, state);
+        // On a newly created grid AndroidX has no previous span lines and can place
+        // the correct item at the padding edge. Scroll the remaining partial row.
+        View anchor = findViewByPosition(position);
+        if (anchor != null) {
+            int remaining = getDecoratedTop(anchor) - getPaddingTop() - offset;
+            if (remaining != 0) super.scrollVerticallyBy(remaining, recycler, state);
+            ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP,
+                    ZeroChillDiagnostics.Event.GALLERY_ANCHOR_RESTORED, getSpanCount());
+        }
+    }
+}
