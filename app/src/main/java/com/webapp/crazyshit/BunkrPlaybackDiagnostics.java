@@ -9,11 +9,16 @@ import android.net.Uri;
 
 import androidx.browser.customtabs.CustomTabsIntent;
 import androidx.media3.common.PlaybackException;
+import androidx.media3.datasource.HttpDataSource;
+
+import org.jsoup.HttpStatusException;
 
 import java.time.Instant;
 
 /** User-copyable diagnostics for Bunkr playback and refresh failures. */
 final class BunkrPlaybackDiagnostics {
+    private static final int MAX_CAUSES = 8;
+
     private BunkrPlaybackDiagnostics() { }
 
     static String report(
@@ -33,8 +38,14 @@ final class BunkrPlaybackDiagnostics {
                 .append(" / ").append(android.os.Build.MODEL)
                 .append("\nCaptured: ").append(Instant.now())
                 .append("\n\nBunkr playback failure");
-        if (PlaybackRecovery.malformedTlsPacket(playbackError)) {
-            report.append("\nA secure connection to the video server failed. Try again later or open the Bunkr page.");
+        // A refresh refusal supersedes the connection failure that prompted it.
+        boolean playerDenied = forbidden(playbackError);
+        boolean denied = refreshError == null ? playerDenied : forbidden(refreshError);
+        if (denied || PlaybackRecovery.malformedTlsPacket(playbackError)) {
+            report.append(denied ? "\nBunkr denied this playback request (HTTP 403)."
+                    : "\nA secure connection to the video server failed.");
+            report.append(canOpenPage(pageUrl) ? " Try again later or open the Bunkr page."
+                    : " Try again later.");
         }
         report.append("\nPhase: ").append(value(phase))
                 .append("\nItem page: ").append(safeUrl(pageUrl));
@@ -54,10 +65,23 @@ final class BunkrPlaybackDiagnostics {
         if (playbackError != null) {
             report.append("\nMedia3 error: ").append(playbackError.getErrorCodeName())
                     .append(" (").append(playbackError.errorCode).append(")");
-            appendCauses(report, "Playback", playbackError);
+            appendCauses(report, "Playback", playbackError, playerDenied || denied);
         }
-        if (refreshError != null) appendCauses(report, "Refresh", refreshError);
+        if (refreshError != null) appendCauses(report, "Refresh", refreshError, denied);
         return report.toString();
+    }
+
+    private static boolean forbidden(Throwable error) {
+        for (int depth = 0; error != null && depth < MAX_CAUSES; depth++, error = error.getCause()) {
+            if (error instanceof HttpStatusException http) return http.getStatusCode() == 403;
+            if (error instanceof HttpDataSource.InvalidResponseCodeException http) return http.responseCode == 403;
+        }
+        return false;
+    }
+
+    private static boolean canOpenPage(String pageUrl) {
+        return pageUrl != null && BunkrRepository.isBunkrUrl(pageUrl)
+                && "https".equalsIgnoreCase(Uri.parse(pageUrl).getScheme());
     }
 
     static void show(Activity activity, String report) {
@@ -72,7 +96,7 @@ final class BunkrPlaybackDiagnostics {
                 .setMessage(report)
                 .setPositiveButton("Copy", (ignored, which) -> copy(activity, report))
                 .setNegativeButton("Close", null);
-        if (BunkrRepository.isBunkrUrl(pageUrl)) {
+        if (canOpenPage(pageUrl)) {
             dialog.setNeutralButton("Open page", (ignored, which) -> openPage(activity, pageUrl));
         } else {
             dialog.setNeutralButton("Share", (ignored, which) -> share(activity, report));
@@ -122,13 +146,14 @@ final class BunkrPlaybackDiagnostics {
         activity.startActivity(Intent.createChooser(share, "Share diagnostics"));
     }
 
-    private static void appendCauses(StringBuilder report, String label, Throwable error) {
+    private static void appendCauses(StringBuilder report, String label, Throwable error, boolean denied) {
         Throwable current = error;
         int depth = 0;
-        while (current != null && depth < 8) {
+        while (current != null && depth < MAX_CAUSES) {
             report.append("\n").append(label).append(" cause ").append(depth).append(": ")
                     .append(current.getClass().getName());
-            String message = sanitizeText(current.getMessage());
+            // A denial or its wrapper may echo signed request data outside a URL.
+            String message = denied ? "" : sanitizeText(current.getMessage());
             if (!message.isEmpty()) report.append(": ").append(message);
             current = current.getCause();
             depth++;

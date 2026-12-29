@@ -5,6 +5,8 @@ import static org.junit.Assert.*;
 import android.app.Application;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.datasource.DataSpec;
+import androidx.media3.datasource.HttpDataSource;
 import org.jsoup.Connection;
 import org.jsoup.Jsoup;
 import org.jsoup.HttpStatusException;
@@ -272,9 +274,21 @@ public class BunkrResolutionTest {
         Wire.redirectedPage = null;
         Wire.html = Wire.html.replace("c3mb-b", "different");
         Wire.signStatus = 403;
-        assertThrows(HttpStatusException.class, () -> PlaybackRecovery.refresh(null, PAGE, CDN, packetFailure()));
+        PlaybackException tls = packetFailure();
+        HttpStatusException denied = assertThrows(HttpStatusException.class,
+                () -> PlaybackRecovery.refresh(null, PAGE, CDN, tls));
         assertEquals(1, Wire.signRequests);
         assertEquals(0, Wire.legacyRequests);
+        String report = BunkrPlaybackDiagnostics.report("refresh", PAGE + "?id=page-secret",
+                CDN + "&token=media-secret", tls, new IOException("token=wrapper-secret", denied),
+                Player.STATE_IDLE, 0);
+        assertTrue(report.contains("Bunkr denied this playback request (HTTP 403)"));
+        assertTrue(report.contains("open the Bunkr page"));
+        assertFalse(report.contains("secure connection"));
+        assertTrue(report.contains("javax.net.ssl.SSLException"));
+        assertFalse(report.contains("secret"));
+        assertFalse(report.contains("quality=original"));
+        assertFalse(report.contains("path="));
     }
 
     @Test public void normalNetworkFailureStillRefreshesTheOriginalSignedHost() throws Exception {
@@ -320,9 +334,52 @@ public class BunkrResolutionTest {
         Wire.signStatus = 403;
         Wire.legacyWorks = true;
         Wire.html += "<video src='" + CDN + "'></video>";
-        assertThrows(HttpStatusException.class, () ->
+        HttpStatusException denied = assertThrows(HttpStatusException.class, () ->
                 new BunkrRepository().resolvePlayable(null, PAGE));
+        assertEquals(1, Wire.signRequests);
         assertEquals(0, Wire.legacyRequests);
+        String report = BunkrPlaybackDiagnostics.report("resolve", PAGE, "", null, denied,
+                Player.STATE_IDLE, 0);
+        assertTrue(report.contains("Bunkr denied this playback request (HTTP 403)"));
+        assertTrue(report.contains("open the Bunkr page"));
+        assertFalse(report.contains(Wire.signRequest));
+    }
+
+    @Test public void forbiddenGuidanceRequiresATypedCurrentDenialAndASecurePageToOpen() {
+        HttpStatusException denied = new HttpStatusException("token=raw-secret", 403, PAGE + "?id=secret");
+        String report = BunkrPlaybackDiagnostics.report("resolve", "http://bunkr.cr/f/sample", "",
+                null, denied, Player.STATE_IDLE, 0);
+        assertTrue(report.contains("HTTP 403"));
+        assertTrue(report.contains("Try again later."));
+        assertFalse(report.contains("open the Bunkr page"));
+        assertFalse(report.contains("secret"));
+
+        IOException deep = denied;
+        for (int i = 0; i < 8; i++) deep = new IOException("outer", deep);
+        for (IOException cause : new IOException[]{deep, new IOException("403"),
+                new HttpStatusException("403", 429, PAGE)}) {
+            String tls = BunkrPlaybackDiagnostics.report("refresh", PAGE, CDN, packetFailure(),
+                    cause, Player.STATE_IDLE, 0);
+            assertTrue(tls.contains("A secure connection to the video server failed."));
+            assertFalse(tls.contains("Bunkr denied"));
+        }
+    }
+
+    @Test public void playerDenialDoesNotObscureALaterRefreshFailureOrExposeRequestDetails() {
+        HttpDataSource.InvalidResponseCodeException denied = new HttpDataSource.InvalidResponseCodeException(
+                403, "Denied", null, java.util.Collections.emptyMap(),
+                new DataSpec(android.net.Uri.parse(CDN)), new byte[0]);
+        PlaybackException player = new PlaybackException("token=player-secret", denied,
+                PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS);
+        String initial = BunkrPlaybackDiagnostics.report("player-denied", PAGE, CDN, player,
+                null, Player.STATE_IDLE, 0);
+        assertTrue(initial.contains("HTTP 403"));
+        assertFalse(initial.contains("player-secret"));
+        String current = BunkrPlaybackDiagnostics.report("refresh", PAGE, CDN, player,
+                new java.net.SocketTimeoutException(), Player.STATE_IDLE, 0);
+        assertTrue(current.contains("SocketTimeoutException"));
+        assertFalse(current.contains("Bunkr denied"));
+        assertFalse(current.contains("player-secret"));
     }
 
     @Test public void verificationHtmlDoesNotCycleThroughMirrorOrigins() {
