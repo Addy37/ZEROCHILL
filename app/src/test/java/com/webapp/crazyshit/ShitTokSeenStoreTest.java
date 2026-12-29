@@ -66,6 +66,52 @@ public class ShitTokSeenStoreTest {
         assertTrue(store.inHistory(imported, null));
     }
 
+    @Test public void upgradeRestoresEarlierSignedFilePageKeysForBothSeenAndLiked() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        android.content.SharedPreferences prefs = app.getSharedPreferences("shittok_discovery", 0);
+        String serverLike = "https://kaotic.com/video/liked-online";
+        prefs.edit().putBoolean(ShitTokRecommendationReset.FLAG, true)
+                .putString("seen_v1", new org.json.JSONArray()
+                        .put("url:cdn.test/clip.mp4?id=1&token=old")
+                        .put("url:cdn.test/download?token=first")
+                        .put("crazyshit:post:88")
+                        .put("url:cdn.test/clip.mp4?expires=2&id=1").toString())
+                .putString("liked_v1", new org.json.JSONArray()
+                        .put("url:cdn.test/movie.M3U8?X-Amz-Signature=old&track=3")
+                        .put("key:" + ZeroChillSocialRepository.contentKey(serverLike))
+                        .put("fapello:post:fixture:42").toString())
+                .commit();
+        ShitTokSeenStore store = new ShitTokSeenStore(app);
+        assertEquals(3, store.seenSize());
+        assertEquals(3, store.likedSize());
+        assertTrue(store.seen("https://cdn.test/clip.mp4?id=1&token=old", null));
+        assertTrue(store.inHistory("https://cdn.test/clip.mp4?token=new&id=1", null));
+        assertFalse(store.seen("https://cdn.test/clip.mp4?token=new&id=2", null));
+        assertTrue(store.seen("https://cdn.test/download?token=first", null));
+        assertFalse(store.seen("https://cdn.test/download?token=second", null));
+        assertTrue(store.seen("https://crazyshit.com/cnt/medias/88/new-title", null));
+        assertTrue(store.liked("https://cdn.test/movie.M3U8?track=3&X-Amz-Signature=new", null));
+        assertFalse(store.liked("https://cdn.test/movie.M3U8?track=4", null));
+        assertTrue(store.liked(serverLike, null));
+        assertTrue(store.liked("https://fapello.com/fixture/42/", null));
+        store.watch("https://kaotic.com/video/new", null);
+        store.heart("https://kaotic.com/video/new", null);
+        drainDisk();
+        ShitTokSeenStore reloaded = new ShitTokSeenStore(app);
+        assertTrue(reloaded.seen("https://cdn.test/clip.mp4?id=1", null));
+        assertTrue(reloaded.liked("https://cdn.test/movie.M3U8?track=3", null));
+        assertFalse(prefs.getString("seen_v1", "").contains("token=old"));
+        assertFalse(prefs.getString("liked_v1", "").contains("Signature=old"));
+    }
+
+    @Test public void restoreLeavesMalformedAndNonPageKeysUntouched() {
+        assertNull(ShitTokContentIdentity.restoredKey(null));
+        for (String key : Arrays.asList("", "url:", "key:bad", "media:cdn.test/clip.mp4?token=old",
+                "url:/clip.mp4?token=old", "url:bad host/clip.mp4?token=old",
+                "url:cdn.test/clip.mp4?token=%zz", "url:cdn.test/download?token=clip.mp4"))
+            assertEquals(key, ShitTokContentIdentity.restoredKey(key));
+    }
+
     @Test public void legacyUrlsResetAndNewStreamAliasesSurviveProcessReload() throws Exception {
         Application app = RuntimeEnvironment.getApplication();
         app.getSharedPreferences("chaos_feed", 0).edit().putString("recent_urls",

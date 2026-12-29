@@ -30,6 +30,21 @@ final class ShitTokContentIdentity {
         } catch (Exception invalid) { return ""; }
     }
 
+    /** Earlier page keys retained file signatures when playback had not yet resolved a media URL. */
+    static String restoredKey(String key) {
+        if (key == null || !key.startsWith("url:")) return key;
+        int queryStart = key.indexOf('?');
+        if (queryStart < 0) return key;
+        try {
+            URI uri = new URI("https://" + key.substring(4));
+            if (uri.getHost() == null || uri.getRawUserInfo() != null || uri.getRawFragment() != null
+                    || !FILE.matcher(uri.getRawPath()).matches()) return key;
+            return key.substring(0, queryStart) + query(uri, false, true);
+        } catch (java.net.URISyntaxException malformed) {
+            return key;
+        }
+    }
+
     static String media(String raw) {
         try {
             URI uri = new URI(raw);

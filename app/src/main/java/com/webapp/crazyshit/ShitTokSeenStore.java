@@ -6,7 +6,6 @@ import org.json.JSONArray;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
-import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -105,12 +104,13 @@ final class ShitTokSeenStore {
             }
         }
     }
-    private void read(String key, Set<String> target, int limit) {
+    private void read(String key, LinkedHashSet<String> target, int limit) {
         try {
             JSONArray values = new JSONArray(app.getSharedPreferences("shittok_discovery", 0).getString(key, "[]"));
             for (int i = Math.max(0, values.length() - limit); i < values.length(); i++) {
                 String value = values.optString(i);
-                if (!value.isEmpty() && value.length() <= 2048) target.add(value);
+                if (!value.isEmpty() && value.length() <= 2048)
+                    add(target, ShitTokContentIdentity.restoredKey(value), limit);
             }
         } catch (Exception ignored) {}
     }
