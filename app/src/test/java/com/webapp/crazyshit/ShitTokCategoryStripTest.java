@@ -108,6 +108,15 @@ public class ShitTokCategoryStripTest {
                 .findViewWithTag("shittok_creators_only")).isChecked());
     }
 
+    @Test @Config(qualifiers = "ar-rEG-ldrtl")
+    public void radioButtonsKeepIndicatorsAtTheTrailingEdgeInRtl() {
+        LinearLayout content = ShitTokMixSheet.mixContent(activity, activity, () -> {});
+        android.widget.RadioButton row = content.findViewWithTag("shittok_order_LIKES");
+        assertEquals(View.LAYOUT_DIRECTION_LTR, row.getLayoutDirection());
+        int gravity = android.view.Gravity.getAbsoluteGravity(row.getGravity(), row.getLayoutDirection());
+        assertEquals(android.view.Gravity.RIGHT, gravity & android.view.Gravity.HORIZONTAL_GRAVITY_MASK);
+    }
+
     @Test public void interestsStayPrivateAndApplyAndResetPersistAlongsideSourceChoices() {
         activity.getSharedPreferences("shittok_discovery", 0).edit().clear().commit();
         java.util.concurrent.atomic.AtomicInteger closed = new java.util.concurrent.atomic.AtomicInteger();

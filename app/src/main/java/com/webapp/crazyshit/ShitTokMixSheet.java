@@ -167,7 +167,7 @@ final class ShitTokMixSheet {
         content.addView(choices, new LinearLayout.LayoutParams(-1, -2));
         SwitchCompat creators = toggle(viewContext, tint);
         creators.setTag("shittok_creators_only");
-        creators.setText("Creators only");
+        creators.setText(R.string.shittok_creators_only);
         creators.setChecked(ShitTokContentPreference.creatorsOnly(context, selected.preference));
         content.addView(creators, new LinearLayout.LayoutParams(-1, -2));
         note(content, "Show only clips linked to creator galleries across all OnlyFap categories. Set interests in Chaos → Your Mix.");
@@ -208,9 +208,10 @@ final class ShitTokMixSheet {
         AppearanceFont.body(row);
         row.setMinimumHeight(dp(context, 48));
         // Place the indicator at the trailing edge, matching the source switches.
-        row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        row.setTextDirection(View.TEXT_DIRECTION_LTR);
-        row.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
+        boolean rtl = context.getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        row.setLayoutDirection(rtl ? View.LAYOUT_DIRECTION_LTR : View.LAYOUT_DIRECTION_RTL);
+        row.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
+        row.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         row.setButtonTintList(tint);
         return row;
     }
