@@ -9,7 +9,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
 import androidx.recyclerview.widget.RecyclerView;
-import androidx.recyclerview.widget.StaggeredGridLayoutManager;
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.Priority;
 import com.bumptech.glide.load.DataSource;
@@ -26,6 +25,9 @@ public final class OnlyFapGalleryLayoutProbeActivity extends Activity {
     private final List<NativeContentItem> all = new ArrayList<>();
     private final Map<String, byte[]> artwork = new HashMap<>();
     private RecyclerView list;
+    private GalleryGridLayoutManager grid;
+    private android.os.Parcelable beforeSearch;
+    private int anchorPosition, anchorOffset;
     private BunkrGalleryAdapter adapter;
     private int stage, scrollStep, toggles, checks;
     private long readyDeadline;
@@ -42,7 +44,8 @@ public final class OnlyFapGalleryLayoutProbeActivity extends Activity {
         }
         list = new RecyclerView(this);
         list.setItemAnimator(null);
-        list.setLayoutManager(new StaggeredGridLayoutManager(2, RecyclerView.VERTICAL));
+        grid = new GalleryGridLayoutManager(2, list);
+        list.setLayoutManager(grid);
         setContentView(list);
         adapter = newAdapter();
         list.setAdapter(adapter);
@@ -124,6 +127,28 @@ public final class OnlyFapGalleryLayoutProbeActivity extends Activity {
                 list.setAdapter(null); adapter = newAdapter(); list.setAdapter(adapter);
                 adapter.replace(all, false); // Fresh creator open, no adapter ratio cache.
             } else if (stage == 8) {
+                grid.scrollToPositionWithOffset(18, -40);
+            } else if (stage == 9) {
+                // A filtered album and a pinch must not mutate the saved two-column layout.
+                anchorPosition = Arrays.stream(grid.findFirstVisibleItemPositions(null))
+                        .filter(p -> p >= 0).min().orElse(RecyclerView.NO_POSITION);
+                if (anchorPosition <= 0) throw new AssertionError("Gallery did not scroll");
+                anchorOffset = grid.getDecoratedTop(grid.findViewByPosition(anchorPosition));
+                beforeSearch = grid.onSaveInstanceState();
+                adapter.replace(all.subList(0, 45), false);
+                list.scrollToPosition(0);
+                adapter.setGridColumns(5);
+                grid.setSpanCount(5);
+            } else if (stage == 10) {
+                adapter.setGridColumns(2);
+                grid.setSpanCount(2);
+                adapter.replace(all, false);
+                grid.onRestoreInstanceState(beforeSearch);
+            } else if (stage == 11) {
+                View anchor = grid.findViewByPosition(anchorPosition);
+                if (anchor == null || grid.getDecoratedTop(anchor) != anchorOffset)
+                    throw new AssertionError("Lost gallery anchor " + anchorPosition + " at " + anchorOffset);
+                android.util.Log.i(TAG, "PASS filtered gallery restore after 2 to 5 to 2 columns");
                 android.util.Log.i(TAG, "PASS mixed ratios, delayed Glide, favorites, scroll, tabs, reopen; checks=" + checks);
                 return;
             }

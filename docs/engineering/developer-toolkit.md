@@ -94,6 +94,9 @@ Maestro opens the update alert, expands the transfer, returns to browsing and co
 
 The `shittok` device scenario uses the isolated, offline toolkit package. With a disposable emulator, the same environment as the Shows device job and the toolkit Debug APK, run
 `bash tools/developer-toolkit/run_shittok.sh app/build/outputs/apk/debug/app-debug.apk "$EVIDENCE"`.
+
+Before the playback trace, the gallery fixture loads local artwork through Glide, scrolls, toggles favorites and reopens the grid. It saves a visible tile and offset, filters the list, switches from two columns to five and back, and verifies that the same tile returns at the saved offset. The runner saves `gallery.log` and `screens/gallery-restored.png`.
+
 The host admits two clips from one creator. After the first frame, it pauses playback and adds a second creator through the production Following queue. It verifies the order A0, B, A1 and checks that the same player stays paused. Maestro then scrubs, cancels a short creator pull, opens a prepared gallery and returns. The host checks the actual Media3 position and pause state. MCP swipes to the second creator. The optional recording runs separately from the Perfetto trace. The trace describes this emulator and fixture only.
 
 For the portrait playback, scrub and creator pull pixels, use the Roborazzi command above with `--tests '*.ShitTokScreenshotTest'`. The background is a synthetic gradient behind production controls. The preview can fall back to time alone when a frame cannot be extracted.

@@ -4,6 +4,9 @@
 
     <application android:name="android.app.Application" tools:replace="android:name">
         <provider android:name="com.google.firebase.provider.FirebaseInitProvider" tools:node="remove" />
+        <activity android:name="com.webapp.crazyshit.OnlyFapGalleryLayoutProbeActivity"
+            android:exported="true"
+            android:theme="@style/Theme.CrazyShit" />
         <activity android:name="com.webapp.crazyshit.ShowsToolkitActivity"
             android:exported="true"
             android:screenOrientation="portrait"

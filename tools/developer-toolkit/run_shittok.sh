@@ -61,6 +61,19 @@ if [[ ${GITHUB_ACTIONS:-} == true ]]; then
   "${device[@]}" shell wm density 280
 fi
 "${device[@]}" install -r "$apk"
+# Exercise the production grid with delayed local Glide images before the playback trace.
+"${device[@]}" shell am start -S -W -n "$pkg/com.webapp.crazyshit.OnlyFapGalleryLayoutProbeActivity"
+app_pid=$("${device[@]}" shell pidof -s "$pkg")
+for attempt in {1..60}; do
+  timeout 12s "${device[@]}" logcat -d --pid="$app_pid" -s ZeroChillGalleryLayout:I AndroidRuntime:E > "$output/gallery.log"
+  if grep -Eq 'PASS mixed ratios|FAIL stage|FATAL EXCEPTION' "$output/gallery.log"; then break; fi
+  sleep 1
+done
+cat "$output/gallery.log"
+if grep -Eq 'FAIL stage|FATAL EXCEPTION' "$output/gallery.log"; then exit 1; fi
+grep -q 'PASS filtered gallery restore' "$output/gallery.log"
+grep -q 'PASS mixed ratios' "$output/gallery.log"
+"${device[@]}" exec-out screencap -p > "$output/screens/gallery-restored.png"
 "${device[@]}" shell am start -S -W -n "$pkg/com.webapp.crazyshit.ShitTokToolkitActivity"
 app_pid=$("${device[@]}" shell pidof -s "$pkg")
 wait_for_log() {
