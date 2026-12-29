@@ -3048,7 +3048,7 @@ public class NativeFeedBrowserActivity extends Activity {
             if (anchor != null) offset = anchor.getTop() - list.getPaddingTop();
         }
 
-        StaggeredGridLayoutManager gallery = new GalleryGridLayoutManager(creatorGalleryColumnCount());
+        StaggeredGridLayoutManager gallery = new GalleryGridLayoutManager(creatorGalleryColumnCount(), list);
         gallery.setGapStrategy(StaggeredGridLayoutManager.GAP_HANDLING_MOVE_ITEMS_BETWEEN_SPANS);
         list.setLayoutManager(gallery);
         updateCreatorGalleryOverlayDensity(list, gallery.getSpanCount());

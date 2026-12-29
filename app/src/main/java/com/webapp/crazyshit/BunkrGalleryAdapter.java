@@ -717,6 +717,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
     }
 
     boolean hasPendingThumbnails() { return !pendingTiles.isEmpty(); }
+    boolean awaitingTile(int position) { return hasPendingThumbnails() && position >= items.size(); }
     boolean shouldPrefetchNextPage() {
         if (!batchActive || !previewsActive || previewViewport == null) return false;
         if (viewportAcceleration) return GalleryWorkload.shouldPrefetchCreatorPage(items.size(),

@@ -1,6 +1,7 @@
 package com.webapp.crazyshit;
 
 import android.app.Application;
+import android.graphics.Bitmap;
 import android.os.Parcelable;
 import android.view.View;
 import android.view.ViewGroup;
@@ -14,7 +15,9 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 
 import static org.junit.Assert.*;
 
@@ -97,5 +100,71 @@ public class GalleryGridLayoutManagerTest {
         layout(restored);
         assertNotNull(narrow.findViewByPosition(first));
         assertEquals(top, narrow.findViewByPosition(first).getTop());
+    }
+
+    @Test public void creatorRestoreWaitsForMediaAndYieldsToANewScroll() {
+        Application context = RuntimeEnvironment.getApplication();
+        RecyclerView list = new RecyclerView(context);
+        list.setItemAnimator(null);
+        list.setPadding(0, 8, 0, 0);
+        BunkrGalleryAdapter adapter = new BunkrGalleryAdapter(context, new BunkrGalleryAdapter.Listener() {
+            @Override public void onOpen(int position, NativeContentItem item, View anchor) {}
+            @Override public void onLongPress(NativeContentItem item, View anchor) {}
+        });
+        GalleryThumbnailPipeline pipeline = new GalleryThumbnailPipeline(context);
+        adapter.setThumbnailPipeline(pipeline);
+        adapter.setBatchActive(false);
+        adapter.setPreviewsActive(false);
+        ArrayList<NativeContentItem> photos = new ArrayList<>();
+        HashMap<String, Bitmap> artwork = new HashMap<>();
+        Bitmap image = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
+        for (int i = 0; i < 80; i++) {
+            String url = "https://media.cum.st/restore-tile-" + i + ".jpg";
+            photos.add(new NativeContentItem(NativeContentItem.KIND_IMAGE, "photo", url,
+                    "", "", "https://cum.st/creators/test/example", ""));
+            artwork.put(url, image);
+        }
+        adapter.setHandoffArtwork(artwork);
+        list.setAdapter(adapter);
+        GalleryGridLayoutManager grid = new GalleryGridLayoutManager(2, list);
+        list.setLayoutManager(grid);
+        try {
+            adapter.replace(photos, false);
+            layout(list);
+            list.scrollBy(0, 3_247);
+            int position = Arrays.stream(grid.findFirstVisibleItemPositions(null)).min().getAsInt();
+            assertTrue(position > 4);
+            int top = grid.findViewByPosition(position).getTop();
+            Parcelable saved = grid.onSaveInstanceState();
+
+            adapter.setBatchEnabled(true);
+            adapter.replace(photos, false);
+            assertEquals(4, adapter.getItemCount());
+            GalleryGridLayoutManager recreated = new GalleryGridLayoutManager(2, list);
+            list.setLayoutManager(recreated);
+            recreated.onRestoreInstanceState(saved);
+            layout(list);
+            // Favorite ordering can adjust the provisional rows during restoration.
+            recreated.scrollToPositionWithOffset(0, 0);
+            layout(list);
+            adapter.setBatchEnabled(false);
+            adapter.replace(photos, false);
+            layout(list);
+            assertNotNull(recreated.findViewByPosition(position));
+            assertEquals(top, recreated.findViewByPosition(position).getTop());
+
+            adapter.setBatchEnabled(true);
+            adapter.replace(photos, false);
+            recreated.onRestoreInstanceState(saved);
+            layout(list);
+            list.scrollToPosition(0);
+            adapter.setBatchEnabled(false);
+            adapter.replace(photos, false);
+            layout(list);
+            assertNotNull(recreated.findViewByPosition(0));
+        } finally {
+            list.setAdapter(null);
+            pipeline.close();
+        }
     }
 }

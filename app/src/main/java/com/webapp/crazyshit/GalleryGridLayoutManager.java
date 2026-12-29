@@ -16,10 +16,16 @@ import androidx.recyclerview.widget.StaggeredGridLayoutManager;
 final class GalleryGridLayoutManager extends StaggeredGridLayoutManager {
     private static final String POSITION = "gallery_position";
     private static final String OFFSET = "gallery_offset";
+    private final RecyclerView list;
     private Bundle pendingAnchor;
 
     GalleryGridLayoutManager(int columns) {
+        this(columns, null);
+    }
+
+    GalleryGridLayoutManager(int columns, RecyclerView list) {
         super(columns, VERTICAL);
+        this.list = list;
     }
 
     @Override public Parcelable onSaveInstanceState() {
@@ -51,8 +57,22 @@ final class GalleryGridLayoutManager extends StaggeredGridLayoutManager {
         invalidateSpanAssignments();
     }
 
+    @Override public void onScrollStateChanged(int state) {
+        if (state == RecyclerView.SCROLL_STATE_DRAGGING) pendingAnchor = null;
+        super.onScrollStateChanged(state);
+    }
+
+    @Override public void scrollToPosition(int position) {
+        pendingAnchor = null;
+        super.scrollToPosition(position);
+    }
+
     @Override public void onLayoutChildren(RecyclerView.Recycler recycler, RecyclerView.State state) {
-        if (pendingAnchor == null || state.isPreLayout() || state.getItemCount() == 0) {
+        // The adapter includes up to two rows of placeholders while a creator's
+        // thumbnails publish. They cannot satisfy a restored scroll position.
+        if (pendingAnchor == null || state.isPreLayout() || state.getItemCount() == 0
+                || (list != null && list.getAdapter() instanceof BunkrGalleryAdapter adapter
+                    && adapter.awaitingTile(pendingAnchor.getInt(POSITION)))) {
             super.onLayoutChildren(recycler, state);
             return;
         }
