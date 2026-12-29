@@ -18,6 +18,22 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(application = Application.class, sdk = 35)
 public class ShitTokSeenStoreTest {
+    @Test public void rapidWatchesAndDuplicateLikesKeepTheLatestDurableSnapshot() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        ShitTokSeenStore store = new ShitTokSeenStore(app);
+        String liked = "https://kaotic.com/video/favorite";
+        for (int i = 0; i < 160; i++) {
+            store.watch("https://kaotic.com/video/" + i, "https://cdn.test/" + i + ".mp4?token=old");
+            store.heart(liked, "https://cdn.test/liked.mp4?token=" + i);
+            store.flush();
+        }
+        drainDisk();
+        ShitTokSeenStore restored = new ShitTokSeenStore(app);
+        assertTrue(restored.seen("https://other.test/alias", "https://cdn.test/159.mp4?token=new"));
+        assertTrue(restored.seen("https://kaotic.com/video/0", null));
+        assertTrue(restored.liked("https://other.test/alias", "https://cdn.test/liked.mp4?token=new"));
+        assertEquals(3, restored.likedSize());
+    }
     @Test public void stablePostIdentityMatchesSafeRoutesAndKeepsUnrelatedPostsSeparate() {
         assertEquals(ShitTokContentIdentity.page("https://crazyshit.com/cnt/medias/123/old-title?utm_source=x"),
                 ShitTokContentIdentity.page("http://www.crazyshit.com/cnt/medias/123/new-title#watch"));
@@ -35,6 +51,19 @@ public class ShitTokSeenStoreTest {
                 ShitTokContentIdentity.media("https://one.test/download?token=second"));
         assertNotEquals(ShitTokContentIdentity.page("https://other.test/watch?id=1"),
                 ShitTokContentIdentity.page("https://other.test/watch?id=2"));
+    }
+
+    @Test public void directFilePageIgnoresRotatingSignaturesAndRetainsMeaningfulParameters() {
+        ShitTokSeenStore store = new ShitTokSeenStore(RuntimeEnvironment.getApplication());
+        store.watch("https://cdn.test/movie.mp4?id=1&token=old", null);
+        assertTrue(store.inHistory("https://cdn.test/movie.mp4?token=next&id=1", null));
+        assertFalse(store.inHistory("https://cdn.test/movie.mp4?token=next&id=2", null));
+        assertFalse(store.inHistory("https://another.test/movie.mp4?token=next&id=1", null));
+        store.heart("https://kaotic.com/video/liked", "https://cdn.test/liked.mp4?expires=1");
+        assertTrue(store.inHistory("https://other.test/new-page", "https://cdn.test/liked.mp4?expires=2"));
+        String imported = "https://kaotic.com/video/online";
+        store.importLikes(Collections.singleton(ZeroChillSocialRepository.contentKey(imported)));
+        assertTrue(store.inHistory(imported, null));
     }
 
     @Test public void legacyUrlsResetAndNewStreamAliasesSurviveProcessReload() throws Exception {

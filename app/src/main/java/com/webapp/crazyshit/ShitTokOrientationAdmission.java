@@ -31,8 +31,14 @@ final class ShitTokOrientationAdmission {
     static final class Filtered extends Exception {}
     static final class History {
         final Set<String> known = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        final boolean fillAfterDry;
         private final java.util.function.BiPredicate<NativeContentItem, CrazyShitRepository.StreamInfo> watched;
         History(java.util.function.BiPredicate<NativeContentItem, CrazyShitRepository.StreamInfo> watched) {
+            this(false, watched);
+        }
+        History(boolean fillAfterDry,
+                java.util.function.BiPredicate<NativeContentItem, CrazyShitRepository.StreamInfo> watched) {
+            this.fillAfterDry = fillAfterDry;
             this.watched = watched;
         }
         boolean defer(Result result) {
@@ -68,6 +74,8 @@ final class ShitTokOrientationAdmission {
     private final ShitTokAdmissionHealth health;
     private volatile boolean creatorScheduling;
     void setCreatorFocused(boolean value) { creatorScheduling = value; }
+    private volatile boolean following;
+    void setFollowing(boolean value) { following = value; }
     private volatile boolean allowLandscape;
     void setLandscapeAllowed(boolean enabled) { allowLandscape = enabled; }
     private boolean isEligible(float aspect) { return isEligible(aspect, allowLandscape); }
@@ -300,7 +308,9 @@ final class ShitTokOrientationAdmission {
         ArrayList<NativeContentItem> admitted = new ArrayList<>(), remaining = new ArrayList<>();
         Map<String, CrazyShitRepository.StreamInfo> streams = new LinkedHashMap<>();
         Set<String> watched = history == null ? Collections.emptySet() : history.known;
+        boolean fillAfterDry = history != null && history.fillAfterDry;
         Result fallback = null;
+        boolean historyOnly = false;
         long started = clock.getAsLong();
         int attempts = 0;
         int waitingSize = -1;
@@ -330,8 +340,14 @@ final class ShitTokOrientationAdmission {
                         // The media identity may only become known after resolution. Never spend
                         // the fresh clip budget on a fast, previously watched result.
                         if (history != null && history.defer(result)) {
-                            if (fallback == null) fallback = result;
-                            continue;
+                            // Once discovery has exhausted every fresh alternative, publish
+                            // a short playable runway without waiting on a slower old clip.
+                            if (!historyOnly && (admitted.isEmpty() || fillAfterDry) && productionDone.getAsBoolean()
+                                    && onlyHistoryRemains(candidates, watched)) historyOnly = true;
+                            if (!historyOnly) {
+                                if (fallback == null) fallback = result;
+                                continue;
+                            }
                         }
                         admitted.addAll(result.items); streams.putAll(result.streams); remaining.addAll(result.remaining);
                         if (onVerified != null && !result.items.isEmpty()) onVerified.accept(result);
@@ -346,8 +362,11 @@ final class ShitTokOrientationAdmission {
                             waitingForHealth = true;
                             break;
                         }
-                        NativeContentItem item = nextCandidate(candidates, done, attempts, watched,
-                                fallback != null || !admitted.isEmpty());
+                        // After consecutive dry refills the remaining slots can use history,
+                        // still behind every fresh clip in the queue and in-flight lanes.
+                        boolean skipHistory = !fillAfterDry && (historyOnly
+                                ? admitted.size() + pending.size() >= 3 : fallback != null || !admitted.isEmpty());
+                        NativeContentItem item = nextCandidate(candidates, done, attempts, watched, skipHistory);
                         if (item == null) {
                             waitingForHealth = true;
                             waitingSize = candidates.size();
@@ -400,7 +419,8 @@ final class ShitTokOrientationAdmission {
         }
         // Normal runway completion does not cancel slow verification. Its bounded result is
         // collected by a later refill; only cancelPending() ends a lifecycle/category generation.
-        if (admitted.isEmpty() && fallback != null && allowedWork.getAsBoolean() && demand.getAsBoolean()
+        if (fallback != null && (admitted.isEmpty() || fillAfterDry && admitted.size() < maxItems.getAsInt())
+                && allowedWork.getAsBoolean() && demand.getAsBoolean()
                 && !Thread.currentThread().isInterrupted()) {
             admitted.addAll(fallback.items);
             streams.putAll(fallback.streams);
@@ -436,6 +456,14 @@ final class ShitTokOrientationAdmission {
     private boolean alreadyPending(String url) {
         for (int i = 0; i < pending.size(); i++) if (pending.get(i).item.url.equals(url)) return true;
         return false;
+    }
+    /** Called under the pending lock, after the producer has stopped adding candidates. */
+    private boolean onlyHistoryRemains(java.util.concurrent.BlockingQueue<NativeContentItem> candidates,
+                                       Set<String> watched) {
+        for (int i = 0; i < pending.size(); i++)
+            if (!watched.contains(pending.get(i).item.url)) return false;
+        for (NativeContentItem item : candidates) if (!watched.contains(item.url)) return false;
+        return true;
     }
     private volatile long admissionGeneration;
     boolean hasPending() { synchronized (pending) { return !pending.isEmpty(); } }
@@ -531,7 +559,8 @@ final class ShitTokOrientationAdmission {
                         + (prepared ? 2 : creators && hint && isEligible(item.aspectRatioHint) ? 1 : 0);
                 if (tier < bestTier) continue;
                 boolean explore = attempt % 4 == 3;
-                double score = prepared || explore ? 0 : opportunity(item, source, hint, creators);
+                // Following already balanced the gallery order by creator and provider.
+                double score = following || prepared || explore ? 0 : opportunity(item, source, hint, creators);
                 if (tier > bestTier || score > bestScore) {
                     bestTier = tier;
                     bestScore = score;

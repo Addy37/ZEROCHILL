@@ -122,8 +122,11 @@ final class ShitTokSmartRanker {
     static synchronized void actionAt(NativeContentItem item, Action action, long wall) {
         if (item == null || clean(item.url).isEmpty()) return;
         register(item);
+        float passiveReward = 0f;
         if (action == Action.NOT_INTERESTED && item.url.equals(activeUrl)) {
-            // The hide is the only signal for this exit, even after a long pause.
+            // Playback can loop while the viewer opens Share. Offset this clip's
+            // automatic rewards, preserving explicit likes and other clips' history.
+            if (completed) passiveReward = COMPLETE_REWARD + (replayed ? REPLAY_REWARD : 0f);
             activeUrl = "";
             playedSince = watchedMs = 0;
             hasPlayed = completed = replayed = failed = endorsed = false;
@@ -132,7 +135,7 @@ final class ShitTokSmartRanker {
         if (!actions.add(key)) return;
         while (actions.size() > 512) actions.remove(actions.iterator().next());
         if (action == Action.NOT_INTERESTED) {
-            recordSkipLocked(FEATURES.get(item.url), wall);
+            recordSkipLocked(FEATURES.get(item.url), wall, passiveReward);
             return;
         }
         float weight = action == Action.FAVORITE ? 2f : action == Action.CREATOR_FAVORITE ? 2.5f
@@ -259,13 +262,17 @@ final class ShitTokSmartRanker {
     }
 
     private static void recordSkipLocked(Feature feature, long nowWall) {
+        recordSkipLocked(feature, nowWall, 0f);
+    }
+
+    private static void recordSkipLocked(Feature feature, long nowWall, float passiveReward) {
         if (feature == null) return;
         if (!feature.source.isEmpty()) {
-            putSignal(SOURCE_SIGNALS, feature.source, SOURCE_SKIP_WEIGHT, MAX_SOURCE_SIGNAL,
+            putSignal(SOURCE_SIGNALS, feature.source, SOURCE_SKIP_WEIGHT + passiveReward * .25f, MAX_SOURCE_SIGNAL,
                     MAX_SOURCE_SIGNALS, nowWall);
         }
         if (!feature.creatorKey.isEmpty()) {
-            putSignal(CREATOR_SIGNALS, feature.creatorKey, CREATOR_SKIP_WEIGHT, MAX_CREATOR_SIGNAL,
+            putSignal(CREATOR_SIGNALS, feature.creatorKey, CREATOR_SKIP_WEIGHT + passiveReward, MAX_CREATOR_SIGNAL,
                     MAX_CREATOR_SIGNALS, nowWall);
         }
         dirty = true;

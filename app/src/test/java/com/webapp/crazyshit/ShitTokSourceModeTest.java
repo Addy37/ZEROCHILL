@@ -382,6 +382,62 @@ public class ShitTokSourceModeTest {
         }
     }
 
+    @Test public void creatorsOnlyPrunesActiveAndRestoredRandomClipsAndKeepsVerifiedCreator() {
+        try (ShitTokContinuityTest.Fixture f = new ShitTokContinuityTest.Fixture()) {
+            Activity host = f.host.get();
+            ReflectionHelpers.setField(f.feed, "queuePreference", ContentPreference.ALL);
+            NativeContentItem random = ShitTokInventoryAdmissionTest.item("random");
+            NativeContentItem creator = ShitTokFilteredInventoryTest.clip("Linked", 6, 1);
+            ShitTokFeedSessionStore saved = ReflectionHelpers.getField(f.feed, "feedSessions");
+            saved.save(ShitTokSourceMode.ALL, ContentPreference.WOMEN, Arrays.asList(random, creator),
+                    0, 0, false, Collections.emptyMap());
+            ShitTokContentPreference.set(host, ContentPreference.WOMEN);
+            ReflectionHelpers.callInstanceMethod(f.feed, "applyContentPreference");
+            assertEquals(Arrays.asList(random, creator), f.items);
+            ShitTokContentPreference.setCreatorsOnly(host, true);
+            assertEquals(Collections.singletonList(creator), f.items);
+            ShitTokContentPreference.set(host, ContentPreference.ALL);
+            ReflectionHelpers.callInstanceMethod(f.feed, "applyContentPreference");
+            saved.save(ShitTokSourceMode.ALL, ContentPreference.WOMEN, Arrays.asList(random, creator),
+                    0, 0, false, Collections.emptyMap());
+            boolean preview = ReflectionHelpers.callInstanceMethod(f.feed, "eligibleCategoryPreview",
+                    from(NativeContentItem.class, random), from(ContentPreference.class, ContentPreference.WOMEN));
+            assertFalse(preview);
+            ShitTokContentPreference.set(host, ContentPreference.WOMEN);
+            ReflectionHelpers.callInstanceMethod(f.feed, "applyContentPreference");
+            assertEquals(Collections.singletonList(creator), f.items);
+        }
+    }
+
+    @Test public void blockedFollowingGalleryCannotReturnThroughAnUnlabelledAlbumClip() {
+        try (ShitTokContinuityTest.Fixture f = new ShitTokContinuityTest.Fixture()) {
+            Activity host = f.host.get();
+            ReflectionHelpers.setField(f.feed, "queuePreference", ContentPreference.ALL);
+            ReflectionHelpers.callInstanceMethod(f.feed, "resetFollowing", from(boolean.class, false));
+            NativeContentItem album = new NativeContentItem("media", "clip", "https://bunkr.cr/f/clip123",
+                    "", "", "Bunkr", "", "Bunkr", "", 0, .6f);
+            NativeContentItem creator = new NativeContentItem("creator", "Saved Profile",
+                    "https://bunkr.cr/a/album123", "", "", "", "");
+            Map<String, CreatorGallerySpec> links = ReflectionHelpers.getField(f.feed, "followingCreators");
+            links.put(album.url, CreatorGallerySpec.from(creator));
+            ShitTokFeedSessionStore saved = ReflectionHelpers.getField(f.feed, "feedSessions");
+            saved.save(ShitTokSourceMode.ALL, ContentPreference.FOLLOWING, Collections.singletonList(album),
+                    0, 0, false, Collections.emptyMap());
+            assertFalse(ShitTokCreatorMetadata.hasCreator(album));
+            boolean allowed = ReflectionHelpers.callInstanceMethod(f.feed, "eligibleCategoryPreview",
+                    from(NativeContentItem.class, album), from(ContentPreference.class, ContentPreference.FOLLOWING));
+            assertTrue(allowed);
+            ShitTokBlockedCreatorStore.blockName(host, creator.title);
+            ReflectionHelpers.callInstanceMethod(f.feed, "reloadBlockedCreatorKeys");
+            boolean preview = ReflectionHelpers.callInstanceMethod(f.feed, "eligibleCategoryPreview",
+                    from(NativeContentItem.class, album), from(ContentPreference.class, ContentPreference.FOLLOWING));
+            assertFalse(preview);
+            ShitTokContentPreference.set(host, ContentPreference.FOLLOWING);
+            ReflectionHelpers.callInstanceMethod(f.feed, "applyContentPreference");
+            assertFalse(f.items.contains(album));
+        }
+    }
+
     @Test public void genderSwitchStoresDeepPositionAndRestoresFullOriginalPlaylist() {
         try (DeepFeed f = new DeepFeed()) {
             NativeContentItem current = f.items.get(10);

@@ -40,6 +40,19 @@ final class ShitTokSeenStore {
                 || liked.contains(ShitTokContentIdentity.page(page))
                 || (media != null && !media.isEmpty() && liked.contains(ShitTokContentIdentity.media(media)));
     }
+
+    /** Compute each potentially expensive page/media alias once for both collections. */
+    synchronized boolean inHistory(String page, String media) {
+        if (seen.isEmpty() && liked.isEmpty()) return false;
+        if (contains(ShitTokContentIdentity.page(page)) || contains(ShitTokContentIdentity.media(page))) return true;
+        if (media != null && !media.isEmpty() && !media.equals(page)
+                && contains(ShitTokContentIdentity.media(media))) return true;
+        return !liked.isEmpty() && liked.contains("key:" + ZeroChillSocialRepository.contentKey(page));
+    }
+
+    private boolean contains(String key) {
+        return !key.isEmpty() && (seen.contains(key) || liked.contains(key));
+    }
     synchronized void watch(String page, String media) {
         add(seen, ShitTokContentIdentity.page(page), SEEN_LIMIT);
         if (media != null && !media.isEmpty()) add(seen, ShitTokContentIdentity.media(media), SEEN_LIMIT);

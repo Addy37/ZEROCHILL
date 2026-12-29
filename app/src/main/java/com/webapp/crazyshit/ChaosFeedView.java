@@ -440,6 +440,7 @@ public final class ChaosFeedView extends FrameLayout {
         ShitTokPoolDiagnostics.beginMode(initialSources, initialPreference);
         orientationAdmission = new ShitTokOrientationAdmission(activity.getApplicationContext());
         orientationAdmission.setCreatorFocused(creatorInventory());
+        orientationAdmission.setFollowing(initialPreference == ContentPreference.FOLLOWING);
         orientationAdmission.setLandscapeAllowed(
                 allowsLandscape(ShitTokContentPreference.get(activity)));
         buildUi();
@@ -1413,21 +1414,29 @@ public final class ChaosFeedView extends FrameLayout {
     }
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener preferenceListener =
             (preferences, key) -> {
-                if (ChaosMix.KEY.equals(key)) onChaosMixChanged();
+                if (ChaosMix.KEY.equals(key)) onDiscoveryFilterChanged(false);
+                else if (ShitTokContentPreference.CREATORS_ONLY.equals(key)) onDiscoveryFilterChanged(true);
                 else if (ShitTokContentPreference.KEY.equals(key) || ShitTokSourceMode.KEY.equals(key))
                     post(this::applyContentPreference);
             };
 
-    private void onChaosMixChanged() {
+    private void onDiscoveryFilterChanged(boolean explore) {
         if (closed) return;
-        categoryFrames.remove(ContentPreference.ALL);
+        for (ShitTokCategoryStrip.Tab tab : ShitTokCategoryStrip.Tab.values()) {
+            if (explore ? !tab.isExplore() : tab != ShitTokCategoryStrip.Tab.CHAOS) continue;
+            categoryFrames.remove(tab.preference);
+            warmCategories.remove(ShitTokSourceMode.ALL, tab.preference);
+        }
         scheduleCategoryPages();
         ChaosStartupPreloader.stopPreparation();
-        warmCategories.remove(ShitTokSourceMode.ALL, ContentPreference.ALL);
         playbackOwner.clearCategoryStandby();
-        sourceMixer.mixChanged(activity);
-        if (queuePreference != ContentPreference.ALL) return;
-        feedGeneration++;
+        if (!explore) sourceMixer.mixChanged(activity);
+        ContentPreference changed = queuePreference;
+        if (explore ? !ShitTokCategoryStrip.Tab.forPreference(changed).isExplore()
+                : changed != ContentPreference.ALL) return;
+        if (explore) sourceMixer.stopPreference();
+        // Invalidate pending resolutions without disabling the still-eligible player's callbacks.
+        categorySelectionVersion++;
         cancelInventoryBatch();
         for (NativeContentItem item : orientationPending) sourceMixer.abandon(item);
         orientationPending.clear();
@@ -1435,21 +1444,26 @@ public final class ChaosFeedView extends FrameLayout {
         cancelPendingAutoAdvance();
         consecutiveDryLoads = 0;
         playbackOwner.cancelSilentReturnPrebuffer();
-        if (hasSelectedPage() && ChaosMix.excludesAdmitted(activity, items.get(selectedPosition))) {
+        if (hasSelectedPage() && excludedByFilter(items.get(selectedPosition), changed)) {
             playbackOwner.permission(false, chaosMuted);
             pauseAll();
         }
-        deferUiApply(this::pruneChaosMix);
+        deferUiApply(() -> pruneDiscoveryFilter(changed));
     }
 
-    private void pruneChaosMix() {
-        if (queuePreference != ContentPreference.ALL) return;
+    private boolean excludedByFilter(NativeContentItem item, ContentPreference mode) {
+        return mode == ContentPreference.ALL ? ChaosMix.excludesAdmitted(activity, item)
+                : !ShitTokContentPreference.allowsCreator(activity, mode, item);
+    }
+
+    private void pruneDiscoveryFilter(ContentPreference changed) {
+        if (queuePreference != changed) return;
         beginQueueUpdate();
         try {
             ArrayList<Integer> removed = new ArrayList<>();
             for (int i = items.size() - 1; i >= 0; i--) {
                 NativeContentItem item = items.get(i);
-                if (!ChaosMix.excludesAdmitted(activity, item)) continue;
+                if (!excludedByFilter(item, changed)) continue;
                 releaseFutureHolder(item.url);
                 CrazyShitRepository.StreamInfo stream = streamCache.remove(item.url);
                 if (stream != null) sessionIdentities.remove(ShitTokContentIdentity.media(stream.mediaUrl));
@@ -1724,9 +1738,22 @@ public final class ChaosFeedView extends FrameLayout {
     }
 
     private boolean eligibleCategoryPreview(NativeContentItem item, ContentPreference mode) {
-        return !hiddenUrls.contains(item.url) && !ShitTokBlockedCreatorStore.isBlocked(blockedCreatorKeys, item)
+        return !hiddenUrls.contains(item.url) && !blockedForCategory(blockedCreatorKeys, item, mode)
                 && (mode != ContentPreference.ALL || ChaosMix.allows(activity, item))
-                && (mode != ContentPreference.FOLLOWING || followingCreators.containsKey(item.url));
+                && ShitTokContentPreference.allowsCreator(activity, mode, item)
+                && (mode != ContentPreference.FOLLOWING || eligiblePreference(item, mode));
+    }
+
+    private boolean blockedForCategory(Set<String> blocked, NativeContentItem item, ContentPreference mode) {
+        if (blocked.isEmpty()) return false;
+        // A Following album's creator can live in the saved gallery spec alone.
+        // Check the destination even before its queue becomes active.
+        if (mode == ContentPreference.FOLLOWING) {
+            CreatorGallerySpec followed = followingCreators.get(item.url);
+            if (followed != null && blocked.contains(ShitTokBlockedCreatorStore.keyForName(followed.item.title)))
+                return true;
+        }
+        return ShitTokBlockedCreatorStore.isBlocked(blocked, item);
     }
 
     private boolean categoryCopyPending;
@@ -2150,6 +2177,7 @@ public final class ChaosFeedView extends FrameLayout {
             if (pendingCategoryActivation) postDelayed(showCategoryWait, 160L);
             syncLoadingIndicators();
             orientationAdmission.setCreatorFocused(currentSources.creatorInventory(current));
+            orientationAdmission.setFollowing(current == ContentPreference.FOLLOWING);
             orientationAdmission.setLandscapeAllowed(
                     allowsLandscape(current));
             invalidatedSelection = null;
@@ -2182,8 +2210,8 @@ public final class ChaosFeedView extends FrameLayout {
                     // previously watched clips and shift the saved page index.
                     // User-hidden videos and newly blocked creators remain excluded.
                     if (item == null || item.url == null || hiddenUrls.contains(item.url)
-                            || ShitTokBlockedCreatorStore.isBlocked(blockedCreatorKeys, item)
-                            || (current == ContentPreference.ALL && ChaosMix.excludesAdmitted(activity, item))
+                            || blockedForCategory(blockedCreatorKeys, item, current)
+                            || excludedByFilter(item, current)
                             || (current == ContentPreference.FOLLOWING && !eligiblePreference(item, current))) continue;
                     items.add(item);
                     sessionUrls.add(item.url);
@@ -2266,8 +2294,7 @@ public final class ChaosFeedView extends FrameLayout {
                 && !poolLoading && usableUpcomingCount() >= 2 && ChaosPreloadPolicy.allowsLookAhead(activity)) {
             NativeContentItem starter = result.items.get(0);
             CrazyShitRepository.StreamInfo stream = result.streams.get(starter.url);
-            if (stream != null && (mode != ContentPreference.ALL || ChaosMix.allows(activity, starter))
-                    && !hiddenUrls.contains(starter.url) && !ShitTokBlockedCreatorStore.isBlocked(blockedCreatorKeys, starter))
+            if (stream != null && eligibleCategoryPreview(starter, mode))
                 playbackOwner.prepareCategoryStandby(starter.url, stream, null);
         }
         if (!active || !hostResumed || !pendingCategoryActivation || queuePreference != mode
@@ -2520,6 +2547,7 @@ public final class ChaosFeedView extends FrameLayout {
             String provider = ShitTokAspectPriority.sourceKey(item);
             if (tab == ShitTokCategoryStrip.Tab.CHAOS && !ChaosMix.allows(activity, item)) continue;
             if (!isMedia(item) || !ShitTokFeedSources.allows(tab, provider) || !sources.allowsSource(provider)
+                    || !ShitTokContentPreference.allowsCreator(activity, tab.preference, item)
                     || !sourceMixer.matchesStarter(item, sources, tab.preference) || hidden.contains(item.url)
                     || ShitTokBlockedCreatorStore.isBlocked(blocked, item) || shouldDeferHistory(item, recent)) continue;
             fresh.add(item);
@@ -2531,8 +2559,8 @@ public final class ChaosFeedView extends FrameLayout {
             long at = android.os.SystemClock.elapsedRealtime();
             try {
                 CrazyShitRepository.StreamInfo stream = resolvePlayable(item);
-                if (stream != null && (seenStore.seen(item.url, stream.mediaUrl)
-                        || seenStore.liked(item.url, stream.mediaUrl))) throw new ShitTokOrientationAdmission.Filtered();
+                if (stream != null && seenStore.inHistory(item.url, stream.mediaUrl))
+                    throw new ShitTokOrientationAdmission.Filtered();
                 return stream;
             } finally {
                 inventoryResolutionSlots.release();
@@ -2803,6 +2831,7 @@ public final class ChaosFeedView extends FrameLayout {
             ? new ArrayList<>(followingReady.subList(0, Math.min(followingReady.size(),
                     Math.max(0, MAX_ADMISSION_CANDIDATES - orientationPending.size())))) : Collections.emptyList();
     final List<String> followingPrefix = followingBatch ? followingPrefix(items.size()) : Collections.emptyList();
+    final String followingSource = followingBatch ? precedingFollowingSource(items.size()) : "";
     final ArrayList<NativeContentItem> pendingCandidates = new ArrayList<>(orientationPending);
     orientationPending.clear();
     final Set<String> hiddenSnapshot = new HashSet<>(hiddenUrls);
@@ -2824,10 +2853,9 @@ public final class ChaosFeedView extends FrameLayout {
         java.util.concurrent.BlockingQueue<NativeContentItem> historyFallback =
                 new java.util.concurrent.ArrayBlockingQueue<>(MAX_HISTORY_FALLBACK);
         ShitTokOrientationAdmission.History history = followingBatch ? null :
-                new ShitTokOrientationAdmission.History((item, stream) -> {
+                new ShitTokOrientationAdmission.History(historyExplorationSpent, (item, stream) -> {
                     String media = stream == null ? item.sourceMediaUrl : stream.mediaUrl;
-                    return recentSnapshot.contains(item.url) || seenStore.seen(item.url, media)
-                            || seenStore.liked(item.url, media);
+                    return recentSnapshot.contains(item.url) || seenStore.inHistory(item.url, media);
                 });
         Set<String> offered = java.util.concurrent.ConcurrentHashMap.newKeySet();
         Set<String> resolvedIdentities = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -2843,7 +2871,7 @@ public final class ChaosFeedView extends FrameLayout {
                 rawCandidates.incrementAndGet();
                 if (ShitTokContentPreference.get(activity) != batchPreference || ShitTokSourceMode.get(activity) != batchSources) { sourceMixer.abandon(item); continue; }
                 if (!isMedia(item) || !eligiblePreference(item, batchPreference) || hiddenSnapshot.contains(item.url)
-                        || ShitTokBlockedCreatorStore.isBlocked(blockedSnapshot, item)) continue;
+                        || blockedForCategory(blockedSnapshot, item, batchPreference)) continue;
                 // Drain cached negative results rather than returning them to a full
                 // raw pool and repeatedly offering them ahead of new creator pages.
                 if (preferenceBatch && orientationAdmission.rejectsKnown(item)) {
@@ -2889,7 +2917,7 @@ public final class ChaosFeedView extends FrameLayout {
                 if (followingBatch) {
                     // A later creator can enter verification ahead of a fast gallery's backlog.
                     pendingCandidates.addAll(followingOffer);
-                    offer.accept(orderFollowing(pendingCandidates, followingPrefix));
+                    offer.accept(orderFollowing(pendingCandidates, followingPrefix, followingSource));
                 } else if (!batchSources.creatorInventory(batchPreference)) {
                     List<NativeContentItem> recovered = sourceMixer.takeReadyCandidates();
                     offer.accept(recovered);
@@ -3037,6 +3065,8 @@ public final class ChaosFeedView extends FrameLayout {
         }
         List<NativeContentItem> prioritizedFresh = followingBatch ? verified.items
                 : aspectPriority.order(verified.items, random, allowsLandscape(batchPreference));
+        if (history != null && history.fillAfterDry && !history.known.isEmpty())
+            prioritizedFresh.sort(java.util.Comparator.comparing(item -> history.known.contains(item.url)));
 
         activity.runOnUiThread(() -> deferUiApply(() -> timedAdmissionApply("final", () -> {
             if (closed || work.cancelled || inventoryBatch != work || batchGeneration != feedGeneration) return;
@@ -3475,8 +3505,7 @@ public final class ChaosFeedView extends FrameLayout {
         if (candidates == null) return;
         for (NativeContentItem item : candidates) {
             if (!hasReservoirRoom(items.size(), selectedPosition)) break;
-            if (!eligiblePreference(item, ShitTokContentPreference.get(activity))) continue;
-            if (!eligibleVideoAspect(item.aspectRatioHint)) continue;
+            if (!isMedia(item) || !eligibleVideoAspect(item.aspectRatioHint)) continue;
             if (isBlockedCreator(item)) continue;
             if (discoveryExcluded(item, streamCache.get(item.url))) continue;
             String identity = ShitTokContentIdentity.page(item.url);
@@ -3511,7 +3540,7 @@ public final class ChaosFeedView extends FrameLayout {
     private void sequenceFilteredFuture() {
         if (!creatorInventory() || isPaging()) return;
         int first = Math.min(items.size(), selectedPosition + 1);
-        int end = items.size();
+        int end = Math.min(items.size(), first + MAX_QUEUED_AHEAD);
         boolean following = queuePreference == ContentPreference.FOLLOWING;
         if (following) {
             // Never reorder a return path after swiping back, or bring an
@@ -3521,12 +3550,15 @@ public final class ChaosFeedView extends FrameLayout {
             for (int i = first; i < end; i++) {
                 if (followingVisited.contains(items.get(i).url)) first = i + 1;
             }
+        } else {
+            // Keep a user's forward path stable after a backward swipe.
+            for (int i = first; i < end; i++) if (recentSet.contains(items.get(i).url)) first = i + 1;
         }
         if (end - first < 2) return;
         List<NativeContentItem> future = new ArrayList<>(items.subList(first, end));
         List<NativeContentItem> ordered;
         if (following) {
-            ordered = orderFollowing(future, followingPrefix(first));
+            ordered = orderFollowing(future, followingPrefix(first), precedingFollowingSource(first));
         } else {
             ShitTokCreatorDiversity diversity = new ShitTokCreatorDiversity();
             for (int i = Math.max(0, first - ShitTokCreatorDiversity.WINDOW); i < first; i++)
@@ -3567,7 +3599,12 @@ public final class ChaosFeedView extends FrameLayout {
         return preceding;
     }
 
-    private List<NativeContentItem> orderFollowing(List<NativeContentItem> candidates, List<String> preceding) {
+    private String precedingFollowingSource(int end) {
+        return end > 0 ? FollowingInventory.source(items.get(end - 1)) : "";
+    }
+
+    private List<NativeContentItem> orderFollowing(List<NativeContentItem> candidates, List<String> preceding,
+            String precedingSource) {
         ArrayList<FollowingInventory.Candidate> clips = new ArrayList<>();
         for (NativeContentItem item : candidates) {
             CreatorGallerySpec creator = followingCreators.get(item.url);
@@ -3575,7 +3612,7 @@ public final class ChaosFeedView extends FrameLayout {
             clips.add(new FollowingInventory.Candidate(item, creator));
         }
         ArrayList<NativeContentItem> ordered = new ArrayList<>();
-        for (FollowingInventory.Candidate candidate : FollowingInventory.order(clips, preceding,
+        for (FollowingInventory.Candidate candidate : FollowingInventory.order(clips, preceding, precedingSource,
                 item -> seenStore.seen(item.url, item.sourceMediaUrl))) ordered.add(candidate.item);
         return ordered;
     }
@@ -3611,16 +3648,16 @@ public final class ChaosFeedView extends FrameLayout {
         }
         ShitTokSourceMode sources = ShitTokSourceMode.get(activity);
         String provider = ShitTokAspectPriority.sourceKey(item);
-        ShitTokCategoryStrip.Tab tab = ShitTokCategoryStrip.Tab.selected(activity);
+        ShitTokCategoryStrip.Tab tab = ShitTokCategoryStrip.Tab.forPreference(mode);
         return (tab != ShitTokCategoryStrip.Tab.CHAOS || ChaosMix.allows(activity, item))
                 && ShitTokFeedSources.allows(tab, provider)
+                && ShitTokContentPreference.allowsCreator(activity, mode, item)
                 && sources.allowsSource(provider)
                 && (!sources.creatorInventory(mode) || sourceMixer.matchesPreference(item, mode));
     }
 
     boolean shouldDeferHistory(NativeContentItem item, Set<String> recent) {
-        return recent.contains(item.url) || seenStore.seen(item.url, item.sourceMediaUrl)
-                || seenStore.liked(item.url, item.sourceMediaUrl);
+        return recent.contains(item.url) || seenStore.inHistory(item.url, item.sourceMediaUrl);
     }
 
     private boolean discoveryExcluded(NativeContentItem item, CrazyShitRepository.StreamInfo stream) {

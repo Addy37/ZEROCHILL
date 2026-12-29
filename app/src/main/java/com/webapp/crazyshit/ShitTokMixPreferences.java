@@ -34,7 +34,7 @@ final class ShitTokMixPreferences {
             if (entries.size() == 8) break;
         }
         words = entries.toArray(new String[0]);
-        interests = String.join(", ", words);
+        interests = String.join(",", words);
     }
 
     private static SharedPreferences prefs(Context context) {

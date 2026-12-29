@@ -27,6 +27,7 @@ final class ShitTokFilteredInventory {
         }
         List<NativeContentItem> show() throws Exception;
         boolean available(int source);
+        default boolean creatorsOnly(ContentPreference mode) { return false; }
         default boolean supportsBaddieHub() { return false; }
         default List<NativeContentItem> baddieHub(ContentPreference mode, int page) throws Exception {
             return Collections.emptyList();
@@ -105,8 +106,9 @@ final class ShitTokFilteredInventory {
         select(sources, mode);
         if (!sources.creatorInventory(mode) || !demand) return;
         Session session = session(mode);
+        boolean creatorsOnly = backend.creatorsOnly(mode);
         for (int source : new int[]{HAVEN, FAPELLO, SHOW, BUNKR}) {
-            boolean eligible = source != SHOW || sources.showEligible(mode);
+            boolean eligible = source != SHOW || (!creatorsOnly && sources.showEligible(mode));
             session.pool.setEligibility(source, eligible, backend.available(source));
             if (!eligible || source == HAVEN && preparingHaven) continue;
             if (source != SHOW) {
@@ -123,8 +125,13 @@ final class ShitTokFilteredInventory {
                     () -> source == SHOW ? loadShow(session)
                             : load(session, source, available, () -> true, false), available);
         }
-        // BaddieHub is confined to the owner-approved categories. Never funnel
-        // its unclassified videos into Men, Trans, or the Groups feed.
+        // Retain cached pages when the user turns off random clips. Only creator
+        // galleries backed by category evidence are eligible while this is on.
+        if (creatorsOnly) {
+            session.pool.setEligibility(BADDIEHUB, false, true);
+            session.pool.setEligibility(EROME, false, true);
+            return;
+        }
         boolean baddieEligible = backend.supportsBaddieHub()
                 && (mode == ContentPreference.WOMEN || mode == ContentPreference.GROUPS);
         if (baddieEligible) {
@@ -439,7 +446,9 @@ final class ShitTokFilteredInventory {
         if (session == null) return false;
         synchronized (session) {
             Integer source = session.evidence.get(item.url);
-            return source != null && (source != SHOW || session.sources.showEligible(mode))
+            return source != null && (!backend.creatorsOnly(mode)
+                    || source == HAVEN || source == FAPELLO || source == BUNKR)
+                    && (source != SHOW || session.sources.showEligible(mode))
                     && backend.available(source);
         }
     }
@@ -524,6 +533,10 @@ final class ShitTokFilteredInventory {
         EromeRepository erome = new EromeRepository();
         return new Backend() {
             private List<NativeContentItem> groupCategories;
+
+            @Override public boolean creatorsOnly(ContentPreference mode) {
+                return ShitTokContentPreference.creatorsOnly(app, mode);
+            }
 
             @Override public boolean supportsBaddieHub() { return true; }
 

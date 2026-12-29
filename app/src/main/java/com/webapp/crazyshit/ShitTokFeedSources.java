@@ -25,7 +25,7 @@ final class ShitTokFeedSources {
         }
     }
 
-    private static boolean creatorSource(String source) {
+    static boolean creatorSource(String source) {
         return source.equals("onlyhaven") || source.contains("cum.st")
                 || source.equals("fapello") || source.endsWith("fapello.com")
                 || source.equals("bunkr") || source.contains("bunkr");

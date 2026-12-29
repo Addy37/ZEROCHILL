@@ -27,6 +27,126 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(application = Application.class, sdk = 35)
 public class FollowingInventoryTest {
+    @Test public void linkedBunkrAndFapelloShareTheFirstForegroundRefillWithoutAnIndex() {
+        Context context = RuntimeEnvironment.getApplication();
+        String album = "https://bunkr.cr/a/abc123";
+        NativeContentItem primary = creator("LinkedProfile");
+        favorite(context, primary.withCreatorIdentity(Collections.emptyList(),
+                Arrays.asList(primary.url, album, album + "/")));
+        List<String> requested = Collections.synchronizedList(new java.util.ArrayList<>());
+        FollowingInventory inventory = new FollowingInventory(context, false, new FollowingInventory.PageLoader() {
+            @Override public List<NativeContentItem> searchBunkr(String name) {
+                throw new AssertionError("An explicitly linked album needs no search");
+            }
+            @Override public List<NativeContentItem> load(FavoriteCreatorUpdateScanner.Profile profile, int page) {
+                requested.add(profile.item.url);
+                if (page > 1) return Collections.emptyList();
+                if (profile.source.equals("bunkr")) return List.of(bunkr("one"), bunkr("two"));
+                return List.of(video("newest", 900, .6f), video("new", 800, .6f), video("recent", 700, .6f));
+            }
+        });
+        FollowingInventory.Batch batch = inventory.next(() -> true);
+        assertEquals(Arrays.asList(primary.url, album), requested);
+        assertEquals(5, batch.items.size());
+        assertEquals(List.of("fapello", "bunkr", "fapello", "bunkr", "fapello"),
+                batch.items.stream().map(clip -> clip.source).collect(Collectors.toList()));
+        assertTrue(batch.items.stream().allMatch(clip -> primary.title.equals(clip.creator.item.title)));
+    }
+
+    @Test public void smallProviderGetsARequestDespiteManyFapelloFavoritesAndPageCap() {
+        Context context = RuntimeEnvironment.getApplication();
+        for (int i = 0; i < 15; i++) favorite(context, "FapelloFavorite" + i);
+        favorite(context, new NativeContentItem("creator", "LinkedBunkr", "https://bunkr.cr/a/abc678",
+                "", "", "", "", "", "LinkedBunkr"));
+        AtomicInteger requests = new AtomicInteger();
+        FollowingInventory inventory = new FollowingInventory(context, true, (profile, page) -> {
+            requests.incrementAndGet();
+            if ("bunkr".equals(profile.source)) return List.of(bunkr("only"));
+            return List.of(video(profile.name, 500, .6f));
+        }, new Random(17));
+        FollowingInventory.Batch batch = inventory.next(() -> true);
+        assertTrue(requests.get() <= 6);
+        assertTrue(batch.items.stream().anyMatch(clip -> clip.source.equals("bunkr")));
+    }
+
+    @Test public void aFavoriteWithoutBunkrLinksNeverTriggersAnAlbumSearch() {
+        Context context = RuntimeEnvironment.getApplication();
+        favorite(context, "SoloProfile");
+        AtomicInteger lookups = new AtomicInteger();
+        FollowingInventory inventory = new FollowingInventory(context, false, new FollowingInventory.PageLoader() {
+            @Override public List<NativeContentItem> searchBunkr(String name) {
+                lookups.incrementAndGet();
+                return Collections.emptyList();
+            }
+            @Override public List<NativeContentItem> load(FavoriteCreatorUpdateScanner.Profile profile, int page) {
+                return page == 1 ? List.of(video("solo", 0, .6f)) : Collections.emptyList();
+            }
+        });
+        assertEquals(1, inventory.next(() -> true).items.size());
+        assertTrue(inventory.next(() -> true).items.isEmpty());
+        assertEquals(0, lookups.get());
+    }
+
+    @Test public void legacyBunkrRouteRequiresOneExactAlbumAndReusesItAcrossPages() {
+        Context context = RuntimeEnvironment.getApplication();
+        favorite(context, new NativeContentItem("creator", "Legacy Profile", "https://bunkr.cr/f/abc123",
+                "", "", "", "", "", "Legacy Profile"));
+        NativeContentItem exact = new NativeContentItem("category", "Legacy-Profile",
+                "https://bunkr.cr/a/exact123", "", "", "", "");
+        NativeContentItem ambiguous = new NativeContentItem("category", "Legacy Profile",
+                "https://bunkr.cr/a/other123", "", "", "", "");
+        NativeContentItem other = new NativeContentItem("category", "Legacy Profile and Others",
+                "https://bunkr.cr/a/mixed123", "", "", "", "");
+        AtomicInteger searches = new AtomicInteger();
+        List<String> loaded = Collections.synchronizedList(new java.util.ArrayList<>());
+        FollowingInventory.PageLoader loader = new FollowingInventory.PageLoader() {
+            @Override public List<NativeContentItem> searchBunkr(String name) {
+                return searches.incrementAndGet() == 1 ? List.of(other, exact, ambiguous) : List.of(other, exact);
+            }
+            @Override public List<NativeContentItem> load(FavoriteCreatorUpdateScanner.Profile profile, int page) {
+                loaded.add(profile.item.url);
+                return page == 1 ? List.of(bunkr("verified")) : Collections.emptyList();
+            }
+        };
+        assertTrue(new FollowingInventory(context, true, loader).next(() -> true).items.isEmpty());
+        assertTrue(loaded.isEmpty());
+        FollowingInventory verified = new FollowingInventory(context, true, loader);
+        assertEquals(1, verified.next(() -> true).items.size());
+        assertTrue(verified.next(() -> true).items.isEmpty());
+        assertEquals(2, searches.get());
+        assertEquals(List.of(exact.url, exact.url), loaded);
+    }
+
+    @Test public void freshClipJustPastTheBatchLimitSurvivesWatchedNewerUploads() {
+        Context context = RuntimeEnvironment.getApplication();
+        favorite(context, "KeepFresh");
+        List<NativeContentItem> videos = new java.util.ArrayList<>();
+        for (int i = 0; i < FollowingInventory.BATCH_SIZE; i++) videos.add(video("watched" + i, i + 10, .6f));
+        NativeContentItem unseen = video("unseen", 1, .6f);
+        videos.add(unseen);
+        FollowingInventory inventory = new FollowingInventory(context, true, (profile, page) -> videos);
+        List<FollowingInventory.Candidate> delivered = new java.util.ArrayList<>();
+        inventory.refill(() -> true, () -> false, item -> item != unseen, delivered::addAll);
+        assertEquals(FollowingInventory.BATCH_SIZE, delivered.size());
+        assertSame(unseen, delivered.get(0).item);
+    }
+
+    @Test public void precedingProviderBreaksTiesWithinACreatorWithoutPromotingAWatchedClip() {
+        CreatorGallerySpec creator = CreatorGallerySpec.from(creator("Alternating"));
+        FollowingInventory.Candidate recent = new FollowingInventory.Candidate(video("top", 900, .6f), creator);
+        FollowingInventory.Candidate alternate = new FollowingInventory.Candidate(bunkr("other"), creator);
+        List<FollowingInventory.Candidate> items = List.of(recent, alternate);
+        assertEquals(List.of(alternate, recent), FollowingInventory.order(items,
+                Collections.emptyList(), "fapello", item -> false));
+        assertEquals(items, FollowingInventory.order(items,
+                Collections.emptyList(), "fapello", item -> item == alternate.item));
+    }
+
+    private static NativeContentItem bunkr(String id) {
+        return new NativeContentItem("media", id, "https://bunkr.cr/f/" + id,
+                "", "", "Bunkr", "", "Bunkr", "", 1, .6f);
+    }
+
     @Test public void noFavoritesNeedsNeitherAccountNorProvider() {
         FollowingInventory inventory = new FollowingInventory(RuntimeEnvironment.getApplication(), false,
                 (profile, page) -> { throw new AssertionError("No favorites should start no requests"); });

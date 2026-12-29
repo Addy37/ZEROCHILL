@@ -7,6 +7,128 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class ShitTokInventoryAdmissionTest {
+    @Test public void allocationFailureDefersSpeculativeWorkAndTheNextRefillCanRecover() {
+        ShitTokOrientationAdmission gate = new ShitTokOrientationAdmission((s, allowed) -> .5f, () -> 0L);
+        BlockingQueue<NativeContentItem> queue = new ArrayBlockingQueue<>(48);
+        NativeContentItem candidate = item("pressure");
+        queue.add(candidate);
+        try {
+            AtomicInteger active = new AtomicInteger();
+            ShitTokOrientationAdmission.Result first = gate.admitConcurrent(queue, () -> true, item -> {
+                throw new OutOfMemoryError("synthetic resolver pressure");
+            }, () -> true, 1, null, active::set);
+            assertTrue(first.deferred);
+            assertTrue(first.items.isEmpty());
+            assertEquals(0, active.get());
+            assertFalse(gate.hasPending());
+            assertTrue(gate.schedulingSummary().contains("memoryDeferrals=1"));
+            assertEquals(0, gate.unplayableRejectedCount());
+            queue.add(candidate);
+            ShitTokOrientationAdmission.Result recovered = gate.admitConcurrent(queue, () -> true,
+                    ShitTokInventoryAdmissionTest::stream, () -> true, 1, null, active::set);
+            assertOnlyClip(candidate, recovered);
+        } finally { gate.close(); }
+    }
+
+    @Test public void preparedHistoryCannotBeatFreshClipsButCanRescueADryFeed() {
+        ShitTokOrientationAdmission gate = new ShitTokOrientationAdmission((s, allowed) -> .5f, () -> 100L);
+        BlockingQueue<NativeContentItem> queue = new ArrayBlockingQueue<>(48);
+        NativeContentItem old = item("known"), fresh = item("new");
+        ShitTokOrientationAdmission.History history = new ShitTokOrientationAdmission.History((i, s) -> false);
+        history.known.add(old.url);
+        try {
+            gate.preparePreferenceStarter(Collections.singletonList(old), ShitTokInventoryAdmissionTest::stream,
+                    () -> true, false);
+            queue.add(old);
+            queue.add(fresh);
+            List<NativeContentItem> published = new ArrayList<>();
+            ShitTokOrientationAdmission.Result first = gate.admitConcurrent(queue, () -> true,
+                    ShitTokInventoryAdmissionTest::stream, () -> true, () -> true, () -> 1,
+                    partial -> published.addAll(partial.items), active -> {}, history);
+            assertOnlyClip(fresh, first);
+            assertEquals(first.items, published);
+            assertTrue(queue.contains(old));
+            ShitTokOrientationAdmission.Result second = gate.admitConcurrent(queue, () -> true,
+                    ShitTokInventoryAdmissionTest::stream, () -> true, () -> true, () -> 1,
+                    partial -> published.addAll(partial.items), active -> {}, history);
+            assertOnlyClip(old, second);
+            assertEquals(Arrays.asList(first.items.get(0), second.items.get(0)), published);
+        } finally { gate.close(); }
+    }
+
+    @Test public void newlyResolvedWatchedMediaDoesNotSpendFreshBudgetOrPublishBeforeFresh() {
+        ShitTokOrientationAdmission gate = new ShitTokOrientationAdmission((s, allowed) -> .5f, () -> 0L);
+        BlockingQueue<NativeContentItem> queue = new ArrayBlockingQueue<>(48);
+        NativeContentItem alias = item("unknown-page"), fresh = item("new");
+        queue.add(alias);
+        queue.add(fresh);
+        CountDownLatch classified = new CountDownLatch(1);
+        try {
+            ShitTokOrientationAdmission.History history = new ShitTokOrientationAdmission.History((i, s) -> {
+                boolean old = s != null && s.mediaUrl.equals(alias.url + ".mp4");
+                if (old) classified.countDown();
+                return old;
+            });
+            List<NativeContentItem> published = new ArrayList<>();
+            ShitTokOrientationAdmission.Result result = gate.admitConcurrent(queue, () -> true, item -> {
+                if (item == fresh) classified.await(2, TimeUnit.SECONDS);
+                return stream(item);
+            }, () -> true, () -> true, () -> 1, partial -> published.addAll(partial.items), active -> {}, history);
+            assertOnlyClip(fresh, result);
+            assertEquals(result.items, published);
+            assertTrue(history.known.contains(alias.url));
+            assertEquals(0, gate.unplayableRejectedCount());
+        } finally { classified.countDown(); gate.close(); }
+    }
+
+    @Test public void exhaustedHistoryOnlyFeedKeepsAShortFallbackRunwayWithoutFillingItWithRepeats() {
+        ShitTokOrientationAdmission gate = new ShitTokOrientationAdmission((s, allowed) -> .5f, () -> 0L);
+        BlockingQueue<NativeContentItem> queue = new ArrayBlockingQueue<>(48);
+        ShitTokOrientationAdmission.History history = new ShitTokOrientationAdmission.History((i, s) -> true);
+        for (int i = 0; i < 8; i++) {
+            NativeContentItem old = item("fallback-" + i);
+            history.known.add(old.url);
+            queue.add(old);
+        }
+        try {
+            List<NativeContentItem> published = new ArrayList<>();
+            ShitTokOrientationAdmission.Result result = gate.admitConcurrent(queue, () -> true,
+                    ShitTokInventoryAdmissionTest::stream, () -> true, () -> true, () -> 8,
+                    partial -> published.addAll(partial.items), active -> {}, history);
+            assertEquals(3, result.items.size());
+            assertEquals(result.items, published);
+            assertEquals(5, queue.size());
+            assertFalse(gate.hasPending());
+        } finally { gate.close(); }
+    }
+
+    @Test public void dryRefillsKeepHistoryAsBackupAfterEveryFreshCandidate() {
+        ShitTokOrientationAdmission gate = new ShitTokOrientationAdmission((s, allowed) -> .5f, () -> 0L);
+        BlockingQueue<NativeContentItem> queue = new ArrayBlockingQueue<>(48);
+        ShitTokOrientationAdmission.History history = new ShitTokOrientationAdmission.History(true, (i, s) -> false);
+        NativeContentItem seen = item("seen"), liked = item("liked"), fresh = item("fresh");
+        history.known.addAll(Arrays.asList(seen.url, liked.url));
+        queue.addAll(Arrays.asList(seen, liked, fresh));
+        try {
+            List<NativeContentItem> published = new ArrayList<>();
+            ShitTokOrientationAdmission.Result result = gate.admitConcurrent(queue, () -> true,
+                    ShitTokInventoryAdmissionTest::stream, () -> true, () -> true, () -> 6,
+                    partial -> published.addAll(partial.items), active -> {}, history);
+            assertEquals(3, result.items.size());
+            assertEquals(result.items, published);
+            assertEquals(fresh.url, published.get(0).url);
+            assertTrue(queue.isEmpty());
+        } finally { gate.close(); }
+    }
+
+    private static void assertOnlyClip(NativeContentItem original, ShitTokOrientationAdmission.Result admitted) {
+        // Admission copies every verified item with its measured aspect.
+        assertEquals(1, admitted.items.size());
+        assertEquals(original.url, admitted.items.get(0).url);
+        assertEquals(Collections.singleton(original.url), admitted.streams.keySet());
+        assertEquals(original.url + ".mp4", admitted.streams.get(original.url).mediaUrl);
+    }
+
     @Test public void aSlowProviderCannotMonopolizeAllLanesWhileOtherSourcesAreArriving() {
         ShitTokOrientationAdmission gate = new ShitTokOrientationAdmission((s, allowed) -> .5f, () -> 0L);
         BlockingQueue<NativeContentItem> queue = new ArrayBlockingQueue<>(48);

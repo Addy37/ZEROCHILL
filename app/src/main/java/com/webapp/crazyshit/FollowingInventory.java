@@ -48,10 +48,16 @@ final class FollowingInventory {
     static final class Candidate {
         final NativeContentItem item;
         final CreatorGallerySpec creator;
+        final String source;
 
         Candidate(NativeContentItem item, CreatorGallerySpec creator) {
+            this(item, creator, source(item));
+        }
+
+        private Candidate(NativeContentItem item, CreatorGallerySpec creator, String source) {
             this.item = item;
             this.creator = creator;
+            this.source = source;
         }
     }
 
@@ -68,6 +74,10 @@ final class FollowingInventory {
     interface PageLoader {
         List<NativeContentItem> load(FavoriteCreatorUpdateScanner.Profile profile, int page) throws IOException;
 
+        default List<NativeContentItem> searchBunkr(String name) throws IOException {
+            return Collections.emptyList();
+        }
+
         default OnlyHavenRepository.MediaPage loadOnlyHaven(FavoriteCreatorUpdateScanner.Profile profile, int page)
                 throws IOException {
             List<NativeContentItem> items = load(profile, page);
@@ -82,6 +92,7 @@ final class FollowingInventory {
     private final Set<String> offered = new LinkedHashSet<>();
     private final Random random;
     private final Map<String, Long> creatorTurns = new LinkedHashMap<>();
+    private final Map<String, Long> sourceTurns = new LinkedHashMap<>();
     private final ArrayDeque<String> recentCreators = new ArrayDeque<>();
     private long turn;
     private final ArrayList<Candidate> ready = new ArrayList<>();
@@ -128,15 +139,15 @@ final class FollowingInventory {
             int limit = background.getAsBoolean() ? 3 : BATCH_SIZE;
             // A full cache from a fast gallery must not consume the entire discovery
             // budget before other favorites get a turn. Still publish immediately.
-            if (hasMultipleAvailableGalleries() && identities.size() < ShitTokRunwayPolicy.NORMAL)
+            if (hasAlternative() && identities.size() < ShitTokRunwayPolicy.NORMAL)
                 limit = Math.min(limit, Math.max(2, identities.size())); // Keep a swipe ready even if a peer stalls.
             delivered += emit(limit, watched, deliver);
         }
 
-        if (delivered >= 3 && (background.getAsBoolean() || !hasMultipleAvailableGalleries())) return State.MORE;
+        if (delivered >= 3 && (background.getAsBoolean() || !hasAlternative())) return State.MORE;
         ExecutorCompletionService<PageResult> completions = new ExecutorCompletionService<>(PROVIDERS);
         Map<Future<PageResult>, Gallery> pending = new LinkedHashMap<>();
-        Set<Gallery> tried = new HashSet<>();
+        Map<Gallery, Set<String>> tried = new LinkedHashMap<>();
         int requests = 0;
         while (!pending.isEmpty() || delivered < BATCH_SIZE && ready.size() < RESERVOIR) {
             int lanes = background.getAsBoolean() ? 1 : PAGE_LANES;
@@ -144,7 +155,7 @@ final class FollowingInventory {
             while (allowed.getAsBoolean() && pending.size() < lanes && requests < budget
                     && delivered < (background.getAsBoolean() ? 3 : BATCH_SIZE)
                     && ready.size() + (pending.size() + 1) * BATCH_SIZE <= RESERVOIR) {
-                Gallery gallery = reserve(tried, checked, cacheFirst);
+                Gallery gallery = reserve(tried, checked, cacheFirst, background.getAsBoolean());
                 if (gallery == null) break;
                 ProfileCursor cursor = gallery.profiles.peekFirst();
                 try {
@@ -166,7 +177,7 @@ final class FollowingInventory {
                     deferIndex(gallery);
                     gallery.record = GalleryIndexWorker.record(context, gallery.indexKey);
                 } else {
-                    acceptPage(gallery, result);
+                    acceptPage(gallery, result, watched);
                 }
                 readCache(gallery, true);
                 galleries.addLast(gallery);
@@ -174,7 +185,7 @@ final class FollowingInventory {
                 // creators have made progress through this acquisition round.
                 boolean newCreatorReady = ready.stream()
                         .anyMatch(item -> !recentCreators.contains(item.creator.sessionKey));
-                boolean loneAvailable = pending.isEmpty() && !hasMultipleAvailableGalleries();
+                boolean loneAvailable = pending.isEmpty() && !hasAlternative();
                 if (allowed.getAsBoolean() && !ready.isEmpty()
                         && (delivered == 0 || newCreatorReady || loneAvailable)
                         && delivered < (background.getAsBoolean() ? 3 : BATCH_SIZE)) {
@@ -198,7 +209,7 @@ final class FollowingInventory {
             for (Candidate item : ready) nextCreators.add(item.creator.sessionKey);
             // A refill can advance to further creators before repeating this round's
             // only productive gallery. A lone available creator still gets continuity.
-            emit(hasMultipleAvailableGalleries() ? Math.min(limit, nextCreators.size()) : limit, watched, deliver);
+            emit(hasAlternative() ? Math.min(limit, nextCreators.size()) : limit, watched, deliver);
         }
         if (!initialized || !ready.isEmpty()) return State.MORE;
         if (!galleries.isEmpty()) {
@@ -216,19 +227,26 @@ final class FollowingInventory {
         return unavailable && !loadedPage ? State.UNAVAILABLE : State.EMPTY;
     }
 
-    private boolean hasMultipleAvailableGalleries() {
+    private boolean hasAlternative() {
         int available = 0;
+        Gallery sole = null;
         for (Gallery gallery : galleries) {
-            if (gallery.indexWaitStarted < 0 && ++available == 2) return true;
+            if (gallery.indexWaitStarted >= 0) continue;
+            if (++available == 2) return true;
+            sole = gallery;
         }
-        return false;
+        if (sole == null || sole.profiles.isEmpty()) return false;
+        String nextSource = sole.profiles.peekFirst().source;
+        if (sourceTurns.containsKey(nextSource)) return false;
+        for (Candidate clip : ready) if (nextSource.equals(clip.source)) return false;
+        return available(nextSource);
     }
 
-    private Gallery reserve(Set<Gallery> tried, Set<Gallery> checked, Set<Gallery> cacheFirst) {
+    private Gallery reserve(Map<Gallery, Set<String>> tried, Set<Gallery> checked, Set<Gallery> cacheFirst,
+                            boolean background) {
         java.util.Iterator<Gallery> iterator = galleries.iterator();
         while (iterator.hasNext()) {
             Gallery gallery = iterator.next();
-            if (!tried.add(gallery)) continue;
             checkIndex(gallery, checked);
             while (!gallery.profiles.isEmpty() && !available(gallery.profiles.peekFirst().source)) {
                 gallery.profiles.removeFirst();
@@ -238,6 +256,11 @@ final class FollowingInventory {
             if (gallery.awaitingIndexCache) readRefillCache(gallery, cacheFirst);
             if (ready.size() >= RESERVOIR) return null;
             if (gallery.profiles.isEmpty() || cacheFirst.contains(gallery)) continue;
+            // A linked second provider gets a turn in the same foreground refill. The
+            // gallery remains exclusively reserved and the total page budget is unchanged.
+            ProfileCursor cursor = gallery.profiles.peekFirst();
+            Set<String> attempted = tried.computeIfAbsent(gallery, ignored -> new HashSet<>());
+            if ((background && !attempted.isEmpty()) || !attempted.add(cursor.source)) continue;
             iterator.remove();
             return gallery;
         }
@@ -294,10 +317,11 @@ final class FollowingInventory {
         ArrayList<Candidate> batch = new ArrayList<>();
         Predicate<NativeContentItem> isWatched = memoizeWatched(watched);
         while (batch.size() < limit && !ready.isEmpty()) {
-            Candidate choice = pick(ready, recentCreators, creatorTurns, isWatched, null);
+            Candidate choice = pick(ready, recentCreators, creatorTurns, sourceTurns, isWatched, null);
             ready.remove(choice);
             batch.add(choice);
             remember(choice.creator.sessionKey, recentCreators, creatorTurns, ++turn);
+            sourceTurns.put(choice.source, turn);
         }
         if (!batch.isEmpty()) deliver.accept(batch);
         return batch.size();
@@ -310,13 +334,34 @@ final class FollowingInventory {
         if (!hasFavorites) return;
         List<JSONObject> records = GalleryIndexWorker.records(context);
         Collections.shuffle(groups, random);
+        Map<String, ArrayDeque<Gallery>> starts = new LinkedHashMap<>();
         for (CreatorCatalog.FavoriteGroup group : groups) {
             CreatorGallerySpec spec = CreatorGallerySpec.from(group);
             String key = GalleryIndexWorker.resolvedKey(spec.sessionKey, spec.profileHint,
                     spec.cacheKey, spec.seedUrls, records);
             ArrayDeque<ProfileCursor> profiles = profiles(group, spec);
             unavailable |= profiles.isEmpty();
-            galleries.addLast(new Gallery(spec, key, profiles));
+            // Spread the first requests across already linked providers, instead of
+            // always starting a multi-source favorite at its display profile.
+            ProfileCursor first = null;
+            int fewest = Integer.MAX_VALUE;
+            for (ProfileCursor cursor : profiles) {
+                if (!available(cursor.source)) continue;
+                ArrayDeque<Gallery> bucket = starts.get(cursor.source);
+                int size = bucket == null ? 0 : bucket.size();
+                if (size < fewest) { first = cursor; fewest = size; }
+            }
+            if (first != null) {
+                profiles.remove(first);
+                profiles.addFirst(first);
+            }
+            starts.computeIfAbsent(first == null ? "" : first.source, ignored -> new ArrayDeque<>())
+                    .addLast(new Gallery(spec, key, profiles));
+        }
+        // Keep the shuffle within each source, even when one provider has far more favorites.
+        while (!starts.isEmpty()) {
+            for (ArrayDeque<Gallery> bucket : starts.values()) galleries.addLast(bucket.removeFirst());
+            starts.values().removeIf(ArrayDeque::isEmpty);
         }
     }
 
@@ -381,8 +426,10 @@ final class FollowingInventory {
                         : loader.loadOnlyHaven(cursor.profile, cursor.page);
                 result = new PageResult(page.items, page.hasNext, false);
             } else {
-                List<NativeContentItem> items = loader == null ? cursor.profile.fetchPage(context, cursor.page)
-                        : loader.load(cursor.profile, cursor.page);
+                FavoriteCreatorUpdateScanner.Profile profile = profileForPage(cursor);
+                List<NativeContentItem> items = profile == null ? Collections.emptyList()
+                        : loader == null ? profile.fetchPage(context, cursor.page)
+                        : loader.load(profile, cursor.page);
                 result = new PageResult(items, !items.isEmpty(), false);
             }
         } catch (IOException | RuntimeException error) {
@@ -396,7 +443,24 @@ final class FollowingInventory {
         return result;
     }
 
-    private void acceptPage(Gallery gallery, PageResult result) {
+    private FavoriteCreatorUpdateScanner.Profile profileForPage(ProfileCursor cursor) throws IOException {
+        FavoriteCreatorUpdateScanner.Profile profile = cursor.profile;
+        if (!"bunkr".equals(cursor.source) || BunkrRepository.isAlbumUrl(profile.item.url)) return profile;
+        // Only legacy saved Bunkr routes need a lookup. The generic favorite scanner
+        // picks the first similar album. Following needs one exact, unambiguous match.
+        if (!available("bunkr") || profile.name.trim().isEmpty() || profile.name.contains("://")) return null;
+        List<NativeContentItem> albums = loader == null
+                ? new BunkrRepository().searchAlbums(context, profile.name, 1)
+                : loader.searchBunkr(profile.name);
+        NativeContentItem album = ShitTokFilteredIdentity.uniqueBunkr(profile.name, albums);
+        if (album == null || Thread.currentThread().isInterrupted() || !available("bunkr")) return null;
+        NativeContentItem verified = new NativeContentItem(NativeContentItem.KIND_CREATOR,
+                profile.name, album.url, profile.item.imageUrl, "", "", "", "", profile.item.searchQuery);
+        cursor.profile = new FavoriteCreatorUpdateScanner.Profile("bunkr", verified);
+        return cursor.profile;
+    }
+
+    private void acceptPage(Gallery gallery, PageResult result, Predicate<NativeContentItem> watched) {
         ProfileCursor cursor = gallery.profiles.removeFirst();
         if (!result.failed) loadedPage = true;
         failed |= result.failed;
@@ -411,16 +475,30 @@ final class FollowingInventory {
             cursor.page++;
             gallery.profiles.addLast(cursor);
         }
-        add(gallery, result.items, Math.min(RESERVOIR, ready.size() + BATCH_SIZE));
+        add(gallery, result.items, Math.min(RESERVOIR, ready.size() + BATCH_SIZE), watched);
     }
 
     private void add(Gallery gallery, List<NativeContentItem> items, int limit) {
-        // Provider order is the fallback where timestamps are absent.
-        for (NativeContentItem item : orderPage(items)) {
+        add(gallery, items, limit, null);
+    }
+
+    private void add(Gallery gallery, List<NativeContentItem> items, int limit, Predicate<NativeContentItem> watched) {
+        List<NativeContentItem> ordered = orderPage(items);
+        // A provider page can contain more than a whole batch. Check the bounded live
+        // page before truncation so recent repeats don't displace its first unseen clip.
+        // Cached snapshots may be much larger and are prioritized later, at emission.
+        if (watched != null && ordered.size() > limit - ready.size()) {
+            int scan = Math.min(ordered.size(), BATCH_SIZE * 4);
+            List<NativeContentItem> window = ordered.subList(0, scan);
+            Predicate<NativeContentItem> seen = memoizeWatched(watched);
+            window.sort(Comparator.comparing(seen::test));
+        }
+        for (NativeContentItem item : ordered) {
             if (ready.size() >= limit) break;
-            if (!available(source(item))) { unavailable = true; continue; }
+            String provider = source(item);
+            if (!available(provider)) { unavailable = true; continue; }
             String url = ShitTokContentIdentity.page(item.url);
-            String post = CreatorUpdateIdentity.key(source(item), item);
+            String post = CreatorUpdateIdentity.key(provider, item);
             String media = ShitTokContentIdentity.media(item.sourceMediaUrl);
             if (offered.contains(url) || offered.contains(post)
                     || (!media.isEmpty() && offered.contains(media))) continue;
@@ -428,7 +506,7 @@ final class FollowingInventory {
             offered.add(post);
             if (!media.isEmpty()) offered.add(media);
             while (offered.size() > 32768) offered.remove(offered.iterator().next());
-            ready.add(new Candidate(item, gallery.spec));
+            ready.add(new Candidate(item, gallery.spec, provider));
         }
     }
 
@@ -446,10 +524,17 @@ final class FollowingInventory {
 
     static List<Candidate> order(List<Candidate> items, List<String> precedingCreators,
             Predicate<NativeContentItem> watched) {
+        return order(items, precedingCreators, "", watched);
+    }
+
+    static List<Candidate> order(List<Candidate> items, List<String> precedingCreators,
+            String precedingSource, Predicate<NativeContentItem> watched) {
         ArrayDeque<String> recent = new ArrayDeque<>();
         Map<String, Long> turns = new LinkedHashMap<>();
+        Map<String, Long> providers = new LinkedHashMap<>();
         long turn = 0;
         for (String key : precedingCreators) remember(key, recent, turns, ++turn);
+        if (!precedingSource.isEmpty()) providers.put(precedingSource, ++turn);
         ArrayList<Candidate> remaining = new ArrayList<>(items);
         ArrayList<Candidate> result = new ArrayList<>(items.size());
         Predicate<NativeContentItem> isWatched = memoizeWatched(watched);
@@ -465,11 +550,12 @@ final class FollowingInventory {
                     break;
                 }
             }
-            Candidate choice = pick(remaining, recent, turns, isWatched, majority);
+            Candidate choice = pick(remaining, recent, turns, providers, isWatched, majority);
             remaining.remove(choice);
             counts.merge(choice.creator.sessionKey, -1, Integer::sum);
             result.add(choice);
             remember(choice.creator.sessionKey, recent, turns, ++turn);
+            providers.put(choice.source, turn);
         }
         return result;
     }
@@ -480,7 +566,8 @@ final class FollowingInventory {
     }
 
     private static Candidate pick(List<Candidate> items, ArrayDeque<String> recent,
-            Map<String, Long> turns, Predicate<NativeContentItem> watched, String majority) {
+            Map<String, Long> turns, Map<String, Long> providers,
+            Predicate<NativeContentItem> watched, String majority) {
         // Space recent creators furthest apart, then favor unseen and newer clips.
         // Preserve provider order on ties and keep watched clips eligible.
         return Collections.min(items, Comparator
@@ -488,6 +575,7 @@ final class FollowingInventory {
                 .thenComparingLong(item -> recent.contains(item.creator.sessionKey)
                         ? turns.get(item.creator.sessionKey) : 0L)
                 .thenComparing(item -> watched.test(item.item))
+                .thenComparingLong(item -> providers.getOrDefault(item.source, 0L))
                 .thenComparingLong(item -> turns.getOrDefault(item.creator.sessionKey, 0L))
                 .thenComparingLong(item -> -item.item.publishedAtMillis));
     }
@@ -502,7 +590,8 @@ final class FollowingInventory {
         if (PawchiveRepository.isDirectMedia(item.url)) return "pawchive";
         if (OnlyHavenRepository.isOnlyHavenUrl(item.url)) return "onlyhaven";
         if (WikiFeetRepository.isXMediaUrl(item.url) || WikiFeetRepository.isXPageUrl(item.url)) return "wikifeetx";
-        return ShitTokAspectPriority.sourceKey(item);
+        String source = ShitTokAspectPriority.sourceKey(item);
+        return source.endsWith("fapello.com") ? "fapello" : source;
     }
 
     static boolean available(String source) {
@@ -519,18 +608,21 @@ final class FollowingInventory {
     private static ArrayDeque<ProfileCursor> profiles(CreatorCatalog.FavoriteGroup group, CreatorGallerySpec spec) {
         LinkedHashSet<String> urls = new LinkedHashSet<>();
         urls.add(spec.item.url);
+        urls.addAll(spec.item.creatorProfileUrls);
         for (NativeContentItem member : group.members.values()) {
             urls.add(member.url);
             urls.addAll(member.creatorProfileUrls);
         }
         urls.addAll(spec.seedUrls);
         ArrayDeque<ProfileCursor> profiles = new ArrayDeque<>();
+        Set<String> seen = new HashSet<>();
         for (String url : urls) {
-            if (url.trim().isEmpty()) continue;
+            if (url == null || url.trim().isEmpty() || !seen.add(CreatorUpdateIdentity.canonical(url))) continue;
             PawchiveRepository.Creator paw = PawchiveRepository.profile(url, spec.query);
             NativeContentItem item = new NativeContentItem(NativeContentItem.KIND_CREATOR,
                     spec.item.title, url, spec.item.imageUrl, "", "", "", "", spec.query);
             String source = paw == null ? FavoriteCreatorUpdateScanner.profileSource(item) : "pawchive";
+            if ("bunkr".equals(source) && !BunkrRepository.isAlbumUrl(url) && group.manual) continue;
             if (!source.isEmpty()) profiles.addLast(new ProfileCursor(source, item, paw));
         }
         if (profiles.isEmpty() && spec.item.url.isEmpty() && !spec.query.isEmpty())
@@ -540,7 +632,7 @@ final class FollowingInventory {
 
     private static final class ProfileCursor {
         final String source;
-        final FavoriteCreatorUpdateScanner.Profile profile;
+        volatile FavoriteCreatorUpdateScanner.Profile profile;
         final PawchiveRepository.Creator pawchive;
         final Set<String> rows = new HashSet<>();
         int page = 1, repeatedPages, photoPages;
