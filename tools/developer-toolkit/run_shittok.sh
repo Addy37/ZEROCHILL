@@ -90,13 +90,15 @@ wait_for_log 'PASS paused return'
 grep -q 'PASS relative seek' "$output/playback.log"
 grep -q 'PASS cancelled pull' "$output/playback.log"
 cat "$output/playback.log"
-stop_trace
 
 # After Back, the first vertical swipe must reach late-arriving Blue Ridge ahead of Nova Arc's second clip.
+# Travel well over half a page even when the emulator coalesces the first few moves.
 mcp=(timeout 90s python3 "$toolkit/maestro_mcp.py")
-printf -v flow 'appId: %s\n---\n- swipe:\n    start: 50%%, 70%%\n    end: 50%%, 22%%\n    duration: 420\n- assertVisible: "Open Blue Ridge gallery"\n' "$pkg"
+printf -v flow 'appId: %s\n---\n- swipe:\n    start: 42%%, 74%%\n    end: 42%%, 11%%\n    duration: 650\n    waitToSettleTimeoutMs: 1000\n- assertVisible: "Open Blue Ridge gallery"\n' "$pkg"
 arg=$(python3 -c 'import json,sys;print(json.dumps(dict(device_id=sys.argv[1],yaml=sys.argv[2])))' "$serial" "$flow")
 "${mcp[@]}" run "$arg" > "$output/mcp-run.json"
+wait_for_log 'PASS Following swipe to second creator'
+stop_trace
 device_arg=$(python3 -c 'import json,sys;print(json.dumps(dict(device_id=sys.argv[1])))' "$serial")
 "${mcp[@]}" inspect_screen "$device_arg" > "$output/mcp-hierarchy.json"
 grep -q 'Open Blue Ridge gallery' "$output/mcp-hierarchy.json"

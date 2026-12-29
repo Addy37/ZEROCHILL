@@ -41,6 +41,7 @@ public final class ShitTokToolkitActivity extends ComponentActivity {
     private final List<NativeContentItem> clips = new ArrayList<>();
     private long start = -1, leaving = -1;
     private boolean seeded;
+    private boolean checkNextCreator;
 
     // The offline Application omits the normal lifecycle callbacks. Run the same gallery
     // chrome and system-inset handling without installing analytics, push or network startup.
@@ -140,6 +141,19 @@ public final class ShitTokToolkitActivity extends ComponentActivity {
     private void startFeed() {
         if (isDestroyed() || isFinishing()) return;
         admit(0, 2);
+        pager.registerOnPageChangeCallback(new ViewPager2.OnPageChangeCallback() {
+            @Override public void onPageScrollStateChanged(int state) {
+                if (!checkNextCreator) return;
+                int position = pager.getCurrentItem();
+                Log.i(TAG, "Following after return state=" + state + " page=" + position);
+                if (state != ViewPager2.SCROLL_STATE_IDLE || position == 0) return;
+                List<NativeContentItem> items = field(feed, "items");
+                if (position != 1 || !items.get(position).url.equals(clips.get(2).url))
+                    throw new AssertionError("Following skipped the second creator after Back");
+                checkNextCreator = false;
+                Log.i(TAG, "PASS Following swipe to second creator");
+            }
+        });
         seeded = true;
         feed.setActive(true);
         observeFrame(SystemClock.uptimeMillis() + 15000);
@@ -201,6 +215,7 @@ public final class ShitTokToolkitActivity extends ComponentActivity {
             if (!owner.isUserPaused(FIRST) || player.getPlayWhenReady() || pager.getCurrentItem() != 0
                     || Math.abs(position - leaving) > 500) throw new AssertionError("Lost pause or position on Back");
             if (!pager.isUserInputEnabled()) throw new AssertionError("Pager stayed locked after Back");
+            checkNextCreator = true;
             Log.i(TAG, "PASS paused returnMs=" + position);
             leaving = -1;
         }
