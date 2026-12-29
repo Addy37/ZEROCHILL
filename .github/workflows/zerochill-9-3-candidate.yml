@@ -29,7 +29,7 @@ jobs:
     timeout-minutes: 120
     env:
       APP_VERSION_NAME: '9.3.0'
-      APP_VERSION_CODE: '9003000'
+      APP_VERSION_CODE: '9003001'
       PREVIOUS_VERSION: '9.2.0'
       PREVIOUS_CODE: '9002006'
       PREVIOUS_SHA256: 'cc2f782f728b1cece50fa7e5eb31c95703fd2e594f059aebe7426bebbf935628'
@@ -117,6 +117,8 @@ jobs:
             mv "$dir/$jar.part" "$dir/$jar"
           done
       - name: Run the complete unit test suite
+        env:
+          VERIFY_PUBLIC_APP_CONFIG: 'true'
         run: >-
           gradle --no-daemon --console=plain --max-workers=3
           -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64
@@ -235,9 +237,9 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swangle -noaudio -no-boot-anim -no-snapshot
           script: |
-            python3 tools/verify_release_upgrade.py --previous "$RUNNER_TEMP/stable/ZeroChill.apk" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$PREVIOUS_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --interface-styles --output candidate/upgrade/stable
+            python3 tools/verify_release_upgrade.py --previous "$RUNNER_TEMP/stable/ZeroChill.apk" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$PREVIOUS_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --interface-styles --check-launcher --recovery-entry --output candidate/upgrade/stable
             adb uninstall com.addy37.crazyshitunofficial
-            python3 tools/verify_release_upgrade.py --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$EARLIER_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --interface-styles --output candidate/upgrade/previous
+            python3 tools/verify_release_upgrade.py --previous "$RUNNER_TEMP/previous/ZeroChill.apk" --candidate "$CANDIDATE_APK" --version "$APP_VERSION_NAME" --code "$APP_VERSION_CODE" --earlier-code "$EARLIER_CODE" --disable-emulator-launcher --smart-cache-fixture --shittok-beta-fixture --interface-styles --collection-origins --output candidate/upgrade/previous
       - name: Check both upgrade results and final source lineage
         if: matrix.variant == 'Release'
         run: |
@@ -248,9 +250,31 @@ jobs:
               and .seeded_shittok_preferences_preserved and .interface_styles_applied_and_restarted
               and .offline_startup_and_navigation' "candidate/upgrade/$baseline/result.json"
           done
+          jq -e '.launcher_upgrade_popup_acknowledged and .recovery_entry_checked' candidate/upgrade/stable/result.json
+          jq -e '.collection_origins_checked' candidate/upgrade/previous/result.json
           bash tools/verify-android-build-lineage.sh candidate/BUILD_LINEAGE.txt
           (cd candidate && sha256sum -c SHA256SUMS.txt)
           echo "FULL: complete suites and 9.2.0/9.1.0 upgrades required before publication" > candidate/VALIDATION_LEVEL.txt
+      - name: Preserve upgrade diagnostics on failure
+        if: failure() && matrix.variant == 'Release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: upgrade-failure-${{ env.ZEROCHILL_SOURCE_SHA }}
+          path: candidate/upgrade/
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: Save verification reports separately for download without the APK
+        if: matrix.variant == 'Release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZeroChill-${{ env.APP_VERSION_NAME }}-verification-${{ env.ZEROCHILL_SOURCE_SHA }}
+          path: |
+            candidate/*.json
+            candidate/*.txt
+            candidate/upgrade/*/result.json
+            candidate/upgrade/*/interface-styles.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload verified signed APK
         if: matrix.variant == 'Release'
         uses: actions/upload-artifact@v4
