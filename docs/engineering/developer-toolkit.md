@@ -13,7 +13,7 @@ Use the **Android Developer Toolkit** workflow from GitHub Actions for targeted 
 
 Once the workflow is registered on the default branch, choose **Actions → Android Developer Toolkit → Run workflow** and select the branch. The default `all` runs only `visual` and `device`. Use the evidence from the exact run under review. Offline evidence expires after seven days. Fast Beta uses its separate workflow.
 
-- **visual** verifies the compact and featured title treatments, both shelf shapes, loading, retry, search, sharing, a real collection and two picker selections. The fixture supplies sample episodes and backgrounds to the production views.
+- **visual** verifies the compact and featured title treatments, both shelf shapes, loading, retry, search, sharing, a real collection and two picker selections. The fixture supplies sample episodes and backgrounds to the production views. This job also checks the offline collection badges, portrait and landscape filmstrips, ShitTok controls, interface styles and Appearance Studio.
 - **device** installs the separate `com.addy37.crazyshitunofficial.dev.toolkit` package on a disposable AVD. The runner checks that it has no Internet permission. Maestro exercises a 124-episode picker, then MCP reopens it, reads the hierarchy and captures the sheet. The second flow retries the production hub, browses a category via the existing warm cache, searches and selects a range, opens the watch activity with the local Debug video, checks Back and scrolls the shelf. Playback evidence comes from the Media3 player position. The plain application, activity, local data and test dependencies are kept out of Release.
 - **compare-device** builds the same offline harness on both the Beta 18 production tree and the selected revision. The workflow uses separate disposable checkouts and the same emulator profile. Compare completed journeys only. See the trace and device artifacts for each matrix entry.
 - **live-shelves** uses the ordinary Internet-enabled Debug build and real source configuration for both revisions. The runner uses the existing fresh-emulator startup setup, declines optional access setup, opens Shows via Maestro MCP and walks exposed cards by accessibility bounds. Consult the index and screenshots to check coverage. An unavailable directory cannot be verified by counting the reachable entries.
@@ -30,6 +30,7 @@ gradle --no-daemon -PzerochillDeveloperToolkit=true -PzerochillVisualMode=verify
   :app:testDebugUnitTest --tests '*.ShowsScreenshotTest'
 ```
 
+- To run the full screenshot suite locally, omit the `--tests` selector. The toolkit Gradle filter limits the task to screenshot tests and Shows episode ranges.
 - Use `verify` to fail on a visual change or a missing reference image. Review the checked-in PNGs in `app/src/toolkitTest/screenshots/` and generated evidence in `app/build/outputs/developer-toolkit/visual/`.
 - Use `compare` to inspect changed pixels without making the difference itself fail the task.
 - Use `record` to generate proposed reference images for an intentional design change. Review the image diff before committing PNGs and rerun `verify`. Actions uploads the proposed references as an artifact.

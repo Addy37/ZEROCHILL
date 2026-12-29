@@ -108,13 +108,18 @@ trace="/data/misc/perfetto-traces/zerochill-filmstrip-$$.pftrace"
 trace_pid=$("${device[@]}" shell perfetto --background-wait --txt -c - -o "$trace" \
   < "$toolkit/perfetto/shows.pbtxt" 2> "$output/filmstrip-perfetto-start.log")
 [[ $trace_pid =~ ^[0-9]+$ ]]
+# Moving frames never settle. Bound Maestro's idle waits so the 40s fixture
+# cannot end while waiting to check playback during the swipe.
 run_mcp "- tapOn: 'Show filmstrip, 1 of 1001'
 - assertVisible: 'Video 1 of 1001'
-- tapOn: 'Play video'
+- tapOn:
+    text: 'Play video'
+    waitToSettleTimeoutMs: 750
 - swipe:
     start: 84%, 74%
     end: 14%, 74%
     duration: 250
+    waitToSettleTimeoutMs: 750
 - assertVisible: 'Pause video'
 - assertNotVisible: 'Video 1 of 1001'" > "$output/mcp-play.json"
 stop_trace

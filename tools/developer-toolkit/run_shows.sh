@@ -34,10 +34,14 @@ finish() {
   local result=$? trace_result=0
   trap - EXIT
   set +e
+  if ! timeout 8s "${device[@]}" get-state | grep -qx device; then
+    echo "Emulator disconnected during the offline journey. See the saved Maestro commands." >&2
+    exit 1
+  fi
   if [[ -n $app_pid ]]; then
-    "${device[@]}" logcat -d -t 1000 --pid="$app_pid" > "$output/app-logcat.txt" 2>&1
-    "${device[@]}" shell dumpsys gfxinfo "$pkg" > "$output/gfxinfo.txt" 2>&1
-    "${device[@]}" shell dumpsys meminfo "$pkg" > "$output/meminfo.txt" 2>&1
+    timeout 12s "${device[@]}" logcat -d -t 1000 --pid="$app_pid" > "$output/app-logcat.txt" 2>&1
+    timeout 12s "${device[@]}" shell dumpsys gfxinfo "$pkg" > "$output/gfxinfo.txt" 2>&1
+    timeout 12s "${device[@]}" shell dumpsys meminfo "$pkg" > "$output/meminfo.txt" 2>&1
   fi
   if [[ -n $trace_pid ]]; then
     # Perfetto's background mode documents SIGTERM for a graceful flush.
@@ -113,7 +117,7 @@ if [[ $trace_name == shelves ]]; then
   exit 0
 fi
 
-"${MAESTRO:-maestro}" --device "$serial" test --format junit --output "$output/maestro.xml" \
+timeout --kill-after=20s 300s "${MAESTRO:-maestro}" --device "$serial" test --format junit --output "$output/maestro.xml" \
   --debug-output "$output/maestro-debug" --test-output-dir "$output/screens" "$flow" |
   tee "$output/maestro.log"
 
@@ -137,10 +141,10 @@ app_pid=$("${device[@]}" shell pidof -s "$pkg")
 trace_pid=$("${device[@]}" shell perfetto --background-wait --txt -c - -o "$device_trace" \
   < "$toolkit/perfetto/shows.pbtxt" 2> "$output/perfetto-start.log")
 [[ $trace_pid =~ ^[0-9]+$ ]]
-"${device[@]}" shell screenrecord --size 720x1600 --bit-rate 1800000 --time-limit 85 /sdcard/shows.mp4 &
+timeout 100s "${device[@]}" shell screenrecord --size 720x1600 --bit-rate 1800000 --time-limit 85 /sdcard/shows.mp4 &
 recorder=$!
 journey_status=0
-"${MAESTRO:-maestro}" --device "$serial" test --format junit --output "$output/journey.xml" \
+timeout --kill-after=20s 300s "${MAESTRO:-maestro}" --device "$serial" test --format junit --output "$output/journey.xml" \
   --debug-output "$output/maestro-debug" --test-output-dir "$output/screens" \
   "$toolkit/maestro/shows-journey.yaml" | tee "$output/journey.log" || journey_status=$?
 "${device[@]}" shell pkill -INT screenrecord || true

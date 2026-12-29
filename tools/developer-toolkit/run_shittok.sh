@@ -39,10 +39,14 @@ finish() {
   local result=$?
   trap - EXIT
   set +e
+  if ! timeout 8s "${device[@]}" get-state | grep -qx device; then
+    echo "Emulator disconnected during the offline journey. See the saved Maestro commands." >&2
+    exit 1
+  fi
   stop_trace || result=1
   if [[ -n $app_pid ]]; then
-    "${device[@]}" logcat -d --pid="$app_pid" > "$output/app-logcat.txt"
-    "${device[@]}" shell dumpsys gfxinfo "$pkg" > "$output/gfxinfo.txt"
+    timeout 12s "${device[@]}" logcat -d --pid="$app_pid" > "$output/app-logcat.txt"
+    timeout 12s "${device[@]}" shell dumpsys gfxinfo "$pkg" > "$output/gfxinfo.txt"
     if (( result != 0 )); then
       grep -E 'ShitTokToolkit|AndroidRuntime' "$output/app-logcat.txt" | tail -35
     fi
@@ -61,7 +65,7 @@ fi
 app_pid=$("${device[@]}" shell pidof -s "$pkg")
 wait_for_log() {
   for attempt in {1..30}; do
-    "${device[@]}" logcat -d --pid="$app_pid" -s ShitTokToolkit:I > "$output/playback.log"
+    timeout 12s "${device[@]}" logcat -d --pid="$app_pid" -s ShitTokToolkit:I > "$output/playback.log"
     if grep -q "$1" "$output/playback.log"; then return 0; fi
     sleep 1
   done
@@ -79,7 +83,7 @@ sed -e "s/\${SCRUB_Y}/$y/g" -e "s/\${END_Y}/$((y - 6))/g" \
 trace_pid=$("${device[@]}" shell perfetto --background-wait --txt -c - -o "$trace" \
   < "$toolkit/perfetto/shows.pbtxt" 2> "$output/perfetto-start.log")
 [[ $trace_pid =~ ^[0-9]+$ ]]
-"${MAESTRO:-maestro}" --device "$serial" test \
+timeout --kill-after=20s 300s "${MAESTRO:-maestro}" --device "$serial" test \
   --format junit --output "$output/gestures.xml" --debug-output "$output/maestro-debug" \
   --test-output-dir "$output/screens" "$output/shittok-gestures.yaml" | tee "$output/maestro.log"
 wait_for_log 'PASS paused return'
