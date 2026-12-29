@@ -26,7 +26,9 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(application = Application.class, sdk = 35)
 public class GalleryGridLayoutManagerTest {
-    private static final class Tiles extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
+    private static final int WIDTH = 400;
+
+    private static class Tiles extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         int count;
         Tiles(int count) { this.count = count; }
         @Override public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int type) {
@@ -52,9 +54,9 @@ public class GalleryGridLayoutManagerTest {
     }
 
     private void layout(RecyclerView list, int height) {
-        list.measure(View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
+        list.measure(View.MeasureSpec.makeMeasureSpec(WIDTH, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
-        list.layout(0, 0, 400, height);
+        list.layout(0, 0, WIDTH, height);
         int spanCount = ((StaggeredGridLayoutManager) list.getLayoutManager()).getSpanCount();
         for (int i = 0; i < list.getChildCount(); ++i) {
             int span = ((StaggeredGridLayoutManager.LayoutParams)
@@ -86,6 +88,42 @@ public class GalleryGridLayoutManagerTest {
         layout(list);
         assertNotNull(grid.findViewByPosition(first));
         assertEquals(top, grid.findViewByPosition(first).getTop());
+    }
+
+    @Test public void restoreAfterSearchDoesNotReuseAnAttachedTileFromTheDenserGrid() {
+        GalleryGridLayoutManager grid = new GalleryGridLayoutManager(2);
+        Tiles tiles = new Tiles(100) {
+            @Override public void onBindViewHolder(RecyclerView.ViewHolder holder, int position) {
+                int width = WIDTH / grid.getSpanCount();
+                holder.itemView.getLayoutParams().height = width * (1 + position % 3) / 2;
+            }
+        };
+        RecyclerView list = list(grid, tiles);
+        layout(list, 808);
+        grid.scrollToPositionWithOffset(18, -39);
+        layout(list, 808);
+        int first = Arrays.stream(grid.findFirstVisibleItemPositions(null)).min().getAsInt();
+        int top = grid.getDecoratedTop(grid.findViewByPosition(first));
+        assertEquals(18, first);
+        assertEquals(-39, top - list.getPaddingTop());
+        Parcelable saved = grid.onSaveInstanceState();
+
+        tiles.count = 45;
+        tiles.notifyDataSetChanged();
+        list.scrollToPosition(0);
+        grid.setSpanCount(5);
+        layout(list, 808);
+        assertNotNull(grid.findViewByPosition(first));
+        assertNotEquals(top, grid.getDecoratedTop(grid.findViewByPosition(first)));
+
+        // Restore before another layout can detach the search result at the saved position.
+        grid.setSpanCount(2);
+        tiles.count = 100;
+        tiles.notifyDataSetChanged();
+        grid.onRestoreInstanceState(saved);
+        layout(list, 808);
+        assertNotNull(grid.findViewByPosition(first));
+        assertEquals(top, grid.getDecoratedTop(grid.findViewByPosition(first)));
     }
 
     @Test public void restoreIntoNarrowerGridWaitsForItemsAcrossRecreation() {

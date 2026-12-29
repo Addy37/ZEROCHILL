@@ -186,7 +186,11 @@ public final class OnlyFapGalleryLayoutProbeActivity extends Activity {
             View child = holder.itemView;
             int id = Integer.parseInt(holder.boundItem.url.substring(holder.boundItem.url.lastIndexOf('/') + 1));
             int[] size = dimensions(id);
-            int expected = Math.round(child.getWidth() * size[1] / (float) size[0]);
+            // The gallery accepts trusted hints but rejects extreme decoded previews.
+            // Without a source hint, the 1:8 and 8:1 fixtures must stay square.
+            boolean extremePreview = id % 7 == 3 || id % 7 == 4;
+            int expected = extremePreview && holder.boundItem.aspectRatioHint == 0f
+                    ? child.getWidth() : Math.round(child.getWidth() * size[1] / (float) size[0]);
             if (Math.abs(child.getHeight() - expected) > Math.max(2, expected * .02f))
                 throw new AssertionError("Stale height for " + id + ": " + child.getHeight() + " expected " + expected);
             if (holder.image.getDrawable() == null || holder.image.getDrawable().getIntrinsicWidth() <= 0)

@@ -80,9 +80,18 @@ final class GalleryGridLayoutManager extends StaggeredGridLayoutManager {
         int offset = pendingAnchor.getInt(OFFSET);
         super.scrollToPositionWithOffset(position, offset);
         super.onLayoutChildren(recycler, state);
+        View anchor = findViewByPosition(position);
+        // The same adapter position can still be attached to the old, denser
+        // search results. AndroidX positions relative to that old tile and can
+        // lay out a whole screen without the requested item. Retry once with
+        // the new spans so the saved position itself becomes the anchor.
+        if (anchor == null) {
+            super.scrollToPositionWithOffset(position, offset);
+            super.onLayoutChildren(recycler, state);
+            anchor = findViewByPosition(position);
+        }
         // On a newly created grid AndroidX has no previous span lines and can place
         // the correct item at the padding edge. Scroll the remaining partial row.
-        View anchor = findViewByPosition(position);
         if (anchor != null) {
             int remaining = getDecoratedTop(anchor) - getPaddingTop() - offset;
             if (remaining != 0) {
