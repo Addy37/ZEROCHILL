@@ -98,6 +98,10 @@ public class EromeShitTokTest {
                 "other=1; Secure",
                 "erome_version=newer; Path=/"));
         assertEquals("erome_version=newer; other=1", header);
+        assertTrue(EromePreference.hasStoredVersion(header));
+        assertFalse(EromePreference.hasStoredVersion(EromeRepository.cookieHeader(Arrays.asList(
+                "erome_version=previous; Path=/", "erome_version=; Max-Age=0; Path=/",
+                "other_erome_version=unrelated; Path=/"))));
         assertEquals("", EromeRepository.cookieHeader(Collections.emptyList()));
     }
 

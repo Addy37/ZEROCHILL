@@ -170,7 +170,7 @@ public final class EromeRepository {
     private String shitTokCookie(EromePreference.Choice choice) throws IOException {
         synchronized (shitTokCookies) {
             String existing = shitTokCookies.get(choice.slug);
-            if (existing != null && existing.toLowerCase(Locale.US).contains("erome_version=")) return existing;
+            if (EromePreference.hasStoredVersion(existing)) return existing;
         }
         Connection.Response response = Jsoup.connect(EromePreference.versionUrl(choice))
                 .userAgent(USER_AGENT)
@@ -186,7 +186,7 @@ public final class EromeRepository {
             throw new IOException("Erome preference returned HTTP " + response.statusCode());
         }
         String header = cookieHeader(response.headers("Set-Cookie"));
-        if (!header.toLowerCase(Locale.US).contains("erome_version=")) {
+        if (!EromePreference.hasStoredVersion(header)) {
             throw new IOException("Erome did not provide a ShitTok preference");
         }
         synchronized (shitTokCookies) { shitTokCookies.put(choice.slug, header); }
@@ -237,7 +237,7 @@ public final class EromeRepository {
             EromePages.SearchPage parsed = EromePages.parseSearch(document);
             ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.SEARCH, ZeroChillDiagnostics.Event.ALBUMS_RETURNED,
                     SmartCacheDiagnostics.Provider.EROME, parsed.items.size());
-            return new SearchPage(parsed.items, parsed.hasNext);
+            return new SearchPage(parsed.items, parsed.hasNext && safePage < MAX_PAGE);
         } catch (IOException failure) {
             ZeroChillDiagnostics.failure(ZeroChillDiagnostics.Area.SEARCH, SmartCacheDiagnostics.Provider.EROME,
                     stage, failure);
@@ -257,25 +257,33 @@ public final class EromeRepository {
         String canonical = canonicalAlbum(albumUrl);
         if (canonical.isEmpty()) throw new IOException("Not an Erome album URL");
         preparePreference(context);
+        return new ArrayList<>(readAlbum(canonical, "", url -> get(context, url)).values());
+    }
+
+    /** Refresh a later-page clip through the same validated next links the grid used. */
+    static LinkedHashMap<String, NativeContentItem> readAlbum(String canonical, String wanted,
+            AlbumReader reader) throws IOException {
         LinkedHashMap<String, NativeContentItem> media = new LinkedHashMap<>();
+        java.util.Set<String> visited = new java.util.HashSet<>();
         String next = canonical;
-        for (int page = 0; page < MAX_ALBUM_PAGES && !next.isEmpty() && media.size() < EromePages.MAX_ALBUM_MEDIA; page++) {
+        while (!next.isEmpty() && visited.size() < MAX_ALBUM_PAGES && visited.add(next)
+                && media.size() < EromePages.MAX_ALBUM_MEDIA) {
             Document document;
             try {
-                document = get(context, next);
+                document = reader.read(next);
             } catch (IOException error) {
-                if (media.isEmpty()) throw error;
+                if (media.isEmpty() || !wanted.isEmpty()) throw error;
                 break;
             }
             EromePages.AlbumPage parsed = EromePages.parseAlbum(document, canonical);
             for (NativeContentItem item : parsed.items) {
                 if (item != null && item.url != null && !item.url.isEmpty()) media.putIfAbsent(item.url, item);
+                if (media.size() >= EromePages.MAX_ALBUM_MEDIA || media.containsKey(wanted)) return media;
             }
-            String following = sameAlbumPage(canonical, parsed.nextUrl);
-            next = following.isEmpty() || following.equals(next) ? "" : following;
+            next = parsed.nextUrl;
             if (parsed.items.isEmpty()) break;
         }
-        return new ArrayList<>(media.values());
+        return media;
     }
 
     public CrazyShitRepository.StreamInfo resolvePlayable(Context context, String pageUrl) throws IOException {
@@ -288,8 +296,9 @@ public final class EromeRepository {
             throw new IOException("Not an Erome video");
         }
         preparePreference(context);
-        Document document = get(context, album);
-        String media = EromePages.videoSource(document, album, token);
+        String wanted = album + "#" + token;
+        NativeContentItem clip = readAlbum(album, wanted, url -> get(context, url)).get(wanted);
+        String media = clip == null ? "" : clip.sourceMediaUrl;
         if (!isDirectVideo(media)) throw new IOException("Erome video was not available");
         return new CrazyShitRepository.StreamInfo(media, album, "Video", album);
     }

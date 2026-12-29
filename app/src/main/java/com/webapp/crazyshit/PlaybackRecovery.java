@@ -127,6 +127,7 @@ final class PlaybackRecovery {
     static CrazyShitRepository.StreamInfo refresh(Context context, String pageUrl, String mediaUrl,
             PlaybackException error) throws IOException {
         if (!malformedTlsPacket(error) || !BunkrRepository.isBunkrUrl(pageUrl)) {
+            BaddieHubRepository.discardFailedStream(pageUrl, mediaUrl);
             return PlayableSourceRouter.resolve(context, pageUrl);
         }
         // The player already retried this connection internally. Resolve one provider-selected

@@ -48,6 +48,7 @@ final class BaddieHubRepository {
     private static final int MAX_CANDIDATES = 18;
     private static final int MAX_SHOWS_PAGE_ITEMS = 128;
     private static final int MAX_RELATED_ITEMS = 24;
+    private static final int MAX_RELATED_PAGES = 24;
     private static final int MAX_VALIDATION_STARTS = 8;
     private static final int MAX_GLOBAL_VALIDATIONS = 8;
     private static final int MAX_RETURNED = 6;
@@ -66,10 +67,20 @@ final class BaddieHubRepository {
     private static final AtomicInteger VALIDATION_PENDING = new AtomicInteger();
     private static final Map<String, NativeContentItem> PORTRAIT = new ConcurrentHashMap<>();
     private static final Map<String, String> MEDIA = new ConcurrentHashMap<>();
-    private static final Map<String, List<NativeContentItem>> RELATED = new ConcurrentHashMap<>();
+    private static final Map<String, List<NativeContentItem>> RELATED = relatedPageCache();
     private static final Set<String> NON_PORTRAIT = ConcurrentHashMap.newKeySet();
     private static final Set<String> IN_FLIGHT = ConcurrentHashMap.newKeySet();
     private static final Map<String, Long> RETRY_AFTER = new ConcurrentHashMap<>();
+
+    // Every stream resolution can populate a whole related shelf, even when the
+    // viewer never opens it. Retain only the recent video-detail history window.
+    static Map<String, List<NativeContentItem>> relatedPageCache() {
+        return Collections.synchronizedMap(new LinkedHashMap<>(MAX_RELATED_PAGES, .75f, true) {
+            @Override protected boolean removeEldestEntry(Map.Entry<String, List<NativeContentItem>> eldest) {
+                return size() > MAX_RELATED_PAGES;
+            }
+        });
+    }
 
     /** ShitTok's shared bounded admission gate verifies these before creating visible pages. */
     List<NativeContentItem> fetchShitTokCandidates(Context context, int page) throws IOException {
@@ -445,6 +456,12 @@ final class BaddieHubRepository {
         return new ArrayList<>(cached);
     }
 
+    /** A failing signed stream may already have been replaced by a concurrent page resolution. */
+    static void discardFailedStream(String pageUrl, String failedMedia) {
+        if (failedMedia != null && !failedMedia.isEmpty() && isBaddieHubUrl(pageUrl))
+            MEDIA.remove(pageUrl, failedMedia);
+    }
+
     CrazyShitRepository.StreamInfo resolvePlayable(Context context, String pageUrl) throws IOException {
         if (!isBaddieHubUrl(pageUrl)) return null;
         String media = MEDIA.get(pageUrl);
@@ -474,13 +491,16 @@ final class BaddieHubRepository {
             if (!"https".equalsIgnoreCase(uri.getScheme())) return false;
             String host = uri.getHost();
             if (host == null) return false;
+            // Admission compares every candidate. Compare host ranges directly instead
+            // of compiling two regular expressions and copying both hosts per base.
+            int start = host.regionMatches(true, 0, "www.", 0, 4) ? 4 : 0;
+            int length = host.length() - start;
             for (String base : configuredBases(config(null))) {
                 String configuredHost = URI.create(base).getHost();
                 if (configuredHost == null) continue;
-                if (host.equalsIgnoreCase(configuredHost)) return true;
-                String bareConfigured = configuredHost.replaceFirst("(?i)^www\\.", "");
-                String bareCandidate = host.replaceFirst("(?i)^www\\.", "");
-                if (bareCandidate.equalsIgnoreCase(bareConfigured)) return true;
+                int offset = configuredHost.regionMatches(true, 0, "www.", 0, 4) ? 4 : 0;
+                if (length == configuredHost.length() - offset
+                        && host.regionMatches(true, start, configuredHost, offset, length)) return true;
             }
             return false;
         } catch (Exception ignored) {
@@ -993,9 +1013,7 @@ final class BaddieHubRepository {
 
     private static boolean isDirectVideo(String value) {
         if (value == null || value.isEmpty()) return false;
-        String lower = value.toLowerCase(Locale.US);
-        int query = lower.indexOf('?');
-        if (query >= 0) lower = lower.substring(0, query);
+        String lower = stripQueryAndFragment(value).toLowerCase(Locale.US);
         return lower.endsWith(".mp4") || lower.endsWith(".m4v") || lower.endsWith(".webm");
     }
 

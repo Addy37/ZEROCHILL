@@ -125,19 +125,6 @@ final class EromePages {
         return new AlbumPage(new ArrayList<>(media.values()), nextAlbumUrl(doc, canonical));
     }
 
-    static String videoSource(Document doc, String albumUrl, String token) {
-        if (doc == null || token == null || token.isEmpty()) return "";
-        String canonical = EromeRepository.canonicalAlbum(albumUrl);
-        String needle = "#" + token;
-        for (Element group : doc.select("div.media-group")) {
-            NativeContentItem video = videoItem(group, canonical, "", "");
-            if (video != null && video.url.endsWith(needle) && EromeRepository.isDirectVideo(video.sourceMediaUrl)) {
-                return video.sourceMediaUrl;
-            }
-        }
-        return "";
-    }
-
     static boolean isAccessRestricted(Document doc) {
         if (doc == null || doc.selectFirst(ALBUM_CARDS) != null || doc.selectFirst("div.media-group") != null) {
             return false;
@@ -267,7 +254,7 @@ final class EromePages {
     private static String bestVideo(Element group) {
         String best = "";
         int bestRes = -1;
-        for (Element source : group.select("source[src], source[data-src]")) {
+        for (Element source : group.select("video[src], video[data-src], video source[src], video source[data-src]")) {
             String url = source.hasAttr("src") ? source.absUrl("src") : "";
             if (!EromeRepository.isDirectVideo(url)) url = EromeRepository.mediaUrl(source.attr("src"));
             if (!EromeRepository.isDirectVideo(url) && source.hasAttr("data-src")) {

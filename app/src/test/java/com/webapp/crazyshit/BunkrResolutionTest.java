@@ -132,6 +132,55 @@ public class BunkrResolutionTest {
                 + "var jsCDN='" + CDN + "';var signUrl='https://glb-apisign.cdn.cr/sign';</script>";
     }
 
+    @Test public void creatorFileClocksAndPublicationDatesUseOnlyTheAlbumListing() throws Exception {
+        Wire.html = """
+                <script>window.albumFiles = [
+                    {id: 1, slug:'movie-a', original:'Example.mp4', duration:123, createdAt:'2025-09-03T02:03:04Z', size: 500},
+                    {id: 2, slug:'movie-b', original:'Other.mp4', size: 600}
+                ];</script>
+                """;
+        java.util.List<NativeContentItem> items = new BunkrRepository().fetchAlbum(null,
+                "https://bunkr.cr/a/fixture", 1);
+        assertEquals(2, items.size());
+        assertEquals("2:03", GalleryDuration.label(items.get(0)));
+        assertEquals(java.time.Instant.parse("2025-09-03T02:03:04Z").toEpochMilli(), items.get(0).publishedAtMillis);
+        assertEquals("", GalleryDuration.label(items.get(1)));
+        assertEquals(0, items.get(1).publishedAtMillis);
+        assertEquals(1, Wire.pageRequests);
+        assertEquals(0, Wire.signRequests + Wire.legacyRequests);
+    }
+
+    @Test public void albumLinkWithSeparateClockStillClassifiesTheFilename() throws Exception {
+        Wire.html = "<a href='/f/shortslug'>Summer.mp4 <span class='duration'>0:25</span></a>";
+        java.util.List<NativeContentItem> items = new BunkrRepository().fetchAlbum(null,
+                "https://bunkr.cr/a/fixture", 1);
+        assertEquals(1, items.size());
+        assertEquals("Summer.mp4", items.get(0).title);
+        assertEquals("0:25", GalleryDuration.label(items.get(0)));
+        assertEquals(1, Wire.pageRequests);
+    }
+
+    @Test public void recoveryOnlyDiscardsTheBaddieHubStreamThatActuallyFailed() throws Exception {
+        String page = "https://baddiehub.com/fixture-expired/";
+        String expired = "https://cdn.baddiehub.com/old.mp4?token=old";
+        String fresh = "https://cdn.baddiehub.com/new.mp4?token=new";
+        try {
+            Wire.html = "<video src='" + expired + "'></video>";
+            assertEquals(expired, new BaddieHubRepository().resolvePlayable(null, page).mediaUrl);
+            Wire.html = "<video src='" + fresh + "'></video>";
+            assertEquals(expired, new BaddieHubRepository().resolvePlayable(null, page).mediaUrl);
+            assertEquals(1, Wire.pageRequests);
+            assertEquals(fresh, PlaybackRecovery.refresh(null, page, expired, null).mediaUrl);
+            assertEquals(2, Wire.pageRequests);
+            assertEquals(fresh, PlaybackRecovery.refresh(null, page, expired, null).mediaUrl);
+            assertEquals(2, Wire.pageRequests);
+            assertEquals(0, Wire.signRequests + Wire.legacyRequests);
+        } finally {
+            BaddieHubRepository.discardFailedStream(page, expired);
+            BaddieHubRepository.discardFailedStream(page, fresh);
+        }
+    }
+
     @Test public void resolvesModernPageWithEncodedSigningPathAndRetainedCdnQuery() throws Exception {
         CrazyShitRepository.StreamInfo stream = PlayableSourceRouter.resolve(null, PAGE);
         assertEquals(CDN + "&token=a%2Bb%2F%3D&ex=2000000000", stream.mediaUrl);

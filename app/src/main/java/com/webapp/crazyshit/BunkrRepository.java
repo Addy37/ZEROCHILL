@@ -574,6 +574,9 @@ public final class BunkrRepository {
             Matcher path = FILE_PATH.matcher(url);
             if (!path.find()) continue;
             String title = clean(link.text());
+            // A separate clock or tag inside the link must not hide the filename extension.
+            String filename = clean(link.ownText());
+            if (isPlayableName(filename) || isImageName(filename)) title = filename;
             if (title.isEmpty()) title = fileTitle(path.group(1));
             boolean video = isPlayableName(title) || isPlayableName(path.group(1));
             boolean imageFile = isImageName(title) || isImageName(path.group(1));

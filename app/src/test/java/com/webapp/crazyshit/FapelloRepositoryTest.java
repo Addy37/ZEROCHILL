@@ -308,6 +308,30 @@ public final class FapelloRepositoryTest {
         assertEquals("https://fapello.com/content/sample/poster.webp", video.imageUrl);
     }
 
+    @Test public void listingClocksAndStructuredMetadataStayWithTheCorrectVideo() throws Exception {
+        String endpoint = FapelloRepository.modelMediaUrl(model().url, 1);
+        String listing = """
+                <a href="/video/week/1814/" data-duration="0:42" data-category="Studio">
+                    <time datetime="2025-09-03T02:03:04Z"></time><span class="tag">Painting</span>
+                </a>
+                <a href="/video/week/1815/"><img src="/content/sample/thumb.jpg"></a>
+                <script type="application/ld+json">
+                    {"@type":"VideoObject","url":"https://fapello.com/video/week/1815/",
+                    "duration":"PT1M1S","uploadDate":"2025-09-04","keywords":"study"}
+                </script>
+                """;
+        List<NativeContentItem> items = repository.parseModelMedia(
+                Jsoup.parse(listing, endpoint), model(), 1, endpoint).items;
+        assertEquals(2, items.size());
+        assertEquals("0:42", GalleryDuration.label(items.get(0)));
+        assertEquals("1:01", GalleryDuration.label(items.get(1)));
+        assertTrue(items.get(0).publishedAtMillis > 0);
+        assertTrue(items.get(1).publishedAtMillis > items.get(0).publishedAtMillis);
+        assertTrue(new CreatorGalleryFilter("studio #painting", 0).matches(items.get(0)));
+        assertFalse(new CreatorGalleryFilter("#painting", 0).matches(items.get(1)));
+        assertTrue(new CreatorGalleryFilter("study", 0).matches(items.get(1)));
+    }
+
     @Test public void currentAjaxCardsPreservePostsPreviewsAndVideoType() throws Exception {
         String endpoint = FapelloRepository.modelMediaUrl(model().url, 1);
         FapelloRepository.MediaPage page = repository.parseModelMedia(
