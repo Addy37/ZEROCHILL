@@ -252,8 +252,14 @@ final class OnlyFapViewerChrome extends FrameLayout {
         target.setFocusable(enabled);
         target.setContentDescription(enabled ? (stripOpen ? "Hide filmstrip, " : "Show filmstrip, ")
                 + counter.getText() : null);
-        if (enabled != (counter.getCompoundDrawablesRelative()[0] != null)) {
-            counter.setCompoundDrawablesRelativeWithIntrinsicBounds(enabled ? R.drawable.ic_gallery_strip : 0, 0, 0, 0);
+        // A relative icon may resolve only after the first layout, clipping the
+        // last digits of a centered counter. Include it in the initial measurement.
+        boolean rtl = (counter.isLayoutDirectionResolved() ? counter.getLayoutDirection()
+                : getResources().getConfiguration().getLayoutDirection()) == LAYOUT_DIRECTION_RTL;
+        android.graphics.drawable.Drawable[] icons = counter.getCompoundDrawables();
+        if (enabled != (icons[rtl ? 2 : 0] != null) || icons[rtl ? 0 : 2] != null) {
+            int icon = enabled ? R.drawable.ic_gallery_strip : 0;
+            counter.setCompoundDrawablesWithIntrinsicBounds(rtl ? 0 : icon, 0, rtl ? icon : 0, 0);
             counter.setCompoundDrawablePadding(dp(6));
             counter.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(accent));
         }

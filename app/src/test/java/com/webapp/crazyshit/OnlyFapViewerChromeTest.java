@@ -85,6 +85,25 @@ public class OnlyFapViewerChromeTest {
         }
         dock.dispose(); host.finish();
     }
+    @Test @Config(qualifiers = "ar-rEG-ldrtl-w360dp-h800dp-mdpi")
+    public void filmstripIconFollowsTheStartEdgeAndClearsOnSingleItems() {
+        try (var controller = Robolectric.buildActivity(Activity.class).setup()) {
+            Activity host = controller.get();
+            OnlyFapViewerChrome dock = new OnlyFapViewerChrome(host, new Actions());
+            dock.setFilmstrip(index -> null, ignored -> {}, Runnable::run);
+            dock.updateMedia("video", "Video", 2, 10000, true);
+            host.setContentView(dock);
+            android.widget.TextView counter = (android.widget.TextView) find(dock, "Show filmstrip, 2 of 10000");
+            assertNotNull(counter);
+            assertNull(counter.getCompoundDrawables()[0]);
+            assertNotNull(counter.getCompoundDrawables()[2]);
+            dock.updateMedia("single", "Single", 1, 1, true);
+            assertNull(counter.getCompoundDrawables()[2]);
+            assertFalse(counter.isClickable());
+            dock.dispose();
+        }
+    }
+
     @Test public void videoDockUsesSamePlayerForPlaybackSeekAndFullscreenWithoutCreatingOne() {
         Activity host = Robolectric.buildActivity(Activity.class).setup().get();
         Actions actions = new Actions(); OnlyFapViewerChrome dock = new OnlyFapViewerChrome(host, actions);
