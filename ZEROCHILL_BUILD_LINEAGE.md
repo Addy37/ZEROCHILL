@@ -5,8 +5,9 @@
 `fix/reports-and-requests-20261228` continues `main` at
 `ebe95436cbee8ab2c8ab3580f93d48b76bc960c9` after the published
 9.2.0 release (tag commit `294dcb4e`, code `9002006`). The candidate
-uses code `9003002`, superseding `f41486b2` (code `9003000`) and
-`daf286cf` (code `9003001`). It preserves the production package,
+uses code `9003003`, superseding `f41486b2` (code `9003000`),
+`daf286cf` (code `9003001`) and `c0707833` (code `9003002`).
+It preserves the production package,
 signing identity, saved data and backend configuration. It addresses reported
 crashes, stalled indexing, playback, download history and feed behavior.
 Check both full suites and in-place upgrades from the signed public
