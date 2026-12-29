@@ -47,6 +47,13 @@ final class PlaybackQuality {
                 label(activity) + " · Adaptive streams only", () -> choose(activity, null));
     }
 
+    static VideoActionSheet.Section playbackSection(Activity activity, Player player,
+            VideoActionSheet.Action... actions) {
+        VideoActionSheet.Section section = VideoActionSheet.section("PLAYBACK", actions);
+        if (offersChoice(player)) section.actions.add(action(activity));
+        return section;
+    }
+
     static boolean offersChoice(Player player) {
         if (!(player instanceof ExoPlayer)) return false;
         Tracks tracks = player.getCurrentTracks();

@@ -105,6 +105,20 @@ public class PlaybackScreenTest {
         assertEquals(8_000_000, engine.parameters.maxVideoBitrate);
     }
 
+    @Test public void playerMenuOnlyShowsTheLimitForDifferentAvailableResolutions() {
+        android.app.Activity activity = org.robolectric.Robolectric
+                .buildActivity(android.app.Activity.class).setup().get();
+        VideoActionSheet.Action speed = VideoActionSheet.action(0, "Playback speed", "", () -> { });
+        assertEquals(Collections.singletonList(speed),
+                PlaybackQuality.playbackSection(activity, engine.player, speed).actions);
+        engine.tracks = tracks(false);
+        VideoActionSheet.Section playback = PlaybackQuality.playbackSection(activity, engine.player, speed);
+        assertEquals(2, playback.actions.size());
+        assertSame(speed, playback.actions.get(0));
+        assertEquals("Video quality", playback.actions.get(1).title);
+        activity.finish();
+    }
+
     @Test public void savedPreferenceRoundTripsThroughExistingBackups() throws Exception {
         select(1);
         org.json.JSONObject backup = AppBackupStore.export(app);

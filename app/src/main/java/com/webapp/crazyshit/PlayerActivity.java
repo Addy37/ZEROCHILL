@@ -444,8 +444,7 @@ public class PlayerActivity extends Activity {
                 : "Watch Later";
         ShitTokShareSheet.share(
                 this, shareItem(), shareStream(),
-                VideoActionSheet.section(
-                        "PLAYBACK",
+                PlaybackQuality.playbackSection(this, player,
                         VideoActionSheet.action(
                                 R.drawable.ic_action_speed,
                                 "Playback speed",
@@ -458,7 +457,6 @@ public class PlayerActivity extends Activity {
                                 qualityLabel(),
                                 this::showResizeMenu
                         ),
-                        PlaybackQuality.action(this),
                         VideoActionSheet.action(R.drawable.ic_more_view_style,
                                 effects.ambientEnabled() ? "Use OLED black" : "Use ambient edges",
                                 "Set the background around fitted video", effects::toggleAmbient)

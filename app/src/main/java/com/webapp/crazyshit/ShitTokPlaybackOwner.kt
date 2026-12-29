@@ -622,7 +622,15 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
             }
         }
     }
+    // Android's system-wide lowMemory flag can stay false as the app approaches
+    // its own heap limit. Back off optional buffers for the last 10%, up to 16 MiB.
+    private fun heapUnderPressure(limit: Long, available: Long): Boolean =
+        available < minOf(limit / 10, 16L * 1024 * 1024)
+
     private fun deviceUnderPressure(): Boolean {
+        val runtime = Runtime.getRuntime()
+        val limit = runtime.maxMemory()
+        if (heapUnderPressure(limit, limit - runtime.totalMemory() + runtime.freeMemory())) return true
         val power = app.getSystemService(PowerManager::class.java)
         if (power?.isPowerSaveMode == true ||
             Build.VERSION.SDK_INT >= 29 && (power?.currentThermalStatus ?: 0) >= PowerManager.THERMAL_STATUS_MODERATE)
@@ -637,10 +645,10 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
         if (constrained) {
             pressure = true
             healthyResourceSamples = 0
-            if (standbyHandoffGrace != null) {
-                standbyHandoffGrace?.cancel()
-                standbyHandoffGrace = null
+            if (standbyMedia != null || standbyHandoffGrace != null) {
+                clearCategoryStandby()
                 invalidatePreloading()
+                ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.PLAYBACK, ZeroChillDiagnostics.Event.TRANSFER_YIELDED)
             }
             if (parkedReturnUrl != null) {
                 evictParkedReturn("resourcePressure")

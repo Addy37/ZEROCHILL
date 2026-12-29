@@ -110,6 +110,33 @@ public class ShitTokBufferLoadControlTest {
         }
     }
 
+    @Test public void lowHeapReleasesOnlySpeculativeSamplesAndPreservesExplicitPause() {
+        try (ShitTokPlayerPoolTest.Harness h = new ShitTokPlayerPoolTest.Harness()) {
+            long mib = 1024L * 1024;
+            assertTrue(ReflectionHelpers.callInstanceMethod(h.owner, "heapUnderPressure",
+                    ReflectionHelpers.ClassParameter.from(long.class, 128 * mib),
+                    ReflectionHelpers.ClassParameter.from(long.class, 8 * mib)));
+            assertFalse(ReflectionHelpers.callInstanceMethod(h.owner, "heapUnderPressure",
+                    ReflectionHelpers.ClassParameter.from(long.class, 512 * mib),
+                    ReflectionHelpers.ClassParameter.from(long.class, 32 * mib)));
+            h.select(1);
+            h.prepare(1);
+            h.attach(1);
+            String selected = ShitTokPlayerPoolTest.id(1);
+            Object player = h.owner.player(selected);
+            h.owner.setUserPaused(selected, true);
+            ReflectionHelpers.setField(h.owner, "standbyMedia", MediaItem.fromUri("https://example.invalid/sample"));
+            ReflectionHelpers.setField(h.owner, "standbyPositionMs", 1_000L);
+            ReflectionHelpers.callInstanceMethod(h.owner, "updateResourcePressure",
+                    ReflectionHelpers.ClassParameter.from(boolean.class, true));
+            assertNull(ReflectionHelpers.getField(h.owner, "standbyMedia"));
+            assertEquals(0L, (long) ReflectionHelpers.getField(h.owner, "standbyPositionMs"));
+            assertSame(player, h.owner.player(selected));
+            assertTrue(h.owner.isUserPaused(selected));
+            assertEquals(0, h.audible());
+        }
+    }
+
     @Test public void realMedia3ResumeHookKeepsStartupFastAndBoundsRecoveryWait() {
         try (ShitTokPlayerPoolTest.Harness h = new ShitTokPlayerPoolTest.Harness()) {
             LoadControl control = ReflectionHelpers.getField(h.owner, "control");

@@ -998,15 +998,13 @@ final class UnifiedVideoController {
 
         ShitTokShareSheet.share(
                 activity, shareItem(), shareStream(),
-                VideoActionSheet.section(
-                        "PLAYBACK",
+                PlaybackQuality.playbackSection(activity, player,
                         VideoActionSheet.action(
                                 R.drawable.ic_action_speed,
                                 "Playback speed",
                                 "Choose from 0.5× to 2×",
                                 this::showSpeedMenu
                         ),
-                        PlaybackQuality.action(activity),
                         VideoActionSheet.action(
                                 R.drawable.ic_more_view_style,
                                 "Fit / Fill / Zoom",

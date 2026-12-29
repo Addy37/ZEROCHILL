@@ -99,6 +99,7 @@ public final class BunkrGalleryActivity extends Activity {
     private int currentPage;
     private boolean endReached;
     private boolean loadingMore;
+    private final Runnable retryFilteredPage = this::loadMore;
     private boolean fapelloFailureShown;
     private int generation;
 
@@ -635,7 +636,7 @@ public final class BunkrGalleryActivity extends Activity {
     }
 
     private void loadMore() {
-        if (loadingMore || isFinishing() || isDestroyed()) return;
+        if (loadingMore || isFinishing() || isDestroyed() || pageIo.isShutdown()) return;
         if (isCreatorGallery()) {
             BunkrGallerySessionStore.Snapshot shared = BunkrGallerySessionStore.committedSnapshot(sessionId);
             if (shared != null) {
@@ -674,7 +675,7 @@ public final class BunkrGalleryActivity extends Activity {
                         ? null
                         : creatorBatch.fapelloFailure;
                 runOnUiThread(() -> {
-                    if (requestGeneration != generation || isFinishing()) return;
+                    if (requestGeneration != generation || isFinishing() || isDestroyed()) return;
                     loadingMore = false;
                     boolean finishingInitialLoad = initialLoading.getVisibility() == View.VISIBLE
                             && adapter.getItemCount() == 0;
@@ -708,14 +709,17 @@ public final class BunkrGalleryActivity extends Activity {
                         } else {
                             loadMoreLoading.setVisibility(View.VISIBLE);
                         }
-                        pager.post(this::loadMore);
+                        pager.post(retryFilteredPage);
                     }
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> {
+                    if (requestGeneration != generation || isFinishing() || isDestroyed()) return;
                     loadingMore = false;
                     initialLoading.setVisibility(View.GONE);
                     loadMoreLoading.setVisibility(View.GONE);
+                    ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.ONLYFAP,
+                            ZeroChillDiagnostics.Event.REQUEST_FAILED);
                     if (adapter.getItemCount() == 0) {
                         ZeroChillToast.makeText(
                                 this,
@@ -2202,6 +2206,7 @@ public final class BunkrGalleryActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (pager != null) pager.removeCallbacks(retryFilteredPage);
         if (viewerChrome != null) viewerChrome.dispose();
         if (videoOrientationListener != null) videoOrientationListener.disable();
         generation++;
