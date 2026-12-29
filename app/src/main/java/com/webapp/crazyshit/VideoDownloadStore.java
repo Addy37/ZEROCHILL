@@ -361,9 +361,10 @@ final class VideoDownloadStore {
     /** Recheck the displayed transfer immediately before cancellation. */
     private static void cancelFromIndicator(Context context, long id, long token) {
         try {
+            Entry current;
             synchronized (VideoDownloadStore.class) {
                 if (!DownloadIndicatorState.current(id, token)) return;
-                Entry current = indicatorEntry(context, id);
+                current = indicatorEntry(context, id);
                 if (current == null || !DownloadIndicatorState.active(id, current.status)
                         || RESTARTING.contains(id) || REMOVING.contains(id)) return;
                 if (id >= 0L) {
@@ -372,25 +373,11 @@ final class VideoDownloadStore {
                     else toast(context, "Couldn't cancel this download.");
                     return;
                 }
-                AcceleratedDownloadService.cancel(context, id);
+                // A dock poll may retire the token as soon as the writer reports PAUSED.
+                // Reserve this transfer before signalling it so cleanup survives that poll.
+                if (!REMOVING.add(id)) return;
             }
-            // The service owns its partial output until its worker has stopped. Do not
-            // delete a completed file if publication won the race with cancellation.
-            long until = android.os.SystemClock.elapsedRealtime() + 4000L;
-            while (AcceleratedDownloadService.isActive(id)
-                    && android.os.SystemClock.elapsedRealtime() < until) {
-                Thread.sleep(100L);
-            }
-            synchronized (VideoDownloadStore.class) {
-                if (AcceleratedDownloadService.isActive(id)) {
-                    toast(context, "Finishing cancellation. Check Downloads in Library.");
-                    return;
-                }
-                if (!DownloadIndicatorState.current(id, token) || RESTARTING.contains(id)) return;
-                Entry current = entry(context, id);
-                if (current != null && current.status != DownloadManager.STATUS_SUCCESSFUL)
-                    removeCustomDestination(context, current);
-            }
+            removeCustomDestination(context, current);
         } catch (Exception unavailable) {
             toast(context, "Couldn't cancel this download. Check Downloads in Library.");
         }
@@ -551,22 +538,28 @@ final class VideoDownloadStore {
         RESOLVER.execute(() -> removeConfirmed(app, observed));
     }
 
-    static synchronized void removeConfirmed(Context app, Entry observed) {
-        if (REMOVING.contains(observed.id)) return;
+    static void removeConfirmed(Context app, Entry observed) {
         Entry current;
-        try {
-            current = indicatorEntry(app, observed.id);
-        } catch (RuntimeException unavailable) {
-            toast(app, "Couldn't check this download. Try again.");
-            return;
+        synchronized (VideoDownloadStore.class) {
+            if (REMOVING.contains(observed.id)) return;
+            try {
+                current = indicatorEntry(app, observed.id);
+            } catch (RuntimeException unavailable) {
+                toast(app, "Couldn't check this download. Try again.");
+                return;
+            }
+            if (current == null) return;
+            if (!sameRemovalTarget(current, observed)) {
+                toast(app, "This download changed. Check Downloads before removing it.");
+                return;
+            }
+            if (current.id >= 0L) {
+                removeNow(app, current);
+                return;
+            }
+            if (!REMOVING.add(current.id)) return;
         }
-        if (current == null) return;
-        if (!sameRemovalTarget(current, observed)) {
-            toast(app, "This download changed. Check Downloads before removing it.");
-            return;
-        }
-        if (current.id < 0L) removeCustomDestination(app, current);
-        else removeNow(app, current);
+        removeCustomDestination(app, current);
     }
 
     private static boolean sameRemovalTarget(Entry current, Entry observed) {
@@ -582,9 +575,9 @@ final class VideoDownloadStore {
         try {
             if (entry.id < 0L) {
                 if (!entry.destinationTree.isEmpty() || AcceleratedDownloadService.isActive(entry.id)) return false;
-                if (Build.VERSION.SDK_INT >= 29) AcceleratedDownloadService.cancel(context, entry.id);
                 removed = entry.localUri.isEmpty()
                         || DownloadDestination.deleteIfPresent(context, "", Uri.parse(entry.localUri));
+                if (removed && Build.VERSION.SDK_INT >= 29) AcceleratedDownloadService.cancel(context, entry.id);
             } else {
                 DownloadManager manager = (DownloadManager) context.getSystemService(Context.DOWNLOAD_SERVICE);
                 removed = manager != null && manager.remove(entry.id) > 0;
@@ -597,40 +590,43 @@ final class VideoDownloadStore {
         return removed;
     }
 
+    /** Worker only. Caller reserved this ID under the store lock. */
     private static void removeCustomDestination(Context context, Entry observed) {
         long id = observed.id;
-        if (!REMOVING.add(id)) return;
-        RESOLVER.execute(() -> {
-            try {
-                AcceleratedDownloadService.cancel(context, id);
-                // Let the active writer stop before deleting its document.
-                long until = android.os.SystemClock.elapsedRealtime() + 5000L;
-                while (AcceleratedDownloadService.isActive(id)
-                        && android.os.SystemClock.elapsedRealtime() < until) {
-                    Thread.sleep(100L);
-                }
-                if (AcceleratedDownloadService.isActive(id)) {
-                    toast(context, "Finishing download cancellation. Try Remove again.");
-                    return;
-                }
-                Entry current = entry(context, id);
-                if (current == null) return;
-                if (!sameRemovalTarget(current, observed)) {
-                    toast(context, "This download changed. Check Downloads before removing it.");
-                    return;
-                }
-                if (!current.localUri.isEmpty()
-                        && !DownloadDestination.deleteIfPresent(context, current.destinationTree, Uri.parse(current.localUri))) {
-                    toast(context, "Couldn't delete the file. Check access to its original download folder.");
-                    return;
-                }
-                synchronized (VideoDownloadStore.class) { removeMetadata(context, id); }
-            } catch (Exception unavailable) {
-                toast(context, "Couldn't remove this download. Try again.");
-            } finally {
-                REMOVING.remove(id);
+        try {
+            // A writer must keep staged parts until we know whether the destination
+            // can be removed. Folder access may have changed during the transfer.
+            if (AcceleratedDownloadService.isActive(id)) AcceleratedDownloadService.pause(context, id);
+            long until = android.os.SystemClock.elapsedRealtime() + 5000L;
+            while (AcceleratedDownloadService.isActive(id)
+                    && android.os.SystemClock.elapsedRealtime() < until) {
+                Thread.sleep(100L);
             }
-        });
+            if (AcceleratedDownloadService.isActive(id)) {
+                toast(context, "Finishing download cancellation. Try Remove again.");
+                return;
+            }
+            Entry current = entry(context, id);
+            if (current == null) return;
+            if (!sameRemovalTarget(current, observed)) {
+                toast(context, "This download changed. Check Downloads before removing it.");
+                return;
+            }
+            if (!current.localUri.isEmpty()
+                    && !DownloadDestination.deleteIfPresent(context, current.destinationTree, Uri.parse(current.localUri))) {
+                toast(context, "Couldn't delete the file. Check access to its original download folder.");
+                return;
+            }
+            AcceleratedDownloadService.cancel(context, id);
+            synchronized (VideoDownloadStore.class) { removeMetadata(context, id); }
+        } catch (Exception unavailable) {
+            toast(context, "Couldn't remove this download. Try again.");
+        } finally {
+            REMOVING.remove(id);
+            // A cancelled start may never reach the writer. If folder access
+            // prevented removal, leave its retained checkpoint resumable.
+            if (observed.status == DownloadManager.STATUS_PENDING) pauseInterruptedStart(context, id);
+        }
     }
 
     static synchronized void pause(Context context, Entry entry) {
@@ -641,6 +637,21 @@ final class VideoDownloadStore {
         AcceleratedDownloadService.pause(context, entry.id);
         updateCustom(context, entry.id, DownloadManager.STATUS_PAUSED,
                 entry.downloadedBytes, entry.totalBytes, entry.localUri, 2);
+    }
+
+    static void interruptedStart(Context context, long id) {
+        if (id >= 0L) return;
+        Context app = context.getApplicationContext();
+        RESOLVER.execute(() -> pauseInterruptedStart(app, id));
+    }
+
+    static synchronized void pauseInterruptedStart(Context context, long id) {
+        // A later attempt may own this ID by the time the resolver runs.
+        if (id >= 0L || REMOVING.contains(id) || AcceleratedDownloadService.isActive(id)) return;
+        Entry current = entry(context, id);
+        if (current == null || current.status != DownloadManager.STATUS_PENDING) return;
+        updateCustom(context, id, DownloadManager.STATUS_PAUSED,
+                current.downloadedBytes, current.totalBytes, current.localUri, 3);
     }
 
     static synchronized void recoverInterrupted(Context context) {

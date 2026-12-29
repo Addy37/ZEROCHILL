@@ -15,6 +15,8 @@ import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.Implementation;
+import org.robolectric.annotation.Implements;
 import org.robolectric.util.ReflectionHelpers;
 
 import java.net.HttpURLConnection;
@@ -84,22 +86,82 @@ public class AcceleratedDownloadServiceTest {
         assertEquals(2, shadowOf(service).getStopSelfId());
     }
 
-    @Test public void exhaustedDataSyncBudgetLeavesPartialDownloadRecoverable() {
+    @Test public void exhaustedDataSyncBudgetPausesWithoutReopeningDownloads() throws Exception {
         AcceleratedDownloadService service = Robolectric.setupService(TYPE);
         service.getSharedPreferences("native_video_downloads", 0).edit()
                 .putStringSet("ids", Collections.singleton(Long.toString(ID)))
-                .putString("entry_" + ID, "{\"id\":" + ID + ",\"downloaded\":72,\"total\":100}")
+                .putString("entry_" + ID, "{\"id\":" + ID + ",\"downloaded\":72,\"total\":100,"
+                        + "\"local\":\"content://fixture/partial\",\"destinationTree\":\"content://fixture/tree\"}")
                 .apply();
         starting.add(ID);
         shadowOf(service).setThrowInStartForeground(new ForegroundServiceStartNotAllowedException("quota"));
         assertEquals(Service.START_NOT_STICKY, service.onStartCommand(request(), 0, 1));
         assertTrue(shadowOf(service).isStoppedBySelf());
         assertFalse(AcceleratedDownloadService.isActive(ID));
-        VideoDownloadStore.recoverInterrupted(service);
+        // The open Downloads screen must not rely on a subsequent Activity.onCreate.
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+        while (VideoDownloadStore.entry(service, ID).status == DownloadManager.STATUS_PENDING
+                && System.nanoTime() < deadline) Thread.sleep(10);
         VideoDownloadStore.Entry saved = VideoDownloadStore.entry(service, ID);
         assertEquals(DownloadManager.STATUS_PAUSED, saved.status);
+        assertFalse(DownloadIndicatorState.active(saved.id, saved.status));
+        assertEquals("Interrupted · Tap Resume", VideoDownloadStore.statusText(saved));
         assertEquals(72L, saved.downloadedBytes);
         assertEquals(100L, saved.totalBytes);
+        assertEquals("content://fixture/partial", saved.localUri);
+        assertEquals("content://fixture/tree", saved.destinationTree);
+    }
+
+    @Test public void lateDenialDoesNotPauseANewerAttemptOrOverwriteCompletionOrRemoval() {
+        AcceleratedDownloadService service = Robolectric.setupService(TYPE);
+        android.content.SharedPreferences prefs = service.getSharedPreferences("native_video_downloads", 0);
+        prefs.edit().putString("entry_" + ID, "{\"id\":" + ID + "}").apply();
+        starting.add(ID);
+        VideoDownloadStore.pauseInterruptedStart(service, ID);
+        assertEquals(DownloadManager.STATUS_PENDING, VideoDownloadStore.entry(service, ID).status);
+        starting.remove(ID);
+        VideoDownloadStore.updateCustom(service, ID, DownloadManager.STATUS_SUCCESSFUL,
+                100L, 100L, "content://fixture/finished", 0);
+        VideoDownloadStore.pauseInterruptedStart(service, ID);
+        assertEquals(DownloadManager.STATUS_SUCCESSFUL, VideoDownloadStore.entry(service, ID).status);
+        assertEquals("content://fixture/finished", VideoDownloadStore.entry(service, ID).localUri);
+        prefs.edit().remove("entry_" + ID).apply();
+        VideoDownloadStore.pauseInterruptedStart(service, ID);
+        assertNull(VideoDownloadStore.entry(service, ID));
+    }
+
+    @Test public void staleStartCannotReopenAPublishedDownload() {
+        AcceleratedDownloadService service = Robolectric.setupService(TYPE);
+        service.getSharedPreferences("native_video_downloads", 0).edit()
+                .putString("entry_" + ID, "{\"id\":" + ID + "}").apply();
+        VideoDownloadStore.updateCustom(service, ID, DownloadManager.STATUS_SUCCESSFUL,
+                100L, 100L, "content://media/external/downloads/42", 0);
+        starting.add(ID);
+        shadowOf(service).setThrowInStartForeground(new IllegalStateException("must not start"));
+        assertEquals(Service.START_NOT_STICKY, service.onStartCommand(request(), 0, 1));
+        assertTrue(shadowOf(service).isStoppedBySelf());
+        assertFalse(AcceleratedDownloadService.isActive(ID));
+        assertEquals("content://media/external/downloads/42", VideoDownloadStore.entry(service, ID).localUri);
+        assertEquals(DownloadManager.STATUS_SUCCESSFUL, VideoDownloadStore.entry(service, ID).status);
+    }
+
+    @Implements(NotificationManager.class)
+    public static class DeniedAlerts extends org.robolectric.shadows.ShadowNotificationManager {
+        static int attempts;
+        @Implementation public void notify(int id, android.app.Notification notification) {
+            attempts++;
+            throw new SecurityException("Notification access denied");
+        }
+    }
+
+    @Test @Config(shadows = DeniedAlerts.class)
+    public void deniedOptionalAlertsDoNotFailTheTransferOrCrashTheProgressCallback() {
+        AcceleratedDownloadService service = Robolectric.setupService(TYPE);
+        DeniedAlerts.attempts = 0;
+        ReflectionHelpers.callInstanceMethod(service, "updateNotification",
+                from(String.class, "Test"), from(long.class, 1L), from(long.class, 2L));
+        ReflectionHelpers.callInstanceMethod(service, "showCompleted", from(String.class, "Test"));
+        assertEquals(2, DeniedAlerts.attempts);
     }
 
     @Test public void timeoutWhileQueuedPreservesPreviousDestinationAndProgress() {

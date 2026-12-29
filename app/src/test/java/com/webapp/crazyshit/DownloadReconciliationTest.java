@@ -25,6 +25,16 @@ import org.robolectric.shadows.ShadowContentResolver;
 import org.robolectric.shadows.ShadowEnvironment;
 import org.robolectric.util.ReflectionHelpers;
 
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.Collections;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+
 import static android.provider.DocumentsContract.Document.*;
 import static org.junit.Assert.*;
 import static org.robolectric.util.ReflectionHelpers.ClassParameter.from;
@@ -319,6 +329,92 @@ public class DownloadReconciliationTest {
         assertEquals(0, folder.deletions);
     }
 
+    @Test public void dockPollRetiringTheTokenCannotStrandACancelledFolderDownload() throws Exception {
+        assertNull(cancelWhileDockPolls(DownloadManager.STATUS_PAUSED, false));
+        assertNull(VideoDownloadStore.entry(app, row.id));
+        assertEquals(0, folder.deletions);
+    }
+
+    @Test public void deniedRemovalBeforeTheWriterStartsLeavesTheRetainedDocumentResumable() {
+        VideoDownloadStore.Entry pending = row.withState(DownloadManager.STATUS_PENDING, 72L, 300L, row.localUri, 0);
+        save(pending);
+        folder.denyDelete = true;
+        VideoDownloadStore.removeConfirmed(app, pending);
+        VideoDownloadStore.Entry saved = VideoDownloadStore.entry(app, row.id);
+        assertEquals(DownloadManager.STATUS_PAUSED, saved.status);
+        assertEquals(72L, saved.downloadedBytes);
+        assertEquals(row.localUri, saved.localUri);
+        assertEquals(row.destinationTree, saved.destinationTree);
+    }
+
+    @Test public void publicationWinningDockCancellationKeepsTheFileAndRecord() throws Exception {
+        VideoDownloadStore.Entry saved = cancelWhileDockPolls(DownloadManager.STATUS_SUCCESSFUL, false);
+        assertNotNull(saved);
+        assertEquals(DownloadManager.STATUS_SUCCESSFUL, saved.status);
+        assertEquals(row.localUri, saved.localUri);
+        assertEquals(0, folder.deletions);
+    }
+
+    @Test public void revokedFolderDuringCancellationKeepsThePausedTransferAndItsDestination() throws Exception {
+        VideoDownloadStore.Entry saved = cancelWhileDockPolls(DownloadManager.STATUS_PAUSED, true);
+        assertNotNull(saved);
+        assertEquals(DownloadManager.STATUS_PAUSED, saved.status);
+        assertEquals(100L, saved.downloadedBytes);
+        assertEquals(row.destinationTree, saved.destinationTree);
+        assertEquals(row.localUri, saved.localUri);
+        assertEquals(0, folder.deletions);
+    }
+
+    private VideoDownloadStore.Entry cancelWhileDockPolls(int terminalStatus, boolean revoke) throws Exception {
+        save(row.withState(DownloadManager.STATUS_RUNNING, 100L, 300L, "", 0));
+        DownloadIndicatorState.accepted(row.id);
+        long token = DownloadIndicatorState.snapshot().get(row.id);
+        Map<Long, AtomicBoolean> jobs = ReflectionHelpers.getStaticField(
+                AcceleratedDownloadService.class, "CANCELLATIONS");
+        Map<Long, Set<HttpURLConnection>> sockets = ReflectionHelpers.getStaticField(
+                AcceleratedDownloadService.class, "CONNECTIONS");
+        Set<Long> pauses = ReflectionHelpers.getStaticField(AcceleratedDownloadService.class, "PAUSES");
+        AtomicBoolean cancelled = new AtomicBoolean();
+        AtomicBoolean interruptedForPause = new AtomicBoolean();
+        AtomicBoolean retired = new AtomicBoolean();
+        HttpURLConnection socket = new HttpURLConnection(new URL("https://fixture.invalid")) {
+            @Override public void connect() { fail("Fixture must stay offline"); }
+            @Override public boolean usingProxy() { return false; }
+            @Override public void disconnect() {
+                // The writer reports its last state and the progress strip consumes
+                // it before the cancellation worker gets to its final check.
+                if (revoke) app.getContentResolver().releasePersistableUriPermission(TREE, DownloadDestination.ACCESS);
+                boolean published = terminalStatus == DownloadManager.STATUS_SUCCESSFUL;
+                VideoDownloadStore.updateCustom(app, row.id, terminalStatus,
+                        published ? 300L : 100L, 300L, published || revoke ? row.localUri : "", published ? 0 : 2);
+                if (!DownloadIndicatorState.active(row.id, terminalStatus))
+                    retired.set(DownloadIndicatorState.finish(row.id, token));
+                interruptedForPause.set(pauses.remove(row.id));
+                jobs.remove(row.id);
+            }
+        };
+        jobs.put(row.id, cancelled);
+        sockets.put(row.id, Collections.singleton(socket));
+        CountDownLatch completed = new CountDownLatch(1);
+        AtomicReference<VideoDownloadStore.Entry> atCompletion = new AtomicReference<>();
+        try {
+            VideoDownloadStore.cancelFromIndicatorAsync(app, row.id, token, () -> {
+                atCompletion.set(VideoDownloadStore.entry(app, row.id));
+                completed.countDown();
+            });
+            assertTrue(completed.await(3, TimeUnit.SECONDS));
+            assertTrue(cancelled.get());
+            assertTrue(retired.get());
+            if (revoke) assertTrue("Keep staged parts until deletion is confirmed", interruptedForPause.get());
+            return atCompletion.get();
+        } finally {
+            jobs.remove(row.id);
+            sockets.remove(row.id);
+            pauses.remove(row.id);
+            DownloadIndicatorState.finish(row.id, token);
+        }
+    }
+
     @Test public void explicitMediaStoreRemovalChecksItemUriAndKeepsDenialDistinctFromAbsence() {
         ShadowContentResolver.registerProviderInternal(MediaStore.AUTHORITY, folder);
         ShadowEnvironment.setExternalStorageState(Environment.MEDIA_MOUNTED);
@@ -332,6 +428,20 @@ public class DownloadReconciliationTest {
         folder.denyDelete = false;
         assertTrue(DownloadDestination.deleteIfPresent(app, "", file));
         assertEquals(2, folder.deletions);
+    }
+
+    @Test public void missingMediaStoreRowCannotBePublishedAndDeniedCleanupRetainsItsUri() {
+        ShadowContentResolver.registerProviderInternal(MediaStore.AUTHORITY, folder);
+        ShadowEnvironment.setExternalStorageState(Environment.MEDIA_MOUNTED);
+        Uri file = Uri.parse("content://media/external_primary/downloads/8");
+        AcceleratedDownloadService service = org.robolectric.Robolectric.setupService(AcceleratedDownloadService.class);
+        assertThrows(IllegalStateException.class, () ->
+                ReflectionHelpers.callInstanceMethod(service, "publish", from(Uri.class, file)));
+        folder.denyDelete = true;
+        String retained = ReflectionHelpers.callInstanceMethod(service, "cleanupDestination",
+                from(Uri.class, file), from(String.class, ""), from(String.class, ""));
+        assertEquals(file.toString(), retained);
+        assertEquals(1, folder.deletions);
     }
 
     @Test public void systemRowsArePrunedOnlyAfterAnAuthoritativeEmptyQuery() {
@@ -383,8 +493,9 @@ public class DownloadReconciliationTest {
         @Override public Cursor query(Uri uri, String[] columns, String selection, String[] args, String order) {
             if (denied) throw new SecurityException("Access unavailable");
             if (unavailable) return null;
-            MatrixCursor cursor = new MatrixCursor(columns);
+            MatrixCursor cursor;
             if (MediaStore.AUTHORITY.equals(uri.getAuthority())) {
+                cursor = new MatrixCursor(columns);
                 if (present) cursor.addRow(new Object[]{8});
                 Bundle extras = new Bundle();
                 extras.putBoolean(DocumentsContract.EXTRA_LOADING, loading);
@@ -393,12 +504,13 @@ public class DownloadReconciliationTest {
                 if (fileDenied) throw new SecurityException("Child denied");
                 if (unresolved) throw new IllegalArgumentException("Could not resolve child");
                 if (nullFileCursor) return null;
+                cursor = new MatrixCursor(columns);
                 if (present) cursor.addRow(new Object[]{DocumentsContract.getDocumentId(file)});
             } else if ("children".equals(uri.getLastPathSegment())) {
                 listings++;
-                if (skipChildren) cursor = new MatrixCursor(columns) {
+                cursor = skipChildren ? new MatrixCursor(columns) {
                     @Override public boolean onMove(int oldPosition, int newPosition) { return false; }
-                };
+                } : new MatrixCursor(columns);
                 if (present) cursor.addRow(new Object[]{DocumentsContract.getDocumentId(file)});
                 Bundle extras = new Bundle();
                 extras.putBoolean(DocumentsContract.EXTRA_LOADING, loading);
@@ -408,6 +520,7 @@ public class DownloadReconciliationTest {
                 cursor.setExtras(extras);
             } else {
                 if (parentDenied) throw new SecurityException("Folder denied");
+                cursor = new MatrixCursor(columns);
                 cursor.addRow(new Object[]{MIME_TYPE_DIR, FLAG_DIR_SUPPORTS_CREATE});
                 Bundle extras = new Bundle();
                 extras.putBoolean(DocumentsContract.EXTRA_LOADING, parentLoading);

@@ -18,6 +18,7 @@ import android.os.IBinder;
 import android.provider.MediaStore;
 
 import androidx.annotation.Nullable;
+import androidx.annotation.RequiresApi;
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
 
@@ -152,7 +153,9 @@ public final class AcceleratedDownloadService extends Service {
             if (activeJobs.get() == 0) stopSelf(startId);
             return START_NOT_STICKY;
         }
-        if (CANCELLED_BEFORE_START.remove(id) || VideoDownloadStore.entry(this, id) == null) {
+        VideoDownloadStore.Entry queued = VideoDownloadStore.entry(this, id);
+        if (CANCELLED_BEFORE_START.remove(id) || queued == null
+                || queued.status != DownloadManager.STATUS_PENDING) {
             STARTING.remove(id);
             if (activeJobs.get() == 0) stopSelf(startId);
             return START_NOT_STICKY;
@@ -178,10 +181,12 @@ public final class AcceleratedDownloadService extends Service {
 
     private int stopInterruptedStart(long id, int startId) {
         // The dataSync quota can expire between starting the service and promotion.
-        // Release the pending ID so Downloads can recover it with all partials intact.
+        // Acknowledge Android before taking any store lock. An already open
+        // Downloads screen will not run its startup recovery scan again.
         STARTING.remove(id);
         CANCELLED_BEFORE_START.remove(id);
         stopSelf(startId);
+        VideoDownloadStore.interruptedStart(this, id);
         ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.DOWNLOAD, ZeroChillDiagnostics.Event.BLOCKED);
         return START_NOT_STICKY;
     }
@@ -247,14 +252,11 @@ public final class AcceleratedDownloadService extends Service {
                 return;
             }
             destinationTree = previous.destinationTree;
+            retainedUri = previous.localUri;
             boolean custom = !destinationTree.isEmpty();
             if (custom) {
-                retainedUri = previous.localUri;
                 folderFailure = true;
                 DownloadDestination.writableParent(this, destinationTree);
-                if (!retainedUri.isEmpty() && !DownloadDestination.deleteIfPresent(this, destinationTree, Uri.parse(retainedUri)))
-                    throw new java.io.IOException("Couldn't remove incomplete destination");
-                retainedUri = "";
                 folderFailure = false;
             }
             boolean singleStream = PawchiveRepository.isDirectMedia(previous.pageUrl);
@@ -262,7 +264,13 @@ public final class AcceleratedDownloadService extends Service {
                 throw new java.io.IOException("Network roaming or unavailable");
             Probe probe = singleStream && custom ? new Probe(false, -1L, "") : probe(id, url, headers, cancellation);
             total = probe.totalBytes;
-            if (!custom && !previous.localUri.isEmpty()) deleteDestination(Uri.parse(previous.localUri));
+            if (!retainedUri.isEmpty()) {
+                folderFailure = custom;
+                if (!DownloadDestination.deleteIfPresent(this, destinationTree, Uri.parse(retainedUri)))
+                    throw new java.io.IOException("Couldn't remove incomplete destination");
+                retainedUri = "";
+                folderFailure = false;
+            }
             File checkpoint = new File(tempDirectory, "resource.json");
             JSONObject saved = null;
             try { saved = new JSONObject(new String(java.nio.file.Files.readAllBytes(checkpoint.toPath()), java.nio.charset.StandardCharsets.UTF_8)); }
@@ -607,13 +615,10 @@ public final class AcceleratedDownloadService extends Service {
 
     private String cleanupDestination(Uri destination, String tree, String retainedUri) {
         if (destination == null) return retainedUri;
-        if (tree.isEmpty()) {
-            deleteDestination(destination);
-            return "";
-        }
         return DownloadDestination.deleteIfPresent(this, tree, destination) ? "" : destination.toString();
     }
 
+    @RequiresApi(Build.VERSION_CODES.Q)
     private Uri createDestination(String fileName, String mime) {
         ContentValues values = new ContentValues();
         values.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
@@ -649,15 +654,8 @@ public final class AcceleratedDownloadService extends Service {
     private void publish(Uri destination) {
         ContentValues values = new ContentValues();
         values.put(MediaStore.MediaColumns.IS_PENDING, 0);
-        getContentResolver().update(destination, values, null, null);
-    }
-
-    private void deleteDestination(Uri destination) {
-        if (destination == null) return;
-        try {
-            getContentResolver().delete(destination, null, null);
-        } catch (Exception ignored) {
-        }
+        if (getContentResolver().update(destination, values, null, null) != 1)
+            throw new IllegalStateException("Couldn't publish the downloaded file");
     }
 
     private void reportProgress(long id, String title, long downloaded, long total) {
@@ -685,9 +683,7 @@ public final class AcceleratedDownloadService extends Service {
     }
 
     private void updateNotification(String title, long downloaded, long total) {
-        NotificationManager manager = getSystemService(NotificationManager.class);
-        if (manager != null) manager.notify(FOREGROUND_NOTIFICATION_ID,
-                notification(title, downloaded, total, true));
+        postNotification(FOREGROUND_NOTIFICATION_ID, title, downloaded, total, true);
     }
 
     private void showForeground(String title, long downloaded, long total) {
@@ -704,10 +700,18 @@ public final class AcceleratedDownloadService extends Service {
     }
 
     private void showCompleted(String title) {
-        NotificationManager manager = getSystemService(NotificationManager.class);
-        if (manager == null) return;
-        Notification notification = notification(title, 1L, 1L, false);
-        manager.notify((int) (Math.abs(title.hashCode()) % 20_000) + 9_000, notification);
+        postNotification(Math.abs(title.hashCode() % 20_000) + 9_000, title, 1L, 1L, false);
+    }
+
+    private void postNotification(int id, String title, long downloaded, long total, boolean ongoing) {
+        // Optional alerts must not turn an already published file into a failed transfer.
+        try {
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager != null) manager.notify(id, notification(title, downloaded, total, ongoing));
+        } catch (RuntimeException denied) {
+            ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.DOWNLOAD,
+                    ZeroChillDiagnostics.Event.NOTIFICATION_SUPPRESSED);
+        }
     }
 
     private Notification notification(String title, long downloaded, long total, boolean ongoing) {
