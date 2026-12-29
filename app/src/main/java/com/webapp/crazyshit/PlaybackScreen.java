@@ -52,6 +52,10 @@ final class PlaybackScreen implements Player.Listener, SharedPreferences.OnShare
         boolean active = owner != null && owner.getPlayWhenReady() && owner.getPlayerError() == null
                 && owner.getPlaybackSuppressionReason() == Player.PLAYBACK_SUPPRESSION_REASON_NONE
                 && (owner.getPlaybackState() == Player.STATE_READY || owner.getPlaybackState() == Player.STATE_BUFFERING);
+        setAwake(target, active);
+    }
+
+    static void setAwake(View target, boolean active) {
         if (target.getKeepScreenOn() == active) return;
         target.setKeepScreenOn(active);
         ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.PLAYBACK,

@@ -8,7 +8,6 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
-import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
@@ -51,6 +50,8 @@ public final class LegacyVideoPlayerActivity extends Activity {
     private boolean playOnStart = true;
     private boolean seeking;
     private boolean active;
+    private boolean resumed;
+    private boolean playbackActive;
     private boolean pauseAfterStart;
     private boolean reachedEnd;
     private String mediaUrl;
@@ -88,7 +89,6 @@ public final class LegacyVideoPlayerActivity extends Activity {
         }
         getWindow().setStatusBarColor(Color.BLACK);
         getWindow().setNavigationBarColor(Color.BLACK);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
@@ -133,6 +133,7 @@ public final class LegacyVideoPlayerActivity extends Activity {
             if (vlcPlayer == null) return;
             if (vlcPlayer.isPlaying()) {
                 playOnStart = false;
+                syncPlaybackScreen();
                 vlcPlayer.pause();
             } else {
                 playOnStart = true;
@@ -189,12 +190,32 @@ public final class LegacyVideoPlayerActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        resumed = true;
+        syncPlaybackScreen();
         communityViews.setForeground(true);
     }
 
     @Override protected void onPause() {
+        resumed = false;
+        syncPlaybackScreen();
         communityViews.setForeground(false);
         super.onPause();
+    }
+
+    void playbackScreenEvent(int type) {
+        if (type == MediaPlayer.Event.Opening || type == MediaPlayer.Event.Buffering
+                || type == MediaPlayer.Event.Playing) playbackActive = true;
+        else if (type == MediaPlayer.Event.Paused || type == MediaPlayer.Event.Stopped
+                || type == MediaPlayer.Event.EndReached || type == MediaPlayer.Event.EncounteredError)
+            playbackActive = false;
+        else return;
+        syncPlaybackScreen();
+    }
+
+    private void syncPlaybackScreen() {
+        // VLC briefly plays to seek a restored, explicitly paused session.
+        if (videoLayout != null) PlaybackScreen.setAwake(videoLayout,
+                resumed && active && playbackActive && playOnStart && !pauseAfterStart && !reachedEnd);
     }
 
     private void updateCommunityViewLabel() {
@@ -221,6 +242,7 @@ public final class LegacyVideoPlayerActivity extends Activity {
                 boolean videoOutput = type == MediaPlayer.Event.Vout && event.getVoutCount() > 0;
                 runOnUiThread(() -> {
                 if (vlcPlayer != started || isFinishing()) return;
+                playbackScreenEvent(type);
                 if (type == MediaPlayer.Event.Vout) {
                     viewOutput = videoOutput;
                     communityViews.signal();
@@ -343,7 +365,7 @@ public final class LegacyVideoPlayerActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle state) {
         long time = vlcPlayer == null ? resumeAtMs : vlcPlayer.getTime();
         state.putLong(STATE_TIME, Math.max(0L, time));
-        state.putBoolean(STATE_PLAYING, vlcPlayer != null ? vlcPlayer.isPlaying() : playOnStart);
+        state.putBoolean(STATE_PLAYING, playOnStart && (vlcPlayer == null || vlcPlayer.isPlaying()));
         super.onSaveInstanceState(state);
     }
 
@@ -351,13 +373,15 @@ public final class LegacyVideoPlayerActivity extends Activity {
         active = false;
         if (vlcPlayer != null) {
             resumeAtMs = Math.max(0L, vlcPlayer.getTime());
-            playOnStart = vlcPlayer.isPlaying();
+            playOnStart = playOnStart && vlcPlayer.isPlaying();
         }
         releasePlayer();
         super.onStop();
     }
 
     private void releasePlayer() {
+        playbackActive = false;
+        syncPlaybackScreen();
         communityViews.unbind();
         if (seekGestures != null) seekGestures.cancel();
         if (vlcPlayer != null) {
