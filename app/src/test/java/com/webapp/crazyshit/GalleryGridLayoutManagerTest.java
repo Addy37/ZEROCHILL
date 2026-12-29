@@ -14,10 +14,12 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.util.ReflectionHelpers;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.Map;
 
 import static org.junit.Assert.*;
 
@@ -46,9 +48,13 @@ public class GalleryGridLayoutManagerTest {
     }
 
     private void layout(RecyclerView list) {
+        layout(list, 408);
+    }
+
+    private void layout(RecyclerView list, int height) {
         list.measure(View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(408, View.MeasureSpec.EXACTLY));
-        list.layout(0, 0, 400, 408);
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+        list.layout(0, 0, 400, height);
         int spanCount = ((StaggeredGridLayoutManager) list.getLayoutManager()).getSpanCount();
         for (int i = 0; i < list.getChildCount(); ++i) {
             int span = ((StaggeredGridLayoutManager.LayoutParams)
@@ -146,14 +152,30 @@ public class GalleryGridLayoutManagerTest {
             layout(list);
             // Favorite ordering can adjust the provisional rows during restoration.
             recreated.scrollToPositionWithOffset(0, 0);
-            layout(list);
-            adapter.setBatchEnabled(false);
-            adapter.replace(photos, false);
-            layout(list);
+            layout(list, 808);
+            // The anchor is now ready, but two rows of placeholders cannot fill the taller screen.
+            publish(adapter, photos, 0, position + 1);
+            layout(list, 808);
+            assertTrue(recreated.findViewByPosition(position).getTop() > top);
+            publish(adapter, photos, position + 1, photos.size());
+            layout(list, 808);
             assertNotNull(recreated.findViewByPosition(position));
             assertEquals(top, recreated.findViewByPosition(position).getTop());
 
-            adapter.setBatchEnabled(true);
+            // If the album really ends there, finish at the last row and forget the saved offset.
+            adapter.replace(photos.subList(0, position + 1), false);
+            recreated.onRestoreInstanceState(saved);
+            publish(adapter, photos, 0, position + 1);
+            layout(list, 808);
+            assertFalse(adapter.hasPendingThumbnails());
+            assertFalse(list.canScrollVertically(1));
+            int endTop = recreated.findViewByPosition(position).getTop();
+            assertTrue(endTop > top);
+            adapter.append(photos.subList(position + 1, photos.size()), false);
+            publish(adapter, photos, position + 1, photos.size());
+            layout(list, 808);
+            assertEquals(endTop, recreated.findViewByPosition(position).getTop());
+
             adapter.replace(photos, false);
             recreated.onRestoreInstanceState(saved);
             layout(list);
@@ -166,5 +188,16 @@ public class GalleryGridLayoutManagerTest {
             list.setAdapter(null);
             pipeline.close();
         }
+    }
+
+    private static void publish(BunkrGalleryAdapter adapter, ArrayList<NativeContentItem> photos,
+            int from, int end) {
+        Map<String, GalleryThumbnailPipeline.Result> results =
+                ReflectionHelpers.getField(adapter, "batchResults");
+        for (int i = from; i < end; i++) {
+            results.put(photos.get(i).url,
+                    new GalleryThumbnailPipeline.Result(GalleryThumbnailPipeline.State.READY, null, ""));
+        }
+        ReflectionHelpers.callInstanceMethod(adapter, "publishPreparedBatch");
     }
 }

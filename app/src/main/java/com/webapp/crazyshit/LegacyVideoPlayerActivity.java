@@ -362,9 +362,14 @@ public final class LegacyVideoPlayerActivity extends Activity {
         return Math.round(getResources().getDisplayMetrics().density * value);
     }
 
+    private long savedPlaybackTime() {
+        // Another recreation can interrupt startup before VLC applies the restored seek.
+        if (resumeAtMs > 0L || vlcPlayer == null) return Math.max(0L, resumeAtMs);
+        return Math.max(0L, vlcPlayer.getTime());
+    }
+
     @Override protected void onSaveInstanceState(Bundle state) {
-        long time = vlcPlayer == null ? resumeAtMs : vlcPlayer.getTime();
-        state.putLong(STATE_TIME, Math.max(0L, time));
+        state.putLong(STATE_TIME, savedPlaybackTime());
         state.putBoolean(STATE_PLAYING, playOnStart && (vlcPlayer == null || vlcPlayer.isPlaying()));
         super.onSaveInstanceState(state);
     }
@@ -372,7 +377,7 @@ public final class LegacyVideoPlayerActivity extends Activity {
     @Override protected void onStop() {
         active = false;
         if (vlcPlayer != null) {
-            resumeAtMs = Math.max(0L, vlcPlayer.getTime());
+            resumeAtMs = savedPlaybackTime();
             playOnStart = playOnStart && vlcPlayer.isPlaying();
         }
         releasePlayer();

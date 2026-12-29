@@ -78,7 +78,6 @@ final class GalleryGridLayoutManager extends StaggeredGridLayoutManager {
         }
         int position = Math.min(pendingAnchor.getInt(POSITION), state.getItemCount() - 1);
         int offset = pendingAnchor.getInt(OFFSET);
-        pendingAnchor = null;
         super.scrollToPositionWithOffset(position, offset);
         super.onLayoutChildren(recycler, state);
         // On a newly created grid AndroidX has no previous span lines and can place
@@ -86,9 +85,17 @@ final class GalleryGridLayoutManager extends StaggeredGridLayoutManager {
         View anchor = findViewByPosition(position);
         if (anchor != null) {
             int remaining = getDecoratedTop(anchor) - getPaddingTop() - offset;
-            if (remaining != 0) super.scrollVerticallyBy(remaining, recycler, state);
+            if (remaining != 0) {
+                int consumed = super.scrollVerticallyBy(remaining, recycler, state);
+                // The first batch containing the anchor can leave too few rows below it.
+                // Retry on later batches until the offset fits or the album runs out.
+                if (remaining > 0 && consumed < remaining && list != null
+                        && list.getAdapter() instanceof BunkrGalleryAdapter adapter
+                        && adapter.hasPendingThumbnails()) return;
+            }
             ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP,
                     ZeroChillDiagnostics.Event.GALLERY_ANCHOR_RESTORED, getSpanCount());
         }
+        pendingAnchor = null;
     }
 }

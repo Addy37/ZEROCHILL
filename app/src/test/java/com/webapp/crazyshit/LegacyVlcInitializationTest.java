@@ -42,6 +42,20 @@ public class LegacyVlcInitializationTest {
         }
     }
 
+    @Implements(value = MediaPlayer.class, isInAndroidSdk = false)
+    public static class OpeningPlayer extends NativeObject {
+        @Implementation protected long getTime() { return -1L; }
+        @Implementation protected boolean isPlaying() { return true; }
+        @Implementation protected void setEventListener(MediaPlayer.EventListener listener) {}
+        @Implementation protected void stop() {}
+        @Implementation protected void detachViews() {}
+    }
+
+    @Implements(className = "org.videolan.libvlc.VLCObject", isInAndroidSdk = false)
+    public static class NativeObject {
+        @Implementation protected void release() {}
+    }
+
     @Test public void decoderConstructorCanAppendItsPlatformDefaults() {
         Application app = RuntimeEnvironment.getApplication();
         assertThrows(UnsupportedOperationException.class,
@@ -108,6 +122,26 @@ public class LegacyVlcInitializationTest {
             controller.saveInstanceState(saved);
             assertFalse(saved.getBoolean("legacy_playing", true));
             assertEquals(42_000L, saved.getLong("legacy_time"));
+        }
+    }
+
+    @Test @Config(shadows = {OpeningPlayer.class, NativeObject.class})
+    public void anotherRecreationBeforeTheFirstPlayingEventPreservesThePausedSeek() {
+        Bundle state = new Bundle();
+        state.putBoolean("legacy_playing", false);
+        state.putLong("legacy_time", 42_000L);
+        try (ActivityController<LegacyVideoPlayerActivity> controller = player(state)) {
+            LegacyVideoPlayerActivity activity = controller.get();
+            MediaPlayer opening = org.robolectric.shadow.api.Shadow.newInstanceOf(MediaPlayer.class);
+            ReflectionHelpers.setField(activity, "vlcPlayer", opening);
+            ReflectionHelpers.setField(activity, "pauseAfterStart", true);
+            activity.playbackScreenEvent(MediaPlayer.Event.Opening);
+            Bundle saved = new Bundle();
+            controller.pause().saveInstanceState(saved).stop();
+            assertFalse(saved.getBoolean("legacy_playing", true));
+            assertEquals(42_000L, saved.getLong("legacy_time"));
+            assertFalse((boolean) ReflectionHelpers.getField(activity, "playOnStart"));
+            assertEquals(42_000L, (long) ReflectionHelpers.getField(activity, "resumeAtMs"));
         }
     }
 }
