@@ -1,18 +1,27 @@
 # ZEROCHILL build lineage
 
-## ZEROCHILL 9.3.0 release candidate
+## ZEROCHILL 9.3.0 stable
 
-`fix/reports-and-requests-20261228` continues `main` at
-`ebe95436cbee8ab2c8ab3580f93d48b76bc960c9` after the published
-9.2.0 release (tag commit `294dcb4e`, code `9002006`). The candidate
-uses code `9003004`, superseding `f41486b2` (code `9003000`),
-`daf286cf` (code `9003001`), `c0707833` (code `9003002`) and
-`2d1d4094` (code `9003003`). It preserves the production package,
-signing identity, saved data and backend configuration. It addresses reported
-crashes, stalled indexing, playback, download history and feed behavior.
-Check both full suites and in-place upgrades from the signed public
-9.2.0 and 9.1.0 (code `9001009`) APKs. Promote the verified signed
-artifact unchanged. Physical device confirmation remains pending.
+Published v9.3.0 (code `9003004`) at `1054976a2743631e5a8408522f99064ee0d97333`.
+PR #589 merged the tested source `3e4c56ab377640434a22fa8e586c43268fc6de4c`
+from `fix/reports-and-requests-20261228` on the 9.2.0 line, based on
+`ebe95436cbee8ab2c8ab3580f93d48b76bc960c9`. It supersedes `f41486b2`
+(code `9003000`), `daf286cf` (code `9003001`), `c0707833` (code `9003002`)
+and `2d1d4094` (code `9003003`).
+
+The [full verification run](https://github.com/Addy37/ZEROCHILL/actions/runs/52442127818)
+passed 3,003 tests in each variant with three live provider checks skipped.
+Both Android 15 in-place upgrades passed from 9.2.0 (`9002006`)
+and 9.1.0 (`9001009`). The package, signing certificate and saved data
+remained intact. PR #590 [published the verified APK](https://github.com/Addy37/ZEROCHILL/actions/runs/52450201482)
+from [artifact 18113398999](https://github.com/Addy37/ZEROCHILL/actions/runs/52442127818/artifacts/18113398999)
+without rebuilding it. The [public release](https://github.com/Addy37/ZEROCHILL/releases/tag/v9.3.0)
+and stable updater metadata were verified after publication.
+
+APK SHA-256 `562f2b3953f55c06c1faa28d0f433cc59e3e2f2295c13a8c14fc2133e7665b7b`.
+
+Live provider availability, memory pressure and physical phone checks
+remain open. No backend migration or source configuration change was made.
 
 ## ZEROCHILL 9.2.0 stable
 
