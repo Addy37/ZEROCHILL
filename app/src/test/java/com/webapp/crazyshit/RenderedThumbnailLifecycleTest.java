@@ -17,6 +17,20 @@ import static org.robolectric.Shadows.shadowOf;
 @RunWith(RobolectricTestRunner.class)
 @Config(application = Application.class, sdk = 35)
 public class RenderedThumbnailLifecycleTest {
+    @Test public void directHexEncodingStillFindsExistingUtf8ThumbnailCacheFiles() throws Exception {
+        Application app = org.robolectric.RuntimeEnvironment.getApplication();
+        String page = "https://fixture.invalid/library/café";
+        byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(page.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        StringBuilder oldKey = new StringBuilder();
+        for (byte value : digest) oldKey.append(String.format(Locale.US, "%02x", value));
+        java.io.File directory = new java.io.File(app.getCacheDir(), "native_thumbnails");
+        assertTrue(directory.isDirectory() || directory.mkdirs());
+        java.io.File cached = new java.io.File(directory, oldKey + ".jpg");
+        java.nio.file.Files.write(cached.toPath(), new byte[1025]);
+        assertEquals(android.net.Uri.fromFile(cached).toString(), RenderedThumbnailResolver.cachedArtwork(app, page));
+    }
+
     @Test public void profileCacheMissRejectsBothFailedPostersAndQueuesFreshResolution() {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         String page = "https://fixture.invalid/library/video";

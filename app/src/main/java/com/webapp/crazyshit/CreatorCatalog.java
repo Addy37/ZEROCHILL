@@ -7,6 +7,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.LinkedHashSet;
 
@@ -62,11 +63,12 @@ final class CreatorCatalog {
                 result.putIfAbsent(entry.getKey(), entry.getValue());
         }
         // Older versions saved favorite names only. Keep every one usable after upgrading.
-        Set<String> known = new java.util.HashSet<>();
-        for (NativeContentItem item : result.values()) known.add(CreatorFavoriteStore.key(item));
-        for (String name : favorites) {
-            if (!known.contains(name)) result.put(name, unresolvedFavorite(name));
+        Set<String> missing = new LinkedHashSet<>(favorites);
+        for (NativeContentItem item : result.values()) {
+            if (missing.isEmpty()) break;
+            missing.remove(CreatorFavoriteStore.key(item));
         }
+        for (String name : missing) result.put(name, unresolvedFavorite(name));
         List<NativeContentItem> items = new ArrayList<>(result.size());
         for (NativeContentItem item : result.values()) {
             items.add(discardUnverifiedComposite(item));
@@ -85,30 +87,47 @@ final class CreatorCatalog {
         return item.creatorProfileUrls.isEmpty() && item.description.contains(" + ");
     }
 
+    private record Match(NativeContentItem item, int rank, int favoriteOrder, String name, int order) {}
+    private static final Comparator<Match> BEST_FIRST = Comparator.comparingInt(Match::rank)
+            .thenComparingInt(Match::favoriteOrder).thenComparing(Match::name).thenComparingInt(Match::order);
+
     static List<NativeContentItem> matching(Context context, String query, boolean favoritesOnly, int limit) {
-        Set<String> favorites = CreatorFavoriteStore.names(context);
         ArrayList<NativeContentItem> result = new ArrayList<>();
-        if (favoritesOnly && favorites.isEmpty()) return result;
+        if (limit <= 0) return result;
+        CreatorNameMatcher.Query search = new CreatorNameMatcher.Query(query);
         if (favoritesOnly) {
+            // favoriteGroups already returns display names in normalized order.
             for (FavoriteGroup group : favoriteGroups(context)) {
                 NativeContentItem item = group.item;
-                if (OnlyFapCreatorResults.rank(item, query) != Integer.MAX_VALUE
-                        || group.members.values().stream().anyMatch(member ->
-                        OnlyFapCreatorResults.rank(member, query) != Integer.MAX_VALUE))
+                if (OnlyFapCreatorResults.matches(item, search)
+                        || group.members.values().stream().anyMatch(member -> OnlyFapCreatorResults.matches(member, search)))
                     result.add(item);
+                if (result.size() == limit) break;
             }
-        } else for (NativeContentItem item : discovery(context)) {
-            if (!WikiFeetRepository.isRetiredItem(item) && !PawchiveRepository.isProfile(item.url)
-                    && OnlyFapCreatorResults.rank(item, query) != Integer.MAX_VALUE) result.add(item);
+            return result;
         }
-        Comparator<NativeContentItem> names = Comparator.comparing(
-                item -> CreatorNameMatcher.normalized(item.title));
-        if (favoritesOnly || query.trim().isEmpty()) result.sort(names);
-        else result.sort(Comparator.<NativeContentItem>comparingInt(
-                        item -> OnlyFapCreatorResults.rank(item, query))
-                .thenComparingInt(item -> favorites.contains(CreatorFavoriteStore.key(item)) ? 0 : 1)
-                .thenComparing(names));
-        return result.size() > limit ? new ArrayList<>(result.subList(0, limit)) : result;
+        // A clip lookup needs only a few results. Normalize each candidate once,
+        // keep those few, and preserve insertion order on identical profile names.
+        Set<String> favorites = CreatorFavoriteStore.names(context);
+        boolean prioritizeFavorites = !favorites.isEmpty() && query != null && !query.trim().isEmpty();
+        PriorityQueue<Match> best = new PriorityQueue<>(BEST_FIRST.reversed());
+        int order = 0;
+        for (NativeContentItem item : all(context, favorites, false)) {
+            if (WikiFeetRepository.isRetiredItem(item) || PawchiveRepository.isProfile(item.url)) continue;
+            String name = CreatorNameMatcher.normalized(item.title);
+            int rank = OnlyFapCreatorResults.rank(item, search, name);
+            if (rank == Integer.MAX_VALUE) continue;
+            boolean favorite = prioritizeFavorites && favorites.contains(CreatorFavoriteStore.key(item));
+            Match match = new Match(item, rank, favorite ? 0 : 1, name, order++);
+            if (best.size() == limit) {
+                if (BEST_FIRST.compare(match, best.peek()) >= 0) continue;
+                best.remove();
+            }
+            best.add(match);
+        }
+        while (!best.isEmpty()) result.add(best.remove().item());
+        java.util.Collections.reverse(result);
+        return result;
     }
 
     static final class FavoriteGroup {

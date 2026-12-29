@@ -67,6 +67,29 @@ public class CreatorBackupTest {
         assertEquals("Anna", CreatorCatalog.matching(context, "anna", false, 8).get(0).title);
     }
 
+    @Test public void limitedLookupKeepsLateExactAliasFavoritesAndStableNameTies() throws Exception {
+        java.util.ArrayList<NativeContentItem> catalog = new java.util.ArrayList<>();
+        for (int i = 150; i > 0; i--) catalog.add(creator("Anna " + i));
+        for (String profile : Arrays.asList("first", "second")) {
+            catalog.add(new NativeContentItem(NativeContentItem.KIND_CREATOR, "Mía",
+                    "https://fapello.com/" + profile + "/", "", "", "", "", "Fapello", "Mía")
+                    .withCreatorIdentity(Arrays.asList("Anna"), Arrays.asList("https://fapello.com/" + profile + "/")));
+        }
+        catalog.add(creator("Anna"));
+        context.getSharedPreferences(CreatorCatalog.PREFS, 0).edit()
+                .putString("items", ContentItemCodec.encodeList(catalog, 200).toString()).apply();
+        context.getSharedPreferences("creator_favorites", 0).edit()
+                .putStringSet("creators", java.util.Set.of("anna 150")).apply();
+        List<NativeContentItem> top = CreatorCatalog.matching(context, "Ánna", false, 4);
+        assertEquals(4, top.size());
+        assertEquals("Anna", top.get(0).title);
+        assertEquals("https://fapello.com/first/", top.get(1).url);
+        assertEquals("https://fapello.com/second/", top.get(2).url);
+        assertEquals("Anna 150", top.get(3).title);
+        assertEquals("Anna 1", CreatorCatalog.matching(context, "", false, 2).get(1).title);
+        assertTrue(CreatorCatalog.matching(context, "Anna", false, 0).isEmpty());
+    }
+
     @Test public void currentOnlyFapListingCachesAppearOffline() throws Exception {
         NativeContentItem hot = creator("Hot Listing Creator");
         context.getSharedPreferences("fapzone_creator_feed_v3_2", 0).edit()

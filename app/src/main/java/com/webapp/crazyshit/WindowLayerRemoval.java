@@ -26,7 +26,7 @@ final class WindowLayerRemoval {
         // sibling synchronously can leave getChildAt(last) null during this same pass.
         layer.setVisibility(View.GONE);
         ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.NAVIGATION,
-                ZeroChillDiagnostics.Event.STALE_ACTION);
+                ZeroChillDiagnostics.Event.WINDOW_LAYER_DEFERRED);
         MAIN.post(() -> {
             if (layer.getParent() == null || layer.getParent() == parent) release.run();
         });
