@@ -10,8 +10,8 @@ permissions:
   actions: read
 
 concurrency:
-  group: zerochill-9-3-candidate-${{ github.head_ref }}
-  cancel-in-progress: true
+  group: zerochill-9-3-candidate-${{ github.event.pull_request.number }}
+  cancel-in-progress: ${{ github.event.action != 'labeled' || github.event.label.name == 'full-validation' }}
 
 jobs:
   android:
