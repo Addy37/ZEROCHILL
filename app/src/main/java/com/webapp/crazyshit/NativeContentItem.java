@@ -175,12 +175,14 @@ public final class NativeContentItem {
         String artwork = item.imageUrl.isEmpty() ? imageUrl : item.imageUrl;
         String media = item.sourceMediaUrl.isEmpty() ? sourceMediaUrl : item.sourceMediaUrl;
         String page = item.sourcePageUrl.isEmpty() ? sourcePageUrl : item.sourcePageUrl;
-        if (artwork.equals(imageUrl) && media.equals(sourceMediaUrl) && page.equals(sourcePageUrl)
+        GalleryPost post = galleryPost.fillMissing(item.galleryPost);
+        if (post == galleryPost && artwork.equals(imageUrl) && media.equals(sourceMediaUrl) && page.equals(sourcePageUrl)
                 && (item.seriesArtwork == null || item.seriesArtwork == seriesArtwork)) return this;
         return new NativeContentItem(kind, title, url, artwork, views, uploader, comments,
-                description, searchQuery, publishedAtMillis, aspectRatioHint, creatorAliases,
+                description, searchQuery, publishedAtMillis > 0 ? publishedAtMillis : post.publishedAtMillis,
+                aspectRatioHint, creatorAliases,
                 creatorProfileUrls, media, page, galleryDetail, item.seriesArtwork == null ? seriesArtwork : item.seriesArtwork,
-                galleryPost);
+                post);
     }
 
     NativeContentItem withGalleryPost(GalleryPost post) {
@@ -280,7 +282,7 @@ public final class NativeContentItem {
                 creatorAliases, !isCreator() && creatorProfileUrls.isEmpty() ? other.creatorProfileUrls : creatorProfileUrls,
                 choose(sourceMediaUrl, other.sourceMediaUrl), choose(sourcePageUrl, other.sourcePageUrl),
                 choose(galleryDetail, other.galleryDetail), metadata,
-                galleryPost.withParent(other.galleryPost, true)
+                galleryPost.fillMissing(other.galleryPost)
         );
     }
 

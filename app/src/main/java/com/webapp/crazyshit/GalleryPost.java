@@ -28,10 +28,21 @@ final class GalleryPost {
     }
 
     static GalleryPost of(long publishedAtMillis, long durationMs, String keywords) {
-        String safe = keywords.trim();
+        String safe = keywords == null ? "" : keywords.trim();
         if (publishedAtMillis <= 0 && durationMs <= 0 && safe.isEmpty()) return EMPTY;
         return new GalleryPost(Math.max(0, publishedAtMillis), Math.max(0, durationMs),
                 safe.substring(0, Math.min(safe.length(), MAX_TEXT)));
+    }
+
+    /** Reconciliation may encounter older rows saved before the provider supplied these fields. */
+    GalleryPost fillMissing(GalleryPost other) {
+        if (other == EMPTY || other == this) return this;
+        if (this == EMPTY) return other;
+        if ((publishedAtMillis > 0 || other.publishedAtMillis == 0)
+                && (durationMs > 0 || other.durationMs == 0)
+                && (!keywords.isEmpty() || other.keywords.isEmpty())) return this;
+        return of(publishedAtMillis > 0 ? publishedAtMillis : other.publishedAtMillis,
+                durationMs > 0 ? durationMs : other.durationMs, keywords.isEmpty() ? other.keywords : keywords);
     }
 
     /** Use a parent duration only when the post describes a single attachment. */

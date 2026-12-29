@@ -77,6 +77,46 @@ public class OnlyFapGalleryFavoritesTest {
         assertEquals(1, FavoriteStore.watchLater(context).size());
         assertTrue(FavoriteStore.mediaFavorites(context).get(0).content.isImage());
     }
+    @Test public void filterPreservesFullInventoryPinsAndSourceOrderAcrossAppendsAndOmissions() {
+        BunkrGalleryAdapter gallery = adapter();
+        NativeContentItem first = item("1", true, 1);
+        NativeContentItem second = item("2", false, 1).withGalleryPost(GalleryPost.of(5, 0, "Art"));
+        NativeContentItem third = item("3", false, 1).withGalleryPost(GalleryPost.of(0, 0, "Art"));
+        NativeContentItem later = item("4", true, 1).withGalleryPost(GalleryPost.of(7, 0, "Art"));
+        NativeContentItem same = item("5", false, 1).withGalleryPost(GalleryPost.of(7, 0, "Art"));
+        NativeContentItem pinned = item("6", true, 1);
+        gallery.setFavoriteUrls(Collections.singleton(pinned.url));
+        gallery.replace(List.of(first, second, third), false);
+        gallery.appendPinned(List.of(pinned));
+        gallery.setCreatorFilter(new CreatorGalleryFilter("#art", CreatorGalleryFilter.NEWEST));
+        gallery.append(List.of(first, later, same, third), false);
+        assertEquals(List.of(later, same, second, third), gallery.snapshot());
+        assertEquals(List.of(first, second, third, later, same, pinned), gallery.sourceSnapshot());
+        assertEquals(4, gallery.size());
+        assertEquals(6, gallery.fullSize());
+        gallery.setCreatorFilter(new CreatorGalleryFilter("art", CreatorGalleryFilter.OLDEST));
+        assertEquals(List.of(second, later, same, third), gallery.snapshot());
+        gallery.setCreatorFilter(new CreatorGalleryFilter("no match", CreatorGalleryFilter.SOURCE));
+        assertEquals(0, gallery.getItemCount());
+        assertEquals(6, gallery.fullSize());
+        gallery.omitBlackImages(Collections.singleton(first.url));
+        gallery.setCreatorFilter(CreatorGalleryFilter.DEFAULT);
+        assertEquals(List.of(pinned, second, third, later, same), gallery.snapshot());
+        assertEquals(List.of(second, third, later, same), gallery.normalSnapshot());
+        assertEquals(5, gallery.fullSize());
+    }
+
+    @Test public void filterBeforeRestorationSurvivesReplacementWithoutRetainingPreviousGallery() {
+        BunkrGalleryAdapter gallery = adapter();
+        gallery.setCreatorFilter(new CreatorGalleryFilter("2", CreatorGalleryFilter.SOURCE));
+        gallery.replace(List.of(item("1", true, 1), item("2", true, 1)), false);
+        NativeContentItem hidden = item("3", false, 1), shown = item("22", true, 1);
+        gallery.replace(List.of(hidden, shown), false);
+        assertEquals(List.of(shown), gallery.snapshot());
+        gallery.setCreatorFilter(CreatorGalleryFilter.DEFAULT);
+        assertEquals(List.of(hidden, shown), gallery.snapshot());
+    }
+
     @Test public void pinningIsStableAndUnfavoriteRestoresSourceOrderIncludingLaterPages() {
         BunkrGalleryAdapter adapter = adapter();
         NativeContentItem a = item("a", true, 1), b = item("b", false, 1), c = item("c", true, 1);

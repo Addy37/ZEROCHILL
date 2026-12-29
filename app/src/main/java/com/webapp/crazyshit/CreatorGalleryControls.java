@@ -1,5 +1,6 @@
 package com.webapp.crazyshit;
 
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
@@ -8,21 +9,29 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.view.Gravity;
 import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.core.graphics.ColorUtils;
 
 import com.google.android.material.tabs.TabLayout;
 
+import java.util.function.Consumer;
+
 /** Fixed below the collapsing profile. The pager still owns selection and swipe progress. */
 final class CreatorGalleryControls extends LinearLayout {
     private static final String[] LABELS = {"All", "Pictures", "Videos"};
+    private static final String[] ORDERS = {"Default order", "Newest first", "Oldest first"};
     final TabLayout tabs;
-    private final ImageView density;
+    private final ImageView density, filter;
 
-    CreatorGalleryControls(Context context, OnClickListener chooseLayout) {
+    CreatorGalleryControls(Context context, OnClickListener chooseLayout, OnClickListener chooseFilter) {
         super(context);
         setGravity(Gravity.CENTER_VERTICAL);
         setPadding(dp(10), dp(3), dp(10), dp(7));
@@ -45,17 +54,23 @@ final class CreatorGalleryControls extends LinearLayout {
         tabs.setTabIndicatorFullWidth(true);
         addView(tabs, new LayoutParams(0, height, 1f));
 
-        density = new ImageView(context);
-        density.setImageResource(R.drawable.ic_more_view_style);
-        density.setColorFilter(Color.WHITE);
-        density.setPadding(dp(14), dp(14), dp(14), dp(14));
-        density.setBackground(plate(surface, edge, 24));
-        density.setFocusable(true);
-        density.setOnClickListener(chooseLayout);
-        ZeroChillMotion.installPressFeedback(density);
+        filter = chooseFilter == null ? null : action(R.drawable.ic_spotlight_filter, chooseFilter, surface, edge);
+        density = action(R.drawable.ic_more_view_style, chooseLayout, surface, edge);
+    }
+
+    private ImageView action(int icon, OnClickListener click, int surface, int edge) {
+        ImageView view = new ImageView(getContext());
+        view.setImageResource(icon);
+        view.setColorFilter(Color.WHITE);
+        view.setPadding(dp(14), dp(14), dp(14), dp(14));
+        view.setBackground(plate(surface, edge, 24));
+        view.setFocusable(true);
+        view.setOnClickListener(click);
+        ZeroChillMotion.installPressFeedback(view);
         LayoutParams button = new LayoutParams(dp(48), dp(48));
         button.setMarginStart(dp(7));
-        addView(density, button);
+        addView(view, button);
+        return view;
     }
 
     private GradientDrawable plate(int color, int edge, int radius) {
@@ -66,6 +81,75 @@ final class CreatorGalleryControls extends LinearLayout {
 
     void describeLayout(int columns, boolean masonry) {
         density.setContentDescription("Gallery layout, " + layoutName(columns, masonry));
+    }
+
+    void describeFilter(CreatorGalleryFilter state) {
+        if (filter == null) return;
+        filter.setSelected(state.active());
+        filter.setColorFilter(state.active() ? AppearanceTheme.accent(getContext()) : Color.WHITE);
+        filter.setContentDescription("Filter and sort posts" + (state.active()
+                ? (state.query.isEmpty() ? ", " : ", filtered, ") + ORDERS[state.order] : ""));
+    }
+
+    void showFilter(CreatorGalleryFilter current, Consumer<CreatorGalleryFilter> apply, Runnable loadMore) {
+        ZeroChillDialog.Builder dialog = new ZeroChillDialog.Builder(getContext()).bottom();
+        Context context = dialog.getContext();
+        ScrollView scroll = new ScrollView(context);
+        LinearLayout content = new LinearLayout(context);
+        content.setOrientation(VERTICAL);
+        content.setPadding(dp(20), dp(14), dp(20), dp(4));
+        scroll.addView(content);
+
+        EditText field = new EditText(context);
+        field.setSingleLine();
+        field.setFilters(new android.text.InputFilter[]{
+                new android.text.InputFilter.LengthFilter(CreatorGalleryFilter.MAX_QUERY)});
+        field.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        field.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        field.setImportantForAutofill(IMPORTANT_FOR_AUTOFILL_NO);
+        field.setHint("Text, category or #tag");
+        field.setContentDescription("Filter loaded posts");
+        field.setTextColor(AppearanceTheme.primaryText(context));
+        field.setHintTextColor(AppearanceTheme.secondaryText(context));
+        field.setTextSize(16);
+        field.setPadding(dp(16), 0, dp(16), 0);
+        field.setBackground(BrowseUi.rounded(context, AppearanceTheme.surface(context), 24));
+        field.setText(current.query);
+        field.setSelection(field.length());
+        field.setMinHeight(dp(48));
+        content.addView(field, new LayoutParams(-1, -2));
+
+        RadioGroup order = new RadioGroup(context);
+        for (int i = 0; i < ORDERS.length; i++) {
+            RadioButton option = new RadioButton(context);
+            option.setId(View.generateViewId());
+            option.setText(ORDERS[i]);
+            option.setTextColor(AppearanceTheme.primaryText(context));
+            option.setMinHeight(dp(48));
+            order.addView(option, new RadioGroup.LayoutParams(-1, -2));
+            if (current.order == i) order.check(option.getId());
+        }
+        content.addView(order);
+        content.addView(BrowseUi.text(context, "Search titles, captions and tags in loaded posts. "
+                + "Date sorting puts undated posts last.", 13, AppearanceTheme.secondaryText(context)));
+        dialog.setTitle("Filter and sort posts");
+        dialog.setView(scroll);
+        dialog.setNegativeButton(android.R.string.cancel, null);
+        if (current.active()) dialog.setNeutralButton("Reset", (d, which) -> apply.accept(CreatorGalleryFilter.DEFAULT));
+        Runnable submit = () -> apply.accept(new CreatorGalleryFilter(field.getText().toString(),
+                order.indexOfChild(order.findViewById(order.getCheckedRadioButtonId()))));
+        dialog.setPositiveButton("Apply", (d, which) -> submit.run());
+        AlertDialog shown = dialog.show();
+        field.setOnEditorActionListener((v, action, event) -> action == EditorInfo.IME_ACTION_SEARCH
+                && shown.getButton(AlertDialog.BUTTON_POSITIVE).performClick());
+        if (loadMore != null && !current.query.isEmpty()) {
+            content.addView(BrowseUi.action(context, "Load more posts", "Apply filter and load more posts", v -> {
+                shown.dismiss();
+                submit.run();
+                loadMore.run();
+            }));
+        }
     }
 
     static String layoutName(int columns, boolean masonry) {
