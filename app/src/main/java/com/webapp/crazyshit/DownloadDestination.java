@@ -76,13 +76,18 @@ final class DownloadDestination {
 
     /** Called by the download worker, never by the settings UI. */
     static Uri writableParent(Context context, String tree) throws IOException {
+        return writableParent(context, tree, false);
+    }
+
+    private static Uri writableParent(Context context, String tree, boolean verifyListing) throws IOException {
         try {
             if (!hasGrant(context, tree)) throw new IOException("Folder access required");
             Uri uri = Uri.parse(tree);
             Uri parent = DocumentsContract.buildDocumentUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri));
             String[] columns = {DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_FLAGS};
             try (Cursor cursor = context.getContentResolver().query(parent, columns, null, null, null)) {
-                if (cursor == null || !cursor.moveToFirst()
+                if (cursor == null || (verifyListing && (!complete(cursor) || cursor.getCount() != 1))
+                        || !cursor.moveToFirst()
                         || !DocumentsContract.Document.MIME_TYPE_DIR.equals(cursor.getString(0))
                         || (cursor.getLong(1) & DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE) == 0)
                     throw new IOException("Folder is not writable");
@@ -106,9 +111,44 @@ final class DownloadDestination {
 
     static boolean deleteIfPresent(Context context, String tree, Uri uri) {
         try {
-            if (DocumentsContract.deleteDocument(context.getContentResolver(), uri)) return true;
+            if (tree.isEmpty()) {
+                if (!mediaStoreDownload(uri)) return false;
+                if (context.getContentResolver().delete(uri, null, null) > 0) return true;
+            } else {
+                if (!matchesTree(context, tree, uri)) return false;
+                if (DocumentsContract.deleteDocument(context.getContentResolver(), uri)) return true;
+            }
+        } catch (SecurityException denied) {
+            return false;
         } catch (Exception unavailable) { }
         return definitelyMissing(context, tree, uri);
+    }
+
+    private static boolean mediaStoreDownload(Uri uri) {
+        if (uri == null || !"content".equals(uri.getScheme()) || !MediaStore.AUTHORITY.equals(uri.getAuthority()))
+            return false;
+        java.util.List<String> path = uri.getPathSegments();
+        return path.size() == 3 && ("external".equals(path.get(0)) || "external_primary".equals(path.get(0)))
+                && "downloads".equals(path.get(1)) && android.text.TextUtils.isDigitsOnly(path.get(2));
+    }
+
+    private static boolean matchesTree(Context context, String tree, Uri file) {
+        if (file == null || tree.isEmpty() || !"content".equals(file.getScheme())
+                || !DocumentsContract.isTreeUri(file) || !hasGrant(context, tree)) return false;
+        Uri folder = Uri.parse(tree);
+        String id = DocumentsContract.getDocumentId(file);
+        return !id.equals(DocumentsContract.getTreeDocumentId(folder))
+                && file.equals(DocumentsContract.buildDocumentUriUsingTree(folder, id))
+                && (!"com.android.externalstorage.documents".equals(file.getAuthority()) || directExternalChild(file, id));
+    }
+
+    private static boolean directExternalChild(Uri file, String id) {
+        if (!"com.android.externalstorage.documents".equals(file.getAuthority())) return false;
+        String parent = DocumentsContract.getTreeDocumentId(file);
+        String prefix = parent.endsWith(":") || parent.endsWith("/") ? parent : parent + "/";
+        if (!id.startsWith(prefix)) return false;
+        String name = id.substring(prefix.length());
+        return !name.isEmpty() && !name.equals(".") && !name.equals("..") && name.indexOf('/') < 0;
     }
 
     /** Worker only. Lack of access, a loading provider or a detached volume is not deletion. */
@@ -122,46 +162,53 @@ final class DownloadDestination {
                     File parent = file.getParentFile();
                     return parent != null && parent.canRead() && Files.notExists(file.toPath());
                 }
-                if (!"content".equals(uri.getScheme()) || !MediaStore.AUTHORITY.equals(uri.getAuthority()))
-                    return false;
+                if (!mediaStoreDownload(uri)) return false;
                 try (Cursor cursor = context.getContentResolver().query(uri,
                         new String[]{MediaStore.MediaColumns._ID}, null, null, null)) {
-                    return complete(cursor) && !cursor.moveToFirst();
+                    return complete(cursor) && cursor.getCount() == 0;
                 }
             }
-            Uri folder = Uri.parse(tree);
-            if (!"content".equals(uri.getScheme()) || !DocumentsContract.isTreeUri(uri)
-                    || !uri.getAuthority().equals(folder.getAuthority())
-                    || !DocumentsContract.getTreeDocumentId(uri).equals(DocumentsContract.getTreeDocumentId(folder))
-                    || !hasGrant(context, tree)) return false;
+            if (!matchesTree(context, tree, uri)) return false;
             String id = DocumentsContract.getDocumentId(uri);
             String[] columns = {DocumentsContract.Document.COLUMN_DOCUMENT_ID};
             // ExternalStorageProvider can return a null cursor for a deleted file.
             // A complete listing of the original folder distinguishes it from an outage.
-            try (Cursor file = context.getContentResolver().query(uri, columns, null, null, null)) {
-                if (file != null && (!complete(file) || file.moveToFirst())) return false;
+            Cursor result;
+            try {
+                result = context.getContentResolver().query(uri, columns, null, null, null);
+            } catch (IllegalArgumentException unresolvedChild) {
+                // FileSystemProvider can fail tree validation before it queries a
+                // deleted child. Only a complete listing can establish absence.
+                if (!directExternalChild(uri, id)) return false;
+                result = null;
             }
-            Uri parent = writableParent(context, tree);
+            try (Cursor file = result) {
+                if (file != null && (!complete(file) || file.getCount() != 0)) return false;
+            }
+            Uri parent = writableParent(context, tree, true);
             Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(parent,
                     DocumentsContract.getDocumentId(parent));
             try (Cursor files = context.getContentResolver().query(children, columns, null, null, null)) {
                 if (!complete(files)) return false;
                 int column = files.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID);
+                int visited = 0;
                 while (files.moveToNext()) {
-                    if (files.isNull(column) || id.equals(files.getString(column))) return false;
+                    if (Thread.currentThread().isInterrupted() || files.isNull(column)
+                            || id.equals(files.getString(column))) return false;
+                    visited++;
                 }
-                return complete(files);
+                return visited == files.getCount() && complete(files) && hasGrant(context, tree);
             }
         } catch (Exception unavailable) {
             return false;
         }
     }
 
-    private static boolean complete(Cursor cursor) {
+    static boolean complete(Cursor cursor) {
         if (cursor == null) return false;
         Bundle extras = cursor.getExtras();
         return extras == null || (!extras.getBoolean(DocumentsContract.EXTRA_LOADING)
                 && !extras.containsKey(DocumentsContract.EXTRA_ERROR)
-                && extras.getInt(android.content.ContentResolver.EXTRA_TOTAL_COUNT, cursor.getCount()) <= cursor.getCount());
+                && extras.getInt(android.content.ContentResolver.EXTRA_TOTAL_COUNT, cursor.getCount()) == cursor.getCount());
     }
 }

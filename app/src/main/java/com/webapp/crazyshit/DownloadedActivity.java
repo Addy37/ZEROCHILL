@@ -41,6 +41,9 @@ public final class DownloadedActivity extends Activity {
     private GridLayoutManager galleryLayout;
     private final Map<Long, Boolean> portraitDownloads = new HashMap<>();
     private final java.util.concurrent.ExecutorService loader = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.ExecutorService fileChecks = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private java.util.concurrent.Future<?> reconciliation;
+    private boolean checkCompleted;
     private boolean reading;
     private boolean loaded;
     private android.os.Parcelable restoredScroll;
@@ -81,22 +84,17 @@ public final class DownloadedActivity extends Activity {
     protected void onResume() {
         super.onResume();
         polling = true;
+        checkCompleted = true;
         renderedState = "";
         main.removeCallbacks(refresh);
         refresh.run();
-        // Check each completed file once on return from a file manager. The 750 ms
-        // progress poll must not keep opening documents or scanning folders.
-        loader.execute(() -> {
-            for (VideoDownloadStore.Entry entry : VideoDownloadStore.entries(this)) {
-                if (Thread.currentThread().isInterrupted()) break;
-                VideoDownloadStore.reconcileCompleted(this, entry);
-            }
-        });
     }
 
     @Override
     protected void onPause() {
         polling = false;
+        if (reconciliation != null) reconciliation.cancel(true);
+        reconciliation = null;
         main.removeCallbacks(refresh);
         super.onPause();
     }
@@ -172,6 +170,18 @@ public final class DownloadedActivity extends Activity {
                 if (!polling || isFinishing() || isDestroyed()) return;
                 loaded = true;
                 showDownloads(entries);
+                if (checkCompleted) {
+                    // One scan of the published snapshot per return. Slow storage providers
+                    // must not hold up progress updates or trigger more scans on every poll.
+                    checkCompleted = false;
+                    android.content.Context app = getApplicationContext();
+                    reconciliation = fileChecks.submit(() -> {
+                        for (VideoDownloadStore.Entry entry : entries) {
+                            if (Thread.currentThread().isInterrupted()) break;
+                            VideoDownloadStore.reconcileCompleted(app, entry);
+                        }
+                    });
+                }
             });
         });
     }
@@ -305,6 +315,7 @@ public final class DownloadedActivity extends Activity {
     @Override protected void onDestroy() {
         main.removeCallbacksAndMessages(null);
         loader.shutdownNow();
+        fileChecks.shutdownNow();
         super.onDestroy();
     }
 
@@ -508,11 +519,8 @@ public final class DownloadedActivity extends Activity {
                 .setTitle("Remove from Downloads?")
                 .setMessage("Only the Library entry will be removed. Any saved file will stay in its folder.")
                 .setNegativeButton("Cancel", null)
-                .setPositiveButton("Remove from list", (dialog, which) -> {
-                    VideoDownloadStore.forgetCompleted(this, entry);
-                    renderedState = "";
-                    renderDownloads();
-                })
+                .setPositiveButton("Remove from list", (dialog, which) ->
+                        VideoDownloadStore.forgetCompletedAsync(this, entry))
                 .show();
     }
 
@@ -538,7 +546,8 @@ public final class DownloadedActivity extends Activity {
             state.append(entry.id).append(':')
                     .append(entry.status).append(':')
                     .append(entry.downloadedBytes).append(':')
-                    .append(entry.totalBytes).append(';');
+                    .append(entry.totalBytes).append(':')
+                    .append(entry.localUri).append(';');
         }
         return state.toString();
     }
