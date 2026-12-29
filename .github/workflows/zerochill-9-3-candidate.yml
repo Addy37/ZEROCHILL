@@ -29,7 +29,7 @@ jobs:
     timeout-minutes: 120
     env:
       APP_VERSION_NAME: '9.3.0'
-      APP_VERSION_CODE: '9003003'
+      APP_VERSION_CODE: '9003004'
       PREVIOUS_VERSION: '9.2.0'
       PREVIOUS_CODE: '9002006'
       PREVIOUS_SHA256: 'cc2f782f728b1cece50fa7e5eb31c95703fd2e594f059aebe7426bebbf935628'
