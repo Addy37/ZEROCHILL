@@ -104,7 +104,40 @@ public class ShitTokSeenStoreTest {
         assertFalse(prefs.getString("liked_v1", "").contains("Signature=old"));
     }
 
-    @Test public void restoreLeavesMalformedAndNonPageKeysUntouched() {
+    @Test public void bunkrFileExpiryRotatesAcrossLegacyPageAndMediaKeysOnlyOnItsCdns() {
+        Application app = RuntimeEnvironment.getApplication();
+        app.getSharedPreferences("shittok_discovery", 0).edit()
+                .putBoolean(ShitTokRecommendationReset.FLAG, true)
+                .putString("seen_v1", new org.json.JSONArray()
+                        .put("media:video.cdn.cr/clip.mp4?id=5&ex=2200000000").toString())
+                .putString("liked_v1", new org.json.JSONArray()
+                        .put("url:media.scdn.st/movie.mp4?token=old&ex=2200000000&track=1").toString())
+                .commit();
+        ShitTokSeenStore store = new ShitTokSeenStore(app);
+        String renewed = "https://video.cdn.cr/clip.mp4?id=5&token=new&ex=2200000123";
+        assertTrue(store.inHistory("https://bunkr.cr/f/example", renewed));
+        assertTrue(store.seen(renewed, null));
+        assertFalse(store.seen(renewed.replace("id=5", "id=6"), null));
+        assertFalse(store.seen(renewed.replace("video.", "other."), null));
+        String movie = "https://media.scdn.st/movie.mp4?track=1&token=new&ex=2200000123";
+        assertTrue(store.liked(movie, null));
+        assertFalse(store.liked(movie.replace("track=1", "track=2"), null));
+        assertFalse(store.liked(movie.replace("2200000123", "unknown"), null));
+    }
+
+    @Test public void keepOtherExParametersDistinct() {
+        for (String address : Arrays.asList("https://cdn.cr.example/clip.mp4?ex=1",
+                "https://othercdn.cr/clip.mp4?ex=1", "https://video.cdn.cr/download?ex=1",
+                "https://video.cdn.cr/clip.mp4?ex=part1", "https://video.cdn.cr/clip.mp4?index=1")) {
+            String other = address.replace('1', '2');
+            assertNotEquals(ShitTokContentIdentity.media(address), ShitTokContentIdentity.media(other));
+            assertNotEquals(ShitTokContentIdentity.page(address), ShitTokContentIdentity.page(other));
+            String key = "media:" + address.substring("https://".length());
+            assertEquals(key, ShitTokContentIdentity.restoredKey(key));
+        }
+    }
+
+    @Test public void restoreLeavesMalformedAndUnrelatedKeysUntouched() {
         assertNull(ShitTokContentIdentity.restoredKey(null));
         for (String key : Arrays.asList("", "url:", "key:bad", "media:cdn.test/clip.mp4?token=old",
                 "url:/clip.mp4?token=old", "url:bad host/clip.mp4?token=old",

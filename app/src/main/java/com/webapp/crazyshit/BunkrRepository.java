@@ -1105,7 +1105,7 @@ public final class BunkrRepository {
         return "";
     }
 
-    private static boolean isCdnHost(String mediaHost) {
+    static boolean isCdnHost(String mediaHost) {
         SourceConfig.Bunkr config = config();
         List<String> cdnHosts = config == null
                 ? java.util.Arrays.asList("cdn.cr", "scdn.st", "bunkr.ru", "bunkrr.su")
