@@ -28,7 +28,16 @@ if [[ ${SCENARIO:-} == shelves ]]; then trace_name=shelves; fi
 device_trace="/data/misc/perfetto-traces/zerochill-shows-$$.pftrace"
 trace_pid=
 app_pid=
+paused_launchers=()
 export MAESTRO_CLI_NO_ANALYTICS=true MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true
+
+restore_launchers() {
+  local launcher
+  for launcher in "${paused_launchers[@]}"; do
+    timeout 12s "${device[@]}" shell pm enable --user 0 "$launcher"
+  done
+  paused_launchers=()
+}
 
 finish() {
   local result=$? trace_result=0
@@ -57,6 +66,7 @@ finish() {
   else
     trace_result=1
   fi
+  restore_launchers
   if (( result != 0 )); then
     "${device[@]}" exec-out screencap -p > "$output/screens/failure.png"
     exit "$result"
@@ -65,17 +75,17 @@ finish() {
 }
 trap finish EXIT
 
-# Avoid the emulator's fullscreen tutorial intercepting Back on first playback.
+# A first-boot Quickstep dialog can cover the picker even after dismissing it.
+# Only pause the launchers on our disposable CI emulator, then restore them
+# for the HOME and return check.
 if [[ ${GITHUB_ACTIONS:-} == true ]]; then
-  if [[ $trace_name == shelves ]]; then
-    # Keep the first-boot Quickstep ANR from obscuring the disposable runner.
-    for launcher in com.android.launcher3 com.google.android.apps.nexuslauncher; do
-      if "${device[@]}" shell pm list packages "$launcher" | grep -Fxq "package:$launcher"; then
-        "${device[@]}" shell am force-stop "$launcher"
-        "${device[@]}" shell pm disable-user --user 0 "$launcher"
-      fi
-    done
-  fi
+  for launcher in com.android.launcher3 com.google.android.apps.nexuslauncher; do
+    if "${device[@]}" shell pm list packages -e "$launcher" | grep -Fxq "package:$launcher"; then
+      "${device[@]}" shell am force-stop "$launcher"
+      "${device[@]}" shell pm disable-user --user 0 "$launcher"
+      paused_launchers+=("$launcher")
+    fi
+  done
   "${device[@]}" shell settings put secure immersive_mode_confirmations confirmed
   "${device[@]}" shell wm size 720x1600
   "${device[@]}" shell wm density 280
@@ -153,6 +163,7 @@ wait "$recorder" || true
 if (( journey_status == 0 )); then
   "${device[@]}" logcat -d -s ShowsToolkit:I > "$output/playback.log"
   grep -q "Media3 playback advanced" "$output/playback.log"
+  restore_launchers
   "${device[@]}" shell input keyevent HOME
   sleep 2
   "${device[@]}" shell am start -W --activity-reorder-to-front -n "$pkg/com.webapp.crazyshit.ShowsToolkitActivity"
