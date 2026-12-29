@@ -30,7 +30,8 @@ public class OnlyFapShelfHeadingTest {
         List<String> titles = new ArrayList<>(Arrays.asList("Favorite Creators", "Recently Viewed",
                 "Discover", "New Creators", "Hot", "Popular", "Patreon", "Fanbox", "Explore"));
         for (ContentPreference mode : ContentPreference.onlyFapValues()) {
-            if (mode == ContentPreference.ALL || mode == ContentPreference.PAWCHIVE) continue;
+            if (mode == ContentPreference.ALL || mode == ContentPreference.PAWCHIVE
+                    || mode.onlyFapSource()) continue; // Source filters use Discover, Popular and Explore above.
             for (String prefix : Arrays.asList("Featured ", "Explore ", "More ")) {
                 titles.add(prefix + mode.label);
             }

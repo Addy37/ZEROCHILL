@@ -1392,9 +1392,12 @@ public final class MainPagerAdapter extends RecyclerView.Adapter<MainPagerAdapte
             page.onlyFapHubTasks.add(io.submit(() -> {
                 OnlyHavenRepository haven = new OnlyHavenRepository();
                 PawchiveRepository pawchive = new PawchiveRepository();
+                OnlyFapSourceShelves sources = new OnlyFapSourceShelves(
+                        activity.getApplicationContext(), fapzoneCreatorRepository);
                 // A single catalog snapshot supplies the complete Pawchive shelf set.
                 List<List<NativeContentItem>> pawShelves = new java.util.ArrayList<>();
                 OnlyFapCategoryLoader.load(preference, (mode, limit, offset) -> {
+                    if (mode.onlyFapSource()) return sources.fetch(mode, limit, offset);
                     if (mode == ContentPreference.PAWCHIVE) {
                         if (pawShelves.isEmpty()) pawShelves.addAll(pawchive.discoveryShelves());
                         return new OnlyFapCategoryLoader.Batch(pawShelves.get(offset / limit), true);

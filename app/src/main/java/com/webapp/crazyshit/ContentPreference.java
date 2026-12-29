@@ -13,20 +13,34 @@ enum ContentPreference {
     GROUPS("groups", "Groups", ""),
     PAWCHIVE("pawchive", "Pawchive", ""),
     TRANS("trans", "Trans", "⚧"),
-    FOLLOWING("following", "Following", "");
+    FOLLOWING("following", "Following", ""),
+    FAPELLO("fapello", "Fapello", "F"),
+    ONLYHAVEN("onlyhaven", "OnlyHaven", "OH"),
+    FAPELLO_HAVEN("fapello_haven", "Fapello + OnlyHaven", "F+H");
 
     private static final String PAWCHIVE_SELECTED = "onlyfap_pawchive_selected";
+    private static final String HOME_SOURCE = "onlyfap_home_source";
     static ContentPreference[] standardValues() {
         return new ContentPreference[]{ALL, WOMEN, MEN, TRANS_WOMEN, TRANS_MEN, GROUPS};
     }
     static ContentPreference[] onlyFapValues() {
-        return new ContentPreference[]{ALL, WOMEN, MEN, TRANS, GROUPS, PAWCHIVE};
+        return new ContentPreference[]{ALL, WOMEN, MEN, TRANS, GROUPS, PAWCHIVE,
+                FAPELLO, ONLYHAVEN, FAPELLO_HAVEN};
+    }
+    boolean onlyFapSource() {
+        return this == FAPELLO || this == ONLYHAVEN || this == FAPELLO_HAVEN;
     }
     static ContentPreference onlyFapMode(ContentPreference value) {
         return value == TRANS_WOMEN || value == TRANS_MEN ? TRANS : value;
     }
     static ContentPreference getOnlyFap(Context context) {
-        return prefs(context).getBoolean(PAWCHIVE_SELECTED, false) ? PAWCHIVE : onlyFapMode(get(context));
+        SharedPreferences prefs = prefs(context);
+        if (prefs.getBoolean(PAWCHIVE_SELECTED, false)) return PAWCHIVE;
+        String source = prefs.getString(HOME_SOURCE, "");
+        if (FAPELLO.value.equals(source)) return FAPELLO;
+        if (ONLYHAVEN.value.equals(source)) return ONLYHAVEN;
+        if (FAPELLO_HAVEN.value.equals(source)) return FAPELLO_HAVEN;
+        return onlyFapMode(get(context));
     }
     static synchronized boolean setOnlyFap(Context context, ContentPreference value) {
         value = onlyFapMode(value);
@@ -38,10 +52,12 @@ enum ContentPreference {
             // Keep old stored values readable by older APKs; never persist the synthetic mode.
             return set(context, onlyFapMode(legacy) == TRANS ? legacy : TRANS_WOMEN);
         }
-        if (value != PAWCHIVE) return set(context, value);
+        if (value != PAWCHIVE && !value.onlyFapSource()) return set(context, value);
         SharedPreferences prefs = prefs(context);
-        prefs.edit().putBoolean(PAWCHIVE_SELECTED, true)
+        prefs.edit().putBoolean(PAWCHIVE_SELECTED, value == PAWCHIVE)
+                .putString(HOME_SOURCE, value.onlyFapSource() ? value.value : null)
                 .putLong(REVISION, prefs.getLong(REVISION, 0L) + 1L).apply();
+        ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.MODE_CHANGED);
         return true;
     }
     static final String KEY = "content_preference";
@@ -59,9 +75,10 @@ enum ContentPreference {
         return ALL;
     }
     static synchronized boolean set(Context context, ContentPreference value) {
-        if (value == null || value == PAWCHIVE || value == TRANS || value == FOLLOWING || (value == get(context) && getOnlyFap(context) != PAWCHIVE)) return false;
+        if (value == null || value == PAWCHIVE || value == TRANS || value == FOLLOWING
+                || value.onlyFapSource() || (value == get(context) && getOnlyFap(context) == onlyFapMode(value))) return false;
         SharedPreferences prefs = prefs(context);
-        prefs.edit().putBoolean(PAWCHIVE_SELECTED, false).putString(KEY, value.value)
+        prefs.edit().putBoolean(PAWCHIVE_SELECTED, false).remove(HOME_SOURCE).putString(KEY, value.value)
                 .putLong(REVISION, prefs.getLong(REVISION, 0L) + 1L).apply();
         return true;
     }
