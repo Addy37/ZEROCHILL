@@ -54,6 +54,14 @@ final class BunkrCreatorGalleryRepository {
     private static final int MAX_MEDIA_ITEMS = 10_000;
     private static final long FAST_FIRST_PAINT_BUDGET_MS = 2_500L;
     private static final long ALBUM_BATCH_BUDGET_MS = 16_000L;
+    private final long catalogBudgetMs;
+
+    BunkrCreatorGalleryRepository() { this(32_000L); }
+
+    BunkrCreatorGalleryRepository(long catalogBudgetMs) {
+        this.catalogBudgetMs = catalogBudgetMs;
+    }
+
     private static final ExecutorService ALBUM_IO = Executors.newFixedThreadPool(8);
     private static final LinkedHashMap<String, State> STATES =
             new LinkedHashMap<>(8, 0.75f, true);
@@ -359,8 +367,18 @@ final class BunkrCreatorGalleryRepository {
             seedKnownProfiles(state, sourceProfileUrl, creatorName, seedNames, seedUrls, seedImages, aliases);
             ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.IDENTITY_ALIASES,
                     Provider.BUNKR, state.discoveryQueries.size());
-            Batch batch = paw.isEmpty() ? fetchNextLocked(context, state, listener)
-                    : fetchGroupedPawchive(context, state, paw, listener);
+            Batch batch;
+            try {
+                batch = paw.isEmpty() ? fetchNextLocked(context, state, listener)
+                        : fetchGroupedPawchive(context, state, paw, listener);
+            } catch (IOException failure) {
+                // No page was committed. After a cooldown, restore the last committed
+                // cursor instead of reusing flags from the failed discovery attempt.
+                if (rateLimitDelay(failure) > 0) {
+                    synchronized (STATES) { STATES.remove(sessionId, state); }
+                }
+                throw failure;
+            }
             batch.indexIncomplete = state.indexIncomplete;
             saveCursor(context, sessionId, state, batch);
             return batch;
@@ -515,15 +533,14 @@ final class BunkrCreatorGalleryRepository {
                     if (remaining <= 0) break;
                     Future<MediaPage> future = work.completed.poll(remaining, TimeUnit.MILLISECONDS);
                     if (future == null) break;
-                    applyCompletedPage(state, work, future, listener);
+                    applyCompletedPage(state, work, future, listener, app);
                 }
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
             } finally {
                 for (Future<MediaPage> future : new ArrayList<>(work.requests.keySet())) {
-                    if (future.isDone()) applyCompletedPage(state, work, future, listener);
+                    if (future.isDone() || !future.cancel(true)) applyCompletedPage(state, work, future, listener, null);
                     else {
-                        future.cancel(true);
                         work.requests.remove(future).onFailure.accept(new TimeoutException("Bunkr album timed out"));
                     }
                 }
@@ -549,62 +566,29 @@ final class BunkrCreatorGalleryRepository {
         boolean fapelloReady = !state.fapelloPending.isEmpty();
         boolean wikiFeetReady = !state.wikiFeetPending.isEmpty();
         boolean onlyHavenReady = !state.onlyHavenPending.isEmpty();
-        Future<IOException> wikiCatalog = ALBUM_IO.submit(() -> loadWikiFeetCatalog(appContext, state));
-        Future<IOException> havenCatalog = ALBUM_IO.submit(() -> loadOnlyHavenCatalog(appContext, state));
-        Future<IOException> fapelloCatalog = ALBUM_IO.submit(() -> {
-            try {
-                loadFapelloModelsIfNeeded(appContext, state);
-                state.fapelloSearchFailures = 0;
-                return null;
-            } catch (IOException error) {
-                recordFailure(state, Provider.FAPELLO, Stage.DISCOVERY, error);
-                state.lastFapelloFailure = fapelloFailure(error);
-                state.fapelloSearchFailures++;
-                if (!retryableFapello(state.lastFapelloFailure) ||
-                        state.fapelloSearchFailures >= 2) {
-                    state.fapelloCatalogLoaded = true;
-                    state.indexIncomplete = true;
-                    if (retryableFapello(state.lastFapelloFailure)) state.sourceUnavailable = true;
-                }
-                return error;
-            }
-        });
-        Future<IOException> bunkrCatalog = ALBUM_IO.submit(() -> {
-            try {
-                loadAlbumsIfNeeded(appContext, state);
-                state.bunkrSearchFailures = 0;
-                return null;
-            } catch (IOException error) {
-                recordFailure(state, Provider.BUNKR, Stage.DISCOVERY, error);
-                state.bunkrSearchFailures++;
-                if (state.bunkrSearchFailures >= 2) {
-                    state.indexIncomplete = true;
-                    state.sourceUnavailable = true;
-                    state.searchFinished = true;
-                    state.nextBunkrAlias = state.discoveryQueries.size();
-                }
-                return error;
-            }
-        });
+        long catalogDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(catalogBudgetMs);
+        Catalog wikiCatalog = new Catalog(appContext, state, Provider.WIKIFEET_X);
+        Catalog havenCatalog = new Catalog(appContext, state, Provider.ONLYHAVEN);
+        Catalog fapelloCatalog = new Catalog(appContext, state, Provider.FAPELLO);
+        Catalog bunkrCatalog = new Catalog(appContext, state, Provider.BUNKR);
 
         BatchWork batch = new BatchWork();
-        if (listener != null) {
-            runFastFirstPaint(context, state, listener, batch,
-                    bunkrCatalog, fapelloCatalog, wikiCatalog, havenCatalog,
-                    bunkrReady, fapelloReady, wikiFeetReady, onlyHavenReady);
-        }
-
-        Set<Future<IOException>> pendingCatalogs = new LinkedHashSet<>(
+        Set<Catalog> pendingCatalogs = new LinkedHashSet<>(
                 Arrays.asList(bunkrCatalog, fapelloCatalog, wikiCatalog, havenCatalog));
-        Map<Future<IOException>, IOException> catalogErrors = new LinkedHashMap<>();
+        Map<Catalog, IOException> catalogErrors = new LinkedHashMap<>();
         long deadline = 0L;
         try {
+            if (listener != null) {
+                runFastFirstPaint(context, state, listener, batch, catalogDeadline,
+                        bunkrCatalog, fapelloCatalog, wikiCatalog, havenCatalog,
+                        bunkrReady, fapelloReady, wikiFeetReady, onlyHavenReady);
+            }
             while (!pendingCatalogs.isEmpty() || !batch.requests.isEmpty()) {
-                for (Iterator<Future<IOException>> catalogs = pendingCatalogs.iterator();
+                for (Iterator<Catalog> catalogs = pendingCatalogs.iterator();
                         catalogs.hasNext(); ) {
-                    Future<IOException> catalog = catalogs.next();
-                    if (!catalog.isDone()) continue;
-                    catalogErrors.put(catalog, catalogResult(catalog));
+                    Catalog catalog = catalogs.next();
+                    if (!catalog.collect(state, System.nanoTime() >= catalogDeadline)) continue;
+                    catalogErrors.put(catalog, catalog.error);
                     catalogs.remove();
                     if (catalog == bunkrCatalog) {
                         for (int i = batch.inFlight(MediaSource.BUNKR);
@@ -640,7 +624,7 @@ final class BunkrCreatorGalleryRepository {
                 }
                 Future<MediaPage> future = batch.completed.poll(wait, TimeUnit.MILLISECONDS);
                 if (future != null) {
-                    applyCompletedPage(state, batch, future, listener);
+                    applyCompletedPage(state, batch, future, listener, appContext);
                 } else if (pendingCatalogs.isEmpty()) {
                     break;
                 }
@@ -648,12 +632,11 @@ final class BunkrCreatorGalleryRepository {
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         } finally {
-            for (Future<IOException> catalog : pendingCatalogs) catalog.cancel(true);
+            for (Catalog catalog : pendingCatalogs) catalog.cancel();
             for (Future<MediaPage> future : new ArrayList<>(batch.requests.keySet())) {
-                if (future.isDone()) {
-                    applyCompletedPage(state, batch, future, listener);
+                if (future.isDone() || !future.cancel(true)) {
+                    applyCompletedPage(state, batch, future, listener, null);
                 } else {
-                    future.cancel(true);
                     batch.requests.remove(future).onFailure.accept(
                             new TimeoutException("Creator media request timed out"));
                 }
@@ -679,9 +662,7 @@ final class BunkrCreatorGalleryRepository {
         }
         if (result.isEmpty() && state.loadedMediaUrls.isEmpty() && catalogErrors.size() == 4
                 && !catalogErrors.containsValue(null)) {
-            IOException failure = new IOException("OnlyFap sources could not be reached");
-            for (IOException error : catalogErrors.values()) failure.addSuppressed(error);
-            throw failure;
+            throw catalogFailure(catalogErrors.values());
         }
         ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.GALLERY_BATCH,
                 Provider.BUNKR, batch.bunkrItems.size());
@@ -694,10 +675,25 @@ final class BunkrCreatorGalleryRepository {
         return new Batch(result, state.finished(), visibleFailure(state));
     }
 
+    /** The worker inspects the cause chain for cooldowns. Preserve the longest one on total failure. */
+    static IOException catalogFailure(Iterable<IOException> errors) {
+        IOException limited = null;
+        long longest = 0;
+        for (IOException error : errors) {
+            long delay = rateLimitDelay(error);
+            if (delay > longest) {
+                longest = delay;
+                limited = error;
+            }
+        }
+        IOException failure = new IOException("OnlyFap sources could not be reached", limited);
+        for (IOException error : errors) if (error != limited) failure.addSuppressed(error);
+        return failure;
+    }
+
     private void runFastFirstPaint(
-            Context context, State state, ProgressListener listener, BatchWork batch,
-            Future<IOException> bunkrCatalog, Future<IOException> fapelloCatalog,
-            Future<IOException> wikiCatalog, Future<IOException> havenCatalog,
+            Context context, State state, ProgressListener listener, BatchWork batch, long catalogDeadline,
+            Catalog bunkrCatalog, Catalog fapelloCatalog, Catalog wikiCatalog, Catalog havenCatalog,
             boolean bunkrReady, boolean fapelloReady, boolean wikiFeetReady, boolean onlyHavenReady
     ) {
         boolean bunkrStarted = false;
@@ -705,33 +701,34 @@ final class BunkrCreatorGalleryRepository {
         boolean wikiFeetStarted = false;
         boolean onlyHavenStarted = false;
 
-        long deadline = SystemClock.elapsedRealtime() + FAST_FIRST_PAINT_BUDGET_MS;
+        long deadline = Math.min(catalogDeadline,
+                System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(FAST_FIRST_PAINT_BUDGET_MS));
         while (batch.progressiveItems.isEmpty()) {
-            if (!bunkrStarted && (bunkrReady || bunkrCatalog.isDone()) && !state.pending.isEmpty()) {
+            if (!bunkrStarted && (bunkrReady || bunkrCatalog.collect(state, false)) && !state.pending.isEmpty()) {
                 requestAlbum(context.getApplicationContext(), state, batch);
                 bunkrStarted = true;
             }
-            if (!fapelloStarted && (fapelloReady || fapelloCatalog.isDone()) && !state.fapelloPending.isEmpty()) {
+            if (!fapelloStarted && (fapelloReady || fapelloCatalog.collect(state, false)) && !state.fapelloPending.isEmpty()) {
                 requestFapello(context, state, batch);
                 fapelloStarted = true;
             }
-            if (!onlyHavenStarted && (onlyHavenReady || havenCatalog.isDone()) && !state.onlyHavenPending.isEmpty()) {
+            if (!onlyHavenStarted && (onlyHavenReady || havenCatalog.collect(state, false)) && !state.onlyHavenPending.isEmpty()) {
                 requestOnlyHaven(context.getApplicationContext(), state, batch);
                 onlyHavenStarted = true;
             }
-            if (!wikiFeetStarted && (wikiFeetReady || wikiCatalog.isDone()) && !state.wikiFeetPending.isEmpty()) {
+            if (!wikiFeetStarted && (wikiFeetReady || wikiCatalog.collect(state, false)) && !state.wikiFeetPending.isEmpty()) {
                 requestWikiFeet(context.getApplicationContext(), state, batch);
                 wikiFeetStarted = true;
             }
 
-            long remaining = deadline - SystemClock.elapsedRealtime();
+            long remaining = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
             if (remaining <= 0L || batch.requests.isEmpty()
-                    && bunkrCatalog.isDone() && fapelloCatalog.isDone()
-                    && wikiCatalog.isDone() && havenCatalog.isDone()) break;
+                    && bunkrCatalog.collect(state, false) && fapelloCatalog.collect(state, false)
+                    && wikiCatalog.collect(state, false) && havenCatalog.collect(state, false)) break;
             try {
                 Future<MediaPage> future = batch.completed.poll(Math.min(remaining, 60L),
                         TimeUnit.MILLISECONDS);
-                if (future != null) applyCompletedPage(state, batch, future, listener);
+                if (future != null) applyCompletedPage(state, batch, future, listener, context);
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
                 break;
@@ -773,7 +770,7 @@ final class BunkrCreatorGalleryRepository {
     }
 
     private void applyCompletedPage(State state, BatchWork batch, Future<MediaPage> future,
-            ProgressListener listener) {
+            ProgressListener listener, Context continuation) {
         PageRequest request = batch.requests.remove(future);
         MediaPage page;
         try {
@@ -794,6 +791,17 @@ final class BunkrCreatorGalleryRepository {
             before = items.size();
             applyPage(state, items, page.albumPage);
         } else if (page.fapelloPage != null) {
+            // A selected profile and a parallel alias search can resolve to the
+            // same replacement. Only the gallery owner may claim its first page.
+            if (page.fapelloPage.replacement) {
+                FapelloCursor recovered = page.fapelloPage.cursor;
+                if (state.fapelloModelUrls.add(recovered.model.url)) {
+                    state.fapelloPending.addFirst(recovered);
+                    // During final drain, save the pending cursor for the next batch.
+                    if (continuation != null) requestFapello(continuation, state, batch);
+                }
+                return;
+            }
             items = batch.fapelloItems;
             before = items.size();
             applyFapelloPage(state, items, page.fapelloPage);
@@ -813,12 +821,135 @@ final class BunkrCreatorGalleryRepository {
         }
     }
 
-    private IOException catalogResult(Future<IOException> request) {
-        try {
-            return request.get();
-        } catch (Exception error) {
-            request.cancel(true);
-            return new IOException("Creator catalog request failed", error);
+    /**
+     * Catalog HTTP calls may outlive cancellation. Each provider works only on its own
+     * discovery inputs. The thread holding the gallery lock publishes completed work
+     * once, without copying the media history or replacing already advanced page cursors.
+     */
+    private final class Catalog {
+        final Provider provider;
+        private State draft;
+        private Future<?> request;
+        private IOException error;
+
+        Catalog(Context context, State state, Provider provider) {
+            this.provider = provider;
+            if (provider == Provider.BUNKR && (!state.pending.isEmpty()
+                    || state.searchFinished && state.nextBunkrAlias >= state.discoveryQueries.size())
+                    || provider == Provider.FAPELLO && state.fapelloCatalogLoaded
+                    || provider == Provider.ONLYHAVEN && state.onlyHavenCatalogLoaded
+                    || provider == Provider.WIKIFEET_X && state.wikiFeetXCatalogLoaded) return;
+            State work = new State(state.query);
+            work.discoveryQueries.addAll(state.discoveryQueries);
+            work.verifiedHandles.addAll(state.verifiedHandles);
+            switch (provider) {
+                case BUNKR:
+                    work.albumUrls.addAll(state.albumUrls);
+                    work.nextSearchPage = state.nextSearchPage;
+                    work.nextBunkrAlias = state.nextBunkrAlias;
+                    work.searchFinished = state.searchFinished;
+                    work.reconcileSweep = state.reconcileSweep;
+                    work.deepSweep = state.deepSweep;
+                    break;
+                case FAPELLO: work.fapelloModelUrls.addAll(state.fapelloModelUrls); break;
+                case ONLYHAVEN: work.onlyHavenProfileUrls.addAll(state.onlyHavenProfileUrls); break;
+                case WIKIFEET_X: work.wikiFeetProfileUrls.addAll(state.wikiFeetProfileUrls); break;
+                default: throw new IllegalArgumentException("Unknown creator source");
+            }
+            draft = work;
+            request = ALBUM_IO.submit(() -> {
+                switch (provider) {
+                    case BUNKR: loadAlbumsIfNeeded(context, work); break;
+                    case FAPELLO: loadFapelloModelsIfNeeded(context, work); break;
+                    case ONLYHAVEN: loadOnlyHavenCatalog(context, work); break;
+                    case WIKIFEET_X: loadWikiFeetCatalog(context, work); break;
+                    default: throw new IllegalStateException();
+                }
+                return null;
+            });
+        }
+
+        void cancel() {
+            if (request != null) request.cancel(true);
+        }
+
+        boolean collect(State state, boolean expired) {
+            if (request == null) return true;
+            if (!request.isDone() && !expired) return false;
+            boolean timedOut = !request.isDone() && request.cancel(true);
+            if (timedOut) {
+                error = new java.net.SocketTimeoutException("Creator discovery timed out");
+            } else {
+                try {
+                    request.get();
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return false;
+                } catch (java.util.concurrent.ExecutionException failed) {
+                    Throwable cause = failed.getCause();
+                    error = cause instanceof IOException io ? io : new IOException("Creator discovery failed", cause);
+                }
+            }
+            request = null;
+            if (error != null) recordFailure(state, provider, Stage.DISCOVERY, error);
+            // The concurrent queues contain only complete, newly discovered cursors.
+            // Keep earlier aliases after a timeout, but don't copy mutable counters from
+            // a cancelled worker. A foreground page may already have recovered the URL.
+            switch (provider) {
+                case BUNKR:
+                    for (AlbumCursor cursor : draft.pending)
+                        if (state.albumUrls.add(cursor.albumUrl)) state.pending.addLast(cursor);
+                    if (!timedOut) {
+                        state.nextSearchPage = draft.nextSearchPage;
+                        state.searchFinished = draft.searchFinished;
+                        state.nextBunkrAlias = draft.nextBunkrAlias;
+                        state.indexIncomplete |= draft.indexIncomplete;
+                        state.coverageLimited |= draft.coverageLimited;
+                    }
+                    if (error == null) state.bunkrSearchFailures = 0;
+                    else if (++state.bunkrSearchFailures >= 2) {
+                        state.searchFinished = true;
+                        state.nextBunkrAlias = state.discoveryQueries.size();
+                        state.indexIncomplete = state.sourceUnavailable = true;
+                    }
+                    break;
+                case FAPELLO:
+                    for (FapelloCursor cursor : draft.fapelloPending)
+                        if (state.fapelloModelUrls.add(cursor.model.url)) state.fapelloPending.addLast(cursor);
+                    if (error == null) {
+                        state.fapelloCatalogLoaded = true;
+                        state.fapelloSearchFailures = 0;
+                    } else {
+                        state.lastFapelloFailure = fapelloFailure(error);
+                        boolean retryable = retryableFapello(state.lastFapelloFailure);
+                        if (++state.fapelloSearchFailures >= 2 || !retryable) {
+                            state.fapelloCatalogLoaded = state.indexIncomplete = true;
+                            if (retryable) state.sourceUnavailable = true;
+                        }
+                    }
+                    break;
+                case ONLYHAVEN:
+                    for (OnlyHavenCursor cursor : draft.onlyHavenPending)
+                        if (state.onlyHavenProfileUrls.add(cursor.creator.url)) state.onlyHavenPending.addLast(cursor);
+                    if (error == null) {
+                        state.onlyHavenCatalogLoaded = true;
+                        state.onlyHavenSearchFailures = 0;
+                    } else if (++state.onlyHavenSearchFailures >= 2)
+                        state.onlyHavenCatalogLoaded = state.indexIncomplete = state.sourceUnavailable = true;
+                    break;
+                case WIKIFEET_X:
+                    for (WikiFeetCursor cursor : draft.wikiFeetPending)
+                        if (state.wikiFeetProfileUrls.add(cursor.creator.url)) state.wikiFeetPending.addLast(cursor);
+                    if (error == null) {
+                        state.wikiFeetXCatalogLoaded = true;
+                        state.wikiFeetXSearchFailures = 0;
+                    } else if (++state.wikiFeetXSearchFailures >= 2)
+                        state.wikiFeetXCatalogLoaded = state.indexIncomplete = state.sourceUnavailable = true;
+                    break;
+                default: throw new IllegalStateException();
+            }
+            draft = null;
+            return true;
         }
     }
 
@@ -833,6 +964,7 @@ final class BunkrCreatorGalleryRepository {
         int searchLimit = state.reconcileSweep && state.deepSweep
                 ? MAX_DEEP_SEARCH_PAGES : MAX_SEARCH_PAGES;
         for (int attempt = 0; state.pending.isEmpty() && attempt < 2; attempt++) {
+            if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException();
             if (!state.searchFinished) {
                 int page = state.nextSearchPage;
                 ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.ONLYFAP, ZeroChillDiagnostics.Event.BUNKR_SEARCH_PAGE, Provider.BUNKR, page);
@@ -887,6 +1019,7 @@ final class BunkrCreatorGalleryRepository {
         FapelloRepository repository = new FapelloRepository();
         int index = 0;
         for (String query : state.discoveryQueries) {
+            if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException();
             int limit = index++ == 0 ? FAPELLO_MODEL_LIMIT : MERGED_SOURCE_LIMIT;
             List<FapelloRepository.Model> models = repository.searchGalleryModels(context, query, limit);
             if (models == null) continue;
@@ -903,67 +1036,47 @@ final class BunkrCreatorGalleryRepository {
         state.fapelloCatalogLoaded = true;
     }
 
-    private IOException loadOnlyHavenCatalog(Context context, State state) {
-        if (state.onlyHavenCatalogLoaded) return null;
-        try {
-            OnlyHavenRepository repository = new OnlyHavenRepository();
-            int index = 0;
-            for (String query : state.discoveryQueries) {
-                int limit = index++ == 0 ? ONLYHAVEN_CREATOR_LIMIT : MERGED_SOURCE_LIMIT;
-                List<OnlyHavenRepository.Creator> creators =
-                        repository.searchGalleryCreators(context, query, limit);
-                if (creators == null) continue;
-                int accepted = 0;
-                for (OnlyHavenRepository.Creator creator : creators) {
-                    if (creator == null || !OnlyHavenRepository.isOnlyHavenUrl(creator.url)
-                            || state.verifiedHandles.contains(CreatorGalleryMatch.handle(query))
-                                && CreatorGalleryMatch.onlyHavenRank(creator, query) != CreatorGalleryMatch.HANDLE
-                            || !state.onlyHavenProfileUrls.add(creator.url)) continue;
-                    state.onlyHavenPending.addLast(new OnlyHavenCursor(creator));
-                    if (++accepted >= limit) break;
-                }
+    private void loadOnlyHavenCatalog(Context context, State state) throws IOException {
+        if (state.onlyHavenCatalogLoaded) return;
+        OnlyHavenRepository repository = new OnlyHavenRepository();
+        int index = 0;
+        for (String query : state.discoveryQueries) {
+            if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException();
+            int limit = index++ == 0 ? ONLYHAVEN_CREATOR_LIMIT : MERGED_SOURCE_LIMIT;
+            List<OnlyHavenRepository.Creator> creators =
+                    repository.searchGalleryCreators(context, query, limit);
+            if (creators == null) continue;
+            int accepted = 0;
+            for (OnlyHavenRepository.Creator creator : creators) {
+                if (creator == null || !OnlyHavenRepository.isOnlyHavenUrl(creator.url)
+                        || state.verifiedHandles.contains(CreatorGalleryMatch.handle(query))
+                            && CreatorGalleryMatch.onlyHavenRank(creator, query) != CreatorGalleryMatch.HANDLE
+                        || !state.onlyHavenProfileUrls.add(creator.url)) continue;
+                state.onlyHavenPending.addLast(new OnlyHavenCursor(creator));
+                if (++accepted >= limit) break;
             }
-            state.onlyHavenCatalogLoaded = true;
-            state.onlyHavenSearchFailures = 0;
-            return null;
-        } catch (IOException error) {
-            recordFailure(state, Provider.ONLYHAVEN, Stage.DISCOVERY, error);
-            if (++state.onlyHavenSearchFailures >= 2) {
-                state.onlyHavenCatalogLoaded = true;
-                state.indexIncomplete = true;
-                state.sourceUnavailable = true;
-            }
-            return error;
         }
+        state.onlyHavenCatalogLoaded = true;
+        state.onlyHavenSearchFailures = 0;
     }
 
-    private IOException loadWikiFeetCatalog(Context context, State state) {
-        if (state.wikiFeetXCatalogLoaded) return null;
-        try {
-            WikiFeetRepository repository = new WikiFeetRepository();
-            int index = 0;
-            for (String query : state.discoveryQueries) {
-                int limit = index++ == 0 ? WIKIFEET_CREATOR_LIMIT : MERGED_SOURCE_LIMIT;
-                for (WikiFeetRepository.Creator creator : repository.searchConfirmedCreators(context, query, limit)) {
-                    if (creator == null || !WikiFeetRepository.isXProfileUrl(creator.url)
-                            || state.verifiedHandles.contains(CreatorGalleryMatch.handle(query))
-                                && !CreatorGalleryMatch.exactHandle(query, creator.profileHandle)
-                            || !state.wikiFeetProfileUrls.add(creator.url)) continue;
-                    state.wikiFeetPending.addLast(new WikiFeetCursor(creator));
-                }
+    private void loadWikiFeetCatalog(Context context, State state) throws IOException {
+        if (state.wikiFeetXCatalogLoaded) return;
+        WikiFeetRepository repository = new WikiFeetRepository();
+        int index = 0;
+        for (String query : state.discoveryQueries) {
+            if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException();
+            int limit = index++ == 0 ? WIKIFEET_CREATOR_LIMIT : MERGED_SOURCE_LIMIT;
+            for (WikiFeetRepository.Creator creator : repository.searchConfirmedCreators(context, query, limit)) {
+                if (creator == null || !WikiFeetRepository.isXProfileUrl(creator.url)
+                        || state.verifiedHandles.contains(CreatorGalleryMatch.handle(query))
+                            && !CreatorGalleryMatch.exactHandle(query, creator.profileHandle)
+                        || !state.wikiFeetProfileUrls.add(creator.url)) continue;
+                state.wikiFeetPending.addLast(new WikiFeetCursor(creator));
             }
-            state.wikiFeetXCatalogLoaded = true;
-            state.wikiFeetXSearchFailures = 0;
-            return null;
-        } catch (IOException error) {
-            recordFailure(state, Provider.WIKIFEET_X, Stage.DISCOVERY, error);
-            if (++state.wikiFeetXSearchFailures >= 2) {
-                state.wikiFeetXCatalogLoaded = true;
-                state.indexIncomplete = true;
-                state.sourceUnavailable = true;
-            }
-            return error;
         }
+        state.wikiFeetXCatalogLoaded = true;
+        state.wikiFeetXSearchFailures = 0;
     }
 
     private void applyPage(
@@ -1042,9 +1155,7 @@ final class BunkrCreatorGalleryRepository {
             try {
                 FapelloRepository.Model replacement = repository.findReplacementProfile(context, cursor.model);
                 if (replacement == null) return new FapelloPage(cursor, null, error);
-                FapelloCursor recovered = new FapelloCursor(replacement);
-                return new FapelloPage(recovered,
-                        repository.fetchGalleryModelMediaPage(context, replacement, recovered.nextPage), null);
+                return new FapelloPage(new FapelloCursor(replacement));
             } catch (Exception recoveryFailure) {
                 return new FapelloPage(cursor, null, error);
             }
@@ -1807,6 +1918,14 @@ final class BunkrCreatorGalleryRepository {
         final FapelloCursor cursor;
         final FapelloRepository.MediaPage media;
         final Exception error;
+        final boolean replacement;
+
+        FapelloPage(FapelloCursor replacement) {
+            this.cursor = replacement;
+            this.media = null;
+            this.error = null;
+            this.replacement = true;
+        }
 
         FapelloPage(
                 FapelloCursor cursor,
@@ -1816,6 +1935,7 @@ final class BunkrCreatorGalleryRepository {
             this.cursor = cursor;
             this.media = media;
             this.error = error;
+            this.replacement = false;
         }
     }
 

@@ -6,6 +6,18 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class SmartCacheDiagnosticsTest {
+    @Test public void anotherFailedCatalogCannotHideARateLimitFromTheQueue() {
+        java.io.IOException timeout = new java.net.SocketTimeoutException();
+        java.io.IOException limited = new FapelloSourceException(
+                FapelloSourceException.Reason.RATE_LIMITED, 429, "limited", null);
+        java.io.IOException failure = BunkrCreatorGalleryRepository.catalogFailure(
+                java.util.List.of(timeout, limited, new java.io.IOException()));
+        assertEquals(120_000L, BunkrCreatorGalleryRepository.rateLimitDelay(failure));
+        assertSame(limited, failure.getCause());
+        assertEquals(2, failure.getSuppressed().length);
+        assertEquals(0L, BunkrCreatorGalleryRepository.rateLimitDelay(
+                BunkrCreatorGalleryRepository.catalogFailure(java.util.List.of(timeout))));
+    }
     @Test public void terminalSummaryPreservesRootCauseAndRedactsSecrets() throws Exception {
         JSONObject job = new JSONObject().put("status", "Waiting").put("retryCount", 2)
                 .put("profile","https://fapello.com/private?token=secret").put("title", "private");
