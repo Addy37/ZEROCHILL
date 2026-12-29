@@ -1862,7 +1862,6 @@ public class NativeFeedBrowserActivity extends Activity {
         } else {
             if (showDetailsMode) {
                 showEpisodes.clear();
-                episodeRangeStart = 0;
                 adapter.setEpisodeNumberOffset(0);
             }
             adapter.replace(new ArrayList<>());
@@ -3841,7 +3840,9 @@ public class NativeFeedBrowserActivity extends Activity {
     private void applyEpisodeRange(boolean scrollToSelection, int selectedIndex) {
         if (!showDetailsMode || adapter == null) return;
         if (showEpisodes.isEmpty()) {
-            episodeRangeStart = 0;
+            // Keep the Shows selection through refresh and empty retries. The next nonempty
+            // result clamps it to the available ranges, including a shorter final range.
+            if (isMixedMediaAlbum()) episodeRangeStart = 0;
             adapter.setEpisodeNumberOffset(0);
             adapter.replace(new ArrayList<>());
             updateEpisodeRangeUi();

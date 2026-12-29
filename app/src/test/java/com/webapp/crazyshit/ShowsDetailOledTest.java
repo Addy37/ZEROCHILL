@@ -201,6 +201,37 @@ public class ShowsDetailOledTest {
         }
     }
 
+    @Test public void refreshingTheCollectionKeepsTheChosenEpisodeRangeAndNumbers() {
+        try (Fixture f = new Fixture(null)) {
+            f.apply(false, 10);
+            ReflectionHelpers.callInstanceMethod(f.browser, "reload");
+            assertEquals(0, f.episodes.getItemCount());
+            f.finishRefresh(40);
+            TextView range = field(f.browser, "episodeRangeAction");
+            assertEquals("Choose episode range, current 11–20", range.getContentDescription());
+            assertEquals(10, f.episodes.getItemCount());
+            assertEquals("Refreshed 11", f.episodes.snapshot().get(0).title);
+            assertEquals(10, (int) field(f.episodes, "episodeNumberOffset"));
+        }
+    }
+
+    @Test public void retryAfterEmptyRefreshKeepsSelectionAndClampsToShorterCollection() {
+        try (Fixture f = new Fixture(null)) {
+            f.apply(false, 31);
+            ReflectionHelpers.callInstanceMethod(f.browser, "reload");
+            f.finishRefresh(0);
+            TextView empty = field(f.browser, "empty");
+            assertEquals(View.VISIBLE, empty.getVisibility());
+            assertTrue(empty.performClick());
+            f.finishRefresh(13);
+            TextView range = field(f.browser, "episodeRangeAction");
+            assertEquals("11–13", range.getText().toString());
+            assertEquals(3, f.episodes.getItemCount());
+            assertEquals("Refreshed 13", f.episodes.snapshot().get(2).title);
+            assertEquals(View.GONE, empty.getVisibility());
+        }
+    }
+
     @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
     public void longSummaryOpensFullCopyWithoutMovingEpisodeList() {
         try (Fixture f = new Fixture(null, true)) {
@@ -463,6 +494,18 @@ public class ShowsDetailOledTest {
                     ReflectionHelpers.ClassParameter.from(int.class, index));
         }
         void update() { ReflectionHelpers.callInstanceMethod(browser, "updateEpisodeRangeUi"); }
+        void finishRefresh(int count) {
+            // A section-only page exercises the empty state without making a network request.
+            java.util.ArrayList<NativeContentItem> page = new java.util.ArrayList<>();
+            page.add(new NativeContentItem(NativeContentItem.KIND_SECTION, "Episodes", "", "", "", "", ""));
+            for (int i = 1; i <= count; i++) page.add(new NativeContentItem(NativeContentItem.KIND_MEDIA,
+                    "Refreshed " + i, "https://example.test/refresh/" + i, "", "", "", ""));
+            ReflectionHelpers.callStaticMethod(ShowsCollectionWarmCache.class, "put",
+                    ReflectionHelpers.ClassParameter.from(String.class, (String) field(browser, "baseUrl")),
+                    ReflectionHelpers.ClassParameter.from(List.class, page));
+            requests.last.run();
+            idleAndLayout();
+        }
         void idleAndLayout() { shadowOf(Looper.getMainLooper()).idle(); layout(); }
         void layout() {
             for (int i = 0; i < 3; i++) {
@@ -524,7 +567,8 @@ public class ShowsDetailOledTest {
     private static final class RecordingExecutor extends AbstractExecutorService {
         int count;
         boolean closed;
-        @Override public void execute(Runnable task) { count++; }
+        Runnable last;
+        @Override public void execute(Runnable task) { count++; last = task; }
         @Override public void shutdown() { closed = true; }
         @Override public List<Runnable> shutdownNow() { closed = true; return Collections.emptyList(); }
         @Override public boolean isShutdown() { return closed; }
