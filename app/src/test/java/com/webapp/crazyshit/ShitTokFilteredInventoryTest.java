@@ -65,6 +65,49 @@ public class ShitTokFilteredInventoryTest {
     @After public void cleanup() {
         ShitTokSmartRanker.resetForTest(null); ShitTokCommunityPopularity.resetForTest();
     }
+    @Test public void creatorsOnlyPausesRandomLanesAndRejectsTheirCachedEvidenceUntilReenabled() {
+        AtomicBoolean creatorsOnly = new AtomicBoolean();
+        AtomicInteger randomRequests = new AtomicInteger();
+        Fake backend = new Fake() {
+            @Override public boolean creatorsOnly(ContentPreference mode) { return creatorsOnly.get(); }
+            @Override public List<NativeContentItem> show() {
+                randomRequests.incrementAndGet();
+                return super.show();
+            }
+            @Override public boolean supportsBaddieHub() { return true; }
+            @Override public List<NativeContentItem> baddieHub(ContentPreference mode, int page) {
+                randomRequests.incrementAndGet();
+                return Collections.singletonList(new NativeContentItem("media", "clip",
+                        "https://baddiehub.com/post/" + page, "", "", "BaddieHub", ""));
+            }
+            @Override public boolean supportsErome() { return true; }
+            @Override public EromeRepository.ShitTokBatch erome(ContentPreference mode, int page) {
+                randomRequests.incrementAndGet();
+                return EromeRepository.ShitTokBatch.empty(page);
+            }
+        };
+        ShitTokFilteredInventory inventory = new ShitTokFilteredInventory(new Direct(), () -> 0L, backend);
+        ContentPreference mode = ContentPreference.WOMEN;
+        inventory.request(mode, true, () -> {});
+        assertEquals(3, randomRequests.get());
+        NativeContentItem show = backend.show().get(0);
+        assertTrue(inventory.matches(show, mode));
+        randomRequests.set(0);
+        creatorsOnly.set(true);
+        inventory.request(mode, true, () -> {});
+        assertEquals(0, randomRequests.get());
+        assertFalse(inventory.matches(show, mode));
+        List<NativeContentItem> ready = inventory.take(mode);
+        assertFalse(ready.isEmpty());
+        for (NativeContentItem clip : ready) {
+            assertTrue(inventory.matches(clip, mode));
+            assertTrue(ShitTokCreatorMetadata.hasCreator(clip));
+        }
+        creatorsOnly.set(false);
+        inventory.request(mode, true, () -> {});
+        assertTrue(inventory.matches(show, mode));
+        assertTrue(inventory.take(mode).stream().anyMatch(item -> item.url.equals(show.url)));
+    }
     @Test public void confirmedCreatorMediaIsCategoryScopedForEverySupportedSource() {
         Fake backend = new Fake();
         ShitTokFilteredInventory inv = new ShitTokFilteredInventory(new Direct(), () -> 0L, backend);

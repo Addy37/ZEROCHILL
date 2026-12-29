@@ -22,7 +22,8 @@ final class BackupDocument {
             "new_video_notifications_enabled", "crazyshit_notifications_enabled", "efukt_notifications_enabled",
             "notification_show_video_titles"));
     static final Set<String> INTEGER_SETTINGS = new HashSet<>(Arrays.asList(
-            "native_view_home", "native_view_collection", "notification_check_frequency_hours"));
+            "native_view_home", "native_view_collection", "notification_check_frequency_hours",
+            PlaybackQuality.KEY));
     static final Set<String> APPEARANCE_STRING_SETTINGS = new HashSet<>(Arrays.asList(
             AppearanceTheme.KEY_MODE, AppearanceTheme.KEY_ACCENT, AppearanceTheme.KEY_GLASS_PRESET,
             AppearanceTheme.KEY_INTERFACE_STYLE, AppearanceFont.KEY_HEADING, AppearanceFont.KEY_APP));

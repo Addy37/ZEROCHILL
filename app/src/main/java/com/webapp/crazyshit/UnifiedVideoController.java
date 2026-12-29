@@ -18,7 +18,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
-import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.webkit.CookieManager;
 import android.webkit.WebSettings;
@@ -184,6 +183,7 @@ final class UnifiedVideoController {
     private ProgressBar loading;
 
     private ExoPlayer player;
+    private final PlaybackScreen playbackScreen = new PlaybackScreen();
     private OnBackInvokedCallback backCallback;
     private boolean backRegistered;
     private boolean hostResumed;
@@ -471,7 +471,6 @@ final class UnifiedVideoController {
             playerView.post(playerView::showController);
         }
         registerBack();
-        activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
     private void applyDrag(float progress) {
@@ -699,6 +698,7 @@ final class UnifiedVideoController {
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(activity).setDataSourceFactory(http))
                 .build();
         playerView.setPlayer(player);
+        playbackScreen.bind(playerView, player);
         MediaItem.Builder media = new MediaItem.Builder().setUri(mediaUrl);
         String lower = mediaUrl.toLowerCase();
         if (lower.contains(".m3u8")) media.setMimeType(MimeTypes.APPLICATION_M3U8);
@@ -998,8 +998,7 @@ final class UnifiedVideoController {
 
         ShitTokShareSheet.share(
                 activity, shareItem(), shareStream(),
-                VideoActionSheet.section(
-                        "PLAYBACK",
+                PlaybackQuality.playbackSection(activity, player,
                         VideoActionSheet.action(
                                 R.drawable.ic_action_speed,
                                 "Playback speed",
@@ -1103,7 +1102,6 @@ final class UnifiedVideoController {
         setSystemBars(false);
         PhoneOrientationPolicy.exitFullscreenVideo(activity);
         releasePlayer();
-        activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
     private void onPause() {
@@ -1194,6 +1192,7 @@ final class UnifiedVideoController {
     }
 
     private void releasePlayer() {
+        playbackScreen.clear();
         communityViews.unbind();
         playbackRecovery.cancel();
         if (playerView != null) playerView.setPlayer(null);

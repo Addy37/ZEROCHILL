@@ -27,6 +27,26 @@ import static org.junit.Assert.*;
 public class GalleryIndexRecoveryTest {
     private static final long NOW = 40_000;
 
+    @Test public void waitingForBusySourcesRespectsPauseAndDoesNotConsumeExpiredSlots() throws Exception {
+        java.util.concurrent.atomic.AtomicBoolean active = new java.util.concurrent.atomic.AtomicBoolean(true);
+        java.util.concurrent.Semaphore busy = new java.util.concurrent.Semaphore(0) {
+            @Override public boolean tryAcquire(long wait, TimeUnit unit) {
+                assertTrue(wait > 0 && unit.toMillis(wait) <= 1_000);
+                assertTrue(active.getAndSet(false));
+                return false;
+            }
+        };
+        long now = android.os.SystemClock.elapsedRealtime();
+        assertFalse(GalleryIndexWorker.awaitPageSlot(busy, now + 8_000, active::get));
+        assertFalse(active.get());
+        java.util.concurrent.Semaphore open = new java.util.concurrent.Semaphore(1);
+        assertFalse(GalleryIndexWorker.awaitPageSlot(open, now, () -> true));
+        assertFalse(GalleryIndexWorker.awaitPageSlot(open, now + 8_000, () -> false));
+        assertEquals(1, open.availablePermits());
+        assertTrue(GalleryIndexWorker.awaitPageSlot(open, now + 8_000, () -> true));
+        assertEquals(0, open.availablePermits());
+    }
+
     @Test public void recoversFiftyTwoOldRecordsAndFillsBatteryAndChargingCapacity() throws Exception {
         Context app = RuntimeEnvironment.getApplication();
         seedLegacyQueue(app);

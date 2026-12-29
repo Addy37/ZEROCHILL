@@ -314,7 +314,9 @@ public class CreatorGalleryIdentityIntegrationTest {
         Object selected = inner("FapelloCursor",
                 ReflectionHelpers.ClassParameter.from(FapelloRepository.Model.class, stale),
                 ReflectionHelpers.ClassParameter.from(boolean.class, true));
-        Object page = fetchFapello(gallery, selected);
+        Object redirect = fetchFapello(gallery, selected);
+        assertTrue(ReflectionHelpers.<Boolean>getField(redirect, "replacement"));
+        Object page = fetchFapello(gallery, ReflectionHelpers.getField(redirect, "cursor"));
         FapelloRepository.MediaPage media = ReflectionHelpers.getField(page, "media");
         assertEquals(1, media.items.size());
         assertEquals("https://fapello.com/haesicks/1/", media.items.get(0).url);

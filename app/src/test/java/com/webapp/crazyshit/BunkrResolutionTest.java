@@ -3,6 +3,10 @@ package com.webapp.crazyshit;
 import static org.junit.Assert.*;
 
 import android.app.Application;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.datasource.DataSpec;
+import androidx.media3.datasource.HttpDataSource;
 import org.jsoup.Connection;
 import org.jsoup.Jsoup;
 import org.jsoup.HttpStatusException;
@@ -42,6 +46,9 @@ public class BunkrResolutionTest {
         static int legacyRequests;
         static boolean signerChallenge;
         static boolean legacyChallenge;
+        static boolean truncated;
+        static String legacyBody;
+        static String redirectedPage;
         static int signRequests;
         static String signRequest;
         static Map<String, String> signHeaders;
@@ -59,7 +66,7 @@ public class BunkrResolutionTest {
                             pageRequests++;
                             if (pageStatus != 0) throw new HttpStatusException("upstream", pageStatus, url);
                             if (transportFails) throw new IOException("connection timed out");
-                            return Jsoup.parse(html, url);
+                            return Jsoup.parse(html, redirectedPage == null ? url : redirectedPage);
                         }
                         if ("header".equals(method.getName()) && args.length == 2)
                             headers.put((String) args[0], (String) args[1]);
@@ -83,12 +90,19 @@ public class BunkrResolutionTest {
                                 legacyRequests++;
                                 if (!legacyWorks && !legacyChallenge) throw new IOException("legacy unavailable");
                                 response = legacyChallenge ? "<title>Checkpoint Sentinel</title>Verify you are human"
-                                        : "{\"url\":\"https://legacy.cdn.cr/old.mp4\"}";
+                                        : legacyBody;
                             } else throw new AssertionError("Unexpected request: " + url);
                             return Proxy.newProxyInstance(Connection.Response.class.getClassLoader(),
-                                    new Class<?>[]{Connection.Response.class}, (r, m, a) ->
-                                            "body".equals(m.getName()) || "readBody".equals(m.getName())
-                                                    ? response : "statusCode".equals(m.getName()) ? 200 : null);
+                                    new Class<?>[]{Connection.Response.class}, (r, m, a) -> {
+                                        if ("body".equals(m.getName()) || "readBody".equals(m.getName())) {
+                                            if (truncated) {
+                                                assertEquals("readBody", m.getName());
+                                                throw new java.io.EOFException("response interrupted");
+                                            }
+                                            return response;
+                                        }
+                                        return "statusCode".equals(m.getName()) ? 200 : null;
+                                    });
                         }
                         if (method.getReturnType().isInstance(proxy)) return proxy;
                         return null;
@@ -104,6 +118,9 @@ public class BunkrResolutionTest {
         Wire.signRequests = 0;
         Wire.signerChallenge = false;
         Wire.legacyChallenge = false;
+        Wire.truncated = false;
+        Wire.legacyBody = "{\"url\":\"https://legacy.cdn.cr/old.mp4\"}";
+        Wire.redirectedPage = null;
         Wire.pageRequests = 0;
         Wire.pageStatus = 0;
         Wire.transportFails = false;
@@ -115,6 +132,55 @@ public class BunkrResolutionTest {
         Wire.html = "<h1>Example.mp4</h1><div data-file-id='123'></div><script>"
                 + "var videoCoverUrl='https://static.scdn.st/thumbs/movie.mp4_grid.png';"
                 + "var jsCDN='" + CDN + "';var signUrl='https://glb-apisign.cdn.cr/sign';</script>";
+    }
+
+    @Test public void creatorFileClocksAndPublicationDatesUseOnlyTheAlbumListing() throws Exception {
+        Wire.html = """
+                <script>window.albumFiles = [
+                    {id: 1, slug:'movie-a', original:'Example.mp4', duration:123, createdAt:'2025-09-03T02:03:04Z', size: 500},
+                    {id: 2, slug:'movie-b', original:'Other.mp4', size: 600}
+                ];</script>
+                """;
+        java.util.List<NativeContentItem> items = new BunkrRepository().fetchAlbum(null,
+                "https://bunkr.cr/a/fixture", 1);
+        assertEquals(2, items.size());
+        assertEquals("2:03", GalleryDuration.label(items.get(0)));
+        assertEquals(java.time.Instant.parse("2025-09-03T02:03:04Z").toEpochMilli(), items.get(0).publishedAtMillis);
+        assertEquals("", GalleryDuration.label(items.get(1)));
+        assertEquals(0, items.get(1).publishedAtMillis);
+        assertEquals(1, Wire.pageRequests);
+        assertEquals(0, Wire.signRequests + Wire.legacyRequests);
+    }
+
+    @Test public void albumLinkWithSeparateClockStillClassifiesTheFilename() throws Exception {
+        Wire.html = "<a href='/f/shortslug'>Summer.mp4 <span class='duration'>0:25</span></a>";
+        java.util.List<NativeContentItem> items = new BunkrRepository().fetchAlbum(null,
+                "https://bunkr.cr/a/fixture", 1);
+        assertEquals(1, items.size());
+        assertEquals("Summer.mp4", items.get(0).title);
+        assertEquals("0:25", GalleryDuration.label(items.get(0)));
+        assertEquals(1, Wire.pageRequests);
+    }
+
+    @Test public void recoveryOnlyDiscardsTheBaddieHubStreamThatActuallyFailed() throws Exception {
+        String page = "https://baddiehub.com/fixture-expired/";
+        String expired = "https://cdn.baddiehub.com/old.mp4?token=old";
+        String fresh = "https://cdn.baddiehub.com/new.mp4?token=new";
+        try {
+            Wire.html = "<video src='" + expired + "'></video>";
+            assertEquals(expired, new BaddieHubRepository().resolvePlayable(null, page).mediaUrl);
+            Wire.html = "<video src='" + fresh + "'></video>";
+            assertEquals(expired, new BaddieHubRepository().resolvePlayable(null, page).mediaUrl);
+            assertEquals(1, Wire.pageRequests);
+            assertEquals(fresh, PlaybackRecovery.refresh(null, page, expired, null).mediaUrl);
+            assertEquals(2, Wire.pageRequests);
+            assertEquals(fresh, PlaybackRecovery.refresh(null, page, expired, null).mediaUrl);
+            assertEquals(2, Wire.pageRequests);
+            assertEquals(0, Wire.signRequests + Wire.legacyRequests);
+        } finally {
+            BaddieHubRepository.discardFailedStream(page, expired);
+            BaddieHubRepository.discardFailedStream(page, fresh);
+        }
     }
 
     @Test public void resolvesModernPageWithEncodedSigningPathAndRetainedCdnQuery() throws Exception {
@@ -133,6 +199,104 @@ public class BunkrResolutionTest {
         CrazyShitRepository.StreamInfo stream = new BunkrRepository().resolvePlayable(null, PAGE);
         assertEquals("https://legacy.cdn.cr/old.mp4", stream.mediaUrl);
         assertEquals("https://dl.bunkr.cr/file/123", stream.requestReferer);
+    }
+
+    @Test public void interruptedSigningAndDownloadResponsesRemainCheckedFailures() {
+        Wire.legacyWorks = true;
+        Wire.truncated = true;
+        assertThrows(java.io.EOFException.class, () -> new BunkrRepository().resolvePlayable(null, PAGE));
+        assertTrue(Wire.signRequests > 0);
+        assertTrue(Wire.legacyRequests > 0);
+    }
+
+    private static PlaybackException packetFailure() {
+        return new PlaybackException("Source error", new IOException("transport",
+                new javax.net.ssl.SSLException("Unable to parse TLS packet header")),
+                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED);
+    }
+
+    @Test public void malformedTlsPacketUsesANewSignedHostWhenTheProviderRotatesIt() throws Exception {
+        String other = CDN.replace("c3mb-b", "other");
+        Wire.html = Wire.html.replace(CDN, other);
+        CrazyShitRepository.StreamInfo recovered = PlaybackRecovery.refresh(null, PAGE, CDN, packetFailure());
+        assertEquals(other + "&token=a%2Bb%2F%3D&ex=2000000000", recovered.mediaUrl);
+        assertEquals(PAGE, recovered.requestReferer);
+        assertEquals(1, Wire.pageRequests);
+        assertEquals(1, Wire.signRequests);
+        assertEquals(0, Wire.legacyRequests);
+    }
+
+    @Test public void tlsRefreshSkipsFailedHostAndUsesTheSameFilesOfficialDownloadResponse() throws Exception {
+        Wire.legacyWorks = true;
+        Wire.legacyBody = "{\"mediafiles\":\"https://another.scdn.st\",\"path\":\"/storage/movie.mp4\"}";
+        String failed = CDN + "&token=secret&ex=2000000000";
+        ZeroChillDiagnostics.initialize(org.robolectric.RuntimeEnvironment.getApplication());
+        CrazyShitRepository.StreamInfo recovered = PlaybackRecovery.refresh(null, PAGE, failed, packetFailure());
+        assertEquals("https://another.scdn.st/storage/movie.mp4?token=a%2Bb%2F%3D&ex=2000000000",
+                recovered.mediaUrl);
+        assertEquals("https://dl.bunkr.cr/file/123", recovered.requestReferer);
+        assertEquals(1, Wire.pageRequests);
+        assertEquals(1, Wire.legacyRequests);
+        assertEquals(1, Wire.signRequests);
+        assertEquals("https://dl.bunkr.cr", Wire.signHeaders.get("Origin"));
+        String report = ZeroChillDiagnostics.report();
+        assertTrue(report.contains("BUNKR_TLS_REFRESH BUNKR value=1"));
+        assertTrue(report.contains("BUNKR_TLS_ALTERNATE BUNKR value=1"));
+        for (String forbidden : new String[]{"secret", "https://", "sample", "scdn.st", "movie.mp4"})
+            assertFalse(report.contains(forbidden));
+        String copied = BunkrPlaybackDiagnostics.report("refresh", PAGE, failed, packetFailure(),
+                null, Player.STATE_IDLE, 0);
+        assertTrue(copied.contains("secure connection"));
+        assertFalse(copied.contains("secret"));
+    }
+
+    @Test public void tlsRefreshRejectsSameOrUnsafeCdnAndNeverFallsBackToScriptUrls() {
+        Wire.legacyWorks = true;
+        Wire.html += "<video src='https://other.cdn.cr/wrong.mp4'></video>";
+        ZeroChillDiagnostics.initialize(org.robolectric.RuntimeEnvironment.getApplication());
+        for (String url : new String[]{"https://C3MB-B.cdn.cr/file.mp4?token=other",
+                "http://other.cdn.cr/file.mp4", "https://other.cdn.cr.invalid/file.mp4",
+                "https://wrong@other.cdn.cr/file.mp4", "https://other.cdn.cr:444/file.mp4",
+                "https://other.cdn.cr/maint.mp4", "https://other.cdn.cr/poster.jpg"}) {
+            Wire.legacyBody = "{\"url\":\"" + url + "\"}";
+            Wire.legacyRequests = 0;
+            assertThrows(IOException.class, () -> PlaybackRecovery.refresh(null, PAGE, CDN, packetFailure()));
+            assertEquals(1, Wire.legacyRequests);
+            assertEquals(0, Wire.signRequests);
+        }
+        assertTrue(ZeroChillDiagnostics.report().contains("BUNKR_TLS_ALTERNATE BUNKR value=0"));
+    }
+
+    @Test public void tlsRefreshStopsOnDenialsAndRejectsMisdirectedFilePages() {
+        Wire.legacyWorks = true;
+        Wire.redirectedPage = "https://bunkr.cr/f/different";
+        assertThrows(IOException.class, () -> PlaybackRecovery.refresh(null, PAGE, CDN, packetFailure()));
+        Wire.redirectedPage = null;
+        Wire.html = Wire.html.replace("c3mb-b", "different");
+        Wire.signStatus = 403;
+        PlaybackException tls = packetFailure();
+        HttpStatusException denied = assertThrows(HttpStatusException.class,
+                () -> PlaybackRecovery.refresh(null, PAGE, CDN, tls));
+        assertEquals(1, Wire.signRequests);
+        assertEquals(0, Wire.legacyRequests);
+        String report = BunkrPlaybackDiagnostics.report("refresh", PAGE + "?id=page-secret",
+                CDN + "&token=media-secret", tls, new IOException("token=wrapper-secret", denied),
+                Player.STATE_IDLE, 0);
+        assertTrue(report.contains("Bunkr denied this playback request (HTTP 403)"));
+        assertTrue(report.contains("open the Bunkr page"));
+        assertFalse(report.contains("secure connection"));
+        assertTrue(report.contains("javax.net.ssl.SSLException"));
+        assertFalse(report.contains("secret"));
+        assertFalse(report.contains("quality=original"));
+        assertFalse(report.contains("path="));
+    }
+
+    @Test public void normalNetworkFailureStillRefreshesTheOriginalSignedHost() throws Exception {
+        PlaybackException error = new PlaybackException("Source error", new java.net.SocketTimeoutException(),
+                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT);
+        assertTrue(PlaybackRecovery.refresh(null, PAGE, CDN, error).mediaUrl.startsWith(CDN));
+        assertEquals(1, Wire.signRequests);
+        assertEquals(0, Wire.legacyRequests);
     }
 
     @Test public void signerFailureCannotTurnGridArtworkOrUnsignedCdnIntoPlayable() {
@@ -170,9 +334,52 @@ public class BunkrResolutionTest {
         Wire.signStatus = 403;
         Wire.legacyWorks = true;
         Wire.html += "<video src='" + CDN + "'></video>";
-        assertThrows(HttpStatusException.class, () ->
+        HttpStatusException denied = assertThrows(HttpStatusException.class, () ->
                 new BunkrRepository().resolvePlayable(null, PAGE));
+        assertEquals(1, Wire.signRequests);
         assertEquals(0, Wire.legacyRequests);
+        String report = BunkrPlaybackDiagnostics.report("resolve", PAGE, "", null, denied,
+                Player.STATE_IDLE, 0);
+        assertTrue(report.contains("Bunkr denied this playback request (HTTP 403)"));
+        assertTrue(report.contains("open the Bunkr page"));
+        assertFalse(report.contains(Wire.signRequest));
+    }
+
+    @Test public void forbiddenGuidanceRequiresATypedCurrentDenialAndASecurePageToOpen() {
+        HttpStatusException denied = new HttpStatusException("token=raw-secret", 403, PAGE + "?id=secret");
+        String report = BunkrPlaybackDiagnostics.report("resolve", "http://bunkr.cr/f/sample", "",
+                null, denied, Player.STATE_IDLE, 0);
+        assertTrue(report.contains("HTTP 403"));
+        assertTrue(report.contains("Try again later."));
+        assertFalse(report.contains("open the Bunkr page"));
+        assertFalse(report.contains("secret"));
+
+        IOException deep = denied;
+        for (int i = 0; i < 8; i++) deep = new IOException("outer", deep);
+        for (IOException cause : new IOException[]{deep, new IOException("403"),
+                new HttpStatusException("403", 429, PAGE)}) {
+            String tls = BunkrPlaybackDiagnostics.report("refresh", PAGE, CDN, packetFailure(),
+                    cause, Player.STATE_IDLE, 0);
+            assertTrue(tls.contains("A secure connection to the video server failed."));
+            assertFalse(tls.contains("Bunkr denied"));
+        }
+    }
+
+    @Test public void playerDenialDoesNotObscureALaterRefreshFailureOrExposeRequestDetails() {
+        HttpDataSource.InvalidResponseCodeException denied = new HttpDataSource.InvalidResponseCodeException(
+                403, "Denied", null, java.util.Collections.emptyMap(),
+                new DataSpec(android.net.Uri.parse(CDN)), new byte[0]);
+        PlaybackException player = new PlaybackException("token=player-secret", denied,
+                PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS);
+        String initial = BunkrPlaybackDiagnostics.report("player-denied", PAGE, CDN, player,
+                null, Player.STATE_IDLE, 0);
+        assertTrue(initial.contains("HTTP 403"));
+        assertFalse(initial.contains("player-secret"));
+        String current = BunkrPlaybackDiagnostics.report("refresh", PAGE, CDN, player,
+                new java.net.SocketTimeoutException(), Player.STATE_IDLE, 0);
+        assertTrue(current.contains("SocketTimeoutException"));
+        assertFalse(current.contains("Bunkr denied"));
+        assertFalse(current.contains("player-secret"));
     }
 
     @Test public void verificationHtmlDoesNotCycleThroughMirrorOrigins() {

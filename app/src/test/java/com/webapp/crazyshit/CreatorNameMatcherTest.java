@@ -22,4 +22,12 @@ public class CreatorNameMatcherTest {
         assertEquals(0, CreatorNameMatcher.rank("さくら", "さくら"));
         assertEquals(1, CreatorNameMatcher.rank("Анна Иванова", "анна"));
     }
+    @Test public void repeatedLookupPreservesCompactAndWholeWordRanks() {
+        CreatorNameMatcher.Query query = new CreatorNameMatcher.Query("  Mía\t_Rose ");
+        assertEquals(0, query.rank("MiaRose"));
+        assertEquals(1, query.rank("Mia Rose Jones"));
+        assertEquals(2, query.rank("A / Mía—Rose"));
+        assertEquals(3, query.rank("PremierMiaRose"));
+        assertEquals(Integer.MAX_VALUE, query.rank("Rose"));
+    }
 }

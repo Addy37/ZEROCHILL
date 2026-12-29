@@ -2,10 +2,14 @@ package com.webapp.crazyshit;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.util.JsonReader;
+import android.util.JsonToken;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.IOException;
+import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -112,11 +116,54 @@ public final class FavoriteStore {
     }
 
     public static boolean contains(Context context, String url) {
-        if (url == null) return false;
-        for (Item item : load(context)) {
+        if (url == null || url.isEmpty()) return false;
+        // Checking a single button's state must not inflate the whole library's
+        // metadata. Keep the same account overlay and pending-change precedence.
+        String raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_ITEMS, "[]");
+        List<Item> matches = new ArrayList<>(1);
+        try (JsonReader reader = new JsonReader(new StringReader(raw == null ? "[]" : raw))) {
+            reader.beginArray();
+            while (reader.hasNext()) {
+                if (reader.peek() != JsonToken.BEGIN_OBJECT) {
+                    reader.skipValue();
+                    continue;
+                }
+                reader.beginObject();
+                boolean matched = false, favorite = false;
+                Boolean watchLater = null;
+                while (reader.hasNext()) {
+                    String key = reader.nextName();
+                    if ("url".equals(key) && reader.peek() == JsonToken.STRING) {
+                        matched = url.equals(reader.nextString());
+                    } else if ("mediaFavorite".equals(key)) {
+                        favorite = Boolean.TRUE.equals(readFlag(reader));
+                    } else if ("watchLater".equals(key)) {
+                        watchLater = readFlag(reader);
+                    } else reader.skipValue();
+                }
+                reader.endObject();
+                if (matched) matches.add(new Item("", url, 0L, null, favorite,
+                        watchLater == null ? !favorite : watchLater));
+            }
+            reader.endArray();
+        } catch (IOException | IllegalStateException malformed) {
+            matches.clear();
+            ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.LIBRARY, ZeroChillDiagnostics.Event.REQUEST_FAILED);
+        }
+        for (Item item : MemberBookmarkSync.merge(context, matches)) {
             if (url.equals(item.url) && item.watchLater) return true;
         }
         return false;
+    }
+
+    private static Boolean readFlag(JsonReader reader) throws IOException {
+        if (reader.peek() == JsonToken.BOOLEAN) return reader.nextBoolean();
+        if (reader.peek() == JsonToken.STRING) {
+            String value = reader.nextString();
+            if ("true".equalsIgnoreCase(value)) return true;
+            if ("false".equalsIgnoreCase(value)) return false;
+        } else reader.skipValue();
+        return null;
     }
 
     public static synchronized void clear(Context context) {

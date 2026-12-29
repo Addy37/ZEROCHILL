@@ -84,6 +84,29 @@ public class BunkrGalleryResolutionLifecycleTest {
         }
     }
 
+    @Test public void queuedFilteredPageRetryCannotSubmitToTheRetiredWorker() {
+        String session = BunkrGallerySessionStore.create("Gallery", "");
+        BunkrGallerySessionStore.replace(session, Collections.singletonList(video(PAGE)), 1, true);
+        Intent intent = new Intent(RuntimeEnvironment.getApplication(), BunkrGalleryActivity.class)
+                .putExtra(BunkrGalleryActivity.EXTRA_SESSION_ID, session);
+        try (ActivityController<BunkrGalleryActivity> controller =
+                     Robolectric.buildActivity(BunkrGalleryActivity.class, intent).create()) {
+            BunkrGalleryActivity activity = controller.get();
+            BunkrGalleryPagerAdapter adapter = ReflectionHelpers.getField(activity, "adapter");
+            assertEquals(1, adapter.getItemCount());
+            ReflectionHelpers.setField(activity, "albumUrl", "https://bunkr.cr/a/retry");
+            ReflectionHelpers.setField(activity, "endReached", false);
+            Runnable retry = ReflectionHelpers.getField(activity, "retryFilteredPage");
+            ExecutorService pageIo = ReflectionHelpers.getField(activity, "pageIo");
+            pageIo.shutdownNow();
+            // The executor shuts down before the framework marks the activity destroyed.
+            assertFalse(activity.isFinishing());
+            assertFalse(activity.isDestroyed());
+            retry.run();
+            assertFalse(ReflectionHelpers.getField(activity, "loadingMore"));
+        }
+    }
+
     @Test public void tappingMaintenanceFileShowsRetryInGallery() throws Exception {
         BunkrMaintenance.retry(MAINTENANCE_PAGE);
         NativeContentItem item = video(MAINTENANCE_PAGE);

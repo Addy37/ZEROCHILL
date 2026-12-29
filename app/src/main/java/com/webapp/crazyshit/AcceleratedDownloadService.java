@@ -18,6 +18,7 @@ import android.os.IBinder;
 import android.provider.MediaStore;
 
 import androidx.annotation.Nullable;
+import androidx.annotation.RequiresApi;
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
 
@@ -79,7 +80,7 @@ public final class AcceleratedDownloadService extends Service {
     private final ConcurrentHashMap<Long, AtomicLong> lastProgressUpdates = new ConcurrentHashMap<>();
     private final AtomicInteger activeJobs = new AtomicInteger();
     private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
-    private boolean timedOut;
+    private volatile boolean timedOut;
 
     static void start(
             Context context,
@@ -141,6 +142,7 @@ public final class AcceleratedDownloadService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent == null) return START_NOT_STICKY;
         long id = intent.getLongExtra(EXTRA_ID, 0L);
+        if (timedOut) return stopInterruptedStart(id, startId);
         String title = clean(intent.getStringExtra(EXTRA_TITLE), "ZeroChill video");
         String fileName = clean(intent.getStringExtra(EXTRA_FILE_NAME), "ZeroChill video.mp4");
         String url = clean(intent.getStringExtra(EXTRA_URL), "");
@@ -151,19 +153,41 @@ public final class AcceleratedDownloadService extends Service {
             if (activeJobs.get() == 0) stopSelf(startId);
             return START_NOT_STICKY;
         }
-        if (CANCELLED_BEFORE_START.remove(id) || VideoDownloadStore.entry(this, id) == null) {
+        VideoDownloadStore.Entry queued = VideoDownloadStore.entry(this, id);
+        if (CANCELLED_BEFORE_START.remove(id) || queued == null
+                || queued.status != DownloadManager.STATUS_PENDING) {
             STARTING.remove(id);
             if (activeJobs.get() == 0) stopSelf(startId);
             return START_NOT_STICKY;
         }
 
-        showForeground(title, 0L, -1L);
+        if (activeJobs.get() == 0) {
+            try {
+                showForeground(title, 0L, -1L);
+            } catch (IllegalStateException denied) {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+                        || !(denied instanceof android.app.ForegroundServiceStartNotAllowedException)) throw denied;
+                return stopInterruptedStart(id, startId);
+            }
+        }
         AtomicBoolean cancellation = new AtomicBoolean(false);
         AtomicBoolean previous = CANCELLATIONS.putIfAbsent(id, cancellation);
         STARTING.remove(id);
         if (previous != null) return START_NOT_STICKY;
         activeJobs.incrementAndGet();
         JOBS.execute(() -> runDownload(id, title, fileName, url, mime, headers, cancellation));
+        return START_NOT_STICKY;
+    }
+
+    private int stopInterruptedStart(long id, int startId) {
+        // The dataSync quota can expire between starting the service and promotion.
+        // Acknowledge Android before taking any store lock. An already open
+        // Downloads screen will not run its startup recovery scan again.
+        STARTING.remove(id);
+        CANCELLED_BEFORE_START.remove(id);
+        stopSelf(startId);
+        VideoDownloadStore.interruptedStart(this, id);
+        ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.DOWNLOAD, ZeroChillDiagnostics.Event.BLOCKED);
         return START_NOT_STICKY;
     }
 
@@ -175,9 +199,29 @@ public final class AcceleratedDownloadService extends Service {
 
     @Override public void onTimeout(int startId, int foregroundServiceType) {
         timedOut = true;
-        for (Long id : CANCELLATIONS.keySet()) pause(this, id);
+        // Android grants only a few seconds to stop. A blocked socket disconnect
+        // must never delay this acknowledgement or run on the main thread.
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
+        List<HttpURLConnection> closing = new ArrayList<>();
+        for (Long id : CANCELLATIONS.keySet()) {
+            CANCELLATIONS.computeIfPresent(id, (key, cancelled) -> {
+                if (!cancelled.get()) {
+                    PAUSES.add(key);
+                    cancelled.set(true);
+                }
+                java.util.Set<HttpURLConnection> connections = CONNECTIONS.remove(key);
+                if (connections != null) closing.addAll(connections);
+                return cancelled;
+            });
+        }
+        // Both download threads can be blocked on reads. Close only the captured
+        // connections, never a new attempt that reuses the same download ID.
+        if (!closing.isEmpty()) new Thread(() -> {
+            for (HttpURLConnection connection : closing) connection.disconnect();
+        }, "download-timeout").start();
+        ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.DOWNLOAD,
+                ZeroChillDiagnostics.Event.TRANSFER_YIELDED, activeJobs.get());
     }
 
     private void runDownload(
@@ -200,15 +244,19 @@ public final class AcceleratedDownloadService extends Service {
         try {
             VideoDownloadStore.Entry previous = VideoDownloadStore.entry(this, id);
             if (previous == null) throw new CancelledException();
+            // A job can spend the entire remaining dataSync allowance in the executor
+            // queue. Leave its previous destination and resume checkpoint untouched.
+            if (cancellation.get() && PAUSES.contains(id)) {
+                VideoDownloadStore.updateCustom(this, id, DownloadManager.STATUS_PAUSED,
+                        previous.downloadedBytes, previous.totalBytes, previous.localUri, 2);
+                return;
+            }
             destinationTree = previous.destinationTree;
+            retainedUri = previous.localUri;
             boolean custom = !destinationTree.isEmpty();
             if (custom) {
-                retainedUri = previous.localUri;
                 folderFailure = true;
                 DownloadDestination.writableParent(this, destinationTree);
-                if (!retainedUri.isEmpty() && !DownloadDestination.deleteIfPresent(this, destinationTree, Uri.parse(retainedUri)))
-                    throw new java.io.IOException("Couldn't remove incomplete destination");
-                retainedUri = "";
                 folderFailure = false;
             }
             boolean singleStream = PawchiveRepository.isDirectMedia(previous.pageUrl);
@@ -216,7 +264,13 @@ public final class AcceleratedDownloadService extends Service {
                 throw new java.io.IOException("Network roaming or unavailable");
             Probe probe = singleStream && custom ? new Probe(false, -1L, "") : probe(id, url, headers, cancellation);
             total = probe.totalBytes;
-            if (!custom && !previous.localUri.isEmpty()) deleteDestination(Uri.parse(previous.localUri));
+            if (!retainedUri.isEmpty()) {
+                folderFailure = custom;
+                if (!DownloadDestination.deleteIfPresent(this, destinationTree, Uri.parse(retainedUri)))
+                    throw new java.io.IOException("Couldn't remove incomplete destination");
+                retainedUri = "";
+                folderFailure = false;
+            }
             File checkpoint = new File(tempDirectory, "resource.json");
             JSONObject saved = null;
             try { saved = new JSONObject(new String(java.nio.file.Files.readAllBytes(checkpoint.toPath()), java.nio.charset.StandardCharsets.UTF_8)); }
@@ -333,7 +387,7 @@ public final class AcceleratedDownloadService extends Service {
                 if (activeJobs.get() <= 0) {
                     stopForeground(STOP_FOREGROUND_REMOVE);
                     stopSelf();
-                } else showForeground("Downloading videos", 0L, -1L);
+                } else updateNotification("Downloading videos", 0L, -1L);
             });
         }
     }
@@ -561,13 +615,10 @@ public final class AcceleratedDownloadService extends Service {
 
     private String cleanupDestination(Uri destination, String tree, String retainedUri) {
         if (destination == null) return retainedUri;
-        if (tree.isEmpty()) {
-            deleteDestination(destination);
-            return "";
-        }
         return DownloadDestination.deleteIfPresent(this, tree, destination) ? "" : destination.toString();
     }
 
+    @RequiresApi(Build.VERSION_CODES.Q)
     private Uri createDestination(String fileName, String mime) {
         ContentValues values = new ContentValues();
         values.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
@@ -603,19 +654,12 @@ public final class AcceleratedDownloadService extends Service {
     private void publish(Uri destination) {
         ContentValues values = new ContentValues();
         values.put(MediaStore.MediaColumns.IS_PENDING, 0);
-        getContentResolver().update(destination, values, null, null);
-    }
-
-    private void deleteDestination(Uri destination) {
-        if (destination == null) return;
-        try {
-            getContentResolver().delete(destination, null, null);
-        } catch (Exception ignored) {
-        }
+        if (getContentResolver().update(destination, values, null, null) != 1)
+            throw new IllegalStateException("Couldn't publish the downloaded file");
     }
 
     private void reportProgress(long id, String title, long downloaded, long total) {
-        if (PAUSES.contains(id)) return;
+        if (timedOut || PAUSES.contains(id)) return;
         AtomicLong lastProgressUpdate = lastProgressUpdates.computeIfAbsent(id, key -> new AtomicLong());
         long now = System.currentTimeMillis();
         long previous = lastProgressUpdate.get();
@@ -630,7 +674,16 @@ public final class AcceleratedDownloadService extends Service {
                 entry == null ? "" : entry.localUri,
                 0
         );
-        showForeground(title, downloaded, total);
+        main.post(() -> {
+            AtomicBoolean cancellation = CANCELLATIONS.get(id);
+            if (!timedOut && cancellation != null && !cancellation.get()) {
+                updateNotification(title, downloaded, total);
+            }
+        });
+    }
+
+    private void updateNotification(String title, long downloaded, long total) {
+        postNotification(FOREGROUND_NOTIFICATION_ID, title, downloaded, total, true);
     }
 
     private void showForeground(String title, long downloaded, long total) {
@@ -647,10 +700,18 @@ public final class AcceleratedDownloadService extends Service {
     }
 
     private void showCompleted(String title) {
-        NotificationManager manager = getSystemService(NotificationManager.class);
-        if (manager == null) return;
-        Notification notification = notification(title, 1L, 1L, false);
-        manager.notify((int) (Math.abs(title.hashCode()) % 20_000) + 9_000, notification);
+        postNotification(Math.abs(title.hashCode() % 20_000) + 9_000, title, 1L, 1L, false);
+    }
+
+    private void postNotification(int id, String title, long downloaded, long total, boolean ongoing) {
+        // Optional alerts must not turn an already published file into a failed transfer.
+        try {
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager != null) manager.notify(id, notification(title, downloaded, total, ongoing));
+        } catch (RuntimeException denied) {
+            ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.DOWNLOAD,
+                    ZeroChillDiagnostics.Event.NOTIFICATION_SUPPRESSED);
+        }
     }
 
     private Notification notification(String title, long downloaded, long total, boolean ongoing) {

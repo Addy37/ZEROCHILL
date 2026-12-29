@@ -79,6 +79,26 @@ public final class EromeRepositoryTest {
         assertTrue(new EromeRepository().search(null, "a", 1).items.isEmpty());
     }
 
+    @Test public void searchAcceptsTitleLinksLazyPostersAndPaginationAnchorsWithoutOffsiteCards() throws Exception {
+        String html = "<div id='albums'><article class='album'>"
+                + "<img class='album-thumbnail' src='/blank.gif' data-src='//s1.erome.com/1/Abcd1234/thumbs/pic.jpg'>"
+                + "<a class='album-title' href='/a/Abcd1234'>Coastal landscape</a></article>"
+                + "<a class='album-link' href='/a/Second12'><img class='album-thumbnail' alt='Second' "
+                + "data-lazy-src='https://other.example/p.jpg' src='https://s1.erome.com/fallback.jpg'></a>"
+                + "<div class='album-card'><a class='album-link' href='https://invalid.example/a/Offsite1'>"
+                + "Offsite</a></div></div>"
+                + "<a rel='next' href='https://outside.example/search?q=nature&amp;page=2'>Other</a>";
+        EromePages.SearchPage page = EromePages.parseSearch(html + "<a rel='next' href='/search?q=nature&amp;page=2'>Next</a>");
+        assertEquals(2, page.items.size());
+        assertEquals("https://www.erome.com/a/Abcd1234", page.items.get(0).url);
+        assertEquals("https://s1.erome.com/1/Abcd1234/thumbs/pic.jpg", page.items.get(0).imageUrl);
+        assertEquals("Second", page.items.get(1).title);
+        assertEquals("https://s1.erome.com/fallback.jpg", page.items.get(1).imageUrl);
+        assertTrue(page.hasNext);
+        assertFalse(EromePages.parseSearch(html).hasNext);
+        assertTrue(EromePages.parseSearch("<input name=q>No albums found").items.isEmpty());
+    }
+
     @Test public void albumKeepsPhotosVideosAndTheHighestProviderVideo() throws Exception {
         EromePages.AlbumPage page = EromePages.parseAlbum(ALBUM, "https://www.erome.com/a/Abcd1234");
         assertEquals(2, page.items.size());
@@ -143,6 +163,48 @@ public final class EromeRepositoryTest {
         assertEquals("https://s87.erome.com/2257/Abcd1234/Dog8eN5s.jpg",
                 EromeRepository.gridArtwork(cached));
         assertFalse(EromeRepository.missingPoster(page.items));
+    }
+
+    @Test public void refreshingLaterPageClipFollowsOnlySameAlbumLinksAndStopsOnTheMatch() throws Exception {
+        String album = "https://www.erome.com/a/Abcd1234";
+        String next = album + "?page=2";
+        String wanted = album + "#later";
+        String target = "https://v1.erome.com/1/Abcd1234/later_720p.mp4";
+        java.util.List<String> requests = new java.util.ArrayList<>();
+        java.util.Map<String, NativeContentItem> found = EromeRepository.readAlbum(album, wanted, url -> {
+            requests.add(url);
+            if (url.equals(album)) return org.jsoup.Jsoup.parse(
+                    ALBUM + "<link rel='next' href='" + next + "'>", url);
+            assertEquals(next, url);
+            return org.jsoup.Jsoup.parse("<div class='media-group'><video data-src='" + target + "'></video></div>"
+                    + "<a rel='next' href='" + album + "?page=3'>More</a>", url);
+        });
+        assertEquals(List.of(album, next), requests);
+        assertEquals(target, found.get(wanted).sourceMediaUrl);
+        requests.clear();
+        EromeRepository.readAlbum(album, album + "#clip", url -> {
+            requests.add(url);
+            return org.jsoup.Jsoup.parse(ALBUM + "<link rel='next' href='" + next + "'>", url);
+        });
+        assertEquals(List.of(album), requests);
+    }
+
+    @Test public void albumRefreshCannotLoopOrVisitOtherAlbumsAndPreservesVerificationFailures() throws Exception {
+        String album = "https://www.erome.com/a/Abcd1234", next = album + "?page=2";
+        for (String wrong : List.of("https://outside.invalid/a/Abcd1234?page=3",
+                "https://www.erome.com/a/Other123?page=3", next, album)) {
+            java.util.List<String> requests = new java.util.ArrayList<>();
+            EromeRepository.readAlbum(album, album + "#missing", url -> {
+                requests.add(url);
+                String following = url.equals(album) ? next : wrong;
+                return org.jsoup.Jsoup.parse(ALBUM + "<a rel='next' href='" + following + "'>More</a>", url);
+            });
+            assertEquals(List.of(album, next), requests);
+        }
+        assertThrows(EromePages.AccessException.class, () -> EromeRepository.readAlbum(album, album + "#missing", url -> {
+            if (url.equals(next)) throw new EromePages.AccessException("verification");
+            return org.jsoup.Jsoup.parse(ALBUM + "<link rel='next' href='" + next + "'>", url);
+        }));
     }
 
     @Test public void urlsStayOnEromeAndSearchPaginationIsBounded() {

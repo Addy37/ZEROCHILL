@@ -51,11 +51,15 @@ import java.util.Map;
 /** Dense mixed-media grid used for Bunkr albums. */
 final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter.Holder> {
     private static final Object PAYLOAD_FAVORITE = new Object();
+    private static final Object PAYLOAD_DURATION = new Object();
     private static final BunkrThumbnailMatte BUNKR_MATTE = new BunkrThumbnailMatte();
     private static final com.bumptech.glide.load.Transformation<BitmapDrawable> BUNKR_MATTE_DRAWABLE =
             new DrawableTransformation(BUNKR_MATTE, false).asBitmapDrawable();
     private final java.util.Set<String> favoriteUrls = new java.util.HashSet<>();
     private final java.util.LinkedHashMap<String, Integer> normalOrder = new java.util.LinkedHashMap<>();
+    private CreatorGalleryFilter creatorFilter = CreatorGalleryFilter.DEFAULT;
+    private final Map<String, NativeContentItem> filteredOut = new java.util.LinkedHashMap<>();
+    private Map<String, Long> playbackDurations = java.util.Collections.emptyMap();
     private static final Object PAYLOAD_OVERLAY_DENSITY = new Object();
     private static final String USER_AGENT =
             "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 " +
@@ -713,6 +717,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
     }
 
     boolean hasPendingThumbnails() { return !pendingTiles.isEmpty(); }
+    boolean awaitingTile(int position) { return hasPendingThumbnails() && position >= items.size(); }
     boolean shouldPrefetchNextPage() {
         if (!batchActive || !previewsActive || previewViewport == null) return false;
         if (viewportAcceleration) return GalleryWorkload.shouldPrefetchCreatorPage(items.size(),
@@ -777,18 +782,28 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         int oldSkeletons = skeletonCount();
         int oldSize = items.size();
         ArrayList<NativeContentItem> rejected = new ArrayList<>();
+        ArrayList<NativeContentItem> sorted = creatorFilter.active() ? new ArrayList<>() : null;
         for (Map.Entry<String, GalleryThumbnailPipeline.Result> entry : batchResults.entrySet()) {
             NativeContentItem item = pendingTiles.remove(entry.getKey());
             if (item == null) continue;
             if (entry.getValue().state == GalleryThumbnailPipeline.State.OMIT) {
                 omittedBlackImages.add(item.url);
                 rejected.add(item);
-            } else items.add(item);
+            } else if (sorted == null) items.add(item);
+            else sorted.add(item);
         }
         batchResults.clear();
-        // The ready portion of the grid never gets rebound or rearranged for a failed candidate.
         if (oldSkeletons > 0) notifyItemRangeRemoved(oldSize, oldSkeletons);
-        if (items.size() > oldSize) notifyItemRangeInserted(oldSize, items.size() - oldSize);
+        if (sorted != null) {
+            // Thumbnail completion order can differ from both source and publication order.
+            java.util.Comparator<NativeContentItem> order = creatorFilter.comparator(normalOrder, favoriteUrls);
+            for (NativeContentItem item : sorted) {
+                int index = java.util.Collections.binarySearch(items, item, order);
+                if (index < 0) index = -1 - index;
+                items.add(index, item);
+                notifyItemInserted(index);
+            }
+        } else if (items.size() > oldSize) notifyItemRangeInserted(oldSize, items.size() - oldSize);
         int skeletons = skeletonCount();
         if (skeletons > 0) notifyItemRangeInserted(items.size(), skeletons);
         for (NativeContentItem item : rejected) listener.onOmittedImage(item);
@@ -803,6 +818,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         for (String url : urls) {
             pendingTiles.remove(url);
             batchResults.remove(url);
+            filteredOut.remove(url);
         }
         int newSkeletons = skeletonCount();
         if (oldSkeletons > newSkeletons)
@@ -831,6 +847,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
     void omitBlackImage(String url) {
         if (url == null || url.isEmpty()) return;
         omittedBlackImages.add(url);
+        filteredOut.remove(url);
         int position = indexOfUrl(url);
         if (position < 0 || !items.get(position).isImage()) return;
         stopFavoriteMoves();
@@ -931,6 +948,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         resetBatch();
         items.clear();
         normalOrder.clear();
+        filteredOut.clear();
         addUnique(incoming);
         if (incoming != null) for (NativeContentItem item : incoming)
             if (item != null) normalOrder.putIfAbsent(item.url, normalOrder.size());
@@ -981,8 +999,18 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
     }
 
     private void rememberAndSort() {
-        items.sort(java.util.Comparator.comparingInt((NativeContentItem item) -> favoriteUrls.contains(item.url) ? 0 : 1)
-                .thenComparingInt(item -> normalOrder.getOrDefault(item.url, Integer.MAX_VALUE)));
+        items.sort(creatorFilter.comparator(normalOrder, favoriteUrls));
+    }
+
+    void setCreatorFilter(CreatorGalleryFilter filter) {
+        if (creatorFilter.order == filter.order && creatorFilter.query.equals(filter.query)) return;
+        creatorFilter = filter;
+        if (fullSize() == 0) return;
+        ArrayList<NativeContentItem> all = sourceSnapshot();
+        int normalCount = all.size();
+        while (normalCount > 0 && !normalOrder.containsKey(all.get(normalCount - 1).url)) normalCount--;
+        replace(all.subList(0, normalCount), batchActive);
+        if (normalCount < all.size()) appendPinned(all.subList(normalCount, all.size()));
     }
 
     void setFavoriteUrls(java.util.Set<String> urls) {
@@ -993,6 +1021,19 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         reorderFavorites(changed);
         for (int i = 0; i < items.size(); i++) if (changed.contains(items.get(i).url))
             notifyItemChanged(i, PAYLOAD_FAVORITE);
+    }
+
+    /** Update the clock on return from the viewer without reloading the shared artwork. */
+    void setPlaybackDurations(Map<String, Long> durations) {
+        if (durations.equals(playbackDurations)) return;
+        Map<String, Long> previous = playbackDurations;
+        playbackDurations = durations;
+        for (int i = 0; i < items.size(); i++) {
+            NativeContentItem item = items.get(i);
+            if (item.isVideo() && item.galleryPost.durationMs == 0
+                    && !java.util.Objects.equals(previous.get(item.url), durations.get(item.url)))
+                notifyItemChanged(i, PAYLOAD_DURATION);
+        }
     }
 
     private void reorderFavorites() { reorderFavorites(java.util.Collections.emptySet()); }
@@ -1098,10 +1139,17 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
     }
 
     ArrayList<NativeContentItem> normalSnapshot() {
+        ArrayList<NativeContentItem> result = sourceSnapshot();
+        result.removeIf(item -> !normalOrder.containsKey(item.url));
+        return result;
+    }
+
+    /** Includes filtered posts and in-flight tiles. Extra pins come after provider records. */
+    ArrayList<NativeContentItem> sourceSnapshot() {
         ArrayList<NativeContentItem> result = snapshot();
         result.addAll(pendingTiles.values());
-        result.removeIf(item -> !normalOrder.containsKey(item.url));
-        result.sort(java.util.Comparator.comparingInt(item -> normalOrder.get(item.url)));
+        result.addAll(filteredOut.values());
+        result.sort(java.util.Comparator.comparingInt(item -> normalOrder.getOrDefault(item.url, Integer.MAX_VALUE)));
         return result;
     }
 
@@ -1116,6 +1164,8 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
     int size() {
         return items.size() + pendingTiles.size();
     }
+
+    int fullSize() { return size() + filteredOut.size(); }
 
     /** Opt in only from the adaptive creator-gallery and mixed-album screens. */
     void setWideLandscapeRows(boolean enabled) {
@@ -1361,7 +1411,8 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         tile.addView(play, playParams);
         play.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
             v.setPivotX(Math.max(1, v.getWidth()));
-            v.setPivotY(Math.max(1, v.getHeight()));
+            v.setPivotY(((FrameLayout.LayoutParams) v.getLayoutParams()).topMargin > 0
+                    ? 0 : Math.max(1, v.getHeight()));
         });
 
         ImageView playIcon = new ImageView(parent.getContext());
@@ -1376,6 +1427,8 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         playDuration.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         playDuration.setIncludeFontPadding(false);
         playDuration.setSingleLine(true);
+        if (creatorBadges) playDuration.setAutoSizeTextTypeUniformWithConfiguration(
+                9, 11, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
         playDuration.setGravity(Gravity.CENTER_VERTICAL);
         playDuration.setVisibility(View.GONE);
         play.addView(playDuration, new LinearLayout.LayoutParams(-2, -2));
@@ -1429,20 +1482,17 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
             @NonNull List<Object> payloads
     ) {
         if (position >= items.size()) { onBindViewHolder(holder, position); return; }
-        if (payloads.contains(PAYLOAD_FAVORITE)) {
+        boolean duration = payloads.contains(PAYLOAD_DURATION);
+        if (duration) {
+            NativeContentItem item = items.get(position);
+            bindPlayBadge(holder, item, sourceBadge(item), isHighlighted(item));
+        }
+        if (payloads.contains(PAYLOAD_FAVORITE))
             holder.favorite.setVisibility(favoriteUrls.contains(items.get(position).url) ? View.VISIBLE : View.GONE);
-            if (payloads.contains(PAYLOAD_OVERLAY_DENSITY)) {
-                applyTileSpan(holder, holder.tile.aspectRatio);
-                applyOverlayDensity(holder);
-            }
-            return;
-        }
-        if (!payloads.isEmpty() && payloads.contains(PAYLOAD_OVERLAY_DENSITY)) {
-            applyTileSpan(holder, holder.tile.aspectRatio);
-            applyOverlayDensity(holder);
-            return;
-        }
-        onBindViewHolder(holder, position);
+        boolean density = payloads.contains(PAYLOAD_OVERLAY_DENSITY);
+        if (density) applyTileSpan(holder, holder.tile.aspectRatio);
+        if (duration || density) applyOverlayDensity(holder);
+        else if (!payloads.contains(PAYLOAD_FAVORITE)) onBindViewHolder(holder, position);
     }
 
     @Override
@@ -1482,9 +1532,7 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
                         EromeRepository.gridArtwork(item))
                 : 1f);
         applyTileSpan(holder, holder.tile.aspectRatio);
-        bindPlayBadge(holder, item);
         holder.gif.setVisibility(item.isGif() ? View.VISIBLE : View.GONE);
-        applyOverlayDensity(holder);
         boolean fresh = isHighlighted(item);
         holder.fresh.setVisibility(fresh ? View.VISIBLE : View.GONE);
         SourceBadge source = sourceBadge(item);
@@ -1497,13 +1545,8 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
             holder.sourceIcon.setImageDrawable(null);
             holder.sourceVariant.setVisibility(View.GONE);
         }
-        String duration = GalleryDuration.label(item);
-        holder.itemView.setContentDescription(
-                (item.isVideo() ? "Video, " : item.isGif() ? "GIF, " : "Photo, ") + item.title +
-                        (duration.isEmpty() ? "" : ", " + duration) +
-                        (source == null ? "" : ", source " + source.name) +
-                        (fresh ? ", new from Updates" : "")
-        );
+        bindPlayBadge(holder, item, source, fresh);
+        applyOverlayDensity(holder);
 
         holder.bindGeneration++;
         if (thumbnailPipeline != null) thumbnailPipeline.unsubscribe(holder);
@@ -2010,7 +2053,8 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         holder.source.setScaleY(scale);
 
         holder.fresh.setPivotX(dp(holder.fresh, 26));
-        holder.fresh.setPivotY(0f);
+        boolean topClock = creatorBadges && holder.playDuration.getVisibility() == View.VISIBLE;
+        holder.fresh.setPivotY(topClock ? dp(holder.fresh, 26) : 0);
         holder.fresh.setScaleX(scale);
         holder.fresh.setScaleY(scale);
 
@@ -2027,9 +2071,19 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         holder.gif.setScaleY(scale);
 
         holder.play.setPivotX(Math.max(1, holder.play.getWidth()));
-        holder.play.setPivotY(Math.max(1, holder.play.getHeight()));
-        holder.play.setScaleX(scale);
-        holder.play.setScaleY(scale);
+        holder.play.setPivotY(topClock ? 0 : Math.max(1, holder.play.getHeight()));
+        // Leave room for the full clock on narrow tiles, including hour-long videos.
+        boolean compact = topClock && gridColumns >= 4;
+        holder.playIcon.setVisibility(compact ? View.GONE : View.VISIBLE);
+        if (topClock) {
+            int horizontal = dp(holder.play, compact ? 4 : 5);
+            int vertical = dp(holder.play, compact ? 3 : 5);
+            holder.play.setPadding(horizontal, vertical, compact ? horizontal : dp(holder.play, 7), vertical);
+            holder.playDuration.setPadding(compact ? 0 : dp(holder.play, 3), 0, 0, 0);
+        }
+        float clockScale = topClock ? Math.max(.82f, scale) : scale;
+        holder.play.setScaleX(clockScale);
+        holder.play.setScaleY(clockScale);
     }
 
     @Override
@@ -2064,10 +2118,15 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         java.util.Set<String> existing = new java.util.HashSet<>();
         for (NativeContentItem item : items) existing.add(item.url);
         existing.addAll(pendingTiles.keySet());
+        existing.addAll(filteredOut.keySet());
         for (NativeContentItem candidate : incoming) {
             if (candidate == null || candidate.url == null || candidate.url.isEmpty()) continue;
             if (candidate.isImage() && omittedBlackImages.contains(candidate.url)) continue;
             if (!existing.add(candidate.url)) continue;
+            if (!creatorFilter.matches(candidate)) {
+                filteredOut.put(candidate.url, candidate);
+                continue;
+            }
             if (PreparedGalleryThumbnails.cached(context, candidate) != null) {
                 items.add(candidate);
             } else if (batchEnabled && thumbnailPipeline != null && GalleryThumbnailPipeline.supports(candidate)) {
@@ -2125,16 +2184,35 @@ final class BunkrGalleryAdapter extends RecyclerView.Adapter<BunkrGalleryAdapter
         return adaptiveAspectRatios ? request.dontTransform() : request.centerCrop();
     }
 
-    private void bindPlayBadge(Holder holder, NativeContentItem item) {
-        String duration = GalleryDuration.label(item);
+    private void bindPlayBadge(Holder holder, NativeContentItem item, SourceBadge source, boolean fresh) {
+        String duration = GalleryDuration.label(item, playbackDurations.getOrDefault(item.url, 0L));
+        holder.itemView.setContentDescription(
+                (item.isVideo() ? "Video, " : item.isGif() ? "GIF, " : "Photo, ") + item.title +
+                        (duration.isEmpty() ? "" : ", " + duration) +
+                        (source == null ? "" : ", source " + source.name) +
+                        (fresh ? ", new from Updates" : "")
+        );
         boolean video = item.isVideo();
         holder.play.setVisibility(video ? View.VISIBLE : View.GONE);
+        FrameLayout.LayoutParams badge = (FrameLayout.LayoutParams) holder.play.getLayoutParams();
+        if (creatorBadges) {
+            boolean clock = !duration.isEmpty();
+            int margin = dp(holder.play, 6);
+            badge.gravity = (clock ? Gravity.TOP : Gravity.BOTTOM) | Gravity.END;
+            badge.setMargins(0, clock ? margin : 0, margin, clock ? 0 : margin);
+            FrameLayout.LayoutParams update = (FrameLayout.LayoutParams) holder.fresh.getLayoutParams();
+            update.gravity = (clock ? Gravity.BOTTOM : Gravity.TOP) | Gravity.END;
+            update.setMargins(0, clock ? 0 : margin, margin, clock ? margin : 0);
+            holder.fresh.setLayoutParams(update);
+            FrameLayout.LayoutParams warning = (FrameLayout.LayoutParams) holder.maintenance.getLayoutParams();
+            warning.gravity = clock ? Gravity.CENTER : Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+            holder.maintenance.setLayoutParams(warning);
+        }
         if (!video) {
             holder.playDuration.setVisibility(View.GONE);
             holder.playDuration.setText("");
             return;
         }
-        FrameLayout.LayoutParams badge = (FrameLayout.LayoutParams) holder.play.getLayoutParams();
         LinearLayout.LayoutParams icon = (LinearLayout.LayoutParams) holder.playIcon.getLayoutParams();
         if (duration.isEmpty()) {
             holder.playDuration.setVisibility(View.GONE);

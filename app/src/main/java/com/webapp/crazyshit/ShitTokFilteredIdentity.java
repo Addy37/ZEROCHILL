@@ -24,12 +24,16 @@ final class ShitTokFilteredIdentity {
 
     static NativeContentItem uniqueBunkr(OnlyHavenRepository.Creator verified,
                                          java.util.List<NativeContentItem> albums) {
+        return uniqueBunkr(verified.name, albums);
+    }
+
+    static NativeContentItem uniqueBunkr(String verifiedName, java.util.List<NativeContentItem> albums) {
         NativeContentItem match = null;
         for (NativeContentItem album : albums) {
             // The entire gallery identity must match. A title merely mentioning the creator
             // (including multi-person compilations) does not qualify.
             if (album == null || !BunkrRepository.isAlbumUrl(album.url)
-                    || !strong(verified.name, album.title)) continue;
+                    || !strong(verifiedName, album.title)) continue;
             if (match != null && !match.url.equals(album.url)) return null;
             match = album;
         }

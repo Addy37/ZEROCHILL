@@ -122,11 +122,25 @@ final class ZeroChillUi {
     }
 
     static SpannableString sectionTitle(Context context, String title, int accentStart, int accentEnd) {
-        SpannableString styled = new SpannableString(title);
+        SpannableString styled = new SpannableString(title == null ? "" : title);
+        int length = styled.length();
+        if (length == 0) return styled;
         styled.setSpan(new ForegroundColorSpan(color(context, R.color.zc_text_primary)),
-                0, title.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        styled.setSpan(new ForegroundColorSpan(color(context, R.color.zc_cyan)),
-                accentStart, accentEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        // The accent is decorative. A shortened or replaced label can have a different
+        // UTF-16 length from the original wordmark, even during a tab switch.
+        int start = Math.max(0, accentStart);
+        int end = Math.min(length, accentEnd);
+        if (start != accentStart || end != accentEnd || start >= end) {
+            ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.NAVIGATION,
+                    ZeroChillDiagnostics.Event.STALE_ACTION);
+        }
+        if (start < end && Character.isLowSurrogate(styled.charAt(start))) start++;
+        if (start < end && Character.isHighSurrogate(styled.charAt(end - 1))) end--;
+        if (start < end) {
+            styled.setSpan(new ForegroundColorSpan(color(context, R.color.zc_cyan)),
+                    start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
         return styled;
     }
 

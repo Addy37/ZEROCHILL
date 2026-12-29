@@ -41,6 +41,11 @@ public final class BaddieHubRepositoryTest {
         assertEquals("", result.posterUrl);
     }
 
+    @Test public void mediaTimeFragmentDoesNotHideAnInlineVideo() {
+        assertEquals("https://cdn.baddiehub.com/movie.mp4#t=0.1", player(inline(
+                "<video src='https://cdn.baddiehub.com/movie.mp4#t=0.1'></video>")).mediaUrl);
+    }
+
     @Test public void unusableInlinePlayerKeepsDirectVideoFallback() {
         var result = player(inline("<video></video>") + "<picture><source src='/hero.webp'></picture>"
                 + "<video><source src='/direct.mp4'></video>");
@@ -117,6 +122,9 @@ public final class BaddieHubRepositoryTest {
     @Test public void acceptsOnlyBaddieHubPageHosts() {
         assertTrue(BaddieHubRepository.isBaddieHubUrl("https://baddiehub.com/lala-koi-54/"));
         assertTrue(BaddieHubRepository.isBaddieHubUrl("https://www.baddiehub.com/lala-koi-54/"));
+        assertTrue(BaddieHubRepository.isBaddieHubUrl("https://WwW.BADDIEHUB.com/fixture/"));
+        assertFalse(BaddieHubRepository.isBaddieHubUrl("https://www.www.baddiehub.com/fixture/"));
+        assertFalse(BaddieHubRepository.isBaddieHubUrl("https://www.baddiehub.com.example.org/fixture/"));
         assertFalse(BaddieHubRepository.isBaddieHubUrl("https://cdn.baddiehub.com/a68436.mp4"));
         assertFalse(BaddieHubRepository.isBaddieHubUrl("http://baddiehub.com/lala-koi-54/"));
         assertFalse(BaddieHubRepository.isBaddieHubUrl("https://example.com/lala-koi-54/"));
@@ -173,6 +181,18 @@ public final class BaddieHubRepositoryTest {
                 "https://baddiehub.com/category/sample/",
                 "a[href]"
         ).size());
+    }
+
+    @Test public void longFeedSessionRetainsOnlyRecentlyUsedRelatedShelves() {
+        var cache = BaddieHubRepository.relatedPageCache();
+        for (int i = 0; i < 24; i++) cache.put("clip-" + i, java.util.List.of());
+        cache.get("clip-0");
+        cache.put("clip-24", java.util.List.of());
+        assertTrue(cache.containsKey("clip-0"));
+        assertFalse(cache.containsKey("clip-1"));
+        for (int i = 25; i < 1_000; i++) cache.put("clip-" + i, java.util.List.of());
+        assertEquals(24, cache.size());
+        assertTrue(cache.containsKey("clip-999"));
     }
 
     @Test public void relatedListingUsesBaddieHubCardsAndExcludesCurrentVideo() {

@@ -75,6 +75,13 @@ public class WikiFeetRepositoryTest {
         assertEquals("A } B", WikiFeetRepository.profileData(html).getString("cname"));
     }
 
+    @Test public void queryEscapingPreservesUtf8AndDistinguishesSpacesFromLiteralPluses() {
+        assertEquals("https://wikifeetx.com/search/Caf%C3%A9%20%2B%20A%2FB%3F%23%25",
+                WikiFeetRepository.searchUrl(WikiFeetRepository.Site.WIKIFEET_X, "Café + A/B?#%"));
+        assertEquals("https://pics.wikifeet.com/Example-Name-Feet-42.jpg",
+                WikiFeetRepository.originalUrl(WikiFeetRepository.Site.WIKIFEET_X, "Example Name", 42L));
+    }
+
     @Test public void rejectsLookalikeHostsAndNonImageRoutes() {
         assertEquals("https://wikifeetx.com/search/scarlett%20johansson",
                 WikiFeetRepository.searchUrl(

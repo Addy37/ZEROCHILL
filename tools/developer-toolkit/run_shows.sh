@@ -28,16 +28,29 @@ if [[ ${SCENARIO:-} == shelves ]]; then trace_name=shelves; fi
 device_trace="/data/misc/perfetto-traces/zerochill-shows-$$.pftrace"
 trace_pid=
 app_pid=
+paused_launchers=()
 export MAESTRO_CLI_NO_ANALYTICS=true MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true
+
+restore_launchers() {
+  local launcher
+  for launcher in "${paused_launchers[@]}"; do
+    timeout 12s "${device[@]}" shell pm enable --user 0 "$launcher"
+  done
+  paused_launchers=()
+}
 
 finish() {
   local result=$? trace_result=0
   trap - EXIT
   set +e
+  if ! timeout 8s "${device[@]}" get-state | grep -qx device; then
+    echo "Emulator disconnected during the offline journey. See the saved Maestro commands." >&2
+    exit 1
+  fi
   if [[ -n $app_pid ]]; then
-    "${device[@]}" logcat -d -t 1000 --pid="$app_pid" > "$output/app-logcat.txt" 2>&1
-    "${device[@]}" shell dumpsys gfxinfo "$pkg" > "$output/gfxinfo.txt" 2>&1
-    "${device[@]}" shell dumpsys meminfo "$pkg" > "$output/meminfo.txt" 2>&1
+    timeout 12s "${device[@]}" logcat -d -t 1000 --pid="$app_pid" > "$output/app-logcat.txt" 2>&1
+    timeout 12s "${device[@]}" shell dumpsys gfxinfo "$pkg" > "$output/gfxinfo.txt" 2>&1
+    timeout 12s "${device[@]}" shell dumpsys meminfo "$pkg" > "$output/meminfo.txt" 2>&1
   fi
   if [[ -n $trace_pid ]]; then
     # Perfetto's background mode documents SIGTERM for a graceful flush.
@@ -53,6 +66,7 @@ finish() {
   else
     trace_result=1
   fi
+  restore_launchers
   if (( result != 0 )); then
     "${device[@]}" exec-out screencap -p > "$output/screens/failure.png"
     exit "$result"
@@ -61,17 +75,17 @@ finish() {
 }
 trap finish EXIT
 
-# Avoid the emulator's fullscreen tutorial intercepting Back on first playback.
+# A first-boot Quickstep dialog can cover the picker even after dismissing it.
+# Only pause the launchers on our disposable CI emulator, then restore them
+# for the HOME and return check.
 if [[ ${GITHUB_ACTIONS:-} == true ]]; then
-  if [[ $trace_name == shelves ]]; then
-    # Keep the first-boot Quickstep ANR from obscuring the disposable runner.
-    for launcher in com.android.launcher3 com.google.android.apps.nexuslauncher; do
-      if "${device[@]}" shell pm list packages "$launcher" | grep -Fxq "package:$launcher"; then
-        "${device[@]}" shell am force-stop "$launcher"
-        "${device[@]}" shell pm disable-user --user 0 "$launcher"
-      fi
-    done
-  fi
+  for launcher in com.android.launcher3 com.google.android.apps.nexuslauncher; do
+    if "${device[@]}" shell pm list packages -e "$launcher" | grep -Fxq "package:$launcher"; then
+      "${device[@]}" shell am force-stop "$launcher"
+      "${device[@]}" shell pm disable-user --user 0 "$launcher"
+      paused_launchers+=("$launcher")
+    fi
+  done
   "${device[@]}" shell settings put secure immersive_mode_confirmations confirmed
   "${device[@]}" shell wm size 720x1600
   "${device[@]}" shell wm density 280
@@ -113,7 +127,7 @@ if [[ $trace_name == shelves ]]; then
   exit 0
 fi
 
-"${MAESTRO:-maestro}" --device "$serial" test --format junit --output "$output/maestro.xml" \
+timeout --kill-after=20s 300s "${MAESTRO:-maestro}" --device "$serial" test --format junit --output "$output/maestro.xml" \
   --debug-output "$output/maestro-debug" --test-output-dir "$output/screens" "$flow" |
   tee "$output/maestro.log"
 
@@ -137,10 +151,10 @@ app_pid=$("${device[@]}" shell pidof -s "$pkg")
 trace_pid=$("${device[@]}" shell perfetto --background-wait --txt -c - -o "$device_trace" \
   < "$toolkit/perfetto/shows.pbtxt" 2> "$output/perfetto-start.log")
 [[ $trace_pid =~ ^[0-9]+$ ]]
-"${device[@]}" shell screenrecord --size 720x1600 --bit-rate 1800000 --time-limit 85 /sdcard/shows.mp4 &
+timeout 100s "${device[@]}" shell screenrecord --size 720x1600 --bit-rate 1800000 --time-limit 85 /sdcard/shows.mp4 &
 recorder=$!
 journey_status=0
-"${MAESTRO:-maestro}" --device "$serial" test --format junit --output "$output/journey.xml" \
+timeout --kill-after=20s 300s "${MAESTRO:-maestro}" --device "$serial" test --format junit --output "$output/journey.xml" \
   --debug-output "$output/maestro-debug" --test-output-dir "$output/screens" \
   "$toolkit/maestro/shows-journey.yaml" | tee "$output/journey.log" || journey_status=$?
 "${device[@]}" shell pkill -INT screenrecord || true
@@ -149,6 +163,7 @@ wait "$recorder" || true
 if (( journey_status == 0 )); then
   "${device[@]}" logcat -d -s ShowsToolkit:I > "$output/playback.log"
   grep -q "Media3 playback advanced" "$output/playback.log"
+  restore_launchers
   "${device[@]}" shell input keyevent HOME
   sleep 2
   "${device[@]}" shell am start -W --activity-reorder-to-front -n "$pkg/com.webapp.crazyshit.ShowsToolkitActivity"

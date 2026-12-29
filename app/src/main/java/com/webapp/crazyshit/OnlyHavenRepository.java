@@ -624,6 +624,7 @@ final class OnlyHavenRepository {
                 addJsonArray(files, post.optJSONArray("files"));
                 addJsonArray(files, post.optJSONArray("media"));
 
+                GalleryPost metadata = GalleryPost.fromJson(post);
                 for (JSONObject file : files) {
                     String candidate = mediaUrl(config, file);
                     boolean video = isDirectVideo(candidate);
@@ -640,7 +641,7 @@ final class OnlyHavenRepository {
                             creator.url,
                             "",
                             creator.service + " · OnlyHaven", creator.name
-                    );
+                    ).withGalleryPost(GalleryPost.fromJson(file).withParent(metadata, files.size() == 1));
                     items.putIfAbsent(OnlyHavenMedia.identity(candidate, config), item);
                 }
             }
@@ -920,7 +921,9 @@ final class OnlyHavenRepository {
                 String postUrl = absolute(link, "href", document.location());
                 if (!isCreatorPostUrl(postUrl, config, creator)) continue;
                 verifiedPosts = true;
-                for (Element media : card.select(config.mediaLinksSelector)) {
+                GalleryPost metadata = GalleryPost.fromCard(card);
+                org.jsoup.select.Elements attachments = card.select(config.mediaLinksSelector);
+                for (Element media : attachments) {
                     if (media.closest(postCards) != card) continue;
                     String attribute = media.hasAttr("href") ? "href" : "src";
                     String url = absolute(media, attribute, document.location());
@@ -933,7 +936,9 @@ final class OnlyHavenRepository {
                     NativeContentItem item = new NativeContentItem(
                             video ? NativeContentItem.KIND_MEDIA : NativeContentItem.KIND_IMAGE,
                             creator.name, url, video ? "" : url, "", creator.url, "",
-                            creator.service + " · OnlyHaven", creator.name);
+                            creator.service + " · OnlyHaven", creator.name)
+                            .withGalleryPost(GalleryPost.fromCard(media)
+                                    .withParent(metadata, attachments.size() == 1));
                     items.putIfAbsent(OnlyHavenMedia.identity(url, config), item);
                 }
                 break;

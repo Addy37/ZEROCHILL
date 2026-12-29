@@ -166,9 +166,11 @@ final class InlineCommentsDialog extends BottomSheetDialog {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (!hasFocus || !accountLaunched || !isShowing()) return;
-        accountLaunched = false;
+        if (!hasFocus || !isShowing()) return;
+        // The attachment picker can also launch the sign-in screen.
         updateComposerHint();
+        if (!accountLaunched) return;
+        accountLaunched = false;
         loadComments();
     }
 
@@ -338,8 +340,13 @@ final class InlineCommentsDialog extends BottomSheetDialog {
         }
         composerInput.setOnFocusChangeListener((v, focused) -> {
             if (shitTok) row.setBackground(LibrarySocialStyle.card(activity, focused, 29));
-            if (focused && !ZeroChillAccountRepository.hasStoredSession(activity)) {
-                composerInput.clearFocus();
+        });
+        // On non-touch devices clearFocus() can synchronously focus this same field
+        // again. Only an explicit activation of the signed-out hint should open sign-in.
+        composerInput.setOnClickListener(v -> {
+            if (!ZeroChillAccountRepository.hasStoredSession(activity)) {
+                ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.NAVIGATION,
+                        ZeroChillDiagnostics.Event.BLOCKED);
                 openAccount();
             }
         });
@@ -379,11 +386,11 @@ final class InlineCommentsDialog extends BottomSheetDialog {
 
     private void updateComposerHint() {
         if (composerInput == null) return;
-        composerInput.setHint(
-                ZeroChillAccountRepository.hasStoredSession(activity)
-                        ? "Add a comment…"
-                        : "Sign in to comment"
-        );
+        boolean signedIn = ZeroChillAccountRepository.hasStoredSession(activity);
+        composerInput.setFocusableInTouchMode(signedIn);
+        composerInput.setFocusable(signedIn);
+        composerInput.setShowSoftInputOnFocus(signedIn);
+        composerInput.setHint(signedIn ? "Add a comment…" : "Sign in to comment");
     }
 
     private void loadComments() {
@@ -965,6 +972,7 @@ final class InlineCommentsDialog extends BottomSheetDialog {
     }
 
     private void openAccount() {
+        if (accountLaunched || activity.isFinishing() || activity.isDestroyed()) return;
         accountLaunched = true;
         activity.startActivity(new Intent(activity, ZeroChillAccountActivity.class));
     }

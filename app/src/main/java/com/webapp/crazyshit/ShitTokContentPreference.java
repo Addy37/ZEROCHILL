@@ -9,8 +9,28 @@ import android.content.SharedPreferences;
  */
 final class ShitTokContentPreference {
     static final String KEY = "shittok_content_preference";
+    static final String CREATORS_ONLY = "shittok_explore_creators_only";
 
     private ShitTokContentPreference() { }
+
+    static boolean creatorsOnly(Context context, ContentPreference mode) {
+        return ShitTokCategoryStrip.Tab.forPreference(mode).isExplore()
+                && ContentPreference.prefs(context).getBoolean(CREATORS_ONLY, false);
+    }
+
+    static void setCreatorsOnly(Context context, boolean enabled) {
+        SharedPreferences prefs = ContentPreference.prefs(context);
+        if (prefs.getBoolean(CREATORS_ONLY, false) == enabled) return;
+        prefs.edit().putBoolean(CREATORS_ONLY, enabled).apply();
+        ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.SHITTOK, ZeroChillDiagnostics.Event.SHITTOK_CREATOR_FILTER);
+    }
+
+    /** Additional restriction on the existing category evidence. Never infer a category from a name. */
+    static boolean allowsCreator(Context context, ContentPreference mode, NativeContentItem item) {
+        return !creatorsOnly(context, mode) || (item != null && item.isVideo()
+                && ShitTokFeedSources.creatorSource(ShitTokAspectPriority.sourceKey(item))
+                && ShitTokCreatorMetadata.hasCreator(item));
+    }
 
     static synchronized ContentPreference get(Context context) {
         SharedPreferences prefs = ContentPreference.prefs(context);
@@ -30,7 +50,8 @@ final class ShitTokContentPreference {
     }
 
     static synchronized boolean set(Context context, ContentPreference mode) {
-        if (mode == null || mode == ContentPreference.PAWCHIVE || mode == ContentPreference.TRANS || mode == get(context)) return false;
+        if (mode == null || mode == ContentPreference.PAWCHIVE || mode == ContentPreference.TRANS
+                || mode.onlyFapSource() || mode == get(context)) return false;
         ContentPreference.prefs(context).edit().putString(KEY, mode.value).apply();
         return true;
     }

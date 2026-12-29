@@ -21,10 +21,19 @@ final class OnlyFapCreatorResults {
     }
 
     static int rank(NativeContentItem item, String query) {
-        int rank = Math.min(CreatorNameMatcher.rank(item.title, query),
-                CreatorNameMatcher.rank(item.searchQuery, query));
+        return rank(item, new CreatorNameMatcher.Query(query), CreatorNameMatcher.normalized(item.title));
+    }
+
+    static boolean matches(NativeContentItem item, CreatorNameMatcher.Query query) {
+        return rank(item, query, CreatorNameMatcher.normalized(item.title)) != Integer.MAX_VALUE;
+    }
+
+    static int rank(NativeContentItem item, CreatorNameMatcher.Query query, String normalizedTitle) {
+        int rank = query.rankNormalized(normalizedTitle);
+        if (rank != 0 && !item.title.equals(item.searchQuery)) rank = Math.min(rank, query.rank(item.searchQuery));
         for (String alias : item.creatorAliases) {
-            rank = Math.min(rank, CreatorNameMatcher.rank(alias, query));
+            if (rank == 0) break;
+            rank = Math.min(rank, query.rank(alias));
         }
         return rank;
     }

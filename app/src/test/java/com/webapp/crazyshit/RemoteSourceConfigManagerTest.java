@@ -60,34 +60,23 @@ public final class RemoteSourceConfigManagerTest {
     }
 
     @Test public void publishedProductionDocumentActivatesInCurrentClient() throws Exception {
-        assumeTrue("true".equals(System.getenv("VERIFY_PRODUCTION_SOURCE_CONFIG")));
+        assumeTrue("true".equals(System.getenv("VERIFY_PUBLIC_APP_CONFIG"))
+                || "true".equals(System.getenv("VERIFY_PRODUCTION_SOURCE_CONFIG")));
         String endpoint = BuildConfig.SOURCE_CONFIG_ENDPOINT;
         assertTrue("CI must supply the public source-config endpoint", endpoint.startsWith("https://"));
         RemoteSourceConfigManager.initialize(context);
         long bundledVersion = RemoteSourceConfigManager.snapshot().configVersion;
-        HttpURLConnection connection = (HttpURLConnection) new URL(endpoint).openConnection();
-        connection.setConnectTimeout(8_000);
-        connection.setReadTimeout(12_000);
-        connection.setRequestProperty("Accept", "application/json");
-        connection.setRequestProperty("Cache-Control", "no-cache, no-store");
-        try {
-            assertEquals(200, connection.getResponseCode());
-            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-            try (InputStream input = connection.getInputStream()) {
-                byte[] buffer = new byte[4096];
-                int count;
-                while ((count = input.read(buffer)) >= 0) {
-                    bytes.write(buffer, 0, count);
-                    assertTrue("Production config response is bounded", bytes.size() <= SourceConfig.MAX_JSON_BYTES);
-                }
-            }
-            String json = bytes.toString(StandardCharsets.UTF_8.name());
-            long publishedVersion = new JSONObject(json).getLong("configVersion");
-            assertTrue("Production publication must exceed bundled version", publishedVersion > bundledVersion);
-            RemoteSourceConfigManager.applyRemoteForTests(context, json);
-            assertEquals(publishedVersion, RemoteSourceConfigManager.snapshot().configVersion);
-            assertEquals("remote", RemoteSourceConfigManager.activeOrigin());
-        } finally { connection.disconnect(); }
+        RemoteSourceConfigManager.FetchResult result = new RemoteSourceConfigManager.HttpFetcher()
+                .fetch(endpoint, BuildConfig.SOURCE_CONFIG_PUBLISHABLE_KEY.trim(), bundledVersion);
+        assertFalse("A newer public configuration should be available", result.notModified);
+        String json = result.body;
+        assertTrue("Production config response is bounded",
+                json.getBytes(StandardCharsets.UTF_8).length <= SourceConfig.MAX_JSON_BYTES);
+        long publishedVersion = new JSONObject(json).getLong("configVersion");
+        assertTrue("Production publication must exceed bundled version", publishedVersion > bundledVersion);
+        RemoteSourceConfigManager.applyRemoteForTests(context, json);
+        assertEquals(publishedVersion, RemoteSourceConfigManager.snapshot().configVersion);
+        assertEquals("remote", RemoteSourceConfigManager.activeOrigin());
     }
 
     @Test public void incompleteLegacyConfigKeepsBundledFallback() throws Exception {

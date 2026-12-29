@@ -41,6 +41,9 @@ public final class DownloadedActivity extends Activity {
     private GridLayoutManager galleryLayout;
     private final Map<Long, Boolean> portraitDownloads = new HashMap<>();
     private final java.util.concurrent.ExecutorService loader = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.ExecutorService fileChecks = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private java.util.concurrent.Future<?> reconciliation;
+    private boolean checkCompleted;
     private boolean reading;
     private boolean loaded;
     private android.os.Parcelable restoredScroll;
@@ -81,14 +84,17 @@ public final class DownloadedActivity extends Activity {
     protected void onResume() {
         super.onResume();
         polling = true;
+        checkCompleted = true;
         renderedState = "";
         main.removeCallbacks(refresh);
-        main.post(refresh);
+        refresh.run();
     }
 
     @Override
     protected void onPause() {
         polling = false;
+        if (reconciliation != null) reconciliation.cancel(true);
+        reconciliation = null;
         main.removeCallbacks(refresh);
         super.onPause();
     }
@@ -164,6 +170,18 @@ public final class DownloadedActivity extends Activity {
                 if (!polling || isFinishing() || isDestroyed()) return;
                 loaded = true;
                 showDownloads(entries);
+                if (checkCompleted) {
+                    // One scan of the published snapshot per return. Slow storage providers
+                    // must not hold up progress updates or trigger more scans on every poll.
+                    checkCompleted = false;
+                    android.content.Context app = getApplicationContext();
+                    reconciliation = fileChecks.submit(() -> {
+                        for (VideoDownloadStore.Entry entry : entries) {
+                            if (Thread.currentThread().isInterrupted()) break;
+                            VideoDownloadStore.reconcileCompleted(app, entry);
+                        }
+                    });
+                }
             });
         });
     }
@@ -297,6 +315,7 @@ public final class DownloadedActivity extends Activity {
     @Override protected void onDestroy() {
         main.removeCallbacksAndMessages(null);
         loader.shutdownNow();
+        fileChecks.shutdownNow();
         super.onDestroy();
     }
 
@@ -412,6 +431,8 @@ public final class DownloadedActivity extends Activity {
                     ? OnlyFapVideoMetadata.basic(entry.title, entry.pageUrl, entry.imageUrl) : entry.content;
             ShitTokShareSheet.share(this, content, null, VideoActionSheet.section("DOWNLOADS",
                     VideoActionSheet.action(R.drawable.ic_player_play, "Play", "", () -> VideoDownloadStore.open(this, entry)),
+                    VideoActionSheet.action(R.drawable.ic_library_offline, "Remove from list", "Keep the file on this device",
+                            () -> confirmForget(entry)),
                     VideoActionSheet.action(android.R.drawable.ic_menu_delete, "Remove", "", () -> confirmRemove(entry))));
             return;
         }
@@ -493,6 +514,16 @@ public final class DownloadedActivity extends Activity {
         downloadsAdapter.notifyItemChanged(position);
     }
 
+    private void confirmForget(VideoDownloadStore.Entry entry) {
+        new ZeroChillDialog.Builder(this)
+                .setTitle("Remove from Downloads?")
+                .setMessage("Only the Library entry will be removed. Any saved file will stay in its folder.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Remove from list", (dialog, which) ->
+                        VideoDownloadStore.forgetCompletedAsync(this, entry))
+                .show();
+    }
+
     private void confirmRemove(VideoDownloadStore.Entry entry) {
         String message = entry.status == DownloadManager.STATUS_SUCCESSFUL
                 ? "Remove this downloaded video from the device?"
@@ -515,7 +546,8 @@ public final class DownloadedActivity extends Activity {
             state.append(entry.id).append(':')
                     .append(entry.status).append(':')
                     .append(entry.downloadedBytes).append(':')
-                    .append(entry.totalBytes).append(';');
+                    .append(entry.totalBytes).append(':')
+                    .append(entry.localUri).append(';');
         }
         return state.toString();
     }

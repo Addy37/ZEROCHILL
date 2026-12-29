@@ -18,6 +18,22 @@ import static org.junit.Assert.fail;
 public final class FapelloRepositoryTest {
     private final FapelloRepository repository = new FapelloRepository();
 
+    @Test public void truncatedCreatorPageStaysOnCheckedFallbackPath() throws IOException {
+        java.net.SocketTimeoutException timeout = new java.net.SocketTimeoutException("read interrupted");
+        org.jsoup.Connection.Response response = (org.jsoup.Connection.Response) java.lang.reflect.Proxy.newProxyInstance(
+                org.jsoup.Connection.Response.class.getClassLoader(),
+                new Class<?>[]{org.jsoup.Connection.Response.class}, (proxy, method, args) -> {
+                    if ("readBody".equals(method.getName())) throw timeout;
+                    throw new AssertionError(method.getName());
+                });
+        try {
+            FapelloRepository.readResponseBody(response, FapelloRepository.BASE);
+            fail("Expected a checked timeout");
+        } catch (java.net.SocketTimeoutException expected) {
+            assertEquals(timeout, expected);
+        }
+    }
+
     @Test public void duplicateWeeklyClipKeepsCreatorEvenWhenFirstEntryHasThumbnail() {
         String video = "https://fapello.com/video/week/31142429/";
         String html = "<div><a href='" + video + "'><img src='/preview.jpg'></a></div>"
@@ -290,6 +306,30 @@ public final class FapelloRepositoryTest {
         assertTrue(video.isVideo());
         assertEquals("https://fapello.com/video/new/1002/", video.url);
         assertEquals("https://fapello.com/content/sample/poster.webp", video.imageUrl);
+    }
+
+    @Test public void listingClocksAndStructuredMetadataStayWithTheCorrectVideo() throws Exception {
+        String endpoint = FapelloRepository.modelMediaUrl(model().url, 1);
+        String listing = """
+                <a href="/video/week/1814/" data-duration="0:42" data-category="Studio">
+                    <time datetime="2025-09-03T02:03:04Z"></time><span class="tag">Painting</span>
+                </a>
+                <a href="/video/week/1815/"><img src="/content/sample/thumb.jpg"></a>
+                <script type="application/ld+json">
+                    {"@type":"VideoObject","url":"https://fapello.com/video/week/1815/",
+                    "duration":"PT1M1S","uploadDate":"2025-09-04","keywords":"study"}
+                </script>
+                """;
+        List<NativeContentItem> items = repository.parseModelMedia(
+                Jsoup.parse(listing, endpoint), model(), 1, endpoint).items;
+        assertEquals(2, items.size());
+        assertEquals("0:42", GalleryDuration.label(items.get(0)));
+        assertEquals("1:01", GalleryDuration.label(items.get(1)));
+        assertTrue(items.get(0).publishedAtMillis > 0);
+        assertTrue(items.get(1).publishedAtMillis > items.get(0).publishedAtMillis);
+        assertTrue(new CreatorGalleryFilter("studio #painting", 0).matches(items.get(0)));
+        assertFalse(new CreatorGalleryFilter("#painting", 0).matches(items.get(1)));
+        assertTrue(new CreatorGalleryFilter("study", 0).matches(items.get(1)));
     }
 
     @Test public void currentAjaxCardsPreservePostsPreviewsAndVideoType() throws Exception {

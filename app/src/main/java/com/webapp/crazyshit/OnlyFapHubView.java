@@ -97,7 +97,8 @@ final class OnlyFapHubView extends FrameLayout {
     void preparePreference(ContentPreference mode) {
         if (discoveryPreference != mode) {
             cancelHeroMorphForSelection();
-            preferenceHeroPending = preferenceHeroPending || heroArtworkReady;
+            // A source selection must never leave the last source's artwork on the new page.
+            preferenceHeroPending = !mode.onlyFapSource() && (preferenceHeroPending || heroArtworkReady);
             rememberFilteredHeroPool();
             discoveryPreference = mode;
             recent.clear();
@@ -116,6 +117,10 @@ final class OnlyFapHubView extends FrameLayout {
                 shelfCopy(newShelf, "New Creators", null);
                 shelfCopy(hotShelf, "Hot", null);
                 shelfCopy(popularShelf, "Popular", null);
+            } else if (mode.onlyFapSource()) {
+                shelfCopy(trendingShelf, "Discover", mode.label);
+                shelfCopy(newShelf, "Popular", mode.label);
+                shelfCopy(hotShelf, "Explore", mode.label);
             } else if (mode == ContentPreference.PAWCHIVE) {
                 shelfCopy(trendingShelf, "Popular", "Most favorited on Pawchive");
                 shelfCopy(newShelf, "Patreon", null);
@@ -168,6 +173,10 @@ final class OnlyFapHubView extends FrameLayout {
                 || mode != ContentPreference.getOnlyFap(getContext())) return;
         if (index < 0 || index >= OnlyFapCategoryLoader.shelfCount(mode) || failed) return;
         List<NativeContentItem> result = safe(items);
+        if (mode.onlyFapSource()) {
+            result = new ArrayList<>(result);
+            result.removeIf(item -> !OnlyFapSourceShelves.accepts(mode, item));
+        }
         CreatorShelf shelf;
         if (index == 0) { trendingItems = result; shelf = trendingShelf; }
         else if (index == 1) { newItems = result; shelf = newShelf; }
@@ -1107,14 +1116,17 @@ final class OnlyFapHubView extends FrameLayout {
                 favoritesLoading = false;
                 if (closed) return;
                 boolean pawchive = discoveryPreference == ContentPreference.PAWCHIVE;
-                inputs.add(pawchive ? ContentPreference.PAWCHIVE.value : ContentPreference.ALL.value);
+                inputs.add(pawchive || discoveryPreference.onlyFapSource()
+                        ? discoveryPreference.value : ContentPreference.ALL.value);
                 if (!inputs.equals(favoriteInputs)) {
                     favoriteInputs = inputs;
                     if (portraitRecovery != null) {
                         portraitRecovery.refreshLocal();
                         requestShelfArtwork();
                     }
-                    favorites.removeIf(group -> PawchiveRepository.isProfile(group.item.url) != pawchive);
+                    favorites.removeIf(group -> discoveryPreference.onlyFapSource()
+                            ? !OnlyFapSourceShelves.accepts(discoveryPreference, group.item)
+                            : PawchiveRepository.isProfile(group.item.url) != pawchive);
                     updateFavoriteCards(favorites, avatars);
                     updatePortraitOverrides(avatars);
                     scroll.setSectionVisibility(favoritesSection, favorites.isEmpty() ? View.GONE : View.VISIBLE);
@@ -2069,7 +2081,7 @@ final class OnlyFapHubView extends FrameLayout {
     private void requestMoreCategoryHeroes() {
         if (closed || !active || !shelvesFinished || heroDiscoveryLoading || heroResolveInFlight > 0
                 || heroItems.size() >= HERO_MAX_ITEMS) return;
-        if (discoveryPreference == ContentPreference.PAWCHIVE) {
+        if (discoveryPreference == ContentPreference.PAWCHIVE || discoveryPreference.onlyFapSource()) {
             heroDiscoveryExhausted = true;
             if (heroItems.isEmpty()) showPreferenceEmptyState();
             return;
@@ -2221,7 +2233,8 @@ final class OnlyFapHubView extends FrameLayout {
 
             // Use a selected OnlyHaven profile directly. A cross-source lookup can block
             // artwork for a creator whose exact profile is already on the card.
-            if (mode == ContentPreference.ALL && !OnlyHavenRepository.isOnlyHavenUrl(creator.url)) try {
+            if ((mode == ContentPreference.ALL || mode.onlyFapSource())
+                    && !OnlyHavenRepository.isOnlyHavenUrl(creator.url)) try {
                 FapelloRepository fapello = new FapelloRepository();
                 FapelloRepository.Model model = null;
                 if (FapelloRepository.isModelUrl(creator.url)) {
@@ -2292,7 +2305,8 @@ final class OnlyFapHubView extends FrameLayout {
             } catch (IOException ignored) { }
 
             // Fill the next creator slot as soon as this creator has one usable portrait.
-            if (active && !closed && generation == heroGeneration && portraitArtwork.isEmpty()) {
+            if (active && !closed && generation == heroGeneration && portraitArtwork.isEmpty()
+                    && (!mode.onlyFapSource() || OnlyHavenRepository.isOnlyHavenUrl(creator.url))) {
                 try {
                     OnlyHavenRepository repository = new OnlyHavenRepository();
                     String query = heroIdentityQuery(creator);

@@ -13,6 +13,7 @@ import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 
 import java.io.IOException;
+import java.io.UnsupportedEncodingException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -225,7 +226,7 @@ final class WikiFeetRepository {
                     creator.url,
                     "",
                     dimensions.isEmpty() ? creator.site.label : creator.site.label + " · " + dimensions
-            ));
+            ).withGalleryPost(GalleryPost.fromJson(photo)));
         }
         return result;
     }
@@ -759,7 +760,12 @@ final class WikiFeetRepository {
     }
 
     private static String encode(String value) {
-        return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
+        try {
+            // The Charset overload is unavailable on Android 8 through 12L.
+            return URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20");
+        } catch (UnsupportedEncodingException impossible) {
+            throw new AssertionError(impossible);
+        }
     }
 
     private static String encodePath(String value) {

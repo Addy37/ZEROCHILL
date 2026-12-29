@@ -44,6 +44,14 @@
 
         <receiver android:name=".SmartCacheNotificationReceiver" android:exported="false" />
 
+        <!-- Transport 5 uses JobInfoSchedulerService on API 21+. Its unused pre-21
+             alarm receiver assumes every delivery has a data URI and can crash on an empty one.
+             This is a merger removal key, not a runtime class registration. -->
+        <receiver
+            android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.AlarmManagerSchedulerBroadcastReceiver"
+            tools:ignore="MissingClass"
+            tools:node="remove" />
+
         <receiver
             android:name=".UpdateInstallReceiver"
             android:exported="false" />

@@ -78,13 +78,20 @@ final class EromePreference {
     static boolean hasVersionCookie(Iterable<String> setCookies) {
         if (setCookies == null) return false;
         for (String header : setCookies) {
-            if (header == null) continue;
-            String lower = header.toLowerCase(java.util.Locale.US);
-            int at = lower.indexOf("erome_version=");
-            if (at < 0) continue;
-            int value = at + "erome_version=".length();
-            if (value < header.length() && header.charAt(value) != ';') return true;
+            if (header != null && versionPair(header.split(";", 2)[0])) return true;
         }
         return false;
+    }
+
+    static boolean hasStoredVersion(String cookies) {
+        if (cookies == null) return false;
+        for (String pair : cookies.split(";")) if (versionPair(pair)) return true;
+        return false;
+    }
+
+    private static boolean versionPair(String pair) {
+        int separator = pair.indexOf('=');
+        return separator > 0 && "erome_version".equalsIgnoreCase(pair.substring(0, separator).trim())
+                && !pair.substring(separator + 1).trim().isEmpty();
     }
 }

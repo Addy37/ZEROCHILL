@@ -27,6 +27,7 @@ public class ShitTokPlayerPoolTest {
         long position, bufferedMs;
         PlaybackException error;
         TrackSelectionParameters parameters = TrackSelectionParameters.DEFAULT_WITHOUT_CONTEXT;
+        Tracks tracks = Tracks.EMPTY;
         MediaItem media;
         final List<Player.Listener> listeners = new ArrayList<>();
         final ExoPlayer player = (ExoPlayer) Proxy.newProxyInstance(ExoPlayer.class.getClassLoader(),
@@ -38,7 +39,7 @@ public class ShitTokPlayerPoolTest {
                     case "getTrackSelectionParameters": return parameters;
                     case "setTrackSelectionParameters": parameters = (TrackSelectionParameters) args[0]; return null;
                     case "getCurrentTimeline": return Timeline.EMPTY;
-                    case "getCurrentTracks": return Tracks.EMPTY;
+                    case "getCurrentTracks": return tracks;
                     case "getMediaMetadata": return MediaMetadata.EMPTY;
                     case "getVideoSize": return VideoSize.UNKNOWN;
                     case "getPlaybackParameters": return PlaybackParameters.DEFAULT;
@@ -88,6 +89,34 @@ public class ShitTokPlayerPoolTest {
     }
     static PlayerView view() { PlayerView view = new PlayerView(RuntimeEnvironment.getApplication());view.setUseController(false);return view; }
     static String id(int i) { return "https://fixture.invalid/post/"+i; }
+
+    @Test public void onlyThePlayingSurfaceKeepsScreenOnEvenWhenMuted() {
+        PlayerView first = view(), next = view();
+        try (Harness h = new Harness()) {
+            h.select(0); h.prepare(0); h.prepare(1);
+            h.owner.permission(true, true);
+            h.owner.attach(id(0), first);
+            h.owner.attach(id(1), next);
+            h.owner.syncAudio();
+            assertTrue(first.getKeepScreenOn());
+            assertFalse(next.getKeepScreenOn());
+            h.owner.setUserPaused(id(0), true);
+            assertFalse(first.getKeepScreenOn());
+            h.owner.setUserPaused(id(0), false);
+            assertTrue(first.getKeepScreenOn());
+            h.select(1);
+            assertFalse(first.getKeepScreenOn());
+            assertTrue(next.getKeepScreenOn());
+            h.owner.permission(false, true);
+            assertFalse(next.getKeepScreenOn());
+            h.owner.permission(true, true);
+            assertTrue(next.getKeepScreenOn());
+            h.owner.detach(id(1), next);
+            assertFalse(next.getKeepScreenOn());
+        }
+        assertFalse(first.getKeepScreenOn());
+        assertFalse(next.getKeepScreenOn());
+    }
 
     @Test public void boundedCapacityPromotesForwardAndReverseWithoutPreparingAgain() {
         try(Harness h=new Harness()) {

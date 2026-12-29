@@ -16,6 +16,9 @@ final class ContentItemCodec {
                 .put("referer", item.uploader).put("comments", item.comments)
                 .put("description", item.description).put("query", item.searchQuery)
                 .put("aspectRatio", item.aspectRatioHint);
+        if (item.publishedAtMillis > 0) encoded.put("publishedAt", item.publishedAtMillis);
+        if (item.galleryPost.durationMs > 0) encoded.put("durationMs", item.galleryPost.durationMs);
+        if (!item.galleryPost.keywords.isEmpty()) encoded.put("postTags", item.galleryPost.keywords);
         if (!item.creatorAliases.isEmpty()) encoded.put("creatorAliases", new JSONArray(item.creatorAliases));
         if (!item.creatorProfileUrls.isEmpty()) {
             encoded.put("creatorProfiles", new JSONArray(item.creatorProfileUrls));
@@ -40,6 +43,8 @@ final class ContentItemCodec {
                 item.optString("views", item.optString("rank")), item.optString("referer"),
                 item.optString("comments"), item.optString("description"),
                 item.optString("query", item.optString("name")), 0L, (float) item.optDouble("aspectRatio", 0))
+                .withGalleryPost(GalleryPost.of(item.optLong("publishedAt"), item.optLong("durationMs"),
+                        item.optString("postTags")))
                 .withCreatorIdentity(strings(item.optJSONArray("creatorAliases")),
                         strings(item.optJSONArray("creatorProfiles")))
                 .withSourceMedia(item.optString("sourceMediaUrl"), item.optString("sourcePageUrl"))

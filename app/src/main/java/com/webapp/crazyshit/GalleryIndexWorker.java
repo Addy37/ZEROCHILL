@@ -756,6 +756,18 @@ public final class GalleryIndexWorker extends Worker {
         synchronized (LOCK) { return paused(context) || PAUSING_TOKENS.contains(token); }
     }
 
+    // Other creators may hold all permits while their providers respond. A queued worker
+    // must still notice pause, cancellation, foreground browsing and the end of its slice.
+    static boolean awaitPageSlot(java.util.concurrent.Semaphore slots, long deadline,
+            java.util.function.BooleanSupplier allowed) throws InterruptedException {
+        while (allowed.getAsBoolean()) {
+            long remaining = deadline - SystemClock.elapsedRealtime();
+            if (remaining <= 0) break;
+            if (slots.tryAcquire(Math.min(remaining, 1_000L), TimeUnit.MILLISECONDS)) return true;
+        }
+        return false;
+    }
+
     @Override public Result doWork() {
         Context app = getApplicationContext();
         if (getInputData().getBoolean(GalleryIndexScheduler.RECOVERY, false)) {
@@ -906,9 +918,11 @@ public final class GalleryIndexWorker extends Worker {
                 String priorCursor;
                 BunkrCreatorGalleryRepository.Batch batch;
                 try {
-                    PAGE_SLOTS.acquire();
+                    if (!awaitPageSlot(PAGE_SLOTS, deadline,
+                            () -> !pageAccess.foregroundWaiting() && !shouldStop(app, key, token)))
+                        return waitForPolicy(app, key, token, count, "Indexing will resume");
                     try {
-                        if (shouldStop(app, key, token)) break;
+                        if (shouldStop(app, key, token) || SystemClock.elapsedRealtime() >= deadline) break;
                         blocked = blocked(app, token);
                         if (!blocked.isEmpty()) return waitForPolicy(app, key, token, count, blocked);
                         if (!pageAccess.tryAcquireBackground())
@@ -1041,8 +1055,11 @@ public final class GalleryIndexWorker extends Worker {
                     && !shouldStop(app, key, token) && blocked(app, token).isEmpty();
             BunkrCreatorGalleryRepository.ReconcileBatch batch;
             boolean capped;
-            PAGE_SLOTS.acquire();
+            if (!awaitPageSlot(PAGE_SLOTS, deadline, allowed))
+                return waitForPolicy(app, key, token, count, "Source check will resume");
             try {
+                if (SystemClock.elapsedRealtime() >= deadline)
+                    return waitForPolicy(app, key, token, count, "Source check will resume");
                 if (!access.tryAcquireBackground())
                     return waitForPolicy(app, key, token, count, "Gallery browsing in progress");
                 try {

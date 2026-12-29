@@ -75,7 +75,8 @@ final class OnlyFapPreferencePicker {
                 icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
                 cell.addView(icon, new LinearLayout.LayoutParams(dp(context, 24), dp(context, 24)));
             } else {
-                TextView icon = text(context, option.symbol, option == ContentPreference.ALL ? 11 : 23,
+                TextView icon = text(context, option.symbol, option == ContentPreference.ALL ? 11
+                        : option.onlyFapSource() ? 15 : 23,
                         selected ? accent : Color.WHITE);
                 icon.setTypeface(null, android.graphics.Typeface.BOLD);
                 icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -86,7 +87,8 @@ final class OnlyFapPreferencePicker {
             label.setTypeface(null, selected ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
             cell.addView(label, new LinearLayout.LayoutParams(-1, -2));
             GridLayout.LayoutParams params = new GridLayout.LayoutParams(
-                    GridLayout.spec(GridLayout.UNDEFINED), (option == ContentPreference.ALL || option == ContentPreference.PAWCHIVE)
+                    GridLayout.spec(GridLayout.UNDEFINED), (option == ContentPreference.ALL
+                            || option == ContentPreference.PAWCHIVE || option == ContentPreference.FAPELLO_HAVEN)
                             ? GridLayout.spec(0, 2, 1f) : GridLayout.spec(GridLayout.UNDEFINED, 1f));
             params.width = 0;
             params.height = -2;

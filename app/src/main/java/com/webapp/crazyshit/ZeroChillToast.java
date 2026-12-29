@@ -213,9 +213,7 @@ final class ZeroChillToast {
         if (pendingRemoval != null) MAIN.removeCallbacks(pendingRemoval);
         pendingRemoval = null;
         View messageView = visible.get();
-        if (messageView != null && messageView.getParent() instanceof FrameLayout) {
-            ((FrameLayout) messageView.getParent()).removeView(messageView);
-        }
+        if (messageView != null) WindowLayerRemoval.remove(messageView, false);
         visible.clear();
         visibleOwner.clear();
         visibleText = null;

@@ -36,6 +36,8 @@ final class OnlyFapCategoryLoader {
     static void load(ContentPreference preference, Source source, BooleanSupplier current, Listener listener) {
         if (preference == ContentPreference.ALL) throw new IllegalArgumentException("Category required");
         Set<String> seen = new HashSet<>();
+        // OnlyHaven home rows are slices of one ranking, not independent page requests.
+        boolean singleRanking = preference == ContentPreference.ONLYHAVEN;
         boolean failed = false;
         for (int index = 0; index < shelfCount(preference); index++) {
             if (!live(current)) return;
@@ -46,7 +48,8 @@ final class OnlyFapCategoryLoader {
                 if (!live(current)) return;
                 failed = true;
                 listener.shelf(index, Collections.emptyList(), true);
-                continue; // A failed page must not erase a successful shelf or prevent the next page.
+                if (singleRanking) break; // Preserve every committed row until a successful refresh.
+                continue;
             }
             if (!live(current)) return;
             List<NativeContentItem> unique = new ArrayList<>();
@@ -57,7 +60,16 @@ final class OnlyFapCategoryLoader {
                 if (!identity.isEmpty() && seen.add(identity)) unique.add(item);
             }
             listener.shelf(index, Collections.unmodifiableList(unique), false);
-            if (!batch.hasMore && preference != ContentPreference.PAWCHIVE) break;
+            if (!batch.hasMore && preference != ContentPreference.PAWCHIVE) {
+                if (singleRanking) {
+                    // A shorter replacement must retire the previous ranking's trailing rows.
+                    for (int next = index + 1; next < shelfCount(preference); next++) {
+                        if (!live(current)) return;
+                        listener.shelf(next, Collections.emptyList(), false);
+                    }
+                }
+                break;
+            }
         }
         if (live(current)) listener.finished(failed);
     }

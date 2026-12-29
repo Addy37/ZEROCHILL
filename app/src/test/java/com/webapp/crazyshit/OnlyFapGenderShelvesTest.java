@@ -50,7 +50,8 @@ public class OnlyFapGenderShelvesTest {
     }
     @Test public void everyFilteredModeUsesDistinctPagesAndPublishesThreeCategoryShelves() {
         for (ContentPreference preference : ContentPreference.onlyFapValues()) {
-            if (preference == ContentPreference.ALL || preference == ContentPreference.PAWCHIVE) continue;
+            if (preference == ContentPreference.ALL || preference == ContentPreference.PAWCHIVE
+                    || preference.onlyFapSource()) continue;
             mode(preference);
             List<Integer> offsets = new ArrayList<>();
             OnlyFapCategoryLoader.load(preference, (selected, limit, offset) -> {
@@ -123,6 +124,39 @@ public class OnlyFapGenderShelvesTest {
         assertEquals(24, new HashSet<>(candidates()).size());
         hub.setPreferenceShelf(ContentPreference.MEN, 1, Collections.emptyList(), true);
         assertEquals(24, hub.itemCount());
+    }
+
+    private void refreshHaven(OnlyFapSourceShelves.Ranking ranking) {
+        mode(ContentPreference.ONLYHAVEN);
+        OnlyFapSourceShelves feed = new OnlyFapSourceShelves(
+                listing -> { throw new AssertionError("Unexpected Fapello request"); }, ranking);
+        OnlyFapCategoryLoader.load(ContentPreference.ONLYHAVEN, feed, () -> true,
+                publish(ContentPreference.ONLYHAVEN));
+    }
+
+    @Test public void shorterHavenRankingClearsTrailingRowsAndTheirHeroCandidates() {
+        for (int count : new int[]{48, 17, 16, 1, 0}) {
+            List<NativeContentItem> items = creators("rank", 48 - count, count);
+            refreshHaven(listener -> listener.onProgress(items));
+            assertEquals(items, candidates());
+            assertEquals(count, hub.itemCount());
+            assertEquals(Math.min(16, count), rail("trendingShelf").getAdapter().getItemCount());
+            assertEquals(Math.max(0, Math.min(16, count - 16)), rail("newShelf").getAdapter().getItemCount());
+            assertEquals(Math.max(0, count - 32), rail("hotShelf").getAdapter().getItemCount());
+        }
+    }
+
+    @Test public void failedHavenRankingKeepsAllPreviousRowsAndOffersRetry() {
+        List<NativeContentItem> previous = creators("rank", 0, 48);
+        refreshHaven(listener -> listener.onProgress(previous));
+        refreshHaven(listener -> { throw new java.io.IOException("ranking unavailable"); });
+        assertEquals(previous, candidates());
+        for (String field : new String[]{"trendingShelf", "newShelf", "hotShelf"})
+            assertEquals(16, rail(field).getAdapter().getItemCount());
+        TextView message = ReflectionHelpers.getField(hub, "loadingLabel");
+        assertEquals(View.VISIBLE, message.getVisibility());
+        assertTrue(message.isClickable());
+        assertTrue(message.getText().toString().contains("Tap to retry"));
     }
 
     @Test public void differentProviderIdsWithTheSameDisplayNameAreNotMerged() {
@@ -221,6 +255,26 @@ public class OnlyFapGenderShelvesTest {
         hub.setPreferenceShelf(ContentPreference.MEN, 0, creators("men", 0, 16), false);
         hub.finishPreferenceShelves(ContentPreference.MEN, false);
         assertEquals(0, hub.itemCount());
+    }
+    @Test public void sourceSwitchesClearOldRowsAndConstrainFeaturedCreatorsToTheActiveSource() {
+        NativeContentItem fapello = creator("One", "https://fapello.com/example-one/");
+        NativeContentItem haven = creator("Two", "https://cum.st/creators/patreon/123");
+        NativeContentItem other = creator("Other", "https://example.org/creator");
+        List<NativeContentItem> items = Arrays.asList(fapello, haven, other);
+        for (ContentPreference source : new ContentPreference[]{ContentPreference.FAPELLO_HAVEN,
+                ContentPreference.ONLYHAVEN, ContentPreference.FAPELLO}) {
+            mode(source);
+            assertEquals(0, hub.itemCount());
+            hub.setPreferenceShelf(source, 0, items, false);
+            assertEquals(source == ContentPreference.FAPELLO_HAVEN ? 2 : 1, hub.itemCount());
+            assertEquals(hub.itemCount(), candidates().size());
+            assertEquals(source != ContentPreference.FAPELLO, candidates().contains(haven));
+            assertEquals(source != ContentPreference.ONLYHAVEN, candidates().contains(fapello));
+            assertFalse(candidates().contains(other));
+            assertEquals("Discover", title("trendingShelf"));
+            assertEquals("Popular", title("newShelf"));
+            assertEquals("Explore", title("hotShelf"));
+        }
     }
     @Test public void allContentRetainsItsFapelloShelfSetAndIgnoresCategoryCallbacks() {
         mode(ContentPreference.MEN); mode(ContentPreference.ALL);

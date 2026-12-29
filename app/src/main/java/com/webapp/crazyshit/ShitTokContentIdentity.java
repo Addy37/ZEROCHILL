@@ -9,6 +9,8 @@ import java.util.regex.Pattern;
 final class ShitTokContentIdentity {
     private static final Pattern CRAZY_POST = Pattern.compile("^/cnt/medias/(\\d+)(?:/.*)?$");
     private static final Pattern FAPELLO_POST = Pattern.compile("^/(?:video/)?([^/]+)/(\\d+)/?$");
+    private static final Pattern FILE = Pattern.compile("(?i).+\\.(?:mp4|m4v|mov|webm|m3u8|mpd)$");
+    private static final Pattern BUNKR_EXPIRY = Pattern.compile("(?:^|[?&])ex=[0-9]+(?:&|$)");
 
     static String page(String raw) {
         try {
@@ -23,17 +25,36 @@ final class ShitTokContentIdentity {
             // Known page parsers ignore query/fragment. Unknown routes retain meaningful queries.
             boolean page = WebVideoSourceRepository.isKaoticUrl(raw)
                     || EfuktRepository.isEfuktUrl(raw) || BaddieHubRepository.isBaddieHubUrl(raw);
-            return "url:" + host + path.replaceAll("/+$", "") + query(uri, page, false);
+            int end = path.length();
+            while (end > 0 && path.charAt(end - 1) == '/') end--;
+            return "url:" + host + path.substring(0, end) + query(uri, page, FILE.matcher(path).matches());
         } catch (Exception invalid) { return ""; }
+    }
+
+    /** Earlier page keys kept signatures. Resolved Bunkr media keys kept the numeric expiry. */
+    static String restoredKey(String key) {
+        if (key == null) return null;
+        boolean media = key.startsWith("media:");
+        if (!media && !key.startsWith("url:")) return key;
+        int queryStart = key.indexOf('?');
+        if (queryStart < 0 || (media && !BUNKR_EXPIRY.matcher(key).find())) return key;
+        try {
+            URI uri = new URI("https://" + key.substring(media ? 6 : 4));
+            if (uri.getHost() == null || uri.getRawUserInfo() != null || uri.getRawFragment() != null
+                    || !FILE.matcher(uri.getRawPath()).matches() || (media && !bunkrCdn(uri))) return key;
+            return key.substring(0, queryStart) + query(uri, false, true);
+        } catch (java.net.URISyntaxException malformed) {
+            return key;
+        }
     }
 
     static String media(String raw) {
         try {
             URI uri = new URI(raw);
-            if (host(uri).isEmpty() || uri.getRawPath() == null) return "";
+            String host = host(uri), path = uri.getRawPath();
+            if (host.isEmpty() || path == null) return "";
             // Opaque download endpoints may use a token as the content ID. Preserve it there.
-            boolean filePath = uri.getRawPath().matches("(?i).+\\.(?:mp4|m4v|mov|webm|m3u8|mpd)$");
-            return "media:" + host(uri) + uri.getRawPath() + query(uri, false, filePath);
+            return "media:" + host + path + query(uri, false, FILE.matcher(path).matches());
         } catch (Exception invalid) { return ""; }
     }
 
@@ -43,12 +64,20 @@ final class ShitTokContentIdentity {
         return host + (uri.getPort() > 0 ? ":" + uri.getPort() : "");
     }
 
+    private static boolean bunkrCdn(URI uri) {
+        return uri.getHost() != null && uri.getRawUserInfo() == null
+                && (uri.getPort() == -1 || uri.getPort() == 443)
+                && BunkrRepository.isCdnHost(uri.getHost().toLowerCase(Locale.US));
+    }
+
     private static String query(URI uri, boolean ignore, boolean media) {
         if (ignore || uri.getRawQuery() == null) return "";
         java.util.ArrayList<String> kept = new java.util.ArrayList<>();
         for (String part : uri.getRawQuery().split("&")) {
-            String key = part.split("=", 2)[0].toLowerCase(Locale.US);
+            int separator = part.indexOf('=');
+            String key = (separator < 0 ? part : part.substring(0, separator)).toLowerCase(Locale.US);
             if (key.startsWith("utm_") || key.equals("fbclid")) continue;
+            if (media && key.equals("ex") && BUNKR_EXPIRY.matcher(part).matches() && bunkrCdn(uri)) continue;
             if (media && (key.equals("token") || key.equals("expires") || key.equals("signature")
                     || key.equals("policy") || key.equals("key-pair-id") || key.startsWith("x-amz-"))) continue;
             kept.add(part);

@@ -114,6 +114,16 @@ class FilmstripScreenshotTest {
             Thread.sleep(5)
         }
         check(strip.findViewHolderForAdapterPosition(2)!!.itemView.isSelected)
+        views.clear()
+        chrome.findViewsWithText(views, "Hide filmstrip", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+        val counter = views.single() as android.widget.TextView
+        val available = counter.width - counter.compoundPaddingLeft - counter.compoundPaddingRight
+        check(counter.text.toString() == "3 of 10000")
+        val left = counter.layout.getLineLeft(0) - counter.scrollX
+        val right = counter.layout.getLineRight(0) - counter.scrollX
+        check(left >= -0.5f && right <= available + 0.5f && counter.layout.getEllipsisCount(0) == 0) {
+            "Filmstrip counter clipped in $style wide=$wide, available=$available, bounds=$left..$right"
+        }
         val name = "filmstrip-${style.name.lowercase()}-${if (wide) "landscape" else "portrait"}.png"
         root.captureRoboImage(File(System.getProperty("zerochill.visual.baselines"), name).absolutePath)
         chrome.dispose()

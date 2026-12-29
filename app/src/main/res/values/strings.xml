@@ -3,6 +3,7 @@
     <string name="app_name">ZeroChill</string>
     <string name="shows_view_count">%1$s views</string>
     <string name="shows_featured">Featured Shows</string>
+    <string name="shittok_creators_only">Creators only</string>
     <string name="shows_episode_number">EPISODE %1$02d</string>
     <string name="edition_name">ZeroChill</string>
     <string name="media_preview_unavailable">Preview unavailable</string>

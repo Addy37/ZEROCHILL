@@ -48,6 +48,24 @@ public class ZeroChillPushRegistrationTest {
     }
 
     @Test
+    @Config(application = Application.class, shadows = MissingMessaging.class)
+    public void optionalMessagingComponentMayBeMissingAfterInitialization() {
+        MissingMessaging.attempted = false;
+        ZeroChillPushRegistration.registerWithFirebase(RuntimeEnvironment.getApplication());
+        assertTrue(MissingMessaging.attempted);
+    }
+
+    @Implements(com.google.firebase.messaging.FirebaseMessaging.class)
+    public static class MissingMessaging {
+        static boolean attempted;
+
+        @Implementation protected static com.google.firebase.messaging.FirebaseMessaging getInstance() {
+            attempted = true;
+            throw new NullPointerException("Firebase Messaging component is not present");
+        }
+    }
+
+    @Test
     public void installationIdIsStableAndValidUuid() {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         String first = ZeroChillPushRegistration.installationId(activity);

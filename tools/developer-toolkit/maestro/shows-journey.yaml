@@ -29,7 +29,21 @@ name: Shows offline collection and return
       - tapOn: "(?i)got it"
 - takeScreenshot: shows-watch
 - pressKey: Back
+# The player returns to the chosen row, with the range header just above it.
+- assertVisible: "Sample episode 11"
+- runFlow:
+    when:
+      notVisible: "Choose episode range.*"
+    commands:
+      - swipe:
+          start: 55%, 49%
+          end: 55%, 76%
+          duration: 650
+# Pulling past the header can also refresh the collection. Both the range
+# and the first visible episode must survive that refresh.
 - assertVisible: "Choose episode range, current 11–20"
+- assertVisible: "Sample episode 11"
+- takeScreenshot: shows-return
 - pressKey: Back
 - assertVisible: "Open Funny"
 - swipe:

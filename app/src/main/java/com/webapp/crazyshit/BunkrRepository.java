@@ -87,6 +87,10 @@ public final class BunkrRepository {
             "(?is)\\bsignUrl\\s*=\\s*([\\\"'])(.*?)\\1"
     );
     private static final Pattern SIZE = Pattern.compile("(?i)\\bsize\\s*:\\s*([0-9]+)");
+    private static final Pattern FILE_DURATION = Pattern.compile(
+            "(?i),\\s*(?:duration|durationSeconds)\\s*:\\s*['\"]?([0-9:.]{1,18})['\"]?\\s*[,}]");
+    private static final Pattern FILE_PUBLISHED = Pattern.compile(
+            "(?i),\\s*(?:createdAt|created_at|uploadedAt|publishedAt)\\s*:\\s*['\"]?([0-9T:.+ Z-]{1,36})['\"]?\\s*[,}]");
     private static final Pattern DOUBLE_THUMB_EXTENSION = Pattern.compile(
             "(?i)\\.(?:mp4|m4v|webm|mov|mkv|ts|m3u8|mpd|jpe?g|png|webp|gif|bmp|avif|heic|heif)" +
                     "(\\.(?:jpe?g|png|webp|gif|avif))$"
@@ -261,8 +265,18 @@ public final class BunkrRepository {
 
     public CrazyShitRepository.StreamInfo resolvePlayable(Context context, String pageUrl)
             throws IOException {
+        return resolvePlayable(context, pageUrl, null);
+    }
+
+    /** A refreshed token cannot repair a TLS framing failure. Only the provider may select a new host. */
+    CrazyShitRepository.StreamInfo resolvePlayable(Context context, String pageUrl, String failedMedia)
+            throws IOException {
         requireEnabled();
         String canonical = normalizeUrl(pageUrl, indexUrl());
+        String failedHost = failedMedia == null ? null : approvedVideoHost(failedMedia);
+        if (failedHost != null && (failedHost.isEmpty() || !secureFilePage(canonical))) {
+            throw new IOException("Bunkr secure playback recovery is unavailable for this file");
+        }
         if (BunkrMaintenance.isKnown(canonical)) throw new BunkrMaintenance.UnavailableException();
         if (isDirectAsset(canonical) && !BunkrMaintenance.isFilePage(canonical)) {
             return new CrazyShitRepository.StreamInfo(canonical, pageUrl, fileTitle(canonical));
@@ -272,11 +286,18 @@ public final class BunkrRepository {
                 ? fetchBunkrDocument(context, canonical, pathAndQuery(canonical), true)
                 : fetchDocument(context, canonical);
         String resolvedPageUrl = doc.location().isEmpty() ? canonical : doc.location();
+        if (failedHost != null && (!secureFilePage(resolvedPageUrl)
+                || !BunkrMaintenance.fileKey(canonical).equals(BunkrMaintenance.fileKey(resolvedPageUrl)))) {
+            throw new IOException("Bunkr did not return the requested file page");
+        }
         String title = clean(doc.selectFirst("h1") == null ? doc.title() : doc.selectFirst("h1").text());
         IOException last = null;
         String cdnUrl = scriptValue(doc, JS_CDN);
         String signUrl = scriptValue(doc, SIGN_URL);
-        if (!cdnUrl.isEmpty()) {
+        if (!cdnUrl.isEmpty() && (failedHost == null || !failedHost.equals(host(cdnUrl)))) {
+            if (failedHost != null && approvedVideoHost(cdnUrl).isEmpty()) {
+                throw new IOException("Bunkr returned an unapproved video server");
+            }
             if (signUrl.isEmpty()) signUrl = signUrl();
             try {
                 String signed = requestSignedCdnUrl(
@@ -292,10 +313,10 @@ public final class BunkrRepository {
                 }
                 last = new IOException("Bunkr did not return a signed media URL");
             } catch (IOException error) {
-                if (requiresUserAction(error)) throw error;
+                if (failedHost != null || requiresUserAction(error)) throw error;
                 last = error;
             }
-        } else if (!signUrl.isEmpty()) {
+        } else if (cdnUrl.isEmpty() && !signUrl.isEmpty()) {
             last = new IOException("Bunkr's signed media data was incomplete");
         }
 
@@ -304,7 +325,7 @@ public final class BunkrRepository {
         if (!dataId.isEmpty()) {
             for (String endpoint : apiEndpoints()) {
                 try {
-                    String mediaUrl = requestDownloadUrl(context, endpoint, dataId);
+                    String mediaUrl = requestDownloadUrl(context, endpoint, dataId, failedHost);
                     if (!mediaUrl.isEmpty() && !isMaintenanceVideo(mediaUrl)) {
                         String downloadRoot = downloadRootFor(endpoint);
                         return new CrazyShitRepository.StreamInfo(
@@ -315,11 +336,15 @@ public final class BunkrRepository {
                         );
                     }
                 } catch (IOException error) {
-                    if (requiresUserAction(error)) throw error;
+                    if (failedHost != null || requiresUserAction(error)) throw error;
                     last = error;
                 }
+                if (failedHost != null) break;
             }
         }
+
+        // No host rewriting, mirror cycling or arbitrary script URLs on a TLS recovery.
+        if (failedHost != null) throw new IOException("Bunkr has no alternative secure video server");
 
         // Some older Bunkr mirrors still expose the real source directly. Only use this after the
         // signed API path, since page scripts also mention Bunkr's maintenance placeholder video.
@@ -515,7 +540,8 @@ public final class BunkrRepository {
                     size.isEmpty() ? "" : readableBytes(size),
                     "Bunkr",
                     ""
-            ));
+            ).withGalleryPost(GalleryPost.of(GalleryPost.date(value(item, FILE_PUBLISHED)),
+                    video ? GalleryDuration.parseMillis(value(item, FILE_DURATION), false) : 0, "")));
         }
         return result;
     }
@@ -548,6 +574,9 @@ public final class BunkrRepository {
             Matcher path = FILE_PATH.matcher(url);
             if (!path.find()) continue;
             String title = clean(link.text());
+            // A separate clock or tag inside the link must not hide the filename extension.
+            String filename = clean(link.ownText());
+            if (isPlayableName(filename) || isImageName(filename)) title = filename;
             if (title.isEmpty()) title = fileTitle(path.group(1));
             boolean video = isPlayableName(title) || isPlayableName(path.group(1));
             boolean imageFile = isImageName(title) || isImageName(path.group(1));
@@ -562,12 +591,12 @@ public final class BunkrRepository {
                     "",
                     "Bunkr",
                     ""
-            ));
+            ).withGalleryPost(GalleryPost.fromCard(link)));
         }
         return new ArrayList<>(result.values());
     }
 
-    private String requestDownloadUrl(Context context, String endpoint, String dataId)
+    private String requestDownloadUrl(Context context, String endpoint, String dataId, String failedHost)
             throws IOException {
         String downloadRoot = downloadRootFor(endpoint);
         String referer = downloadRoot + "/file/" + dataId;
@@ -587,7 +616,7 @@ public final class BunkrRepository {
         addCookies(context, connection, endpoint);
         Connection.Response response = connection.execute();
         try {
-            String body = response.body();
+            String body = response.readBody();
             rejectVerificationResponse(body, endpoint);
             JSONObject data = new JSONObject(body);
             String url = data.optString("url", "");
@@ -608,6 +637,12 @@ public final class BunkrRepository {
                 throw new IOException("Bunkr's download response did not contain a media URL");
             }
             url = normalizeUrl(url, endpoint);
+            if (failedHost != null) {
+                String alternate = approvedVideoHost(url);
+                if (alternate.isEmpty() || failedHost.equals(alternate)) {
+                    throw new IOException("Bunkr has no alternative secure video server");
+                }
+            }
             return needsSignature
                     ? requestSignedCdnUrl(context, referer, url, signUrl())
                     : url;
@@ -666,7 +701,7 @@ public final class BunkrRepository {
             // The current site signs with credentials: omit. Do not send WebView cookies.
 
             try {
-                String body = connection.execute().body();
+                String body = connection.execute().readBody();
                 rejectVerificationResponse(body, signUrl);
                 JSONObject payload = new JSONObject(body);
                 String token = payload.optString("token", "");
@@ -1048,6 +1083,39 @@ public final class BunkrRepository {
                 lower.endsWith("/maintenance-vid.mp4") || lower.contains("/maintenance-vid.mp4?");
     }
 
+    private static boolean secureFilePage(String url) {
+        String key = BunkrMaintenance.fileKey(url);
+        if (key == null || key.startsWith("i/")) return false;
+        URI uri = URI.create(url);
+        return secure(uri) && (config() != null || SocialVideoReference.isPublishedBunkrHost(host(url)));
+    }
+
+    private static boolean secure(URI uri) {
+        return "https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null
+                && uri.getRawUserInfo() == null && (uri.getPort() == -1 || uri.getPort() == 443);
+    }
+
+    private static String approvedVideoHost(String url) {
+        try {
+            URI uri = URI.create(url);
+            String name = host(url);
+            if (secure(uri) && isCdnHost(name) && isPlayableName(uri.getPath())
+                    && !isMaintenanceVideo(uri.getPath())) return name;
+        } catch (IllegalArgumentException ignored) { }
+        return "";
+    }
+
+    static boolean isCdnHost(String mediaHost) {
+        SourceConfig.Bunkr config = config();
+        List<String> cdnHosts = config == null
+                ? java.util.Arrays.asList("cdn.cr", "scdn.st", "bunkr.ru", "bunkrr.su")
+                : config.cdnHosts;
+        for (String allowed : cdnHosts) {
+            if (mediaHost.equals(allowed) || mediaHost.endsWith("." + allowed)) return true;
+        }
+        return false;
+    }
+
     static boolean isOfficialMaintenanceVideo(String url) {
         try {
             URI uri = URI.create(url);
@@ -1056,15 +1124,7 @@ public final class BunkrRepository {
             if (path == null || path.lastIndexOf('/') != 0 || !isMaintenanceVideo(path)) return false;
             if (!"https".equalsIgnoreCase(uri.getScheme())
                     && !"http".equalsIgnoreCase(uri.getScheme())) return false;
-            if (isBunkrUrl(url)) return true;
-            String mediaHost = host(url);
-            SourceConfig.Bunkr config = config();
-            List<String> cdnHosts = config == null
-                    ? java.util.Arrays.asList("cdn.cr", "scdn.st", "bunkr.ru", "bunkrr.su")
-                    : config.cdnHosts;
-            for (String allowed : cdnHosts) {
-                if (mediaHost.equals(allowed) || mediaHost.endsWith("." + allowed)) return true;
-            }
+            return isBunkrUrl(url) || isCdnHost(host(url));
         } catch (IllegalArgumentException ignored) {
         }
         return false;

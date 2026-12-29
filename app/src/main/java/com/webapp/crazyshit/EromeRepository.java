@@ -23,7 +23,6 @@ import java.util.Locale;
  */
 public final class EromeRepository {
     public static final String ORIGIN = "https://www.erome.com";
-    static final int SEARCH_PAGE_SIZE = 36;
     private static final int MAX_PAGE = 20;
     private static final int MAX_ALBUM_PAGES = 5;
     private static final int TIMEOUT_MS = 12_000;
@@ -171,7 +170,7 @@ public final class EromeRepository {
     private String shitTokCookie(EromePreference.Choice choice) throws IOException {
         synchronized (shitTokCookies) {
             String existing = shitTokCookies.get(choice.slug);
-            if (existing != null && existing.toLowerCase(Locale.US).contains("erome_version=")) return existing;
+            if (EromePreference.hasStoredVersion(existing)) return existing;
         }
         Connection.Response response = Jsoup.connect(EromePreference.versionUrl(choice))
                 .userAgent(USER_AGENT)
@@ -187,7 +186,7 @@ public final class EromeRepository {
             throw new IOException("Erome preference returned HTTP " + response.statusCode());
         }
         String header = cookieHeader(response.headers("Set-Cookie"));
-        if (!header.toLowerCase(Locale.US).contains("erome_version=")) {
+        if (!EromePreference.hasStoredVersion(header)) {
             throw new IOException("Erome did not provide a ShitTok preference");
         }
         synchronized (shitTokCookies) { shitTokCookies.put(choice.slug, header); }
@@ -230,10 +229,20 @@ public final class EromeRepository {
         String trimmed = query == null ? "" : query.trim();
         if (trimmed.length() < 2 || trimmed.length() > 100) return SearchPage.empty();
         int safePage = Math.max(1, Math.min(page, MAX_PAGE));
-        preparePreference(context);
-        Document document = get(context, searchUrl(trimmed, safePage));
-        EromePages.SearchPage parsed = EromePages.parseSearch(document);
-        return new SearchPage(parsed.items, parsed.hasNext);
+        SmartCacheDiagnostics.Stage stage = SmartCacheDiagnostics.Stage.PREPARATION;
+        try {
+            preparePreference(context);
+            stage = SmartCacheDiagnostics.Stage.PAGE;
+            Document document = get(context, searchUrl(trimmed, safePage));
+            EromePages.SearchPage parsed = EromePages.parseSearch(document);
+            ZeroChillDiagnostics.trace(ZeroChillDiagnostics.Area.SEARCH, ZeroChillDiagnostics.Event.ALBUMS_RETURNED,
+                    SmartCacheDiagnostics.Provider.EROME, parsed.items.size());
+            return new SearchPage(parsed.items, parsed.hasNext && safePage < MAX_PAGE);
+        } catch (IOException failure) {
+            ZeroChillDiagnostics.failure(ZeroChillDiagnostics.Area.SEARCH, SmartCacheDiagnostics.Provider.EROME,
+                    stage, failure);
+            throw failure;
+        }
     }
 
     /** Artwork repair never follows the album's pagination links. */
@@ -248,25 +257,33 @@ public final class EromeRepository {
         String canonical = canonicalAlbum(albumUrl);
         if (canonical.isEmpty()) throw new IOException("Not an Erome album URL");
         preparePreference(context);
+        return new ArrayList<>(readAlbum(canonical, "", url -> get(context, url)).values());
+    }
+
+    /** Refresh a later-page clip through the same validated next links the grid used. */
+    static LinkedHashMap<String, NativeContentItem> readAlbum(String canonical, String wanted,
+            AlbumReader reader) throws IOException {
         LinkedHashMap<String, NativeContentItem> media = new LinkedHashMap<>();
+        java.util.Set<String> visited = new java.util.HashSet<>();
         String next = canonical;
-        for (int page = 0; page < MAX_ALBUM_PAGES && !next.isEmpty() && media.size() < EromePages.MAX_ALBUM_MEDIA; page++) {
+        while (!next.isEmpty() && visited.size() < MAX_ALBUM_PAGES && visited.add(next)
+                && media.size() < EromePages.MAX_ALBUM_MEDIA) {
             Document document;
             try {
-                document = get(context, next);
+                document = reader.read(next);
             } catch (IOException error) {
-                if (media.isEmpty()) throw error;
+                if (media.isEmpty() || !wanted.isEmpty()) throw error;
                 break;
             }
             EromePages.AlbumPage parsed = EromePages.parseAlbum(document, canonical);
             for (NativeContentItem item : parsed.items) {
                 if (item != null && item.url != null && !item.url.isEmpty()) media.putIfAbsent(item.url, item);
+                if (media.size() >= EromePages.MAX_ALBUM_MEDIA || media.containsKey(wanted)) return media;
             }
-            String following = sameAlbumPage(canonical, parsed.nextUrl);
-            next = following.isEmpty() || following.equals(next) ? "" : following;
+            next = parsed.nextUrl;
             if (parsed.items.isEmpty()) break;
         }
-        return new ArrayList<>(media.values());
+        return media;
     }
 
     public CrazyShitRepository.StreamInfo resolvePlayable(Context context, String pageUrl) throws IOException {
@@ -279,8 +296,9 @@ public final class EromeRepository {
             throw new IOException("Not an Erome video");
         }
         preparePreference(context);
-        Document document = get(context, album);
-        String media = EromePages.videoSource(document, album, token);
+        String wanted = album + "#" + token;
+        NativeContentItem clip = readAlbum(album, wanted, url -> get(context, url)).get(wanted);
+        String media = clip == null ? "" : clip.sourceMediaUrl;
         if (!isDirectVideo(media)) throw new IOException("Erome video was not available");
         return new CrazyShitRepository.StreamInfo(media, album, "Video", album);
     }
@@ -475,12 +493,11 @@ public final class EromeRepository {
     public void preparePreference(Context context) throws IOException {
         if (context == null) return;
         EromePreference.Choice choice = EromePreference.get(context);
-        String jar = cookies(ORIGIN + "/");
         if (choice.slug.equals(EromePreference.applied(context))
-                && jar.toLowerCase(Locale.US).contains("erome_version=")) return;
+                && EromePreference.hasStoredVersion(cookies(ORIGIN + "/"))) return;
         String url = EromePreference.versionUrl(choice);
         if (url.isEmpty()) throw new IOException("Erome preference is not supported");
-        Connection.Response response = Jsoup.connect(url)
+        Connection request = Jsoup.connect(url)
                 .userAgent(USER_AGENT)
                 .timeout(TIMEOUT_MS)
                 .maxBodySize(64 * 1024)
@@ -489,15 +506,30 @@ public final class EromeRepository {
                 .ignoreContentType(true)
                 .referrer(ORIGIN + "/")
                 .header("Accept", "text/html,application/xhtml+xml")
-                .execute();
-        if (!acceptPreference(context, choice, response.statusCode(), response.headers("Set-Cookie"))) {
+                .header("Accept-Language", "en-US,en;q=0.9");
+        // The first request after completing verification in WebFallbackActivity is often
+        // /version, before /search. Include only cookies applicable to this exact HTTPS URL.
+        String jar = cookies(url);
+        if (!jar.isEmpty()) request.header("Cookie", jar);
+        Connection.Response response = request.execute();
+        int status = response.statusCode();
+        if (status == 401 || status == 403 || status == 429 || status == 451) {
+            throw new EromePages.AccessException("Erome returned HTTP " + status);
+        }
+        List<String> headers = response.headers("Set-Cookie");
+        if (status == 200 && !EromePreference.hasVersionCookie(headers)
+                && EromePages.isAccessRestricted(response.parse())) {
+            throw new EromePages.AccessException("Erome requested verification");
+        }
+        if (!acceptPreference(context, choice, status, headers)) {
             throw new IOException("Erome did not apply the selected preference");
         }
     }
 
     static boolean acceptPreference(Context context, EromePreference.Choice choice, int status,
                                     java.util.List<String> setCookies) {
-        if (choice == null || (status != 200 && status != 302 && status != 303)) return false;
+        if (choice == null || context == null || EromePreference.get(context) != choice
+                || (status != 200 && status != 302 && status != 303)) return false;
         if (!EromePreference.hasVersionCookie(setCookies)) return false;
         try {
             CookieManager manager = CookieManager.getInstance();
@@ -524,7 +556,7 @@ public final class EromeRepository {
                 .referrer(ORIGIN + "/")
                 .header("Accept", "text/html,application/xhtml+xml")
                 .header("Accept-Language", "en-US,en;q=0.9");
-        String cookies = cookies(ORIGIN + "/");
+        String cookies = cookies(url);
         if (!cookies.isEmpty()) connection.header("Cookie", cookies);
         Connection.Response response = connection.execute();
         String finalUrl = response.url() == null ? "" : response.url().toString();

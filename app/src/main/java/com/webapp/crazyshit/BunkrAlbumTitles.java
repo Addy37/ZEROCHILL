@@ -16,9 +16,19 @@ final class BunkrAlbumTitles {
         boolean filename = !title.equals(original) || title.contains("_");
         if (!filename) return original;
         title = title.replaceAll("_+", " ");
-        // Preserve decimal numbers and punctuation in prose; separate filename word dots.
-        title = title.replaceAll("(?<=\\p{L})\\.(?=[\\p{L}\\d])|(?<=\\d)\\.(?=\\p{L})", " ")
-                .replaceAll("\\s+", " ").trim();
+        // Some Android ICU versions reject Unicode property lookbehinds.
+        // Inspect adjacent code points so decimals and punctuation remain intact.
+        StringBuilder display = new StringBuilder(title);
+        for (int dot = title.indexOf('.'); dot >= 0; dot = title.indexOf('.', dot + 1)) {
+            if (dot == 0 || dot + 1 == title.length()) continue;
+            int before = title.codePointBefore(dot);
+            int after = title.codePointAt(dot + 1);
+            if ((Character.isLetter(before) && Character.isLetterOrDigit(after))
+                    || (Character.isDigit(before) && Character.isLetter(after))) {
+                display.setCharAt(dot, ' ');
+            }
+        }
+        title = display.toString().replaceAll("\\s+", " ").trim();
         return title.isEmpty() ? original : title;
     }
 

@@ -77,7 +77,8 @@ final class ContentPreferenceUi {
                 icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
                 row.addView(icon, new LinearLayout.LayoutParams(dp(context, 34), dp(context, 28)));
             } else {
-                TextView icon = label(context, option.symbol, option == ContentPreference.ALL ? 12 : 25,
+                TextView icon = label(context, option.symbol, option == ContentPreference.ALL
+                        || option.onlyFapSource() ? 12 : 25,
                         selected ? cyan : Color.WHITE);
                 icon.setTypeface(null, weight(option));
                 icon.setShadowLayer(dp(context, 3), 0, dp(context, 1), Color.BLACK);
@@ -156,7 +157,7 @@ final class ContentPreferenceUi {
         selector.setTag(R.id.content_preference_mode, mode);
         String compact = (mode.symbol.isEmpty() ? "" : mode.symbol + "  ") + "▾";
         android.text.SpannableString ink = new android.text.SpannableString(compact);
-        if (!mode.symbol.isEmpty() && mode != ContentPreference.ALL) {
+        if (!mode.symbol.isEmpty() && mode != ContentPreference.ALL && !mode.onlyFapSource()) {
             ink.setSpan(new android.text.style.RelativeSizeSpan(1.65f), 0, mode.symbol.length(),
                     android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }

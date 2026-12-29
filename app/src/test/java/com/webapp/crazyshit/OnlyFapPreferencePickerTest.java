@@ -47,8 +47,9 @@ public class OnlyFapPreferencePickerTest {
         GridLayout grid = root.findViewWithTag("onlyfap_preference_grid");
         assertNotNull(grid);
         assertEquals(2, grid.getColumnCount());
-        assertEquals(6, grid.getChildCount());
-        String[] order = {"all", "women", "men", "trans", "groups", "pawchive"};
+        assertEquals(9, grid.getChildCount());
+        String[] order = {"all", "women", "men", "trans", "groups", "pawchive",
+                "fapello", "onlyhaven", "fapello_haven"};
         for (int i = 0; i < order.length; i++)
             assertEquals("preference_" + order[i], grid.getChildAt(i).getTag());
         assertNull(root.findViewWithTag("preference_trans_women"));
@@ -148,12 +149,40 @@ public class OnlyFapPreferencePickerTest {
         assertEquals(android.view.Gravity.CENTER, dialog.getWindow().getAttributes().gravity);
         View root = dialog.getWindow().getDecorView();
         GridLayout grid = root.findViewWithTag("onlyfap_preference_grid");
-        assertEquals(6, grid.getChildCount());
+        assertEquals(9, grid.getChildCount());
         assertNotNull(root.findViewWithTag("preference_pawchive"));
         assertTrue(root.findViewWithTag("preference_women").isSelected());
         assertTrue(grid.getParent() instanceof android.widget.ScrollView);
+        assertNotNull(grid.findViewWithTag("preference_fapello_haven"));
         root.findViewWithTag("preference_cancel").performClick();
         assertEquals(ContentPreference.WOMEN, ContentPreference.get(host));
+    }
+
+    @Test public void selectingASourceKeepsTheOtherFeedsAndCanBeClearedEvenWhenLegacyAlreadyMatches() {
+        ContentPreference.set(host, ContentPreference.MEN);
+        ShitTokContentPreference.set(host, ContentPreference.GROUPS);
+        int[] changes = {0};
+        for (ContentPreference source : new ContentPreference[]{ContentPreference.FAPELLO,
+                ContentPreference.ONLYHAVEN, ContentPreference.FAPELLO_HAVEN}) {
+            ContentPreferenceUi.chooseAnchored(anchor, () -> changes[0]++);
+            ShadowAlertDialog.getLatestAlertDialog().getWindow().getDecorView()
+                    .findViewWithTag("preference_" + source.value).performClick();
+            assertEquals(source, ContentPreference.getOnlyFap(host));
+            assertEquals(ContentPreference.MEN, ContentPreference.get(host));
+            assertEquals(ContentPreference.GROUPS, ShitTokContentPreference.get(host));
+            assertFalse(ContentPreference.setOnlyFap(host, source));
+            assertFalse(ContentPreference.set(host, source));
+            ContentPreferenceUi.bindSelector(anchor);
+            assertTrue(anchor.getContentDescription().toString().contains(source.label));
+        }
+        assertEquals(3, changes[0]);
+        assertTrue(ContentPreference.setOnlyFap(host, ContentPreference.MEN));
+        assertEquals(ContentPreference.MEN, ContentPreference.getOnlyFap(host));
+        assertTrue(ContentPreference.setOnlyFap(host, ContentPreference.FAPELLO_HAVEN));
+        assertTrue(ContentPreference.setOnlyFap(host, ContentPreference.PAWCHIVE));
+        assertEquals(ContentPreference.PAWCHIVE, ContentPreference.getOnlyFap(host));
+        assertTrue(ContentPreference.setOnlyFap(host, ContentPreference.ALL));
+        assertEquals(ContentPreference.ALL, ContentPreference.getOnlyFap(host));
     }
 
 }

@@ -39,10 +39,14 @@ finish() {
   local result=$?
   trap - EXIT
   set +e
+  if ! timeout 8s "${device[@]}" get-state | grep -qx device; then
+    echo "Emulator disconnected during the offline journey. See the saved Maestro commands." >&2
+    exit 1
+  fi
   stop_trace || result=1
   if [[ -n $app_pid ]]; then
-    "${device[@]}" logcat -d --pid="$app_pid" > "$output/app-logcat.txt"
-    "${device[@]}" shell dumpsys gfxinfo "$pkg" > "$output/gfxinfo.txt"
+    timeout 12s "${device[@]}" logcat -d --pid="$app_pid" > "$output/app-logcat.txt"
+    timeout 12s "${device[@]}" shell dumpsys gfxinfo "$pkg" > "$output/gfxinfo.txt"
     if (( result != 0 )); then
       grep -E 'ShitTokToolkit|AndroidRuntime' "$output/app-logcat.txt" | tail -35
     fi
@@ -57,11 +61,24 @@ if [[ ${GITHUB_ACTIONS:-} == true ]]; then
   "${device[@]}" shell wm density 280
 fi
 "${device[@]}" install -r "$apk"
+# Exercise the production grid with delayed local Glide images before the playback trace.
+"${device[@]}" shell am start -S -W -n "$pkg/com.webapp.crazyshit.OnlyFapGalleryLayoutProbeActivity"
+app_pid=$("${device[@]}" shell pidof -s "$pkg")
+for attempt in {1..60}; do
+  timeout 12s "${device[@]}" logcat -d --pid="$app_pid" -s ZeroChillGalleryLayout:I AndroidRuntime:E > "$output/gallery.log"
+  if grep -Eq 'PASS mixed ratios|FAIL stage|FATAL EXCEPTION' "$output/gallery.log"; then break; fi
+  sleep 1
+done
+cat "$output/gallery.log"
+if grep -Eq 'FAIL stage|FATAL EXCEPTION' "$output/gallery.log"; then exit 1; fi
+grep -q 'PASS filtered gallery restore' "$output/gallery.log"
+grep -q 'PASS mixed ratios' "$output/gallery.log"
+"${device[@]}" exec-out screencap -p > "$output/screens/gallery-restored.png"
 "${device[@]}" shell am start -S -W -n "$pkg/com.webapp.crazyshit.ShitTokToolkitActivity"
 app_pid=$("${device[@]}" shell pidof -s "$pkg")
 wait_for_log() {
   for attempt in {1..30}; do
-    "${device[@]}" logcat -d --pid="$app_pid" -s ShitTokToolkit:I > "$output/playback.log"
+    timeout 12s "${device[@]}" logcat -d --pid="$app_pid" -s ShitTokToolkit:I > "$output/playback.log"
     if grep -q "$1" "$output/playback.log"; then return 0; fi
     sleep 1
   done
@@ -79,20 +96,22 @@ sed -e "s/\${SCRUB_Y}/$y/g" -e "s/\${END_Y}/$((y - 6))/g" \
 trace_pid=$("${device[@]}" shell perfetto --background-wait --txt -c - -o "$trace" \
   < "$toolkit/perfetto/shows.pbtxt" 2> "$output/perfetto-start.log")
 [[ $trace_pid =~ ^[0-9]+$ ]]
-"${MAESTRO:-maestro}" --device "$serial" test \
+timeout --kill-after=20s 300s "${MAESTRO:-maestro}" --device "$serial" test \
   --format junit --output "$output/gestures.xml" --debug-output "$output/maestro-debug" \
   --test-output-dir "$output/screens" "$output/shittok-gestures.yaml" | tee "$output/maestro.log"
 wait_for_log 'PASS paused return'
 grep -q 'PASS relative seek' "$output/playback.log"
 grep -q 'PASS cancelled pull' "$output/playback.log"
 cat "$output/playback.log"
-stop_trace
 
 # After Back, the first vertical swipe must reach late-arriving Blue Ridge ahead of Nova Arc's second clip.
+# Travel well over half a page even when the emulator coalesces the first few moves.
 mcp=(timeout 90s python3 "$toolkit/maestro_mcp.py")
-printf -v flow 'appId: %s\n---\n- swipe:\n    start: 50%%, 70%%\n    end: 50%%, 22%%\n    duration: 420\n- assertVisible: "Open Blue Ridge gallery"\n' "$pkg"
+printf -v flow 'appId: %s\n---\n- swipe:\n    start: 42%%, 74%%\n    end: 42%%, 11%%\n    duration: 650\n    waitToSettleTimeoutMs: 1000\n- assertVisible: "Open Blue Ridge gallery"\n' "$pkg"
 arg=$(python3 -c 'import json,sys;print(json.dumps(dict(device_id=sys.argv[1],yaml=sys.argv[2])))' "$serial" "$flow")
 "${mcp[@]}" run "$arg" > "$output/mcp-run.json"
+wait_for_log 'PASS Following swipe to second creator'
+stop_trace
 device_arg=$(python3 -c 'import json,sys;print(json.dumps(dict(device_id=sys.argv[1])))' "$serial")
 "${mcp[@]}" inspect_screen "$device_arg" > "$output/mcp-hierarchy.json"
 grep -q 'Open Blue Ridge gallery' "$output/mcp-hierarchy.json"

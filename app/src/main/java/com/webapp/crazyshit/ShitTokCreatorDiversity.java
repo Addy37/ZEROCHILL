@@ -16,27 +16,42 @@ final class ShitTokCreatorDiversity {
     static String key(NativeContentItem item) {
         return CreatorIdentity.key(ShitTokCreatorMetadata.creatorName(item));
     }
+    private static final class RankedClip {
+        final NativeContentItem item;
+        final String creator;
+        final float score;
+
+        RankedClip(NativeContentItem item) {
+            this.item = item;
+            creator = key(item);
+            score = ShitTokSmartRanker.score(item);
+        }
+    }
     List<NativeContentItem> order(List<NativeContentItem> ranked) {
-        ArrayList<NativeContentItem> remaining = new ArrayList<>(ranked), result = new ArrayList<>();
+        // This also runs when publishing a batch on the UI thread. Parse each creator
+        // and read each score once, independent of the number of placement passes.
+        ArrayList<RankedClip> remaining = new ArrayList<>(ranked.size());
+        for (NativeContentItem item : ranked) remaining.add(new RankedClip(item));
+        ArrayList<NativeContentItem> result = new ArrayList<>(ranked.size());
         ArrayDeque<String> history = new ArrayDeque<>(recent);
         while (!remaining.isEmpty()) {
             int best = 0;
             double bestValue = -Double.MAX_VALUE;
             boolean alternative = false;
             String last = history.peekLast();
-            for (NativeContentItem item : remaining)
-                if (!key(item).isEmpty() && !key(item).equals(last)) alternative = true;
+            for (RankedClip clip : remaining)
+                if (!clip.creator.isEmpty() && !clip.creator.equals(last)) { alternative = true; break; }
             for (int i = 0; i < remaining.size(); i++) {
-                NativeContentItem item = remaining.get(i);
-                String key = key(item);
+                RankedClip clip = remaining.get(i);
+                String key = clip.creator;
                 if (alternative && !key.isEmpty() && key.equals(last)) continue;
                 // Personalization survives; short-term repeats lose a bounded four points.
-                double value = ShitTokSmartRanker.score(item) - (history.contains(key) ? 4 : 0);
+                double value = clip.score - (history.contains(key) ? 4 : 0);
                 if (value > bestValue) { best = i; bestValue = value; }
             }
-            NativeContentItem next = remaining.remove(best);
-            result.add(next);
-            String key = key(next);
+            RankedClip next = remaining.remove(best);
+            result.add(next.item);
+            String key = next.creator;
             if (!key.isEmpty()) { history.addLast(key); while (history.size() > WINDOW) history.removeFirst(); }
         }
         return result;

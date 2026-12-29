@@ -54,6 +54,7 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
 
     fun setForegroundActive(active: Boolean) {
         foregroundActive = active
+        if (active) leases.values.forEach { PlaybackQuality.apply(app, it.player, true) }
         if (!active) endSwipePreparation()
         publishProtection()
     }
@@ -221,8 +222,7 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
                 player.volume = 0f
                 player.playWhenReady = false
                 player.repeatMode = Player.REPEAT_MODE_OFF
-                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                    .setMaxVideoSize(1920, 1080).setMaxVideoBitrate(8_000_000).build()
+                PlaybackQuality.apply(app, player, true)
                 player.addAnalyticsListener(object : AnalyticsListener {
                     override fun onVideoDecoderInitialized(
                         eventTime: AnalyticsListener.EventTime,
@@ -268,6 +268,7 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
         silence(lease.player)
         // The previous surface must not outlive its RecyclerView category.
         callbacks.onLeaseRetired(url)
+        lease.view?.let { PlaybackScreen.update(it, null) }
         lease.view?.player = null
         lease.view = null
         lease.renderedFrame = false
@@ -441,7 +442,11 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
                             if (isPlaying && (!owns(url, player, generation) || !canPlay(url))) silence(player)
                         }
                         override fun onEvents(observed: Player, events: Player.Events) {
-                            if (owns(url, player, generation)) observeSelected(url, player)
+                            if (!owns(url, player, generation)) return
+                            if (events.contains(Player.EVENT_TRACKS_CHANGED))
+                                PlaybackQuality.apply(app, player, true)
+                            updateScreen(url)
+                            observeSelected(url, player)
                         }
                         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo,
                             newPosition: Player.PositionInfo, reason: Int) {
@@ -500,13 +505,25 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
         }
     }
     private fun canPlay(url: String) = permitted && url == selected && url !in paused && leases[url]?.view != null
-    fun revokeAudio() { leases.values.forEach { silence(it.player) } }
+    private fun updateScreen(url: String) {
+        val lease = leases[url] ?: return
+        val surface = lease.view ?: return
+        if (surface.player === lease.player)
+            PlaybackScreen.update(surface, if (canPlay(url)) lease.player else null)
+    }
+    fun revokeAudio() {
+        leases.values.forEach { lease ->
+            silence(lease.player)
+            lease.view?.let { if (it.player === lease.player) PlaybackScreen.update(it, null) }
+        }
+    }
     fun syncAudio() {
         leases.forEach { (url, lease) -> if (!canPlay(url)) silence(lease.player) }
         selected?.let { url -> leases[url]?.takeIf { canPlay(url) && it.stream != null }?.let {
             it.player.volume = if (muted) 0f else 1f
             if (it.player.playbackState != Player.STATE_ENDED && !it.player.playWhenReady) it.player.play()
         } }
+        leases.keys.forEach { updateScreen(it) }
         updateBufferPriority()
     }
     /** Selection owns replay: rewind an ended retained lease before any UI completion check. */
@@ -605,7 +622,15 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
             }
         }
     }
+    // Android's system-wide lowMemory flag can stay false as the app approaches
+    // its own heap limit. Back off optional buffers for the last 10%, up to 16 MiB.
+    private fun heapUnderPressure(limit: Long, available: Long): Boolean =
+        available < minOf(limit / 10, 16L * 1024 * 1024)
+
     private fun deviceUnderPressure(): Boolean {
+        val runtime = Runtime.getRuntime()
+        val limit = runtime.maxMemory()
+        if (heapUnderPressure(limit, limit - runtime.totalMemory() + runtime.freeMemory())) return true
         val power = app.getSystemService(PowerManager::class.java)
         if (power?.isPowerSaveMode == true ||
             Build.VERSION.SDK_INT >= 29 && (power?.currentThermalStatus ?: 0) >= PowerManager.THERMAL_STATUS_MODERATE)
@@ -620,10 +645,10 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
         if (constrained) {
             pressure = true
             healthyResourceSamples = 0
-            if (standbyHandoffGrace != null) {
-                standbyHandoffGrace?.cancel()
-                standbyHandoffGrace = null
+            if (standbyMedia != null || standbyHandoffGrace != null) {
+                clearCategoryStandby()
                 invalidatePreloading()
+                ZeroChillDiagnostics.event(ZeroChillDiagnostics.Area.PLAYBACK, ZeroChillDiagnostics.Event.TRANSFER_YIELDED)
             }
             if (parkedReturnUrl != null) {
                 evictParkedReturn("resourcePressure")
@@ -648,6 +673,7 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
                         " bufferedMs=${lease.player.totalBufferedDuration}")
             }
             if (url == selected) revokeAudio() else silence(lease.player)
+            lease.view?.let { if (it.player === lease.player) PlaybackScreen.update(it, null) }
             Trace.beginSection("zc.shittok.surface_handoff")
             try { PlayerView.switchTargetView(lease.player, lease.view, view) } finally { Trace.endSection() }
             lease.view = view
@@ -655,6 +681,7 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
             ShitTokPoolDiagnostics.record("surface", url)
         }
         lease.player.volume = if (canPlay(url) && !muted) 1f else 0f
+        updateScreen(url)
         if (url == selected) updateBufferPriority()
         return lease.player
     }
@@ -662,6 +689,7 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
         val lease = leases[url] ?: return
         if (lease.view !== view) return
         silence(lease.player)
+        PlaybackScreen.update(view, null)
         view.player = null
         lease.view = null
         lease.renderedFrame = false
@@ -854,6 +882,7 @@ class ShitTokPlaybackOwner(context: Context, private val callbacks: Callbacks) {
         silence(lease.player)
         runCatching { remember(url, if (lease.player.playbackState == Player.STATE_ENDED) 0L else lease.player.currentPosition) }
         callbacks.onLeaseRetired(url)
+        lease.view?.let { PlaybackScreen.update(it, null) }
         lease.view?.player = null
         listeners.remove(lease.player)?.let { lease.player.removeListener(it) }
         recoveryHandled.remove(lease.player); waitingErrors.remove(lease.player)

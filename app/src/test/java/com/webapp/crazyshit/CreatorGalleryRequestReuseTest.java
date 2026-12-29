@@ -37,6 +37,46 @@ public class CreatorGalleryRequestReuseTest {
     private static final AtomicInteger PROFILE_CALLS = new AtomicInteger();
     private static CountDownLatch profileStarted;
     private static volatile CountDownLatch releaseWikiCatalog;
+    private static volatile CountDownLatch timedOutWiki, returnedWiki;
+
+    @Test public void stalledCatalogReleasesThePageAndCannotOverwriteTheRetryCursor() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        String id = BunkrGallerySessionStore.createCreator(
+                "fixture", BunkrRepository.searchUrl("fixture"), "fixture:timeout");
+        BunkrCreatorGalleryRepository repository = new BunkrCreatorGalleryRepository(800);
+        String profile = "https://fapello.com/fixture" + RUNS.incrementAndGet() + "/";
+        profileStarted = new CountDownLatch(1);
+        timedOutWiki = new CountDownLatch(1);
+        returnedWiki = new CountDownLatch(1);
+        releaseWikiCatalog = new CountDownLatch(1);
+        try {
+            BunkrCreatorGalleryRepository.Batch first = repository.fetchNextPage(app, id,
+                    "fixture", profile, "fixture", List.of("fixture"), List.of(ALBUM),
+                    List.of(""), List.of("fixture"), null);
+            assertTrue(timedOutWiki.await(2, TimeUnit.SECONDS));
+            assertEquals(2, first.items.size());
+            assertTrue(!first.endReached);
+            org.json.JSONObject cursor = new org.json.JSONObject(
+                    BunkrGallerySessionStore.committedSnapshot(id).cursor);
+            assertEquals(1, cursor.getInt("wikiFeetXSearchFailures"));
+            assertTrue(!cursor.getBoolean("wikiFeetXLoaded"));
+            assertEquals(0, cursor.getJSONArray("wikiFeetProfiles").length());
+            releaseWikiCatalog.countDown();
+            assertTrue(returnedWiki.await(2, TimeUnit.SECONDS));
+            releaseWikiCatalog = null;
+            repository.fetchNextPage(app, id, "fixture", profile, "fixture",
+                    List.of("fixture"), List.of(ALBUM), List.of(""), List.of("fixture"), null);
+            BunkrGallerySessionStore.Snapshot recovered = BunkrGallerySessionStore.committedSnapshot(id);
+            cursor = new org.json.JSONObject(recovered.cursor);
+            assertEquals(0, cursor.getInt("wikiFeetXSearchFailures"));
+            assertTrue(cursor.getBoolean("wikiFeetXLoaded"));
+            assertEquals(0, cursor.getJSONArray("wikiFeetProfiles").length());
+            assertEquals(2, recovered.items.size());
+        } finally {
+            if (releaseWikiCatalog != null) releaseWikiCatalog.countDown();
+            releaseWikiCatalog = timedOutWiki = returnedWiki = null;
+        }
+    }
 
     @Test public void publishesFirstSourceAndRetainsSlowerVerifiedPage() throws Exception {
         fetchGallery(null);
@@ -134,6 +174,20 @@ public class CreatorGalleryRequestReuseTest {
         @Implementation protected List<WikiFeetRepository.Creator> searchConfirmedCreators(
                 Context context, String query, int limit) throws InterruptedException {
             CountDownLatch blocked = releaseWikiCatalog;
+            CountDownLatch cancelled = timedOutWiki, returned = returnedWiki;
+            if (blocked != null && cancelled != null) {
+                // Simulate a blocked read that ignores interruption and returns a late profile.
+                try {
+                    blocked.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException ignored) {
+                    cancelled.countDown();
+                    blocked.await(5, TimeUnit.SECONDS);
+                }
+                WikiFeetRepository.Creator late = new WikiFeetRepository.Creator(
+                        WikiFeetRepository.Site.WIKIFEET_X, "fixture", "https://wikifeetx.com/fixture", "", 2);
+                returned.countDown();
+                return List.of(late);
+            }
             if (blocked != null && !blocked.await(2, TimeUnit.SECONDS)) blocked.countDown();
             return Collections.emptyList();
         }

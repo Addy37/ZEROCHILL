@@ -65,9 +65,10 @@ public class OnlyFapLibraryPlaybackTest {
     @Implements(value = BunkrRepository.class, isInAndroidSdk = false)
     public static class Albums {
         static int calls;
+        static List<NativeContentItem> items = Collections.emptyList();
         @Implementation protected List<NativeContentItem> fetchAlbum(Context context, String url, int page) {
             calls++;
-            return Collections.emptyList();
+            return items;
         }
     }
 
@@ -92,6 +93,7 @@ public class OnlyFapLibraryPlaybackTest {
             context.getSharedPreferences(prefs, 0).edit().clear().commit();
         Pages.calls = 0; Pages.unavailable = false;
         Galleries.calls = 0; Galleries.profile = ""; Albums.calls = 0;
+        Albums.items = Collections.emptyList();
     }
 
     private static NativeContentItem clip() {
@@ -165,6 +167,33 @@ public class OnlyFapLibraryPlaybackTest {
             assertEquals(1, Albums.calls);
             assertEquals(0, Pages.calls);
             assertEquals(0, Galleries.calls);
+        });
+    }
+
+    @Test public void largeSavedAlbumBoundsLiveCardsButKeepsFullAlbumAccessible() {
+        NativeContentItem selected = OnlyFapVideoMetadata.basic("Playing", "https://bunkr.cr/v/playing", "");
+        List<NativeContentItem> files = new ArrayList<>();
+        files.add(selected);
+        files.add(new NativeContentItem("image", "Photo", "https://bunkr.cr/i/picture", "", "", "", ""));
+        for (int i = 0; i < 5000; i++)
+            files.add(OnlyFapVideoMetadata.basic("Clip " + i, "https://bunkr.cr/v/v" + i, ""));
+        Albums.items = files;
+        withPlayer(selected, (activity, queue) -> {
+            activity.setTheme(R.style.Theme_CrazyShit);
+            ReflectionHelpers.setField(activity, "libraryContext", true);
+            ReflectionHelpers.setField(activity, "libraryAlbumUrl", "https://bunkr.cr/a/fixture");
+            ReflectionHelpers.callInstanceMethod(activity, "loadRelated");
+            queue.runAll();
+            shadowOf(Looper.getMainLooper()).idle();
+            LinearLayout preview = ReflectionHelpers.getField(activity, "relatedContainer");
+            TextView action = ReflectionHelpers.getField(activity, "relatedTitle");
+            assertEquals(12, preview.getChildCount());
+            assertEquals(12, ((java.util.Map<?,?>) ReflectionHelpers.getField(activity, "relatedImages")).size());
+            assertEquals("View Album · 5002", action.getText().toString());
+            assertTrue(action.hasOnClickListeners());
+            assertTrue(hasText(preview, "Clip 11"));
+            assertFalse(hasText(preview, "Playing"));
+            assertFalse(hasText(preview, "Photo"));
         });
     }
 

@@ -1,9 +1,9 @@
-# ZEROCHILL 9.2
+# ZEROCHILL 9.3
 
-Larger gallery previews, links to original galleries, steadier Smart Cache notifications, and fixes for password recovery and video counts.
+Fixes for gallery crashes, playback interruptions and missing downloads, plus better search and fewer repeated clips in ShitTok.
 
-- Browse larger gallery thumbnails that reuse cached previews as you scroll.
-- Return to the original gallery or album from saved items when a link is available.
-- Follow Smart Cache progress as the queue moves between jobs.
-- Reset a forgotten password from the sign-in screen.
-- See more consistent video hearts and view counts.
+- Browse large galleries with fewer crashes and keep your place after rotating.
+- Keep the screen awake during playback and retry expired Bunkr and BaddieHub links.
+- Download a video again after deleting the file, or remove just its Library entry.
+- Search Erome again and filter creator galleries by title or tag.
+- Choose creators only in ShitTok and see fewer repeats after quick skips.

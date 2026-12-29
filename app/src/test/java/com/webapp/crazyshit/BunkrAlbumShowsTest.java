@@ -23,6 +23,13 @@ import static org.robolectric.Shadows.shadowOf;
 public class BunkrAlbumShowsTest {
     private static final String ALBUM = "https://bunkr.cr/a/collection";
 
+    @Test public void albumSearchHandlesUnicodeAndDecimalsWithoutIcuLookbehinds() {
+        assertEquals("旅 2 Ep 7.5 𐐀 Hi", BunkrAlbumTitles.display(
+                file("media", "旅.2.Ep_7.5_𐐀.Hi.mkv", "unicode")));
+        assertEquals("..notes...done.", BunkrAlbumTitles.display(
+                file("media", "..notes...done..mp4", "punctuation")));
+    }
+
     @Test public void filenameTitlesAreCleanedOnlyForDisplayAndNumbersStayIntact() {
         NativeContentItem video = file("media", "My_Trip.S01E03_7.5_1080p.MP4", "title");
         assertEquals("My Trip S01E03 7.5 1080p", BunkrAlbumTitles.display(video));

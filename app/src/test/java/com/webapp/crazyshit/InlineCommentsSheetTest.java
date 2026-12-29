@@ -83,7 +83,45 @@ public class InlineCommentsSheetTest {
 
     @Implements(ZeroChillAccountRepository.class)
     public static class Account {
-        @Implementation protected static boolean hasStoredSession(Context context) { return true; }
+        static boolean signedIn = true;
+        @Implementation protected static boolean hasStoredSession(Context context) { return signedIn; }
+    }
+
+    @Test public void signedOutFocusTraversalDoesNotLaunchAccountOrReenterFocus() {
+        Account.signedIn = false;
+        try (ActivityController<Activity> host = Robolectric.buildActivity(Activity.class).setup()) {
+            Activity activity = host.get();
+            activity.setTheme(R.style.Theme_CrazyShit);
+            InlineCommentsDialog dialog = new InlineCommentsDialog(activity,
+                    "https://example.org/comments", "Video", "", null);
+            dialog.show();
+            shadowOf(Looper.getMainLooper()).idle();
+            EditText input = ReflectionHelpers.getField(dialog, "composerInput");
+            assertFalse(input.requestFocus());
+            assertFalse(input.getShowSoftInputOnFocus());
+            assertNull(shadowOf(activity).getNextStartedActivity());
+            assertTrue(input.performClick());
+            input.performClick();
+            assertEquals(ZeroChillAccountActivity.class.getName(),
+                    shadowOf(activity).getNextStartedActivity().getComponent().getClassName());
+            assertNull(shadowOf(activity).getNextStartedActivity());
+            dialog.onWindowFocusChanged(true); // Sign-in canceled, no automatic retry.
+            assertFalse(input.requestFocus());
+            assertNull(shadowOf(activity).getNextStartedActivity());
+            input.performClick();
+            assertNotNull(shadowOf(activity).getNextStartedActivity());
+            Account.signedIn = true;
+            dialog.onWindowFocusChanged(true);
+            assertTrue(input.requestFocus());
+            assertTrue(input.getShowSoftInputOnFocus());
+            input.setText("Draft");
+            input.performClick();
+            assertEquals("Draft", input.getText().toString());
+            assertNull(shadowOf(activity).getNextStartedActivity());
+            dialog.dismiss();
+        } finally {
+            Account.signedIn = true;
+        }
     }
 
     @Test @Config(qualifiers = "w320dp-h800dp-xhdpi")

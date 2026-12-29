@@ -11,13 +11,17 @@ final class SearchResultCache {
     private static final long TTL_MS = 60_000L;
     private static final int CAPACITY = 64;
 
+    record Page(List<NativeContentItem> items, boolean hasNext) {}
+
     private static final class CacheEntry {
         final long storedAtMs;
         final List<NativeContentItem> items;
+        final boolean hasNext;
 
-        CacheEntry(List<NativeContentItem> items) {
+        CacheEntry(List<NativeContentItem> items, boolean hasNext) {
             storedAtMs = android.os.SystemClock.elapsedRealtime();
             this.items = new ArrayList<>(items);
+            this.hasNext = hasNext;
         }
     }
 
@@ -28,7 +32,12 @@ final class SearchResultCache {
                 }
             };
 
-    synchronized List<NativeContentItem> get(String source, String query) {
+    List<NativeContentItem> get(String source, String query) {
+        Page page = getPage(source, query);
+        return page == null ? null : page.items();
+    }
+
+    synchronized Page getPage(String source, String query) {
         String key = key(source, query);
         if (key.isEmpty()) return null;
         CacheEntry entry = cache.get(key);
@@ -37,14 +46,18 @@ final class SearchResultCache {
             cache.remove(key);
             return null;
         }
-        return new ArrayList<>(entry.items);
+        return new Page(new ArrayList<>(entry.items), entry.hasNext);
     }
 
-    synchronized void put(String source, String query, List<NativeContentItem> items) {
+    void put(String source, String query, List<NativeContentItem> items) {
+        put(source, query, items, false);
+    }
+
+    synchronized void put(String source, String query, List<NativeContentItem> items, boolean hasNext) {
         if (items == null || items.isEmpty()) return;
         String key = key(source, query);
         if (key.isEmpty()) return;
-        cache.put(key, new CacheEntry(items));
+        cache.put(key, new CacheEntry(items, hasNext));
     }
 
     private static String key(String source, String query) {

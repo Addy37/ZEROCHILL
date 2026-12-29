@@ -669,7 +669,8 @@ final class FapelloRepository {
             String thumbnail = imageFrom(element, resolvedEndpoint);
             if (thumbnail.isEmpty() && isImageUrl(pageUrl)) thumbnail = pageUrl;
             putMedia(items, mediaItem(model, pageUrl, thumbnail,
-                    isVideoCard(element, pageUrl), modelSlug(model.url)));
+                    isVideoCard(element, pageUrl), modelSlug(model.url))
+                    .withGalleryPost(GalleryPost.fromCard(element)));
         }
 
         for (Element video : document.select(fapelloSelector("video,source", "video"))) {
@@ -678,7 +679,8 @@ final class FapelloRepository {
             Element owner = "source".equalsIgnoreCase(video.tagName()) ? video.parent() : video;
             String poster = owner == null ? "" : normalizeUrl(owner.attr("poster"), resolvedEndpoint);
             if (poster.isEmpty() && owner != null) poster = imageFrom(owner, resolvedEndpoint);
-            putMedia(items, mediaItem(model, maximizeMediaUrl(mediaUrl), poster, true, modelSlug(model.url)));
+            putMedia(items, mediaItem(model, maximizeMediaUrl(mediaUrl), poster, true, modelSlug(model.url))
+                    .withGalleryPost(GalleryPost.fromCard(owner)));
         }
 
         for (Element image : document.select(fapelloSelector("img", "images"))) {
@@ -696,7 +698,8 @@ final class FapelloRepository {
             String ownerUrl = link == null ? "" : firstNormalizedUrl(
                     link, resolvedEndpoint, "href", "data-href", "data-url");
             if (isPostUrl(ownerUrl)) continue;
-            putMedia(items, mediaItem(model, full, preview, false, modelSlug(model.url)));
+            putMedia(items, mediaItem(model, full, preview, false, modelSlug(model.url))
+                    .withGalleryPost(GalleryPost.fromCard(image)));
         }
 
         collectStructuredMedia(document, model, resolvedEndpoint, items);
@@ -742,7 +745,10 @@ final class FapelloRepository {
         if (current == null ||
                 (candidate.isVideo() && !current.isVideo()) ||
                 (clean(current.imageUrl).isEmpty() && !clean(candidate.imageUrl).isEmpty())) {
-            items.put(key, candidate);
+            items.put(key, current == null ? candidate : candidate.withGalleryPost(
+                    candidate.galleryPost.withParent(current.galleryPost, true)));
+        } else if (candidate.galleryPost != GalleryPost.EMPTY) {
+            items.put(key, current.withGalleryPost(current.galleryPost.withParent(candidate.galleryPost, true)));
         }
     }
 
@@ -786,7 +792,8 @@ final class FapelloRepository {
         String target = isPostUrl(page) ? page : isDirectMedia(content) ? content : "";
         if (!target.isEmpty()) {
             boolean video = type.contains("video") || isVideoUrl(content) || isVideoUrl(target);
-            putMedia(items, mediaItem(model, target, thumbnail, video, modelSlug(model.url)));
+            putMedia(items, mediaItem(model, target, thumbnail, video, modelSlug(model.url))
+                    .withGalleryPost(GalleryPost.fromJson(object)));
         }
         java.util.Iterator<String> keys = object.keys();
         while (keys.hasNext()) {
@@ -942,6 +949,7 @@ final class FapelloRepository {
         return new VideoMetadata(new NativeContentItem(item.kind, item.title, item.url, item.imageUrl,
                 item.views, creator.name, item.comments, "OnlyFap", creator.url,
                 item.publishedAtMillis, item.aspectRatioHint).withSourceMedia(item.sourceMediaUrl, item.sourcePageUrl)
+                .withGalleryPost(item.galleryPost)
                 .withCreatorIdentity(item.creatorAliases, item.creatorProfileUrls), false);
     }
 
@@ -1160,7 +1168,7 @@ final class FapelloRepository {
                 } else applyHeaders(connection, config.ajaxHeaders);
             }
             Connection.Response response = execute(connection, url);
-            String body = response.body();
+            String body = readResponseBody(response, url);
             validateResponse(
                     response.statusCode(),
                     response.contentType(),
@@ -1216,7 +1224,7 @@ final class FapelloRepository {
                     .header("Sec-Fetch-Dest", "document")
                     .header("Sec-Fetch-Mode", "navigate");
             Connection.Response response = execute(connection, url);
-            String body = response.body();
+            String body = readResponseBody(response, url);
             validateResponse(
                     response.statusCode(),
                     response.contentType(),
@@ -1249,6 +1257,17 @@ final class FapelloRepository {
         return rendered.document;
     }
 
+    // jsoup's body() wraps timeouts in UncheckedIOException, bypassing both
+    // provider fallback and the background portrait worker's IOException path.
+    static String readResponseBody(Connection.Response response, String url) throws IOException {
+        try {
+            return response.readBody();
+        } catch (IOException interrupted) {
+            ZeroChillDiagnostics.provider(url, interrupted);
+            throw interrupted;
+        }
+    }
+
     private Connection.Response execute(Connection connection, String url) throws IOException {
         int attempts = Math.max(1, (config() == null ? 1 : config().retryCount + 1));
         IOException last = null;
@@ -1264,8 +1283,7 @@ final class FapelloRepository {
                 Log.d(
                         "FapelloSource",
                         "status=" + response.statusCode() + " path=" + path +
-                                " type=" + clean(response.contentType()) +
-                                " bytes=" + response.bodyAsBytes().length
+                                " type=" + clean(response.contentType())
                 );
             }
             return response;

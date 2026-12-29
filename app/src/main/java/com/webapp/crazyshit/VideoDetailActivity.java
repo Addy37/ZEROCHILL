@@ -24,7 +24,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
-import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.webkit.CookieManager;
 import android.webkit.WebSettings;
@@ -97,6 +96,7 @@ public class VideoDetailActivity extends Activity {
     private static final String SITE = "https://crazyshit.com/";
     private static final int CONTROL_TIMEOUT_MS = 2500;
     private static final int RELATED_HISTORY_LIMIT = 24;
+    private static final int RELATED_PREVIEW_LIMIT = 12;
     private static final int RELATED_THUMBNAIL_WORKERS = 4;
     private static final long RELATED_SLIDE_OUT_MS = 105L;
     private static final long RELATED_SLIDE_IN_MS = 175L;
@@ -159,6 +159,7 @@ public class VideoDetailActivity extends Activity {
     private ShowsPlaybackSplashView showsLaunchLoader;
     private SeekBar portraitSeekBar;
     private Player player;
+    private final PlaybackScreen playbackScreen = new PlaybackScreen();
     private org.videolan.libvlc.util.VLCVideoLayout legacyVideoLayout;
     private RenderedThumbnailResolver[] thumbnailResolvers;
     private OnBackInvokedCallback backCallback;
@@ -410,7 +411,6 @@ public class VideoDetailActivity extends Activity {
 
         getWindow().setStatusBarColor(Color.rgb(13, 13, 15));
         getWindow().setNavigationBarColor(Color.BLACK);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (showsOrigin) PhoneOrientationPolicy.enterShowsPlayback(this);
         else PhoneOrientationPolicy.applyBrowsingOrientation(this);
         orientationListener = new SensorMediaOrientationListener(this, this::onPhysicalOrientation);
@@ -1278,6 +1278,7 @@ public class VideoDetailActivity extends Activity {
     private void bindWatchPlayer(Player next, long position, boolean play, float volume, float speed) {
         player = next;
         playerView.setPlayer(next);
+        playbackScreen.bind(playerView, next);
         effects.bind(next, previewSource);
         int visibility = next instanceof ExoPlayer && !socialEntry ? View.VISIBLE : View.GONE;
         playerView.findViewById(R.id.player_dock).setVisibility(visibility);
@@ -1663,14 +1664,22 @@ public class VideoDetailActivity extends Activity {
             } catch (Exception ignored) {
             }
             int count = album == null ? 0 : album.size();
-            ArrayList<NativeContentItem> others = new ArrayList<>();
+            // This is a non-recycling preview, not the full album grid. Keep the
+            // original count and View Album destination even for very large albums.
+            ArrayList<NativeContentItem> others = new ArrayList<>(RELATED_PREVIEW_LIMIT);
             if (album != null) for (NativeContentItem item : album) {
                 if (item != null && item.isVideo() && item.url != null && !item.url.equals(excludeUrl)) {
                     others.add(item);
+                    if (others.size() == RELATED_PREVIEW_LIMIT) break;
                 }
             }
             runOnUiThread(() -> {
-                if (isFinishing() || requestGeneration != relatedLoadGeneration || !excludeUrl.equals(pageUrl)) return;
+                if (isFinishing() || isDestroyed() || requestGeneration != relatedLoadGeneration
+                        || !excludeUrl.equals(pageUrl) || !albumUrl.equals(libraryAlbumUrl)) return;
+                ZeroChillDiagnostics.metric(ZeroChillDiagnostics.Area.LIBRARY,
+                        ZeroChillDiagnostics.Event.GALLERY_VISIBLE, others.size());
+                relatedContainer.removeAllViews();
+                clearRelatedImageTargets();
                 if (!LibraryPlayback.viewAlbum(count)) {
                     if (relatedTitle != null) relatedTitle.setVisibility(View.GONE);
                     relatedContainer.setVisibility(View.GONE);
@@ -1758,7 +1767,7 @@ public class VideoDetailActivity extends Activity {
                 }
                 if (snapshot != null) for (NativeContentItem item : snapshot.items) {
                     if (item.isVideo() && !expectedUrl.equals(item.url)) videos.add(item);
-                    if (videos.size() == 12) break;
+                    if (videos.size() == RELATED_PREVIEW_LIMIT) break;
                 }
             }
             String gallerySession = session;
@@ -1813,6 +1822,7 @@ public class VideoDetailActivity extends Activity {
                         for (NativeContentItem item : album) {
                             if (item.isVideo() && !item.url.equals(excludeUrl)) {
                                 merged.put(item.url, item);
+                                if (merged.size() == RELATED_PREVIEW_LIMIT) break;
                             }
                         }
                     }
@@ -1883,7 +1893,7 @@ public class VideoDetailActivity extends Activity {
             ArrayList<NativeContentItem> result = new ArrayList<>();
             for (NativeContentItem item : merged.values()) {
                 result.add(item);
-                if (result.size() >= 12) break;
+                if (result.size() >= RELATED_PREVIEW_LIMIT) break;
             }
             runOnUiThread(() -> {
                 if (isFinishing() || requestGeneration != relatedLoadGeneration) return;
@@ -3138,6 +3148,7 @@ public class VideoDetailActivity extends Activity {
                 })));
         actions.add(VideoActionSheet.action(R.drawable.ic_action_speed, "Speed",
                 "Choose from 0.5× to 2×", this::showSpeedMenu));
+        if (PlaybackQuality.offersChoice(player)) actions.add(PlaybackQuality.action(this));
         actions.add(VideoActionSheet.action(R.drawable.ic_more_view_style, "Fit / Fill / Zoom",
                 "Choose how the video fills the player", this::showResizeMenu));
         actions.add(VideoActionSheet.action(R.drawable.ic_more_view_style,
@@ -3968,6 +3979,7 @@ public class VideoDetailActivity extends Activity {
     }
 
     private void releasePlayer() {
+        playbackScreen.clear();
         if (effects != null) effects.bind(null, null);
         communityViews.unbind();
         if (fullscreenGestures != null) fullscreenGestures.cancel();
@@ -4173,7 +4185,6 @@ public class VideoDetailActivity extends Activity {
         relatedHistory.clear();
         requestedRelatedThumbnails.clear();
         io.shutdownNow();
-        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         super.onDestroy();
     }
 }

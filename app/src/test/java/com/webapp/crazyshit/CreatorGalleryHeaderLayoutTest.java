@@ -232,6 +232,10 @@ public class CreatorGalleryHeaderLayoutTest {
             BunkrGalleryAdapter.Holder first = (BunkrGalleryAdapter.Holder) grids[0].findViewHolderForAdapterPosition(0);
             assertNotNull(first);
             assertEquals("1:24", first.playDuration.getText().toString());
+            assertEquals(android.view.Gravity.TOP | android.view.Gravity.END,
+                    ((android.widget.FrameLayout.LayoutParams) first.play.getLayoutParams()).gravity);
+            assertTrue(first.play.getTop() < 12);
+            assertTrue(first.play.getRight() >= first.itemView.getWidth() - 8);
             assertEquals(View.VISIBLE, first.source.getVisibility());
             assertEquals(View.VISIBLE, first.favorite.getVisibility());
             assertTrue(first.itemView.isClickable());
@@ -247,6 +251,14 @@ public class CreatorGalleryHeaderLayoutTest {
             ZeroChillPublicProfileUiTest.capture(root, "onlyfap-gallery-grid.png", 400, 800);
             assertTrue(grids[0].findViewHolderForAdapterPosition(0).itemView.getWidth() < 134);
             assertEquals(3, (int) ReflectionHelpers.callInstanceMethod(browser, "savedCreatorGalleryColumnCount"));
+            chooseLayout(browser, 5, false);
+            layout(root);
+            BunkrGalleryAdapter.Holder dense = (BunkrGalleryAdapter.Holder) grids[0].findViewHolderForAdapterPosition(0);
+            assertNotNull(dense);
+            assertEquals(View.GONE, dense.playIcon.getVisibility());
+            assertEquals(View.VISIBLE, dense.playDuration.getVisibility());
+            assertEquals("1:24", dense.playDuration.getText().toString());
+            assertTrue(dense.play.getScaleX() >= .8f);
             assertEquals(9, adapters[0].size());
             assertEquals(0, controls.tabs.getSelectedTabPosition());
         } finally {
@@ -260,6 +272,98 @@ public class CreatorGalleryHeaderLayoutTest {
         ReflectionHelpers.callInstanceMethod(browser, "chooseGalleryLayout",
                 ReflectionHelpers.ClassParameter.from(int.class, columns),
                 ReflectionHelpers.ClassParameter.from(boolean.class, masonry));
+    }
+
+    @Test @Config(sdk = 35)
+    public void filteringSortsLoadedPostsAndTapStillUsesTheFullCreatorSession() {
+        Intent intent = new Intent().putExtra(NativeFeedBrowserActivity.EXTRA_TITLE, "Fixture")
+                .putExtra(NativeFeedBrowserActivity.EXTRA_BUNKR_CREATOR_QUERY, "x");
+        ActivityController<OnlyFapGalleryActivity> controller = Robolectric.buildActivity(OnlyFapGalleryActivity.class, intent);
+        OnlyFapGalleryActivity browser = controller.get();
+        NoProviderWork worker = new NoProviderWork();
+        ReflectionHelpers.setField(browser, "io", worker);
+        controller.setup();
+        try {
+            View root = ((ViewGroup) browser.findViewById(android.R.id.content)).getChildAt(0);
+            ((View) ReflectionHelpers.getField(browser, "progress")).setVisibility(View.GONE);
+            ((View) ReflectionHelpers.getField(browser, "gallerySkeleton")).setVisibility(View.GONE);
+            ReflectionHelpers.setField(browser, "loading", false);
+            ReflectionHelpers.setField(browser, "currentPage", 3);
+            ReflectionHelpers.setField(browser, "endReached", true);
+            String id = BunkrGallerySessionStore.createCreator("Fixture", "https://fixture.invalid", "x");
+            ReflectionHelpers.setField(browser, "bunkrGallerySessionId", id);
+            java.util.List<NativeContentItem> all = new java.util.ArrayList<>();
+            java.util.Map<String, android.graphics.Bitmap> artwork = new java.util.HashMap<>();
+            for (int index = 0; index < 4; index++) {
+                String url = "https://fixture.invalid/item/" + index;
+                artwork.put(url, android.graphics.Bitmap.createBitmap(50, 50, android.graphics.Bitmap.Config.ARGB_8888));
+                all.add(new NativeContentItem(index == 1 ? "image" : "media", "Private fixture " + index,
+                        url, "", "", "", "").withGalleryPost(GalleryPost.of(index == 3 ? 500 : 0,
+                        0, index >= 2 ? "privateblue" : "other")));
+            }
+            BunkrGallerySessionStore.replace(id, all, 3, true);
+            BunkrGalleryAdapter[] tabs = ReflectionHelpers.getField(browser, "creatorTabAdapters");
+            for (BunkrGalleryAdapter gallery : tabs) gallery.setHandoffArtwork(artwork);
+            ReflectionHelpers.callInstanceMethod(browser, "replaceBunkrItems",
+                    ReflectionHelpers.ClassParameter.from(java.util.List.class, all));
+            layout(root);
+            CreatorGalleryControls controls = ReflectionHelpers.getField(browser, "galleryControls");
+            View filter = findDescription(controls, "Filter and sort posts");
+            assertNotNull(filter);
+            int submitted = worker.submitted;
+            ZeroChillDiagnostics.initialize(browser);
+            ZeroChillDiagnostics.clear();
+            filter.performClick();
+            android.app.AlertDialog dialog = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+            android.widget.EditText text = (android.widget.EditText) findDescription(
+                    dialog.getWindow().getDecorView(), "Filter loaded posts");
+            assertNotNull(text);
+            text.setText("#privateblue");
+            android.widget.RadioGroup sort = (android.widget.RadioGroup) ((ViewGroup) text.getParent()).getChildAt(1);
+            sort.getChildAt(1).performClick();
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
+            ShadowLooper.idleMainLooper();
+            layout(root);
+            assertEquals(submitted, worker.submitted);
+            assertTrue(filter.isSelected());
+            assertEquals(4, tabs[0].fullSize());
+            assertEquals(java.util.List.of(all.get(3), all.get(2)), tabs[0].snapshot());
+            assertEquals(2, tabs[2].size());
+            assertEquals(0, tabs[1].size());
+            assertEquals("All, 2 loaded", controls.tabs.getTabAt(0).getContentDescription());
+            String report = ZeroChillDiagnostics.report(ZeroChillDiagnostics.Area.ONLYFAP);
+            assertTrue(report, report.contains("VISIBLE_RESULTS"));
+            assertFalse(report.contains("privateblue"));
+            assertFalse(report.contains("fixture.invalid"));
+            assertFalse(report.contains("Private fixture"));
+            androidx.recyclerview.widget.RecyclerView[] grids = ReflectionHelpers.getField(browser, "creatorTabRecyclers");
+            BunkrGalleryAdapter.Holder first = (BunkrGalleryAdapter.Holder) grids[0].findViewHolderForAdapterPosition(0);
+            assertNotNull(first);
+            assertEquals(View.GONE, first.playDuration.getVisibility());
+            int generation = first.bindGeneration;
+            tabs[0].setPlaybackDurations(java.util.Map.of(all.get(3).url, 123_456L));
+            layout(root);
+            assertEquals("2:03", first.playDuration.getText().toString());
+            assertTrue(first.itemView.getContentDescription().toString().contains("2:03"));
+            assertEquals(generation, first.bindGeneration);
+            assertTrue(first.itemView.performClick());
+            Intent opened = org.robolectric.Shadows.shadowOf(browser).getNextStartedActivity();
+            assertNotNull(opened);
+            assertEquals(id, opened.getStringExtra(BunkrGalleryActivity.EXTRA_SESSION_ID));
+            assertEquals(all.get(3).url, opened.getStringExtra(BunkrGalleryActivity.EXTRA_INITIAL_URL));
+            assertEquals(3, opened.getIntExtra(BunkrGalleryActivity.EXTRA_INITIAL_POSITION, -1));
+            assertEquals(all, BunkrGallerySessionStore.snapshot(id).items);
+            filter.performClick();
+            dialog = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+            dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).performClick();
+            ShadowLooper.idleMainLooper();
+            assertFalse(filter.isSelected());
+            assertEquals(all, tabs[0].snapshot());
+        } finally {
+            controller.pause().stop().destroy();
+            ResponsiveFitmentController.release(browser);
+            OledImmersiveUiController.detach(browser);
+        }
     }
 
     @Test public void restoredEmptyGalleryUsesExact404AndRetryLeavesOldSessionIntact() throws Exception {

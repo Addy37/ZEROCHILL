@@ -68,6 +68,82 @@ public class ShitTokCategoryStripTest {
         assertNotNull(new ShitTokCategoryStrip(activity).findViewWithTag("shittok_your_mix"));
     }
 
+    @Test public void homeSourceModesCannotReplaceTheShitTokCategory() {
+        ShitTokContentPreference.set(activity, ContentPreference.MEN);
+        for (ContentPreference mode : new ContentPreference[]{ContentPreference.FAPELLO,
+                ContentPreference.ONLYHAVEN, ContentPreference.FAPELLO_HAVEN}) {
+            assertTrue(ContentPreference.setOnlyFap(activity, mode));
+            assertFalse(ShitTokContentPreference.set(activity, mode));
+            assertEquals(ContentPreference.MEN, ShitTokContentPreference.get(activity));
+            assertEquals(ShitTokCategoryStrip.Tab.GUYS, ShitTokCategoryStrip.Tab.selected(activity));
+        }
+    }
+
+    @Test public void creatorsOnlyIsStagedAndAppliesToExploreWithoutChangingChaosOrFollowing() {
+        ShitTokCategoryStrip.Tab tab = ShitTokCategoryStrip.Tab.GUYS;
+        LinearLayout content = ShitTokMixSheet.categoryContent(activity, activity,
+                new ShitTokCategoryStrip.Tab[]{tab}, tab, selected -> {}, () -> {});
+        androidx.appcompat.widget.SwitchCompat toggle = content.findViewWithTag("shittok_creators_only");
+        assertFalse(toggle.isChecked());
+        toggle.performClick();
+        assertFalse(ShitTokContentPreference.creatorsOnly(activity, ContentPreference.MEN));
+        content.findViewWithTag("shittok_onlyfap_done").performClick();
+        NativeContentItem random = ShitTokInventoryAdmissionTest.item("show");
+        NativeContentItem unclassified = new NativeContentItem("media", "Creator", "https://erome.com/a/abc",
+                "", "", "Creator", "", "OnlyHaven", "Creator");
+        for (ContentPreference mode : new ContentPreference[]{ContentPreference.WOMEN, ContentPreference.MEN,
+                ContentPreference.TRANS_WOMEN, ContentPreference.GROUPS}) {
+            assertTrue(ShitTokContentPreference.creatorsOnly(activity, mode));
+            assertFalse(ShitTokContentPreference.allowsCreator(activity, mode, random));
+            assertFalse(ShitTokContentPreference.allowsCreator(activity, mode, unclassified));
+            for (int source : new int[]{5, 6, 9})
+                assertTrue(ShitTokContentPreference.allowsCreator(activity, mode,
+                        ShitTokFilteredInventoryTest.clip("Alice", source, 1)));
+        }
+        assertTrue(ShitTokContentPreference.allowsCreator(activity, ContentPreference.ALL, random));
+        assertTrue(ShitTokContentPreference.allowsCreator(activity, ContentPreference.FOLLOWING, random));
+        assertEquals(ChaosMix.DEFAULT, ChaosMix.get(activity));
+        assertTrue(((androidx.appcompat.widget.SwitchCompat) ShitTokMixSheet.categoryContent(activity,
+                activity, new ShitTokCategoryStrip.Tab[]{tab}, tab, selected -> {}, () -> {})
+                .findViewWithTag("shittok_creators_only")).isChecked());
+    }
+
+    @Test @Config(qualifiers = "ar-rEG-ldrtl")
+    public void radioButtonsKeepIndicatorsAtTheTrailingEdgeInRtl() {
+        LinearLayout content = ShitTokMixSheet.mixContent(activity, activity, () -> {});
+        android.widget.RadioButton row = content.findViewWithTag("shittok_order_LIKES");
+        assertEquals(View.LAYOUT_DIRECTION_LTR, row.getLayoutDirection());
+        int gravity = android.view.Gravity.getAbsoluteGravity(row.getGravity(), row.getLayoutDirection());
+        assertEquals(android.view.Gravity.RIGHT, gravity & android.view.Gravity.HORIZONTAL_GRAVITY_MASK);
+    }
+
+    @Test public void interestsStayPrivateAndApplyAndResetPersistAlongsideSourceChoices() {
+        activity.getSharedPreferences("shittok_discovery", 0).edit().clear().commit();
+        java.util.concurrent.atomic.AtomicInteger closed = new java.util.concurrent.atomic.AtomicInteger();
+        LinearLayout content = ShitTokMixSheet.mixContent(activity, activity, closed::incrementAndGet);
+        android.widget.EditText input = content.findViewWithTag("shittok_interests");
+        assertFalse(input.isSaveEnabled());
+        assertEquals(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS, input.getImportantForAutofill());
+        assertTrue((input.getImeOptions() & android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0);
+        input.setText("Evening, Sunset, Evening");
+        content.findViewWithTag("shittok_order_LIKES").performClick();
+        assertEquals("", ShitTokMixPreferences.load(activity).interests);
+        assertEquals(0, closed.get());
+        content.findViewWithTag("shittok_mix_apply").performClick();
+        assertEquals(1, closed.get());
+        ShitTokMixPreferences saved = ShitTokMixPreferences.load(activity);
+        assertEquals(ShitTokMixPreferences.Order.LIKES, saved.order);
+        assertEquals("evening,sunset", saved.interests);
+        assertFalse(ContentPreference.prefs(activity).contains("mix_interests"));
+        ChaosMix.set(activity, ChaosMix.KAOTIC.bit);
+        LinearLayout again = ShitTokMixSheet.mixContent(activity, activity, () -> {});
+        assertTrue(((android.widget.RadioButton) again.findViewWithTag("shittok_order_LIKES")).isChecked());
+        again.findViewWithTag("shittok_mix_reset").performClick();
+        assertEquals(ShitTokMixPreferences.Order.RECOMMENDED, ShitTokMixPreferences.load(activity).order);
+        assertEquals("", ShitTokMixPreferences.load(activity).interests);
+        assertEquals(ChaosMix.DEFAULT, ChaosMix.get(activity));
+    }
+
     @Test public void followingSelectionIsLocalToShitTok() {
         ContentPreference.set(activity, ContentPreference.WOMEN);
         ShitTokCategoryStrip strip = new ShitTokCategoryStrip(activity);
