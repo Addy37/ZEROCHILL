@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1400" height="880" viewBox="0 0 1400 880" role="img" aria-labelledby="title desc">
+  <title id="title">Make it yours with ZEROCHILL 9.1</title>
+  <desc id="desc">Eight themes, three layouts and twelve fonts, alongside an actual Appearance screen rendered with offline sample artwork.</desc>
+  <defs>
+    <radialGradient id="halo"><stop stop-color="#35E6FF" stop-opacity=".14"/><stop offset="1" stop-color="#35E6FF" stop-opacity="0"/></radialGradient>
+    <clipPath id="screen"><rect x="972" y="48" width="353" height="765.3" rx="26"/></clipPath>
+  </defs>
+  <rect x="1" y="1" width="1398" height="878" rx="22" fill="#06080B" stroke="#26333F"/>
+  <circle cx="1130" cy="440" r="410" fill="url(#halo)"/>
+  <g font-family="Arial, Helvetica, sans-serif">
+    <text x="72" y="76" fill="#35E6FF" font-size="18" font-weight="700" letter-spacing="3">APPEARANCE / 9.1</text>
+    <text x="66" y="232" fill="#F5F7FA" font-size="116" font-weight="900" letter-spacing="-5">MAKE IT</text>
+    <text x="66" y="345" fill="#35E6FF" font-size="116" font-weight="900" letter-spacing="-5">YOURS.</text>
+    <text x="74" y="405" fill="#B8C0CC" font-size="30">8 themes. 3 layouts. 12 fonts.</text>
+    <g transform="translate(72 463)">
+      <g><rect width="164" height="82" rx="12" fill="#101216" stroke="#293039"/><circle cx="24" cy="25" r="7" fill="#0892D0"/><text x="17" y="62" fill="#F5F7FA" font-size="20" font-weight="700">Zero</text></g>
+      <g transform="translate(180 0)"><rect width="164" height="82" rx="12" fill="#101011" stroke="#39393E"/><circle cx="24" cy="25" r="7" fill="#FFFFFF"/><text x="17" y="62" fill="#F8F8FA" font-size="20" font-weight="700">Midnight</text></g>
+      <g transform="translate(360 0)"><rect width="164" height="82" rx="12" fill="#091419" stroke="#25505D"/><circle cx="24" cy="25" r="7" fill="#35E6FF"/><text x="17" y="62" fill="#ECFAFF" font-size="20" font-weight="700">Overdrive</text></g>
+      <g transform="translate(540 0)"><rect width="164" height="82" rx="12" fill="#140E1C" stroke="#48345C"/><circle cx="24" cy="25" r="7" fill="#B686FF"/><text x="17" y="62" fill="#F8F2FF" font-size="20" font-weight="700">Afterglow</text></g>
+      <g transform="translate(0 98)"><rect width="164" height="82" rx="12" fill="#0B1514" stroke="#2C4E46"/><circle cx="24" cy="25" r="7" fill="#49E5C0"/><text x="17" y="62" fill="#EAFBF5" font-size="20" font-weight="700">Lagoon</text></g>
+      <g transform="translate(180 98)"><rect width="164" height="82" rx="12" fill="#180F0E" stroke="#56332B"/><circle cx="24" cy="25" r="7" fill="#FF8067"/><text x="17" y="62" fill="#FFF4EC" font-size="20" font-weight="700">Inferno</text></g>
+      <g transform="translate(360 98)"><rect width="164" height="82" rx="12" fill="#11160A" stroke="#435229"/><circle cx="24" cy="25" r="7" fill="#C5FA64"/><text x="17" y="62" fill="#F4FBE7" font-size="20" font-weight="700">Toxic</text></g>
+      <g transform="translate(540 98)"><rect width="164" height="82" rx="12" fill="#0D151F" stroke="#324B65"/><circle cx="24" cy="25" r="7" fill="#9ECFFF"/><text x="17" y="62" fill="#F0F8FF" font-size="20" font-weight="700">Glacier</text></g>
+    </g>
+    <text x="74" y="729" fill="#F5F7FA" font-size="28" font-weight="700">Preview first. Apply when it feels right.</text>
+    <text x="74" y="775" fill="#91A4B6" font-size="23">Custom accents · Dock shapes · Glass · Motion</text>
+    <text x="1148" y="855" fill="#91A4B6" text-anchor="middle" font-size="16">9.1 app render / sample artwork</text>
+  </g>
+  <rect x="957" y="33" width="383" height="796" rx="40" fill="#000000" stroke="#38515D" stroke-width="2"/>
+  <image x="972" y="48" width="353" height="765.3" xlink:href="appearance.png" clip-path="url(#screen)"/>
+</svg>
